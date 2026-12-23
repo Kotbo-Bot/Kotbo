@@ -6,10 +6,11 @@
  * navigable de bout en bout par construction. Ce module ne sait rien des joueurs.
  */
 
-import type { ArchipelagoSeaSize } from '@kotbo/shared';
+import { ARCHIPELAGO_SEA_THEMES, type ArchipelagoSeaSize, type ArchipelagoSeaTheme } from '@kotbo/shared';
 import { SeededRng } from '../../../utils/seededRng.js';
 
 export type SeaSize = ArchipelagoSeaSize;
+export type SeaTheme = ArchipelagoSeaTheme;
 export type IslandType = 'VILLAGE' | 'LIGHTHOUSE' | 'FOREST' | 'RUINS' | 'VOLCANO' | 'TREASURE';
 export type SeaCellKind = 'CALM' | 'CURRENT' | 'STORM' | 'WRECK';
 
@@ -27,13 +28,27 @@ export type SeaCell = { islandId: number | null; kind: SeaCellKind };
 export type Sea = {
   seed: number;
   size: SeaSize;
+  theme: SeaTheme;
   name: string;
   start: string;
   cells: Map<string, SeaCell>;
   islands: Island[];
   /** Repaires des krakens : le centre des sept cases que chacun barre. */
   lairs: string[];
+  /** Le trésor englouti. `null` si aucune case ne convient. */
+  riddle: Riddle | null;
 };
+
+/** Indices qui mènent au trésor, du plus vague au plus précis. Les directions sont celles des boutons. */
+export type RiddleClues = {
+  /** Où chercher, vu du départ. */
+  sector: number;
+  /** À combien de cases du départ, bornes comprises. */
+  range: { from: number; to: number };
+  /** Un repère, et le trajet en ligne droite depuis son centre. */
+  landmark: { type: IslandType; distance: number; direction: number };
+};
+export type Riddle = RiddleClues & { cell: string };
 
 /**
  * Rayon de la mer, en cases. Calibré par `archipelagoSim` pour deux à trois semaines avec
@@ -54,9 +69,17 @@ const TYPE_SHARE: Record<IslandType, number> = { VILLAGE: 0.2, LIGHTHOUSE: 0.12,
 const SPREAD_TYPES: readonly IslandType[] = ['VILLAGE', 'LIGHTHOUSE'];
 const CELLS_PER_STORM = 55;
 const STORM_LENGTH = { min: 2, max: 5 };
-const CELLS_PER_CURRENT = 60;
 const CURRENT_LENGTH = { min: 2, max: 4 };
-const CELLS_PER_WRECK = 45;
+type SeaRules = { typeShare: Record<IslandType, number>; cellsPerCurrent: number; cellsPerWreck: number; /** On ne voit que devant soi. */ foggy: boolean; lighthouseRadius: number };
+const SUNNY_RULES: SeaRules = { typeShare: TYPE_SHARE, cellsPerCurrent: 60, cellsPerWreck: 45, foggy: false, lighthouseRadius: 5 };
+/** Une ambiance ne change qu'une règle : le reste du jeu se joue pareil. */
+export const SEA_RULES: Record<SeaTheme, SeaRules> = {
+  SUNNY: SUNNY_RULES,
+  ICE: { ...SUNNY_RULES, cellsPerCurrent: 24 },
+  MIST: { ...SUNNY_RULES, foggy: true, lighthouseRadius: 11 },
+  CORAL: { ...SUNNY_RULES, cellsPerWreck: 20 },
+  FIRE: { ...SUNNY_RULES, typeShare: { ...TYPE_SHARE, VOLCANO: 0.25, FOREST: 0.13 } },
+};
 /** Cases barrées autour du repaire. L'anneau suivant reste en eau : la zone se contourne toujours. */
 const LAIR_RADIUS = 1;
 /** Part du rayon de la mer à parcourir avant de pouvoir croiser le kraken. */
@@ -66,6 +89,12 @@ const LAIR_COUNT: Record<SeaSize, number> = { SMALL: 1, MEDIUM: 2, LARGE: 3 };
 /** Écart entre deux krakens, pour que deux équipages ne se marchent pas dessus. */
 const LAIR_SPACING = 12;
 const LAIR_SALT = 0x6b72616b;
+const RIDDLE_SALT = 0x74726573;
+const WHALE_SALT = 0x7768616c;
+/** Part du rayon de la mer sous laquelle le trésor serait trop vite trouvé. */
+const RIDDLE_DEPTH = 0.4;
+const RIDDLE_DISTANCES = [2, 3, 4] as const;
+const RIDDLE_RANGE = 4;
 
 const DIRECTIONS = [[0, -1], [1, -1], [1, 0], [0, 1], [-1, 1], [-1, 0]] as const;
 export const DIRECTION_COUNT = DIRECTIONS.length;
@@ -138,11 +167,11 @@ function placeCenters(rng: SeededRng, start: string, radius: number, total: numb
 }
 
 /** Donne un type à chaque centre. Le premier, voisin du départ, est toujours un village. */
-function assignTypes(rng: SeededRng, centers: string[]): IslandType[] {
+function assignTypes(rng: SeededRng, centers: string[], share: Record<IslandType, number>): IslandType[] {
   const types = new Map<string, IslandType>([[centers[0], 'VILLAGE']]);
   const free = () => centers.filter((center) => !types.has(center));
-  for (const type of Object.keys(TYPE_SHARE) as IslandType[]) {
-    const quota = Math.max(1, Math.round(centers.length * TYPE_SHARE[type]));
+  for (const type of Object.keys(share) as IslandType[]) {
+    const quota = Math.max(1, Math.round(centers.length * share[type]));
     for (let placed = type === 'VILLAGE' ? 1 : 0; placed < quota && free().length > 0; placed++) {
       const same = centers.filter((center) => types.get(center) === type);
       const spread = SPREAD_TYPES.includes(type) && same.length > 0;
@@ -198,12 +227,77 @@ function placeLairs(sea: Sea): string[] {
   return lairs;
 }
 
+function stepFrom(key: string, direction: number, steps: number): string {
+  const { q, r } = parseCell(key);
+  const [dq, dr] = DIRECTIONS[direction];
+  return cellKey(q + dq * steps, r + dr * steps);
+}
+
+/** La direction de bouton la plus proche du cap entre deux cases. */
+function headingFrom(from: string, to: string): number {
+  const flat = (q: number, r: number) => [Math.sqrt(3) * (q + r / 2), 1.5 * r] as const;
+  const [a, b] = [parseCell(from), parseCell(to)];
+  const [x, y] = flat(b.q - a.q, b.r - a.r);
+  const along = DIRECTIONS.map(([dq, dr]) => {
+    const [dx, dy] = flat(dq, dr);
+    return x * dx + y * dy;
+  });
+  return along.indexOf(Math.max(...along));
+}
+
+function rangeOf(distance: number): RiddleClues['range'] {
+  const from = Math.floor(distance / RIDDLE_RANGE) * RIDDLE_RANGE;
+  return { from, to: from + RIDDLE_RANGE - 1 };
+}
+
+const isQuietWater = (sea: Sea, key: string): boolean => {
+  const cell = sea.cells.get(key);
+  return cell?.islandId === null && cell.kind === 'CALM' && !sea.lairs.some((lair) => lairCells(lair).includes(key));
+};
+
+/** Toutes les cases que ces indices désignent. */
+export function riddleMatches(sea: Sea, { sector, range, landmark }: RiddleClues): string[] {
+  return sea.islands
+    .filter((island) => island.type === landmark.type)
+    .map((island) => stepFrom(island.center, landmark.direction, landmark.distance))
+    .filter((key) => {
+      const distance = hexDistance(sea.start, key);
+      return isQuietWater(sea, key) && headingFrom(sea.start, key) === sector && distance >= range.from && distance <= range.to;
+    });
+}
+
+/** Tiré à part, comme les krakens. Les villages, où tout le monde passe, ne servent pas de repère. */
+function hideTreasure(sea: Sea): Riddle | null {
+  const spots = sea.islands.filter((island) => island.type !== 'VILLAGE').flatMap((island) => RIDDLE_DISTANCES.flatMap((distance) => (
+    DIRECTIONS.map((_, direction) => ({ cell: stepFrom(island.center, direction, distance), landmark: { type: island.type, distance, direction } }))
+  ))).filter(({ cell }) => isQuietWater(sea, cell) && hexDistance(sea.start, cell) >= SEA_RADIUS[sea.size] * RIDDLE_DEPTH);
+  if (spots.length === 0) return null;
+  const { cell, landmark } = new SeededRng(sea.seed ^ RIDDLE_SALT).pick(spots);
+  return { cell, landmark, sector: headingFrom(sea.start, cell), range: rangeOf(hexDistance(sea.start, cell)) };
+}
+
+/** Le village voisin du départ, que tout le serveur fait grandir. */
+export const townOf = (sea: Sea): Island => sea.islands[0];
+
+/** Où nage la baleine blanche ce jour-là : la même case pour tout le serveur. */
+export function whaleCell(sea: Sea, dayKey: string): string {
+  let seed = sea.seed ^ WHALE_SALT;
+  for (const letter of dayKey) seed = Math.imul(seed ^ letter.charCodeAt(0), 0x01000193);
+  return new SeededRng(seed).pick([...sea.cells.keys()].filter((key) => isQuietWater(sea, key)));
+}
+
+/** Ambiance de la mer suivante, jamais celle qu'on quitte. La toute première fait découvrir le jeu sans surprise. */
+export function nextTheme(previous: SeaTheme | null, rng: SeededRng): SeaTheme {
+  return previous === null ? 'SUNNY' : rng.pick(ARCHIPELAGO_SEA_THEMES.filter((theme) => theme !== previous));
+}
+
 /** Les cases que barre le kraken de ce repaire. */
 export function lairCells(lair: string): string[] {
   return cellsWithin(lair, LAIR_RADIUS);
 }
 
-export function generateSea(seed: number, size: SeaSize): Sea {
+export function generateSea(seed: number, size: SeaSize, theme: SeaTheme = 'SUNNY'): Sea {
+  const { typeShare, cellsPerCurrent, cellsPerWreck } = SEA_RULES[theme];
   const rng = new SeededRng(seed);
   const start = cellKey(0, 0);
   const names = new Set<string>();
@@ -211,15 +305,17 @@ export function generateSea(seed: number, size: SeaSize): Sea {
   const sea: Sea = {
     seed,
     size,
+    theme,
     name: rollName(rng, names),
     start,
     cells: new Map(keys.map((key) => [key, { islandId: null, kind: 'CALM' }])),
     islands: [],
     lairs: [],
+    riddle: null,
   };
 
   const centers = placeCenters(rng, start, SEA_RADIUS[size], keys.length);
-  const types = assignTypes(rng, centers);
+  const types = assignTypes(rng, centers, typeShare);
   sea.islands = centers.map((center, id) => ({
     id,
     type: types[id],
@@ -230,8 +326,9 @@ export function generateSea(seed: number, size: SeaSize): Sea {
   for (const island of sea.islands) for (const key of island.cells) sea.cells.get(key)!.islandId = island.id;
 
   scatterTrail(rng, sea, 'STORM', Math.round(keys.length / CELLS_PER_STORM), STORM_LENGTH);
-  scatterTrail(rng, sea, 'CURRENT', Math.round(keys.length / CELLS_PER_CURRENT), CURRENT_LENGTH);
-  scatterTrail(rng, sea, 'WRECK', Math.round(keys.length / CELLS_PER_WRECK), { min: 1, max: 1 });
+  scatterTrail(rng, sea, 'CURRENT', Math.round(keys.length / cellsPerCurrent), CURRENT_LENGTH);
+  scatterTrail(rng, sea, 'WRECK', Math.round(keys.length / cellsPerWreck), { min: 1, max: 1 });
   sea.lairs = placeLairs(sea);
+  sea.riddle = hideTreasure(sea);
   return sea;
 }

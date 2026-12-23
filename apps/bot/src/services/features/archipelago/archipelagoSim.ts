@@ -16,17 +16,21 @@ import {
   explorationPercent,
   krakenBars,
   krakenInReach,
+  nextTownStep,
   resolveAction,
+  townStage,
   type ArchipelagoAction,
   type ArchipelagoContext,
   type Sailor,
   type SeaProgress,
 } from './archipelagoEngine.js';
-import { generateSea, neighbors, type IslandType, type Sea, type SeaSize } from './archipelagoMap.js';
+import { generateSea, neighbors, townOf, type IslandType, type Sea, type SeaSize, type SeaTheme } from './archipelagoMap.js';
 import { NEW_SHIP, cargoMax, type Ship } from './archipelagoShip.js';
 
 export type ArchipelagoSimInput = {
   size: SeaSize;
+  /** Ensoleillée par défaut. */
+  theme?: SeaTheme;
   sailors: number;
   seed: number;
   /** Chance qu'un marin joue un jour donné ; il y dépense alors tous ses vivres. */
@@ -37,8 +41,8 @@ export type ArchipelagoSimInput = {
   ship?: Ship;
 };
 
-/** `doubloonsPerDay` : doublons gagnés par marin et par jour où il joue vraiment. */
-export type ArchipelagoSimReport = { days: number; percent: number; doubloonsPerDay: number };
+/** `doubloonsPerDay` : doublons gagnés par marin et par jour où il joue vraiment. `town` : étape de la ville, `gifts` : ce qu'elle a reçu. */
+export type ArchipelagoSimReport = { days: number; percent: number; doubloonsPerDay: number; town: number; gifts: number };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DAYS_MAX = 120;
@@ -47,6 +51,8 @@ const STEPS_MAX = 40;
 const HARVEST_TYPES: readonly IslandType[] = ['FOREST', 'RUINS', 'VOLCANO'];
 /** Places libres sous lesquelles le marin rentre vendre. */
 const HOME_MARGIN = 2;
+/** Un marin sur trois rapporte ses cales à la ville au lieu de les vendre au plus près. */
+const DONOR_EVERY = 3;
 
 /** Première direction du plus court chemin en mer vers une case qui convient. */
 function directionTo(sea: Sea, progress: SeaProgress, from: string, reached: (key: string) => boolean, rng: SeededRng): number | null {
@@ -68,9 +74,10 @@ function directionTo(sea: Sea, progress: SeaProgress, from: string, reached: (ke
   return null;
 }
 
-function chooseAction(sea: Sea, progress: SeaProgress, sailor: Sailor, offered: ArchipelagoAction[], context: ArchipelagoContext, style: ArchipelagoSimInput['style']): ArchipelagoAction | null {
+function chooseAction(sea: Sea, progress: SeaProgress, sailor: Sailor, offered: ArchipelagoAction[], context: ArchipelagoContext, style: ArchipelagoSimInput['style'], donor: boolean): ArchipelagoAction | null {
   const { rng, dayKey } = context;
-  const here = offered.filter((action) => action.kind !== 'MOVE');
+  const gives = donor && nextTownStep(sea, progress) !== null;
+  const here = offered.filter(({ kind }) => kind !== 'MOVE' && kind !== (gives ? 'SELL' : 'GIVE'));
   if (here.length > 0) return rng.pick(here);
 
   const borders = (key: string, match: (next: string) => boolean) => neighbors(key).some(match);
@@ -80,7 +87,9 @@ function chooseAction(sea: Sea, progress: SeaProgress, sailor: Sailor, offered: 
   };
   const isHidden = (key: string) => sea.cells.has(key) && !progress.discovered.has(key);
   const toward = (types: readonly IslandType[]) => directionTo(sea, progress, sailor.position, (key) => borders(key, (next) => isKnown(next, types)), rng);
-  const home = sailor.cargo.length >= cargoMax(sailor.ship) - HOME_MARGIN ? toward(['VILLAGE']) : null;
+  const home = sailor.cargo.length >= cargoMax(sailor.ship) - HOME_MARGIN
+    ? gives ? directionTo(sea, progress, sailor.position, (key) => borders(key, (next) => townOf(sea).cells.includes(next)), rng) : toward(['VILLAGE'])
+    : null;
   const harvest = style === 'HARVESTER' ? toward(HARVEST_TYPES) : null;
   const direction = home ?? harvest
     ?? directionTo(sea, progress, sailor.position, (key) => borders(key, isHidden), rng)
@@ -89,7 +98,7 @@ function chooseAction(sea: Sea, progress: SeaProgress, sailor: Sailor, offered: 
 }
 
 export function simulateArchipelago(input: ArchipelagoSimInput): ArchipelagoSimReport {
-  const sea = generateSea(input.seed, input.size);
+  const sea = generateSea(input.seed, input.size, input.theme);
   const progress = createProgress(sea);
   const rng = new SeededRng(input.seed ^ 0x5bd1e995);
   const crew = Array.from({ length: input.sailors }, () => ({ ...createSailor(sea, 0), ship: input.ship ?? NEW_SHIP }));
@@ -104,7 +113,7 @@ export function simulateArchipelago(input: ArchipelagoSimInput): ArchipelagoSimR
       played++;
       for (let step = 0; step < STEPS_MAX; step++) {
         const offered = availableActions(sea, progress, crew[index], context);
-        const action = chooseAction(sea, progress, crew[index], offered, context, input.style);
+        const action = chooseAction(sea, progress, crew[index], offered, context, input.style, index % DONOR_EVERY === 0);
         if (!action) break;
         const result = resolveAction(sea, progress, crew[index], action, context);
         applyOutcome(progress, String(index), result.outcome);
@@ -114,5 +123,5 @@ export function simulateArchipelago(input: ArchipelagoSimInput): ArchipelagoSimR
     }
   }
 
-  return { days: day, percent: explorationPercent(sea, progress), doubloonsPerDay: doubloons / Math.max(1, played) };
+  return { days: day, percent: explorationPercent(sea, progress), doubloonsPerDay: doubloons / Math.max(1, played), town: townStage(sea, progress), gifts: progress.townGifts };
 }

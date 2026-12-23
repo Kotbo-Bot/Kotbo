@@ -4,6 +4,7 @@
     ARCHIPELAGO_SEA_SIZES,
     DEFAULT_ARCHIPELAGO_SETTINGS,
     type ArchipelagoSeaSize,
+    type ArchipelagoSeaTheme,
     type ArchipelagoSettings,
   } from '@kotbo/shared';
   import { closeArchipelagoSea, fetchArchipelagoData, fetchDiscordChannels, updateArchipelagoConfig, type ArchipelagoData, type ArchipelagoSea } from '../lib/api';
@@ -27,6 +28,17 @@
     MEDIUM: { name: m.arcp_size_medium, desc: m.arcp_size_medium_desc },
     LARGE: { name: m.arcp_size_large, desc: m.arcp_size_large_desc },
   };
+
+  const THEME_LABELS: Record<ArchipelagoSeaTheme, () => string> = {
+    SUNNY: m.arcp_theme_sunny,
+    ICE: m.arcp_theme_ice,
+    MIST: m.arcp_theme_mist,
+    CORAL: m.arcp_theme_coral,
+    FIRE: m.arcp_theme_fire,
+  };
+
+  /** La ville, à chacune de ses étapes. */
+  const TOWN_LABELS = [m.arcp_town_0, m.arcp_town_1, m.arcp_town_2, m.arcp_town_3];
 
   let loading = $state(true);
   let closing = $state(false);
@@ -99,7 +111,7 @@
   }
 
   function seaDescription(sea: ArchipelagoSea): string {
-    if (!sea.completedAt) return m.arcp_sea_since({ number: sea.number, size: SIZE_LABELS[sea.size].name(), date: formatDate(sea.startedAt) });
+    if (!sea.completedAt) return m.arcp_sea_since({ number: sea.number, size: SIZE_LABELS[sea.size].name(), theme: THEME_LABELS[sea.theme](), date: formatDate(sea.startedAt) });
     const ended = sea.percent < 100 ? m.arcp_sea_closed : m.arcp_sea_done;
     return ended({ date: formatDate(sea.completedAt) });
   }
@@ -159,11 +171,17 @@
               <p class="text-xs text-on-surface-variant">{sea.daysLeft === null ? m.arcp_days_unknown() : m.arcp_days_left({ count: sea.daysLeft })}</p>
             {/if}
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
             <StatTile icon="Users" tone="bg-primary/10 text-primary" value={sea.sailors} label={m.arcp_stat_sailors()} />
             <StatTile icon="MapPin" tone="bg-success/10 text-on-success-container" value="{sea.islands.found} / {sea.islands.total}" label={m.arcp_stat_islands()} />
             <StatTile icon="Lightbulb" tone="bg-warning/10 text-on-warning-container" value="{sea.lighthouses.lit} / {sea.lighthouses.total}" label={m.arcp_stat_lighthouses()} />
             <StatTile icon="Swords" tone="bg-error/10 text-on-error-container" value="{sea.krakens.beaten} / {sea.krakens.total}" label={m.arcp_stat_kraken()} />
+            <StatTile
+              icon="Building"
+              tone="bg-primary/10 text-primary"
+              value={TOWN_LABELS[sea.town.stage]()}
+              label={sea.town.next === null ? m.arcp_stat_town_done() : m.arcp_stat_town({ gifts: sea.town.gifts, next: sea.town.next })}
+            />
           </div>
           {#key sea.number}
             <ArchipelagoChart canReveal={canManageSettings} />
