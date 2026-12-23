@@ -11,6 +11,7 @@ import { formatSupportHours, outOfHoursNotice, outOfHoursRefusal } from './ticke
 import { notPausedWhere, RESET_AUTOMATIONS } from './ticketCloseRequestService.js';
 import { approvalsComplete, normalizeApprovalsRequired } from './ticketHelpdesk.js';
 import { fieldVisible } from './ticketTypeInput.js';
+import { panelDescriptionRoom, publishTicketPanel } from './ticketPanelPublish.js';
 import { ticketGuildChannelId } from './ticketGuildChannel.js';
 import { ensureBotCanPost } from '../../utils/channelAccess.js';
 import prisma from '../../utils/db.js';
@@ -570,48 +571,6 @@ export function ticketDefaultTexts(locale: BotLocale) {
   };
 }
 
-/**
- * Les panneaux d'ouverture deja en place dans le salon, retires avant le notre.
- *
- * Reprendre un serveur habite, c'est presque toujours reprendre un salon de
- * tickets qui en porte deja un - celui du bot qu'on remplace. Sans ce menage,
- * le salon finissait avec deux panneaux empiles : l'ancien, dont les boutons ne
- * repondent plus une fois l'autre bot parti, et le notre en dessous. Les
- * membres cliquaient sur le premier.
- *
- * Trois garde-fous, parce qu'on efface chez quelqu'un d'autre : seuls les
- * messages de bots sont regardes - jamais ceux d'un humain, quoi qu'ils
- * contiennent -, il leur faut des composants pour compter comme un panneau, ce
- * qui laisse tranquille une annonce ou un embed de presentation, et le nombre
- * comme la fenetre de lecture sont bornes. Un echec ne fait rien echouer : un
- * panneau en trop se supprime a la main, un panneau jamais publie ne se
- * rattrape pas.
- */
-async function clearPreviousTicketPanels(channel: TextChannel): Promise<number> {
-  const SCAN = 50;
-  const MAX_DELETIONS = 10;
-
-  const recent = await channel.messages.fetch({ limit: SCAN }).catch(() => null);
-  if (!recent) return 0;
-
-  const panels = [...recent.values()]
-    .filter((message) => message.author?.bot && message.components.length > 0)
-    .slice(0, MAX_DELETIONS);
-
-  let removed = 0;
-  for (const message of panels) {
-    // Supprimer le message d'un autre bot demande « Gerer les messages ». Sans
-    // la permission, on garde le sien et on publie quand meme.
-    const done = await message.delete().then(() => true).catch(() => false);
-    if (done) removed += 1;
-  }
-
-  if (removed > 0) {
-    logger.info('Ticket', `${removed} ancien(s) panneau(x) retire(s) de #${channel.name} (${channel.guild.id})`);
-  }
-  return removed;
-}
-
 export async function sendTicketSetupEmbed(client: Client, guildId: string, typeId?: string): Promise<void> {
   const guildConfig = await prisma.guild.findUnique({ where: { id: guildId } });
   const ownType = typeId && guildConfig
@@ -679,28 +638,30 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string, type
 
   // Les horaires gardent leur place même quand la description est longue.
   const hours = formatSupportHours(guildConfig, locale);
+  const hoursBlock = hours ? `\n\n${hours}` : '';
+  const panelFooter = ownType?.embedFooter || guildConfig.ticketEmbedFooter;
+  const footerText = panelFooter
+    ? resolveEmojiShortcodes(panelFooter).substring(0, 2048)
+    : m.panel_tickets_default_footer({}, { locale });
+  const authorName = resolveEmojiShortcodes(guildConfig.ticketEmbedAuthorName).substring(0, 256);
+  const descRoom = panelDescriptionRoom([title.substring(0, 256), authorName, footerText, hoursBlock]);
   const embed = new EmbedBuilder()
     .setTitle(title.substring(0, 256))
-    .setDescription(hours ? `${desc.substring(0, 3998 - hours.length)}\n\n${hours}` : desc.substring(0, 4000))
+    .setDescription(`${desc.substring(0, descRoom)}${hoursBlock}`)
+    .setFooter({ text: footerText })
     .setColor(color);
 
   const panelThumbnail = ownType?.embedThumbnail || guildConfig.ticketEmbedThumbnail;
   const panelImage = ownType?.embedImage || guildConfig.ticketEmbedImage;
-  const panelFooter = ownType?.embedFooter || guildConfig.ticketEmbedFooter;
   if (panelThumbnail) {
     embed.setThumbnail(panelThumbnail);
   }
   if (panelImage) {
     embed.setImage(panelImage);
   }
-  if (panelFooter) {
-    embed.setFooter({ text: resolveEmojiShortcodes(panelFooter).substring(0, 2048) });
-  } else {
-    embed.setFooter({ text: m.panel_tickets_default_footer({}, { locale }) });
-  }
-  if (guildConfig.ticketEmbedAuthorName) {
+  if (authorName) {
     embed.setAuthor({
-      name: resolveEmojiShortcodes(guildConfig.ticketEmbedAuthorName).substring(0, 256),
+      name: authorName,
       iconURL: guildConfig.ticketEmbedAuthorIcon || undefined
     });
   }
@@ -718,7 +679,7 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string, type
           label: type.label.slice(0, 80),
           description: type.description?.slice(0, 100) || undefined,
           value: type.id,
-          emoji: type.emoji || undefined,
+          emoji: resolveEmojiShortcodes(type.emoji) || undefined,
         }))
       );
 
@@ -730,7 +691,7 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string, type
       .setCustomId(`ticket:open_modal:${type.id}`)
       .setLabel(type.label.slice(0, 80))
       .setStyle(resolveButtonStyle(type.buttonStyle))
-      .setEmoji(type.emoji || '📩'));
+      .setEmoji(resolveEmojiShortcodes(type.emoji) || '📩'));
 
     for (let index = 0; index < buttons.length; index += 5) {
       container.addActionRowComponents(
@@ -754,13 +715,15 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string, type
     );
   }
 
-  // Avant l'envoi, pas apres : publier puis nettoyer laisserait, si la
-  // suppression echoue, le nouveau panneau sous l'ancien - l'ordre exact qu'on
-  // cherche a eviter.
-  // Un panneau de type s'ajoute : il ne retire pas ceux déjà publiés dans le salon.
-  if (!ownType && channel instanceof TextChannel) await clearPreviousTicketPanels(channel);
-
-  await channel.send(v2(container));
+  const payload = v2(container);
+  // Un panneau de type s'ajoute : il ne remplace pas ceux déjà publiés dans le salon.
+  if (!ownType && channel instanceof TextChannel) {
+    const typePanelIds = new Set(ticketTypes.filter((type) => type.panelChannelId === channel.id).map((type) => type.id));
+    const removed = await publishTicketPanel(channel, payload, typePanelIds);
+    if (removed > 0) logger.info('Ticket', `${removed} ancien(s) panneau(x) remplacé(s) dans #${channel.name} (${guildId})`);
+  } else {
+    await channel.send(payload);
+  }
   logger.success('Ticket', `Embed d'ouverture envoyé avec succès dans #${channel.name} (${guildId})`);
 }
 

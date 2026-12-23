@@ -703,8 +703,8 @@ export function createTicketsRouter(client: Client) {
       const { provisionTicketChannels } = await import('../../../../services/features/ticketProvisioning.js');
       const outcome = await provisionTicketChannels(discordGuild, { locale, reason, items, data, persist });
 
-      // Sur un salon repris comme sur un salon neuf : l'envoi retire
-      // d'abord les panneaux qui s'y trouvent, donc plus rien a empiler.
+      // Sur un salon repris comme sur un salon neuf : l'envoi remplace le
+      // panneau de Kotbo deja en place, donc rien a empiler.
       let panelSent = false;
       if (outcome) {
         const { sendTicketSetupEmbed } = await import('../../../../services/features/ticketService.js');
