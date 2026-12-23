@@ -434,7 +434,7 @@ export function createAnalyticsRouter(client: Client) {
       if (view === 'engagement') {
         return send(c, await cache.wrap(key, 600, () => audience.getEngagement(guildId, range, scope)));
       } else if (view === 'cohorts') {
-        return send(c, await cache.wrap(`guild:${guildId}:analytics:audience:cohorts:${scope.roleFilter ?? ''}:${scope.excludeStaff ? 's' : ''}:${scope.extra ?? ''}`, 1800, () =>
+        return send(c, await cache.wrap(key, 1800, () =>
           audience.getActivityCohorts(guildId, scope)));
       } else if (view === 'funnel') {
         return send(c, await cache.wrap(key, 600, () => audience.getOnboardingFunnel(client, guildId, range, scope)));
@@ -955,6 +955,9 @@ export function createAnalyticsRouter(client: Client) {
       }
       // Avec `compare=1`, la grille de la période d'avant (même durée) suit,
       // pour montrer comment les créneaux se sont déplacés.
+      if ([startDate, endDate].some((date) => date && Number.isNaN(Date.parse(`${date.slice(0, 10)}T00:00:00Z`)))) {
+        return send(c, { error: 'Date de fenêtre invalide' }, 400);
+      }
       const dayMs = 86_400_000;
       const endKey = (endDate ?? new Date().toISOString()).slice(0, 10);
       const startKey = startDate ? startDate.slice(0, 10) : new Date(Date.parse(`${endKey}T00:00:00Z`) - days * dayMs).toISOString().slice(0, 10);
@@ -974,7 +977,7 @@ export function createAnalyticsRouter(client: Client) {
     const guildId = c.req.param('guildId')!;
     const q = c.var.analyticsQuery;
     try {
-      const offset = Math.min(12, Math.max(1, parseInt(q.get('offset') || '1', 10)));
+      const offset = Math.min(12, Math.max(1, parseInt(q.get('offset') || '1', 10) || 1));
       const rawMode = q.get('mode') || 'week';
       const mode = (rawMode === 'month' ? 'month' : 'week') as 'week' | 'month';
       const comparisonData = await getWeekOverWeekComparison(guildId, { offset, mode });

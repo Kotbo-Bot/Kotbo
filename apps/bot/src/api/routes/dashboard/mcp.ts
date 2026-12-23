@@ -87,6 +87,10 @@ export function createMcpKeysRouter(client: Client) {
         return send(c, { error: 'Le champ "name" est requis.' }, 400);
       }
 
+      if (body.permissions !== undefined && !Array.isArray(body.permissions)) {
+        return send(c, { error: 'Permissions invalides' }, 400);
+      }
+
       const permissions: McpKeyPermission[] = (body.permissions ?? ['READ_STATS', 'READ_MEMBERS', 'READ_SANCTIONS'])
         .filter((p): p is McpKeyPermission => VALID_PERMISSIONS.includes(p as McpKeyPermission));
 

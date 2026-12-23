@@ -267,20 +267,20 @@ export function validateScenario(scenario: Partial<Scenario>): ScenarioIssue[] {
   }
 
   for (const step of steps) {
-    if (!step.content?.trim()) {
+    if (typeof step.content !== 'string' || !step.content.trim()) {
       issues.push({ code: 'EMPTY_CONTENT', message: 'Une étape a un message vide.', stepId: step.id });
     }
-    if (!step.authorName?.trim()) {
+    if (typeof step.authorName !== 'string' || !step.authorName.trim()) {
       issues.push({ code: 'NO_AUTHOR', message: 'Une étape n\'a pas de pseudo d\'auteur.', stepId: step.id });
     }
-    if (step.points <= 0 || step.points > SCENARIO_LIMITS.maxPoints) {
+    if (!(step.points > 0 && step.points <= SCENARIO_LIMITS.maxPoints)) {
       issues.push({
         code: 'BAD_POINTS',
         message: `Les points doivent être compris entre 1 et ${SCENARIO_LIMITS.maxPoints}.`,
         stepId: step.id,
       });
     }
-    if (step.delaySeconds < 0 || step.delaySeconds > SCENARIO_LIMITS.maxDelaySeconds) {
+    if (!(step.delaySeconds >= 0 && step.delaySeconds <= SCENARIO_LIMITS.maxDelaySeconds)) {
       issues.push({
         code: 'BAD_DELAY',
         message: `Le délai doit être compris entre 0 et ${SCENARIO_LIMITS.maxDelaySeconds} secondes.`,

@@ -67,6 +67,10 @@ export function createBannedWordsRouter(client: Client) {
         }, 400);
       }
 
+      if (await prisma.bannedWord.findFirst({ where: { guildId, word: cleanWord }, select: { id: true } })) {
+        return send(c, { error: 'Ce mot existe déjà sur ce serveur' }, 409);
+      }
+
       const created = await prisma.bannedWord.create({
         data: { guildId, word: cleanWord, category },
       });

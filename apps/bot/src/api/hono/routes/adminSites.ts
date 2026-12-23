@@ -19,6 +19,8 @@ import { listReportedTemplates, setTemplateHidden } from '../../../services/site
 
 const CUID = /^[a-z0-9]{20,32}$/;
 
+const siteExists = (id: string) => prisma.communitySite.findUnique({ where: { id }, select: { id: true } });
+
 export function createAdminSitesRouter(client: Client): OpenAPIHono {
   const app = new OpenAPIHono();
   app.use('/api/admin/sites', requireAuth);
@@ -68,6 +70,7 @@ export function createAdminSitesRouter(client: Client): OpenAPIHono {
     const id = c.req.param('reportId');
     const input = (await c.req.json().catch(() => ({}))) as { status?: string };
     if (!CUID.test(id) || (input.status !== 'RESOLVED' && input.status !== 'DISMISSED' && input.status !== 'OPEN')) return c.json({ error: 'invalid_field' }, 400);
+    if (!(await prisma.siteReport.findUnique({ where: { id }, select: { id: true } }))) return c.json({ error: 'not_found' }, 404);
     const report = await prisma.siteReport.update({
       where: { id },
       data: { status: input.status, resolvedById: input.status === 'OPEN' ? null : c.var.auth.userId, resolvedAt: input.status === 'OPEN' ? null : new Date() },
@@ -90,8 +93,8 @@ export function createAdminSitesRouter(client: Client): OpenAPIHono {
     const input = (await c.req.json().catch(() => ({}))) as { reason?: string };
     const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
     if (!reason) return c.json({ error: 'reason_required' }, 400);
+    if (!(await siteExists(siteId))) return c.json({ error: 'not_found' }, 404);
     const site = await suspendSite(siteId, c.var.auth.userId, reason);
-    await prisma.siteReport.updateMany({ where: { siteId, status: 'OPEN' }, data: { status: 'RESOLVED', resolvedById: c.var.auth.userId, resolvedAt: new Date() } });
     void recordAdminAudit({
       actorId: c.var.auth.userId,
       actorName: c.var.auth.username ?? null,
@@ -107,6 +110,7 @@ export function createAdminSitesRouter(client: Client): OpenAPIHono {
   app.post('/api/admin/sites/:siteId/unsuspend', async (c) => {
     const siteId = c.req.param('siteId');
     if (!CUID.test(siteId)) return c.json({ error: 'invalid_field' }, 400);
+    if (!(await siteExists(siteId))) return c.json({ error: 'not_found' }, 404);
     const site = await unsuspendSite(siteId);
     void recordAdminAudit({
       actorId: c.var.auth.userId,

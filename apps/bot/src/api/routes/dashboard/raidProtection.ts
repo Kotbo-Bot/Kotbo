@@ -695,7 +695,8 @@ export function createRaidProtectionRouter(client: Client) {
     const guildId = c.req.param('guildId');
     try {
       const pendingOnly = (c.req.query('pending') ?? null) === '1';
-      const minScore = Number((c.req.query('minScore') ?? null)) || 0;
+      // La colonne est entière : un seuil décimal s'arrondit au score supérieur.
+      const minScore = Math.ceil(Number(c.req.query('minScore'))) || 0;
       const samples = await prisma.spamDetectionSample.findMany({
         where: {
           guildId,

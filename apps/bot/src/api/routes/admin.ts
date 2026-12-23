@@ -137,6 +137,9 @@ function isJsonRequest(c: Context): boolean {
   return c.req.header('content-type')?.includes('application/json') ?? false;
 }
 
+const isPort = (n: unknown) => Number.isInteger(n) && (n as number) > 0 && (n as number) <= 65535;
+const isCount = (n: unknown) => Number.isInteger(n) && (n as number) >= 0;
+
 export async function handleAdminRoutes(
   c: Context,
   parts: string[],
@@ -337,7 +340,7 @@ export async function handleAdminRoutes(
   }
 
   // GET /api/admin/stats
-  if (parts[2] === 'stats' && method === 'GET') {
+  if (parts[2] === 'stats' && parts.length === 3 && method === 'GET') {
     try {
       ensureAdminHealthSampling(client);
       const shardSnapshots = await collectShardSnapshots(client);
@@ -734,24 +737,22 @@ export async function handleAdminRoutes(
            return reply(c, 400, { error: 'ID Discord requis' }); 
 
          }
-         try {
-            const discordUser = await client.users.fetch(body.userId);
-            if (!discordUser) throw new Error();
-            await upsertRetryingRace(() => prisma.globalAdmin.upsert({
-              where: { userId: body.userId },
-              update: {},
-              create: { userId: body.userId, addedBy: user.userId }
-            }));
-            await audit({
-              action: 'admin.grant',
-              targetType: 'user',
-              targetId: body.userId,
-              summary: `Droits d'administrateur global accordés à ${discordUser.username}`,
-            });
-            return reply(c, 201, { success: true });
-         } catch {
-            return reply(c, 400, { error: 'Utilisateur Discord introuvable' });
+         const discordUser = await client.users.fetch(body.userId).catch(() => null);
+         if (!discordUser) {
+           return reply(c, 400, { error: 'Utilisateur Discord introuvable' });
          }
+         await upsertRetryingRace(() => prisma.globalAdmin.upsert({
+           where: { userId: body.userId },
+           update: {},
+           create: { userId: body.userId, addedBy: user.userId }
+         }));
+         await audit({
+           action: 'admin.grant',
+           targetType: 'user',
+           targetId: body.userId,
+           summary: `Droits d'administrateur global accordés à ${discordUser.username}`,
+         });
+         return reply(c, 201, { success: true });
       } catch (err) {
         return fail(c, err, 'Erreur lors du traitement');
       }
@@ -812,9 +813,10 @@ export async function handleAdminRoutes(
            return reply(c, 400, { error: 'ID Discord requis' });
 
          }
-         try {
-            const discordUser = await client.users.fetch(body.userId);
-            if (!discordUser) throw new Error();
+         const discordUser = await client.users.fetch(body.userId).catch(() => null);
+         if (!discordUser) {
+           return reply(c, 400, { error: 'Utilisateur Discord introuvable' });
+         }
             await prisma.globalBlacklist.upsert({
               where: { userId: body.userId },
               update: { reason: body.reason },
@@ -833,11 +835,8 @@ export async function handleAdminRoutes(
               metadata: body.reason ? { reason: body.reason } : undefined,
             });
             return reply(c, 201, { success: true });
-         } catch (err) {
-            logger.error('AdminAPI', 'Error adding to blacklist:', err);
-            return reply(c, 400, { error: 'Utilisateur Discord introuvable' });
-         }
       } catch (err) {
+        logger.error('AdminAPI', 'Error adding to blacklist:', err);
         return fail(c, err, 'Erreur lors du traitement');
       }
 
@@ -919,26 +918,21 @@ export async function handleAdminRoutes(
         const created: BannedWord[] = [];
         const updated: BannedWord[] = [];
 
-        for (const entry of seen.values()) {
-          const existing = await prisma.bannedWord.findFirst({ where: { guildId: null, word: entry.word } });
-          if (existing) {
-            const next = await prisma.bannedWord.update({
-              where: { id: existing.id },
-              data: { category: entry.category, enabled: entry.enabled },
-            });
-            updated.push(next);
-          } else {
-            const next = await prisma.bannedWord.create({
-              data: {
-                guildId: null,
-                word: entry.word,
-                category: entry.category,
-                enabled: entry.enabled,
-              },
-            });
-            created.push(next);
+        await prisma.$transaction(async (tx) => {
+          for (const entry of seen.values()) {
+            const existing = await tx.bannedWord.findFirst({ where: { guildId: null, word: entry.word } });
+            if (existing) {
+              updated.push(await tx.bannedWord.update({
+                where: { id: existing.id },
+                data: { category: entry.category, enabled: entry.enabled },
+              }));
+            } else {
+              created.push(await tx.bannedWord.create({
+                data: { guildId: null, word: entry.word, category: entry.category, enabled: entry.enabled },
+              }));
+            }
           }
-        }
+        });
 
         const words = await prisma.bannedWord.findMany({
           where: { guildId: null },
@@ -2898,6 +2892,13 @@ export async function handleAdminRoutes(
 
       }
 
+      if (apiPort && !isPort(Number(apiPort))) {
+        return reply(c, 400, { error: 'Port invalide' });
+      }
+      if (maxGuilds && !isCount(Number(maxGuilds))) {
+        return reply(c, 400, { error: 'Nombre de serveurs invalide' });
+      }
+
       const existing = await prisma.whiteLabelInstance.findUnique({ where: { slug } });
       if (existing) {
         return reply(c, 409, { error: `Le slug "${slug}" est déjà utilisé.` });
@@ -3000,6 +3001,18 @@ export async function handleAdminRoutes(
         }
       }
 
+      if (typeof updateData.apiPort === 'number' && !isPort(updateData.apiPort)) {
+        return reply(c, 400, { error: 'Port invalide' });
+      }
+      if (updateData.maxGuilds !== undefined && !isCount(updateData.maxGuilds)) {
+        return reply(c, 400, { error: 'Nombre de serveurs invalide' });
+      }
+      // Adresse retirée : l'origine qui en découlait ne doit plus être acceptée.
+      if (updateData.dashboardUrl === null || updateData.dashboardUrl === '') {
+        updateData.dashboardUrl = null;
+        updateData.dashboardOrigin = null;
+      }
+
       const dashboardUrl = typeof updateData.dashboardUrl === 'string' ? updateData.dashboardUrl : null;
       if (dashboardUrl) {
         try {
@@ -3086,10 +3099,13 @@ export async function handleAdminRoutes(
 
       }
 
-      await prisma.guild.update({
+      const { count: bound } = await prisma.guild.updateMany({
         where: { id: String(body.guildId) },
         data: { instanceId: instance.id },
       });
+      if (bound === 0) {
+        return reply(c, 404, { error: 'Serveur introuvable' });
+      }
       await audit({
         action: 'whitelabel.bind_guild',
         targetType: 'guild',

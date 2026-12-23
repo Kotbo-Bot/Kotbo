@@ -29,7 +29,7 @@ interface ScenarioBody {
 const DIFFICULTIES = ['EASY', 'MEDIUM', 'HARD'];
 
 function parseSteps(raw: unknown): ScenarioStep[] | null {
-  return Array.isArray(raw) ? (raw as ScenarioStep[]) : null;
+  return Array.isArray(raw) && raw.every((step) => step && typeof step === 'object') ? (raw as ScenarioStep[]) : null;
 }
 
 export function createSimulationRouter(client: Client) {
