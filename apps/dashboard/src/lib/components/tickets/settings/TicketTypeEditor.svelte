@@ -47,6 +47,8 @@
     quotaPeriodMax: number | null;
     quotaReopenMax: number | null;
     formEnabled: boolean;
+    /** Proposé sur le formulaire web public. */
+    webEnabled: boolean;
     formCustomFields: TicketTypeField[];
   };
 

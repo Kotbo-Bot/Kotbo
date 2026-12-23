@@ -23117,6 +23117,8 @@
   "tkc2_unit_s": "s",
   "tkc2_external_title": "Web and email",
   "tkc2_external_desc": "Public external form, web tracking (/me) and email intake.",
+  "tkc2_web_types": "Types offered on the web",
+  "tkc2_web_type_restricted": "Restricted to some roles: not on the web form.",
   "tkc2_web_enable": "Enable the public web form",
   "tkc2_web_enable_desc": "Lets anyone open a ticket without going through Discord.",
   "tkc2_web_link": "Form link",

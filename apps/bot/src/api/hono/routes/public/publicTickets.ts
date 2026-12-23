@@ -34,6 +34,11 @@ function generateTrackingToken(): string {
   return `tkt_${crypto.randomBytes(18).toString('hex')}`;
 }
 
+// Formulaire anonyme : ni les types retirés du web, ni ceux réservés à des rôles.
+function openOnWeb(guild: object, type: { id?: string; webEnabled?: boolean }): boolean {
+  return type.webEnabled !== false && canOpenTicketType(guild, type.id ?? null, []);
+}
+
 export function createPublicTicketsRouter(client: Client) {
   const router = new Hono();
 
@@ -62,8 +67,8 @@ export function createPublicTicketsRouter(client: Client) {
 
     const discordGuild = client.guilds.cache.get(guild.id);
     const types = Array.isArray(guild.ticketTypes)
-      ? (guild.ticketTypes as Array<{ id?: string; label?: string; name?: string; description?: string; emoji?: string }>)
-        .filter((t) => canOpenTicketType(guild, t.id ?? null, []))
+      ? (guild.ticketTypes as Array<{ id?: string; label?: string; name?: string; description?: string; emoji?: string; webEnabled?: boolean }>)
+        .filter((t) => openOnWeb(guild, t))
         .map((t) => ({
           id: t.id ?? '',
           name: t.label ?? t.name ?? 'Support',
@@ -122,11 +127,10 @@ export function createPublicTicketsRouter(client: Client) {
     }
 
     const types = Array.isArray(guild.ticketTypes)
-      ? (guild.ticketTypes as Array<{ id?: string; label?: string; name?: string }>)
+      ? (guild.ticketTypes as Array<{ id?: string; label?: string; name?: string; webEnabled?: boolean }>)
       : [];
-    // Anonyme : un type réservé à des rôles n'est pas retenu.
     const matchedType = body?.ticketTypeId
-      ? types.find((t) => t.id === body.ticketTypeId && canOpenTicketType(guild, t.id ?? null, []))
+      ? types.find((t) => t.id === body.ticketTypeId && openOnWeb(guild, t))
       : null;
 
     const trackingToken = generateTrackingToken();

@@ -557,6 +557,7 @@
       quotaPeriodMax: null,
       quotaReopenMax: null,
       formEnabled: true,
+      webEnabled: true,
       formCustomFields: [] as Array<{
         id: string;
         label: string;
@@ -610,6 +611,7 @@
           quotaPeriodMax: item.quotaPeriodMax ?? null,
           quotaReopenMax: item.quotaReopenMax ?? null,
           formEnabled: item.formEnabled !== undefined ? item.formEnabled : true,
+          webEnabled: item.webEnabled !== false,
           formCustomFields: Array.isArray(item.formCustomFields)
             ? item.formCustomFields.map((f, fieldIndex) => ({
                 // Un identifiant vide ferait doublon dans le modal Discord,
@@ -1668,6 +1670,17 @@
                 {@render copyRow(m.tkc2_web_link(), webFormUrl, m.toast_link_copied())}
               {/if}
             </ListGroup>
+            {#if ticketWebFormEnabled}
+              <ListGroup title={m.tkc2_web_types()}>
+                {#each ticketTypes as ticketType (ticketType.id)}
+                  <!-- Un type réservé à des rôles n'est jamais proposé à un visiteur anonyme. -->
+                  {@const restricted = ticketType.openerRoleIds.length > 0}
+                  <ListRow label={ticketType.label} description={restricted ? m.tkc2_web_type_restricted() : undefined}>
+                    <ToggleSwitch checked={!restricted && ticketType.webEnabled} disabled={restricted} onToggle={(v) => (ticketType.webEnabled = v)} ariaLabel={ticketType.label} />
+                  </ListRow>
+                {/each}
+              </ListGroup>
+            {/if}
             <ListGroup title={m.tkc2_group_email()}>
               <ListRow label={m.tkc2_email_enable()} description={m.tkc2_email_enable_desc()}>
                 <ToggleSwitch checked={ticketInboundEmailEnabled} onToggle={(v) => (ticketInboundEmailEnabled = v)} ariaLabel={m.tkc2_email_enable()} />

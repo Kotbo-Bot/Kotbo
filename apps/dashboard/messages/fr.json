@@ -23117,6 +23117,8 @@
   "tkc2_unit_s": "s",
   "tkc2_external_title": "Web et e-mail",
   "tkc2_external_desc": "Formulaire public externe, suivi web (/me) et réception par e-mail.",
+  "tkc2_web_types": "Types proposés sur le web",
+  "tkc2_web_type_restricted": "Réservé à certains rôles : absent du formulaire web.",
   "tkc2_web_enable": "Activer le formulaire web public",
   "tkc2_web_enable_desc": "Permet à toute personne d’ouvrir un ticket sans passer par Discord.",
   "tkc2_web_link": "Lien du formulaire",

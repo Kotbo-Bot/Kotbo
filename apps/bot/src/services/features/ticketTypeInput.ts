@@ -125,6 +125,7 @@ export function sanitizeTicketType(item: Record<string, unknown>, index: number)
     staffServerChannel: item.staffServerChannel === true,
     staffServerCategoryId: typeof item.staffServerCategoryId === 'string' && item.staffServerCategoryId.trim() ? item.staffServerCategoryId.trim() : null,
     formEnabled: item.formEnabled !== false,
+    webEnabled: item.webEnabled !== false,
     lockUntilClaim: inheritedFlag(item.lockUntilClaim),
     requireApproval: inheritedFlag(item.requireApproval),
     fields: Array.isArray(item.fields) ? item.fields : null,
