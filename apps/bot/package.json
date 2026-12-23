@@ -43,7 +43,7 @@
     "@tesseract.js-data/eng": "^1.0.0",
     "@types/jsonwebtoken": "^9.0.10",
     "bullmq": "^5.81.6",
-    "discord.js": "^14.28.1",
+    "discord.js": "^14.29.0",
     "dotenv": "^16.6.1",
     "fflate": "^0.8.3",
     "franc-min": "^6.2.0",
