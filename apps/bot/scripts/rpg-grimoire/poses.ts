@@ -1,7 +1,7 @@
 // Le héros pendant son attaque spéciale : une pose par compétence, avec la même tenue qu'en garde.
 import {
   A, bowDrawn, bowLoose, G, L, M, mageCape, mageHead, mageRobe, mageStaffArm, rangerAim, rangerCape, rangerHead, rangerLegs, rangerTorso, SK, staff, sword, type Tone, V, W,
-  warriorCape, warriorHead, warriorLegs, warriorShield, warriorTorso, WB,
+  warriorCape, warriorHead, warriorLegs, warriorShield, warriorTorso, WB, K, MD, VD,
 } from './heroes.ts';
 import { el, line, P, sh, type Sheet } from './ink.ts';
 
@@ -100,7 +100,72 @@ const tilted = (s: Sheet, head: Draw): void =>
     head(s);
   });
 
+/** Cape en lambeaux du héros mal en point. */
+const tornCape = (s: Sheet, tone: Tone): void => {
+  sh(s, P('M-16 -262 C-70 -254 -108 -212 -148 -186 C-174 -170 -198 -168 -228 -158 L-202 -144 L-240 -122 L-188 -130 L-216 -84 L-170 -116 L-186 -50 L-148 -100 L-136 -58 L-116 -108 L-92 -76 L-84 -114 L-30 -120 L12 -250Z'), tone, 13);
+  for (const d of ['M-40 -238 C-86 -200 -124 -168 -170 -140', 'M-34 -200 C-70 -168 -100 -138 -140 -104', 'M-168 -160 L-150 -148 L-162 -140', 'M-112 -146 L-98 -132 L-110 -126']) line(s, P(d), 1.8);
+};
+/** Éraflures, gouttes de sueur et bandage : le combat tourne mal. */
+const battered = (s: Sheet, bandage: Point, angle: number): void => {
+  turn(s, ...bandage, angle, () => {
+    sh(s, P('M-19 -13 L19 -13 L20 13 L-20 13Z'), ['#ffffff', '#efe6d2', '#a59a84'], 3);
+    line(s, P('M-19 -5 L20 -2 M-20 5 L20 8'), 1.5);
+    sh(s, el(4, 0, 6, 5), ['#f0807a', '#b8242c', '#560c18'], 2);
+  });
+  for (const [x, y, a] of [[70, -386, .5], [92, -352, .9], [-64, -384, -.6]] as const) turn(s, x, y, a, () => sh(s, P('M0 -21 C8 -8 13 0 13 8 C13 18 -13 18 -13 8 C-13 0 -8 -8 0 -21Z'), ['#ffffff', '#a9dcf0', '#7fb8d4'], 3));
+};
+
 export const POSES: Record<string, Draw> = {
+  // ───────── À bout de forces : un genou à terre, la cape en lambeaux
+  'warrior-hurt': (s) => {
+    lowered(s, () => tornCape(s, K));
+    kneel(s, L, A);
+    lowered(s, () => {
+      lean(s, .1, () => {
+        turn(s, -108, 62, -.1, warriorShield);
+        steelArm(s, [-46, -242], [-90, -200], [-58, -152]);
+        warriorTorso(s);
+        turn(s, 132, -250, Math.PI - .1, sword);
+        warriorHead(s);
+        line(s, P('M-22 -344 L-8 -330 L-14 -322 L0 -312 M34 -352 L28 -338 L36 -330'), 2.4);
+        steelArm(s, [36, -242], [86, -214], [130, -248]);
+        battered(s, [62, -228], .5);
+      });
+    });
+  },
+  'ranger-hurt': (s) => {
+    lowered(s, () => tornCape(s, VD));
+    kneel(s, L, W);
+    lowered(s, () => {
+      lean(s, .05, () => {
+        rangerTorso(s);
+        bowDrawn(s);
+        rangerHead(s);
+        rangerAim(s);
+        battered(s, [68, -254], 1.4);
+      });
+    });
+  },
+  'mage-hurt': (s) => {
+    lowered(s, () => tornCape(s, MD));
+    s.save();
+    s.scale(1.06, .84);
+    mageRobe(s);
+    s.restore();
+    lowered(s, () => {
+      lean(s, .1, () => {
+        turn(s, 150, -42, -.1, staff);
+        sleeve(s, [-38, -236], [-70, -190], [-20, -166]);
+        sh(s, el(-8, -160, 14, 13), SK, 4);
+        mageHead(s);
+        sleeve(s, [34, -238], [76, -206], [116, -214]);
+        sh(s, el(136, -216, 14, 14), SK, 4);
+        battered(s, [58, -222], .6);
+      });
+    });
+  },
+
+
   // ───────── Défense : bouclier, dagues croisées, sort de protection
   'warrior-guard': (s) => {
     warriorCape(s);

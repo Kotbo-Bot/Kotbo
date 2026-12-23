@@ -41,6 +41,12 @@ export class Sheet {
   m = this.M.getContext('2d');
   k = 1;
   st: number[] = [];
+  /** Points relevés pendant le dessin, dans le repère de la planche : `[x, y, échelle, angle]`. */
+  marks: Record<string, [number, number, number, number][]> = {};
+  mark(name: string, x: number, y: number, k = 1) {
+    const { a, b, c, d, e, f } = this.c.getTransform();
+    (this.marks[name] ??= []).push([a * x + c * y + e, b * x + d * y + f, k * Math.hypot(a, b), Math.atan2(b, a)]);
+  }
   both(fn: (q: X) => void) {
     fn(this.c);
     fn(this.l);

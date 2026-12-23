@@ -5,10 +5,16 @@ import { encodeCanvas } from '../../../../utils/canvasEncode.js';
 import type { BotLocale } from '../../../../utils/i18n.js';
 import { logger } from '../../../../utils/logger.js';
 import { gaugeNumber } from '../rpgIcons.js';
-import { BROWN, type Gauge, openPage, type PageName, RED, writeHand, writeTitle } from './art.js';
+import { BROWN, drawSprite, type Gauge, openPage, type PageName, RED, writeHand, writeTitle } from './art.js';
 import { legibleName } from './lettering.js';
+import { MARGIN_CORNER, marginVisitor } from './margins.js';
 
-const WEBP_QUALITY = 84;
+/**
+ * Une page est opaque : le JPEG lui suffit. Il pèse une centaine de Ko de plus que le WebP, mais
+ * s'encode bien plus vite, et cet encodage faisait l'essentiel de l'attente à chaque tour.
+ */
+const JPEG_QUALITY = 88;
+export const GRIMOIRE_FILENAME = 'grimoire.jpg';
 
 export const GREEN = '#6f9a4a';
 export const AMBER = '#d08a34';
@@ -28,8 +34,11 @@ export const RARITY_INK: Record<string, string> = {
 export async function page(name: PageName, draw: (ctx: SKRSContext2D) => Promise<void>): Promise<Buffer | null> {
   try {
     const { canvas, ctx } = await openPage(name);
+    // Avant le reste : un texte trop long passe devant le visiteur, jamais dessous.
+    const visitor = marginVisitor(name, Math.random());
+    if (visitor) await drawSprite(ctx, visitor, ...MARGIN_CORNER, { scale: 0.64 });
     await draw(ctx);
-    return await encodeCanvas(canvas, 'webp', WEBP_QUALITY);
+    return await encodeCanvas(canvas, 'jpeg', JPEG_QUALITY);
   } catch (err) {
     logger.warn('RpgGrimoire', `Page « ${name} » non dessinée :`, err);
     return null;

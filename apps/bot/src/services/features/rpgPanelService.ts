@@ -102,7 +102,6 @@ import {
   type SlottedProfile,
 } from './rpg/rpgEquipment.js';
 import {
-  GRIMOIRE_FILENAME,
   renderArenaPage,
   renderBeastPage,
   renderDuelPage,
@@ -114,10 +113,12 @@ import {
   type FightTurn,
   type HeroSlot,
 } from './rpg/grimoire/pages.js';
+import { APPEARANCE_CHOICES, APPEARANCE_PARTS, type AppearancePart, asAppearancePart, setAppearance } from './rpg/rpgAppearanceService.js';
 import type { AltarScene } from './rpg/grimoire/halls.js';
 import { renderLevelPage, renderRaidPage, renderTrophyPage } from './rpg/grimoire/moments.js';
 import { fishFigure, itemFigure } from './rpg/grimoire/objects.js';
-import { levelText } from './rpg/grimoire/frame.js';
+import { GRIMOIRE_FILENAME, levelText } from './rpg/grimoire/frame.js';
+import { renderMirrorPage } from './rpg/grimoire/mirror.js';
 import { renderCounterPage, renderHeraldsPage, renderWarPage } from './rpg/grimoire/rooms.js';
 import { renderBestiaryPage, renderFishBookPage, renderShelfPage, renderVillagePage } from './rpg/grimoire/places.js';
 import {
@@ -844,6 +845,8 @@ function hubNavOptions(locale: Locale, isAdmin: boolean, open: HubSections): { l
     { label: m.rpg_hub_btn_pay({}, { locale }), value: 'pay', description: m.rpg_hub_nav_pay_desc({}, { locale }), emoji: icon('rpgPay') },
     { label: m.rpg_hub_btn_sell({}, { locale }), value: 'sell', description: m.rpg_hub_nav_sell_desc({}, { locale }), emoji: icon('rpgSell') },
     { label: m.rpg_hub_btn_market({}, { locale }), value: 'market', description: m.rpg_hub_nav_market_desc({}, { locale }), emoji: icon('rpgShop') },
+    // En dernier : les destinations existantes gardent leur rang.
+    { label: m.rpg_hub_btn_look({}, { locale }), value: 'look', description: m.rpg_hub_nav_look_desc({}, { locale }), emoji: icon('rpgCharacter') },
   ];
 
   if (isAdmin) {
@@ -5224,6 +5227,21 @@ async function handleTitleSelect(
     : m.rpg_character_title_removed({}, { locale })));
 }
 
+async function handleLookSelect(
+  interaction: StringSelectMenuInteraction,
+  guildId: string,
+  ownerId: string,
+  locale: Locale,
+  rawPart: string | undefined,
+): Promise<void> {
+  const part = asAppearancePart(rawPart);
+  const choice = interaction.values[0];
+  if (!part || !choice) return;
+  const profile = await getOrCreateRpgProfile(guildId, ownerId);
+  await setAppearance(profile.id, part, choice);
+  await respond(interaction, withNote(await buildLookView(guildId, interaction.user, locale), m.rpg_look_saved({}, { locale })));
+}
+
 /** Titre gagné à la victoire, s'il vient d'entrer dans la collection du joueur. */
 async function winTitleField(
   guildId: string,
@@ -5403,11 +5421,10 @@ async function startFightSession(
   }
 
   // Statistiques dérivées : base du profil + équipement + forge + modificateurs de classe.
-  const stats = await loadEffectiveStats(profile);
-  const playerMaxHp = stats.maxHealth;
   // `loadAvailableSkills` ajoute les compétences accordées par l'arbre : les omettre ici
   // les rendrait achetables mais injouables, visibles seulement sur l'écran de l'arbre.
-  const skills = await loadAvailableSkills(profile);
+  const [stats, skills, look] = await Promise.all([loadEffectiveStats(profile), loadAvailableSkills(profile), heroLook(profile)]);
+  const playerMaxHp = stats.maxHealth;
 
   let playerHp = Math.min(profile.health, playerMaxHp);
   const startHp = playerHp;
@@ -5428,7 +5445,6 @@ async function startFightSession(
   });
 
   // Page du livre. Elle LIT l'état du combat et n'y touche jamais : sans elle, tout se joue pareil.
-  const look = await heroLook(profile);
   let turn: FightTurn | null = null;
   const drawFight = (outcome?: FightPageInput['outcome']) => renderFightPage({
     hero: { name: interaction.user.displayName, look, hp: { current: playerHp, max: playerMaxHp } },
@@ -5489,8 +5505,8 @@ async function startFightSession(
     return [mainRow, skillRow];
   };
 
-  const openingPage = await drawFight();
-  const message = await interaction.editReply(fightScreen(getEmbed([], openingPage !== null), await getActionRows(), openingPage));
+  const [openingPage, openingRows] = await Promise.all([drawFight(), getActionRows()]);
+  const message = await interaction.editReply(fightScreen(getEmbed([], openingPage !== null), openingRows, openingPage));
 
   const collector = message.createMessageComponentCollector({
     componentType: ComponentType.Button,
@@ -5648,8 +5664,8 @@ async function startFightSession(
         }
       }
 
-      const image = await drawFight();
-      const rows = await getActionRows();
+      // La page et le compte des potions n'ont pas besoin l'un de l'autre.
+      const [image, rows] = await Promise.all([drawFight(), getActionRows()]);
       if (turnNumber !== latestTurn || collector.ended) return;
       await interaction.editReply(fightScreen(getEmbed(turnsLog, image !== null), rows, image));
     } catch (err) {
@@ -7339,6 +7355,81 @@ async function buildCharacterView(guildId: string, owner: User, locale: Locale):
 }
 
 // ─────────────────────────────────────────────────────────────
+// Apparence
+// ─────────────────────────────────────────────────────────────
+
+const LOOK_PARTS: Record<AppearancePart, (locale: Locale) => string> = {
+  cape: (locale) => m.rpg_look_part_cape({}, { locale }),
+  crest: (locale) => m.rpg_look_part_crest({}, { locale }),
+  headgear: (locale) => m.rpg_look_part_headgear({}, { locale }),
+};
+
+const LOOK_LABELS: { [Part in AppearancePart]: Record<(typeof APPEARANCE_CHOICES)[Part][number], (locale: Locale) => string> } = {
+  cape: {
+    scarlet: (locale) => m.rpg_look_cape_scarlet({}, { locale }),
+    amber: (locale) => m.rpg_look_cape_amber({}, { locale }),
+    forest: (locale) => m.rpg_look_cape_forest({}, { locale }),
+    azure: (locale) => m.rpg_look_cape_azure({}, { locale }),
+    violet: (locale) => m.rpg_look_cape_violet({}, { locale }),
+    rose: (locale) => m.rpg_look_cape_rose({}, { locale }),
+    silver: (locale) => m.rpg_look_cape_silver({}, { locale }),
+    sable: (locale) => m.rpg_look_cape_sable({}, { locale }),
+  },
+  crest: {
+    moon: (locale) => m.rpg_look_crest_moon({}, { locale }),
+    sun: (locale) => m.rpg_look_crest_sun({}, { locale }),
+    lily: (locale) => m.rpg_look_crest_lily({}, { locale }),
+    rose: (locale) => m.rpg_look_crest_rose({}, { locale }),
+    tower: (locale) => m.rpg_look_crest_tower({}, { locale }),
+    flame: (locale) => m.rpg_look_crest_flame({}, { locale }),
+    skull: (locale) => m.rpg_look_crest_skull({}, { locale }),
+    heart: (locale) => m.rpg_look_crest_heart({}, { locale }),
+  },
+  headgear: {
+    crown: (locale) => m.rpg_look_headgear_crown({}, { locale }),
+    laurel: (locale) => m.rpg_look_headgear_laurel({}, { locale }),
+    horns: (locale) => m.rpg_look_headgear_horns({}, { locale }),
+    feather: (locale) => m.rpg_look_headgear_feather({}, { locale }),
+    flowers: (locale) => m.rpg_look_headgear_flowers({}, { locale }),
+  },
+};
+
+/** Écran Apparence : trois menus, et le héros tel que les autres le verront. */
+async function buildLookView(guildId: string, owner: User, locale: Locale): Promise<PanelView> {
+  const look = await heroLook(await getOrCreateRpgProfile(guildId, owner.id));
+
+  const parts = APPEARANCE_PARTS.map((part) => {
+    const labels: Record<string, (locale: Locale) => string> = LOOK_LABELS[part];
+    const worn = look.style?.[part] ?? null;
+    const original = m.rpg_look_original({}, { locale });
+    return {
+      part: LOOK_PARTS[part](locale),
+      label: (worn && labels[worn]?.(locale)) || original,
+      row: new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+        new StringSelectMenuBuilder()
+          .setCustomId(`rpg:look:${owner.id}:${part}`)
+          .setPlaceholder(LOOK_PARTS[part](locale))
+          .addOptions(
+            { label: `${LOOK_PARTS[part](locale)} : ${original}`, value: 'none', default: worn === null },
+            ...Object.entries(labels).map(([value, label]) => ({ label: `${LOOK_PARTS[part](locale)} : ${label(locale)}`, value, default: value === worn })),
+          ),
+      ),
+    };
+  });
+
+  const container = new ContainerBuilder().setAccentColor(RPG_COLORS.hub).addTextDisplayComponents(new TextDisplayBuilder().setContent(
+    `## ${icon('rpgCharacter')} ${m.rpg_hub_btn_look({}, { locale })}\n${m.rpg_look_intro({}, { locale })}\n\n`
+    + parts.map(({ part, label }) => `**${part}** : ${label}`).join('\n'),
+  ));
+  return {
+    embeds: [],
+    container,
+    components: [...parts.map(({ row }) => row), backRow(owner.id, locale)],
+    illustration: await renderMirrorPage({ name: owner.displayName, look, choices: parts }, locale),
+  };
+}
+
+// ─────────────────────────────────────────────────────────────
 // Arbre de compétences
 // ─────────────────────────────────────────────────────────────
 
@@ -7928,6 +8019,7 @@ async function renderSection(
     case 'boss': return buildBossSelectView(guildId, ownerId, locale, Number.parseInt(rest[0] ?? '0', 10) || 0);
     case 'dungeon': return buildDungeonHallView(guildId, interaction.user, locale, Number.parseInt(rest[0] ?? '0', 10) || 0);
     case 'character': return buildCharacterView(guildId, interaction.user, locale);
+    case 'look': return buildLookView(guildId, interaction.user, locale);
     case 'skilltree': return buildSkillTreeView(guildId, ownerId, locale);
     case 'craft': return buildCraftView(guildId, ownerId, locale);
     case 'forge': return buildForgeView(guildId, ownerId, locale);
@@ -7972,7 +8064,7 @@ const DEFERRED_MODAL_ACTIONS = new Set(['guildcreatesubmit', 'guildjoinsubmit', 
 const DEFERRED_SELECT_ACTIONS = new Set([
   'navsel', 'invcat', 'invtoggleselect', 'shopitem', 'shopcat', 'bmbuy', 'craft', 'bestfilter',
   'enchantpick', 'enchantremove', 'skillbuy', 'classselect', 'villagebuild', 'guildview', 'warscope',
-  'quickdrink', 'titleselect', 'itembookcat', 'itembooksrc', 'arenafight',
+  'quickdrink', 'titleselect', 'look', 'itembookcat', 'itembooksrc', 'arenafight',
 ]);
 
 export async function handleRpgButton(client: Client, customId: string, interaction: ButtonInteraction): Promise<void> {
@@ -8102,6 +8194,7 @@ export async function handleRpgSelectMenu(client: Client, customId: string, inte
       case 'warscope': await handleWarScopeSelect(interaction, guildId, ownerId, locale); return;
       case 'invcat': await handleInventoryCategory(interaction, guildId, ownerId, locale); return;
       case 'quickdrink': await handleQuickDrink(interaction, guildId, ownerId, locale, rest); return;
+      case 'look': await handleLookSelect(interaction, guildId, ownerId, locale, rest[0]); return;
       case 'titleselect': await handleTitleSelect(interaction, guildId, ownerId, locale, rest[0]); return;
       case 'itembookcat':
       case 'itembooksrc': await handleItemBookFilter(interaction, guildId, ownerId, locale, action, rest); return;

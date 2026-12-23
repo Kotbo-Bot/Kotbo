@@ -7,9 +7,10 @@
  */
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { createCanvas, GlobalFonts, loadImage, type Canvas, type Image, type SKRSContext2D } from '@napi-rs/canvas';
+import { createCanvas, GlobalFonts, loadImage, type Canvas, type SKRSContext2D } from '@napi-rs/canvas';
 import { ensureCanvasFonts } from '../../../../utils/canvasFonts.js';
 import type { FightScene } from './creatures.js';
+import { dress, type Figure, type Sprite } from './finery.js';
 import { canLetter, letterPath, plainText, splitName, wrapText } from './lettering.js';
 
 const ART_DIR = fileURLToPath(new URL('../../../../../assets/rpg-grimoire/', import.meta.url));
@@ -33,17 +34,22 @@ export type PageName =
   | 'talents' | 'heralds' | 'war' | 'gate' | 'counter' | 'relic';
 export type IconName = 'heart' | 'star' | 'bolt' | 'sword' | 'shield' | 'boot' | 'ring' | 'lock' | 'skull';
 export type Gauge = { current: number; max: number };
-/** Décalage entre l'ancre (les pieds) et le coin de l'image, et portrait `[x, y, rayon]`. */
-type Sprite = { x: number; y: number; head?: [number, number, number] };
 
 /** Images gardées en mémoire. Le livre en compte deux cents : toutes les retenir pèserait 150 Mo. */
 const MAX_IMAGES = 48;
 /** De la plus anciennement servie à la plus récente. */
-const images = new Map<string, Promise<Image>>();
+const images = new Map<string, Promise<{ image: Figure; sprite: Sprite }>>();
+
+async function load(name: string): Promise<{ image: Figure; sprite: Sprite }> {
+  const [figure = name, finery] = name.split('#');
+  if (finery) return dress(figure, finery, art);
+  const [image, sprite] = await Promise.all([readFile(`${ART_DIR}${figure}.webp`).then((file) => loadImage(file)), spriteOf(figure)]);
+  return { image, sprite };
+}
 
 /** Image lue une fois puis gardée tant qu'elle sert. Une lecture ratée n'est pas retenue : la suivante réessaie. */
-function art(name: string): Promise<Image> {
-  const loading = images.get(name) ?? readFile(`${ART_DIR}${name}.webp`).then((file) => loadImage(file));
+function art(name: string): Promise<{ image: Figure; sprite: Sprite }> {
+  const loading = images.get(name) ?? load(name);
   images.delete(name);
   images.set(name, loading);
   if (images.size > MAX_IMAGES) images.delete(images.keys().next().value ?? '');
@@ -53,7 +59,11 @@ function art(name: string): Promise<Image> {
 
 let sprites: Promise<Record<string, Sprite>> | null = null;
 
+/** Une page n'a pas de fiche : elle se pose au coin. */
+const CORNER: Sprite = { x: 0, y: 0 };
+
 async function spriteOf(name: string): Promise<Sprite> {
+  if (name.startsWith('page-')) return CORNER;
   sprites ??= readFile(`${ART_DIR}sprites.json`, 'utf8').then((json) => JSON.parse(json) as Record<string, Sprite>);
   const sprite = (await sprites.catch((err: unknown) => {
     sprites = null;
@@ -75,7 +85,7 @@ function ensureSerif(): void {
 /** Ouvre le livre à une page vierge. */
 export async function openPage(name: PageName): Promise<{ canvas: Canvas; ctx: SKRSContext2D }> {
   ensureSerif();
-  const background = await art(`page-${name}`);
+  const { image: background } = await art(`page-${name}`);
   const canvas = createCanvas(PAGE.width, PAGE.height);
   const ctx = canvas.getContext('2d');
   ctx.drawImage(background, 0, 0);
@@ -87,12 +97,12 @@ type SpriteOptions = { scale?: number; alpha?: number; mirrored?: boolean; shado
 
 /** Morceau d'un décor de combat, repris comme miniature. Pris loin du pli, qui le barrerait d'une ombre. */
 export async function drawVignette(ctx: SKRSContext2D, scene: FightScene, x: number, y: number, width: number, height: number): Promise<void> {
-  const image = await art(`page-${scene}`);
+  const { image } = await art(`page-${scene}`);
   ctx.drawImage(image, 634, 606 - height, width, height, x, y, width, height);
 }
 
 /** Forme pleine d'une figurine, pour ce que le joueur n'a pas encore découvert. */
-function silhouette(image: Image, color: string): Canvas {
+function silhouette(image: Figure, color: string): Canvas {
   const canvas = createCanvas(image.width, image.height);
   const ctx = canvas.getContext('2d');
   ctx.drawImage(image, 0, 0);
@@ -110,7 +120,7 @@ export async function drawSprite(
   y: number,
   { scale = 1, alpha = 1, mirrored = false, shadow }: SpriteOptions = {},
 ): Promise<void> {
-  const [image, sprite] = await Promise.all([art(name), spriteOf(name)]);
+  const { image, sprite } = await art(name);
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.translate(x, y);
@@ -121,7 +131,7 @@ export async function drawSprite(
 
 /** Portrait d'une figurine dans un médaillon rond. */
 export async function drawHead(ctx: SKRSContext2D, name: string, x: number, y: number, radius: number, options: Omit<SpriteOptions, 'scale'> = {}): Promise<void> {
-  const { head } = await spriteOf(name);
+  const { sprite: { head } } = await art(name);
   if (!head) return;
   const scale = radius / head[2];
   ctx.save();

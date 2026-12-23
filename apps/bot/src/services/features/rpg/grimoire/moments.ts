@@ -5,6 +5,8 @@ import * as m from '../../../../lib/paraglide/messages.js';
 import type { BotLocale } from '../../../../utils/i18n.js';
 import { BROWN, drawGauge, drawSprite, type Gauge, INK, paintNumber, RED, writeHand, writeName, writeTitle } from './art.js';
 import { heroFigure, type HeroLook } from './creatures.js';
+import { enraged } from './finery.js';
+import { drawRage, isEnraged } from './pages.js';
 import { count, CRIMSON, heroName, page, RARITY_INK } from './frame.js';
 
 export function renderLevelPage(input: { name: string; look: HeroLook; level: number }, locale: BotLocale): Promise<Buffer | null> {
@@ -65,6 +67,8 @@ export function renderWantedPage({ creature, hero }: WantedInput, locale: BotLoc
   });
 }
 
+const RAID_BOSS_FEET = { x: 700, y: 618 };
+
 export type RaidPageInput = {
   boss: { name: string; artwork: RpgArtwork };
   look: HeroLook;
@@ -78,7 +82,9 @@ export type RaidPageInput = {
 
 export function renderRaidPage({ boss, look, team, dealt = 0, slain = false, assaultsLeft }: RaidPageInput, locale: BotLocale): Promise<Buffer | null> {
   return page('raid', async (ctx) => {
-    await drawSprite(ctx, boss.artwork, 700, 618, { scale: 1.16, alpha: slain ? 0.35 : 1 });
+    const raging = team !== null && !slain && isEnraged({ isBoss: true, hp: team.hp });
+    if (raging) await drawRage(ctx, RAID_BOSS_FEET);
+    await drawSprite(ctx, raging ? enraged(boss.artwork) : boss.artwork, RAID_BOSS_FEET.x, RAID_BOSS_FEET.y, { scale: 1.16, alpha: slain ? 0.35 : 1 });
     await drawSprite(ctx, heroFigure(look, 'fight'), 236, 618, { scale: 0.62 });
 
     writeTitle(ctx, boss.name, 320, 128, 7, { align: 'center', color: RED, maxWidth: 440 });

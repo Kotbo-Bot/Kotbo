@@ -11,6 +11,7 @@ import prisma from '../../../utils/db.js';
 import type { BotLocale } from '../../../utils/i18n.js';
 import { logger } from '../../../utils/logger.js';
 import type { HeroLook } from './grimoire/creatures.js';
+import { parseStyle } from './grimoire/finery.js';
 import { type AltarScene, type BossPoster, type Companion, COMPANIONS_ON_PAGE, type GuildPageInput, renderBossPage, renderEnchantPage, renderGuildPage } from './grimoire/halls.js';
 import { renderLevelPage, renderTrophyPage, renderWantedPage } from './grimoire/moments.js';
 import { itemFigure } from './grimoire/objects.js';
@@ -36,24 +37,31 @@ async function decor<T>(read: Promise<T>, fallback: T): Promise<T> {
   });
 }
 
-type Wearer = { className: string | null; weaponId: string | null; armorId: string | null };
-const BARE: Wearer = { className: null, weaponId: null, armorId: null };
+/** Ce qu'il faut lire d'un profil pour dessiner son héros. */
+const WEARER = { className: true, weaponId: true, armorId: true, heroCape: true, heroCrest: true, heroHeadgear: true } as const;
+type Wearer = Record<keyof typeof WEARER, string | null>;
+const BARE: Wearer = { className: null, weaponId: null, armorId: null, heroCape: null, heroCrest: null, heroHeadgear: null };
 
 /** Tenue d'un joueur : sa classe, et la rareté de l'arme et de l'armure portées. */
-export async function heroLook({ className, weaponId, armorId }: Wearer): Promise<HeroLook> {
+export async function heroLook({ className, weaponId, armorId, heroCape, heroCrest, heroHeadgear }: Wearer): Promise<HeroLook> {
   const ids = [weaponId, armorId].filter((id): id is string => id !== null);
   const worn = ids.length > 0
     ? await decor(prisma.rpgItem.findMany({ where: { id: { in: ids } }, select: { id: true, rarity: true } }), [])
     : [];
   const rarityOf = (id: string | null) => worn.find((item) => item.id === id)?.rarity ?? null;
-  return { classId: className, weapon: rarityOf(weaponId), armor: rarityOf(armorId) };
+  return {
+    classId: className,
+    weapon: rarityOf(weaponId),
+    armor: rarityOf(armorId),
+    style: parseStyle({ cape: heroCape, crest: heroCrest, headgear: heroHeadgear }),
+  };
 }
 
 /** Tenue d'un membre désigné par son identifiant, comme l'adversaire d'un duel. */
 export async function memberLook(guildId: string, userId: string): Promise<HeroLook> {
   const profile = await decor(prisma.rpgProfile.findUnique({
     where: { guildId_userId: { guildId, userId } },
-    select: { className: true, weaponId: true, armorId: true },
+    select: WEARER,
   }), null);
   return heroLook(profile ?? BARE);
 }
@@ -259,7 +267,7 @@ export async function enchantPage(guildId: string, { pieces, scrolls }: EnchantA
 async function companionsOf(rpgGuildId: string): Promise<Companion[]> {
   const members = await decor(prisma.rpgProfile.findMany({
     where: { rpgGuildId },
-    select: { level: true, className: true, weaponId: true, armorId: true },
+    select: { level: true, ...WEARER },
     orderBy: { level: 'desc' },
     take: COMPANIONS_ON_PAGE,
   }), []);

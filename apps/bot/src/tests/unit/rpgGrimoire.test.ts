@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { type Canvas, loadImage } from '@napi-rs/canvas';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { creatureArtwork, guessCreatureArtwork, parseCreatureArtwork, RPG_ARTWORKS } from '@kotbo/shared';
@@ -10,7 +11,9 @@ import { dungeonWindow, fishOnPlate } from '../../services/features/rpg/grimoire
 import { RPG_CLASS_LIST } from '../../services/features/rpg/rpgClasses.js';
 import { findSkillByName, RPG_SKILL_NODES } from '../../services/features/rpg/rpgSkillTree.js';
 import { gestureArt, hasSkillArt, nodeArt, plainBlow, SKILL_LAYERS } from '../../services/features/rpg/grimoire/skills.js';
-import { isFatalBlow } from '../../services/features/rpg/grimoire/pages.js';
+import { isEnraged, isFatalBlow } from '../../services/features/rpg/grimoire/pages.js';
+import { CRESTS, dress, type Figure, HEADGEAR, parseStyle, type Sprite } from '../../services/features/rpg/grimoire/finery.js';
+import { MARGIN_VISITORS, marginVisitor } from '../../services/features/rpg/grimoire/margins.js';
 import { strikeSprite } from '../../services/features/rpg/grimoire/strikes.js';
 import { rowsOnPage, sidesOnPage } from '../../services/features/rpg/grimoire/rooms.js';
 import { bannerOf, socketLines } from '../../services/features/rpg/grimoire/halls.js';
@@ -22,7 +25,7 @@ import { RPG_GUILD_BUILDINGS } from '../../services/features/rpg/rpgGuildBuildin
 import { RAID_BOSSES } from '../../services/features/rpg/rpgRaidContent.js';
 
 const ASSETS = fileURLToPath(new URL('../../../assets/rpg-grimoire/', import.meta.url));
-const sprites = JSON.parse(readFileSync(`${ASSETS}sprites.json`, 'utf8')) as Record<string, { x: number; y: number; head?: number[] }>;
+const sprites = JSON.parse(readFileSync(`${ASSETS}sprites.json`, 'utf8')) as Record<string, { x: number; y: number; head?: number[]; eyes?: number[][]; brow?: number[]; crests?: number[][] }>;
 
 const present = (name: string) => existsSync(`${ASSETS}${name}.webp`);
 
@@ -286,6 +289,63 @@ describe('mise en page du livre', () => {
     expect(isFatalBlow({ turn })).toBe(false);
     expect(isFatalBlow({ turn: null, outcome: 'victory' })).toBe(false);
     for (const sprite of ['dusk', 'seal']) expect(present(sprite) && sprite in sprites).toBe(true);
+  });
+
+  test('un héros à bout met un genou à terre, sauf pendant une attaque dessinée', () => {
+    const look = { classId: 'MAGE', armor: 'EPIC', weapon: null };
+    expect(actionFigure(look, null, true)).toBe('mage-hurt-21');
+    expect(actionFigure(look, 'fireball', true)).toBe('mage-fireball-21');
+    expect(actionFigure(look, null)).toBe('mage-fight-21');
+    for (const hero of ['warrior', 'ranger', 'mage']) {
+      for (const tier of [11, 12, 13, 21, 22, 23, 31, 32, 33]) expect(present(`${hero}-hurt-${tier}`)).toBe(true);
+    }
+  });
+
+  test('un boss n’enrage que debout et presque vaincu', () => {
+    const hp = (current: number) => ({ current, max: 100 });
+    expect(isEnraged({ isBoss: true, hp: hp(30) })).toBe(true);
+    expect(isEnraged({ isBoss: true, hp: hp(31) })).toBe(false);
+    expect(isEnraged({ isBoss: true, hp: hp(0) })).toBe(false);
+    expect(isEnraged({ isBoss: false, hp: hp(10) })).toBe(false);
+  });
+
+  test('chaque créature a des yeux à embraser', () => {
+    for (const artwork of RPG_ARTWORKS) expect([artwork, (sprites[artwork]?.eyes?.length ?? 0) > 0]).toEqual([artwork, true]);
+    for (const sprite of ['rage-gloom', 'rage-embers', 'rage-aura', 'rage-cracks']) expect(present(sprite) && sprite in sprites).toBe(true);
+  });
+
+  test('la tenue choisie suit le héros dans toutes ses poses', () => {
+    const look = { classId: 'RANGER', armor: null, weapon: null };
+    const style = parseStyle({ cape: 'azure', headgear: 'crown' });
+    expect(heroFigure({ ...look, style }, 'stand')).toBe('ranger-stand-11#azure..crown');
+    expect(actionFigure({ ...look, style }, 'guard')).toBe('ranger-guard-11#azure..crown');
+    expect(heroFigure({ ...look, style: parseStyle({}) }, 'stand')).toBe('ranger-stand-11');
+    expect(parseStyle({ cape: 'fluo', crest: 'moon', headgear: '__proto__' })).toEqual({ cape: null, crest: 'moon', headgear: null });
+
+    const poses = Object.entries(ATTACK_POSES).flatMap(([hero, attacks]) => ['fight', 'stand', 'hurt', ...GESTURES, ...attacks].map((pose) => `mask-${hero}-${pose}`));
+    for (const mask of poses) expect([mask, present(mask) && sprites[mask]?.brow !== undefined && (sprites[mask]?.crests?.length ?? 0) > 0]).toEqual([mask, true]);
+    for (const crest of CRESTS) expect(present(`crest-${crest}`)).toBe(true);
+    for (const headgear of HEADGEAR) expect(present(`hat-${headgear}`)).toBe(true);
+  });
+
+  test('un blason se voit sur chaque classe, au combat comme au repos', async () => {
+    const shelf = async (name: string) => ({ image: await loadImage(readFileSync(`${ASSETS}${name}.webp`)), sprite: sprites[name] as Sprite });
+    for (const figure of ['warrior-fight-22', 'ranger-fight-22', 'mage-stand-22']) {
+      const [bare, worn] = await Promise.all([dress(figure, '..', shelf), dress(figure, '.heart.', shelf)]);
+      const pixels = ({ image }: { image: Figure }) => (image as Canvas).getContext('2d').getImageData(0, 0, image.width, image.height).data;
+      const [before, after] = [pixels(bare), pixels(worn)];
+      let changed = 0;
+      for (let i = 0; i < after.length; i += 4) if (before[i] !== after[i]) changed++;
+      expect([figure, changed > 500]).toEqual([figure, true]);
+    }
+  });
+
+  test('les visiteurs de la marge ne viennent qu’une fois sur deux, et jamais sur une page pleine', () => {
+    expect(marginVisitor('hero', 0)).toBe('margin-snail-knight');
+    expect(marginVisitor('hero', 0.4999)).toBe('margin-cat-sorcerer');
+    expect(marginVisitor('hero', 0.5)).toBeNull();
+    expect(marginVisitor('map', 0)).toBeNull();
+    for (const visitor of MARGIN_VISITORS) expect(present(`margin-${visitor}`)).toBe(true);
   });
 
   test('sans pose à lui, le héros reste en garde', () => {

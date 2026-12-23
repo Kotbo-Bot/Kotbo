@@ -51,3 +51,38 @@ export function printSprite(sheet: Sheet): Printed {
   canvas.getContext('2d').drawImage(full, -left, -top);
   return { canvas, left, top };
 }
+
+/** Écart entre deux planches, de 0 à 255 par point. */
+export function difference(first: Sheet, second: Sheet): Uint8Array {
+  const a = first.c.getImageData(0, 0, W, H).data, b = second.c.getImageData(0, 0, W, H).data;
+  const zone = new Uint8Array(W * H);
+  for (let i = 0; i < zone.length; i++) zone[i] = Math.min(255, Math.abs(a[i * 4 + 2]! - b[i * 4 + 2]!) * 1.35);
+  return zone;
+}
+
+/** Masque d'une pose : l'étoffe à gauche, le blason à droite. */
+export function printMask(cloth: Uint8Array, crest: Uint8Array): Printed {
+  let left = W, top = H, right = 0, bottom = 0;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      if (cloth[y * W + x]! + crest[y * W + x]! < 8) continue;
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+    }
+  }
+  const [width, height] = [right - left + 1, bottom - top + 1];
+  const canvas = createCanvas(width * 2, height), ctx = canvas.getContext('2d');
+  const image = ctx.createImageData(width * 2, height);
+  image.data.fill(255);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (top + y) * W + left + x;
+      image.data[(y * width * 2 + x) * 4 + 3] = cloth[i]!;
+      image.data[(y * width * 2 + width + x) * 4 + 3] = crest[i]!;
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  return { canvas, left, top };
+}

@@ -195,6 +195,7 @@ export function fig(s: S, d: (s: S) => void, x: number, y: number, k: number, wd
   t.translate(x, y);
   t.scale(k);
   d(t);
+  for (const [name, points] of Object.entries(t.marks)) (s.marks[name] ??= []).push(...points);
   const flat = (z: Canvas) => {
     const n = createCanvas(W, H);
     (n.getContext('2d')).putImageData(z.getContext('2d').getImageData(0, 0, W, H), 0, 0);

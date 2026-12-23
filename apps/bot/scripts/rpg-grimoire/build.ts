@@ -1,7 +1,7 @@
 // Fabrique les images du livre RPG dans `assets/rpg-grimoire/`. À relancer après une retouche de dessin.
 //   bun run scripts/rpg-grimoire/build.ts            tout, environ cinq minutes
 //   bun run scripts/rpg-grimoire/build.ts dragon     une figurine ou une page
-//   bun run scripts/rpg-grimoire/build.ts pages      une famille : pages, icons, heroes, creatures, items, fish, village, banners, skills, poses, strikes
+//   bun run scripts/rpg-grimoire/build.ts pages      une famille : pages, icons, heroes, creatures, items, fish, village, banners, skills, poses, strikes, wardrobe, rage, margins, masks
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
@@ -20,9 +20,12 @@ import * as rooms from './rooms.ts';
 import { STRIKES } from './strikes.ts';
 import { POSES } from './poses.ts';
 import * as fatal from './fatal.ts';
+import { MARGINS } from './margins.ts';
+import * as rage from './rage.ts';
+import { CRESTS, HEADGEAR } from './wardrobe.ts';
 import * as scenes from './scenes.ts';
 import { SKILLS } from './skills.ts';
-import { printSprite } from './printSprite.ts';
+import { difference, printMask, printSprite } from './printSprite.ts';
 
 const OUT = fileURLToPath(new URL('../../assets/rpg-grimoire/', import.meta.url));
 /** Point de la planche où les figurines posent les pieds. */
@@ -122,7 +125,7 @@ const CREATURES: Record<string, Figure> = {
 };
 
 /** Effets : dessinés à leur place définitive dans la page. */
-const EFFECTS: Record<string, Draw> = { dusk: fatal.dusk, slash: pages.slash, impact: pages.impact };
+const EFFECTS: Record<string, Draw> = { dusk: fatal.dusk, 'rage-gloom': rage.gloom, 'rage-embers': rage.embers, slash: pages.slash, impact: pages.impact };
 
 /** Icônes posées à côté des valeurs : nom donné par le bot, dessin correspondant. */
 const ICONS: Record<string, Icon> = {
@@ -143,14 +146,21 @@ const BUILDINGS = { market: buildings.market, forge: buildings.forge, tavern: bu
 const only = process.argv.slice(2);
 const wanted = (name: string) => only.length === 0 || only.includes(name);
 const MANIFEST = `${OUT}sprites.json`;
-const manifest: Record<string, { x: number; y: number; head?: [number, number, number] }> = {};
+/** Repère d'une figurine, depuis ses pieds : `[x, y, échelle, angle]`. */
+type Mark = [number, number, number, number];
+type Entry = { x: number; y: number; head?: [number, number, number]; /** Yeux d'une créature. */ eyes?: Mark[]; /** Front et blasons d'un héros. */ brow?: Mark; crests?: Mark[] };
+const manifest: Record<string, Entry> = {};
+/** Repères relevés pendant le dessin, ramenés à l'ancre. */
+const marksOf = (sheet: Sheet, name: string, origin: { x: number; y: number }): Mark[] =>
+  (sheet.marks[name] ?? []).map(([x, y, k, angle]) => [Math.round(x - origin.x), Math.round(y - origin.y), Math.round(k * 100) / 100, Math.round(angle * 100) / 100]);
 
 function writeSprite(name: string, draw: Draw, origin: { x: number; y: number }, head?: [number, number, number], quality = 90): void {
   const sheet = new Sheet();
   draw(sheet);
   const { canvas, left, top } = printSprite(sheet);
   writeFileSync(`${OUT}${name}.webp`, canvas.encodeSync('webp', quality));
-  manifest[name] = { x: left - origin.x, y: top - origin.y, ...(head ? { head } : {}) };
+  const eyes = marksOf(sheet, 'eye', origin);
+  manifest[name] = { x: left - origin.x, y: top - origin.y, ...(head ? { head } : {}), ...(eyes.length > 0 ? { eyes } : {}) };
 }
 
 mkdirSync(OUT, { recursive: true });
@@ -191,6 +201,28 @@ for (const [name, draw] of Object.entries(POSES)) {
     }
   }
 }
+// Où se voient l'étoffe (moitié gauche) et le blason (moitié droite) de chaque pose : de quoi habiller le héros au goût du joueur.
+const POSTURES: Record<string, { draw: Draw; scale: number; shadow: number }> = {
+  ...HEROES,
+  ...Object.fromEntries(Object.entries(POSES).map(([name, draw]) => [name, { draw, scale: 0.86, shadow: 170 }])),
+};
+for (const [name, { draw, scale, shadow }] of Object.entries(POSTURES)) {
+  if (!wanted('masks') && !wanted(`mask-${name}`) && !wanted(name)) continue;
+  const hero = name.slice(0, name.indexOf('-'));
+  const traced = (colors: heroes.Tracing): Sheet => {
+    const sheet = new Sheet();
+    fig(sheet, heroes.dressed(draw, 2, 2, { hero, colors }), FEET.x, FEET.y, scale, shadow);
+    return sheet;
+  };
+  // Tirée deux fois dans des teintes opposées, une zone est ce qui change entre les deux.
+  const first = traced({ cloth: '#ff0000', crest: null });
+  const cloth = difference(first, traced({ cloth: '#0000ff', crest: null }));
+  const crest = difference(traced({ cloth: '#ff0000', crest: '#000000' }), traced({ cloth: '#ff0000', crest: '#ffffff' }));
+  const { canvas, left, top } = printMask(cloth, crest);
+  writeFileSync(`${OUT}mask-${name}.webp`, canvas.encodeSync('webp', 80));
+  const [brow] = marksOf(first, 'brow', FEET);
+  manifest[`mask-${name}`] = { x: left - FEET.x, y: top - FEET.y, ...(brow ? { brow } : {}), crests: marksOf(first, 'crest', FEET) };
+}
 for (const [name, figure] of Object.entries(CREATURES)) if (wanted('creatures') || wanted(name)) writeFigure(name, figure);
 if (wanted('items')) {
   for (const [name, draw] of Object.entries(ITEMS)) writeSmall(`item-${name}`, draw);
@@ -228,6 +260,9 @@ for (const [name, { emblem, ...layers }] of Object.entries(SKILLS)) {
   }
 }
 if (wanted('banners') || wanted('seal')) writeSmall('seal', fatal.seal);
+for (const [family, prefix, drawings] of [['wardrobe', 'hat', HEADGEAR], ['wardrobe', 'crest', CRESTS], ['margins', 'margin', MARGINS], ['rage', 'rage', { aura: rage.aura, cracks: rage.cracks }]] as const) {
+  for (const [name, draw] of Object.entries(drawings)) if (wanted(family) || wanted(`${prefix}-${name}`)) writeSmall(`${prefix}-${name}`, draw);
+}
 for (const [name, draw] of Object.entries(STRIKES)) {
   if (wanted('strikes') || wanted(`strike-${name}`)) writeSprite(`strike-${name}`, draw, { x: 0, y: 0 });
 }
