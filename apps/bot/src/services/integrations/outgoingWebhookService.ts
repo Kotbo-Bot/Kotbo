@@ -201,35 +201,41 @@ export async function attemptDelivery(deliveryId: string, fetcher: typeof fetchE
       attempts,
       status,
       responseStatus,
-      responseBody,
+      // PostgreSQL refuse le caractère nul : l'envoi resterait « en attente » et serait refait sans fin.
+      responseBody: responseBody?.replaceAll('\0', '') ?? null,
       durationMs,
       deliveredAt: ok ? now : null,
       nextAttemptAt: delay === null ? null : new Date(now.getTime() + delay),
     },
   });
 
-  if (webhook.enabled) await recordWebhookOutcome(webhook.id, webhook.guildId, ok, responseStatus, webhook.consecutiveFailures);
+  if (webhook.enabled) await recordWebhookOutcome(webhook.id, webhook.guildId, ok, responseStatus);
 
   return { ok, status, responseStatus, responseBody, durationMs };
 }
 
-async function recordWebhookOutcome(webhookId: string, guildId: string, ok: boolean, responseStatus: number | null, previousFailures: number): Promise<void> {
-  const failures = ok ? 0 : previousFailures + 1;
-  const disable = !ok && failures >= AUTO_DISABLE_AFTER_FAILURES;
-
-  await prisma.outgoingWebhook.update({
+async function recordWebhookOutcome(webhookId: string, guildId: string, ok: boolean, responseStatus: number | null): Promise<void> {
+  const warn = (err: unknown) => {
+    logger.warn(LOG, `Compteurs du webhook ${webhookId} non mis à jour :`, err);
+    return null;
+  };
+  // Incrément en base : des échecs simultanés ne s'écrasent plus.
+  const row = await prisma.outgoingWebhook.update({
     where: { id: webhookId },
     data: {
-      consecutiveFailures: failures,
+      consecutiveFailures: ok ? 0 : { increment: 1 },
       lastDeliveryAt: new Date(),
       lastStatusCode: responseStatus,
-      ...(disable
-        ? { enabled: false, disabledReason: `Coupé automatiquement après ${failures} échecs d'affilée.` }
-        : {}),
     },
-  }).catch((err) => logger.warn(LOG, `Compteurs du webhook ${webhookId} non mis à jour :`, err));
+    select: { consecutiveFailures: true },
+  }).catch(warn);
+  const failures = row?.consecutiveFailures ?? 0;
 
-  if (disable) {
+  if (!ok && failures >= AUTO_DISABLE_AFTER_FAILURES) {
+    await prisma.outgoingWebhook.update({
+      where: { id: webhookId },
+      data: { enabled: false, disabledReason: `Coupé automatiquement après ${failures} échecs d'affilée.` },
+    }).catch(warn);
     logger.warn(LOG, `Webhook ${webhookId} (serveur ${guildId}) coupé après ${failures} échecs.`);
     await invalidateWebhookCache(guildId);
   }

@@ -1595,6 +1595,7 @@ export const API_ERROR_PATTERNS_EN: Readonly<Record<string, string>> = {
   'Le champ {0} ne peut pas contenir plus de {1} salons': 'The field {0} can\'t hold more than {1} channels',
   'Le commentaire ne doit pas dépasser {0} caractères': 'The comment can\'t be longer than {0} characters',
   'Le domaine {0} est introuvable': 'The domain {0} was not found',
+  'Le domaine {0} ne répond pas pour le moment': 'The domain {0} is not responding right now',
   'Le délai d\'acceptation doit être d\'au moins {0} heure': 'The acceptance window must be at least {0} hour',
   'Le fichier contient deux fois « {0} »': 'The file contains "{0}" twice',
   'Le fichier dépasse la taille maximale de {0} Mo': 'The file is larger than the maximum size of {0} MB',

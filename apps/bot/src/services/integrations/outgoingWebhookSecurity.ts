@@ -27,14 +27,14 @@ const MAX_URL_LENGTH = 2048;
 function isPrivateIPv4(ip: string): boolean {
   const parts = ip.split('.').map(Number);
   if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return true;
-  const [a, b] = parts;
+  const [a, b, c] = parts;
   return a === 0
     || a === 10
     || a === 127
     || (a === 100 && b >= 64 && b <= 127) // CGNAT
     || (a === 169 && b === 254) // lien local, métadonnées cloud
     || (a === 172 && b >= 16 && b <= 31)
-    || (a === 192 && b === 0)
+    || (a === 192 && b === 0 && (c === 0 || c === 2))
     || (a === 192 && b === 168)
     || (a === 198 && (b === 18 || b === 19))
     || a >= 224; // multidiffusion et réservé
@@ -100,7 +100,7 @@ export function assertWebhookUrlShape(raw: unknown): string {
   if (url.username || url.password) throw new WebhookUrlError("L'URL ne doit pas contenir d'identifiants.");
   if (url.port && url.port !== '443') throw new WebhookUrlError('Seul le port 443 est accepté.');
 
-  const host = url.hostname.replace(/^\[|\]$/g, '');
+  const host = url.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '');
   if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) {
     throw new WebhookUrlError('Cette adresse pointe vers un réseau interne.');
   }
@@ -129,7 +129,10 @@ export async function assertWebhookUrlReachable(raw: string, resolve: typeof loo
   let addresses: Array<{ address: string }>;
   try {
     addresses = await resolve(host, { all: true, verbatim: true });
-  } catch {
+  } catch (error) {
+    // Une panne DNS passagère ne doit pas abandonner l'envoi : seule une `WebhookUrlError` est définitive.
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'EAI_AGAIN' || code === 'ETIMEOUT') throw new Error(`Le domaine ${host} ne répond pas pour le moment.`);
     throw new WebhookUrlError(`Le domaine ${host} est introuvable.`);
   }
   if (addresses.length === 0) throw new WebhookUrlError(`Le domaine ${host} est introuvable.`);
