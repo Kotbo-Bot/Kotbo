@@ -92,6 +92,25 @@ export function fetchMemberSummary(userId: string, guildId = authStore.selectedG
   );
 }
 
+export interface MemberMessageHit {
+  id: string;
+  channelId: string;
+  channelName: string;
+  createdAt: string;
+  content: string;
+  attachments: number;
+  url: string;
+}
+
+export function fetchMemberMessages(userId: string, query: string, offset = 0, guildId = authStore.selectedGuildId) {
+  const params = new URLSearchParams({ offset: String(offset) });
+  if (query) params.set('q', query);
+  return dashboardRequest<{ indexing: boolean; results: MemberMessageHit[]; nextOffset: number | null }>(
+    `/members/${userId}/messages?${params}`,
+    { guildId, errorContext: 'API Error (Member messages):' },
+  );
+}
+
 export function fetchMemberTimeline(
   userId: string,
   options: { before?: string | null; categories?: TimelineCategory[] } = {},

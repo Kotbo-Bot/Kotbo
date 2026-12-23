@@ -9,12 +9,18 @@ import { getMemberClimate } from '../../../services/moderation/aegis/aegisInsigh
 import prisma from '../../../utils/db.js';
 import { getCachedFeatureAccess } from './featureGate.js';
 import { fail, guildRoute, send } from '../../hono/dashboard/kit.js';
+import { searchMemberMessages } from '../../../services/moderation/memberMessageSearch.js';
+import { checkRateLimit } from '../../shared/rateLimit.js';
+
+/** Chaque recherche interroge Discord : plafond par personne et par serveur. */
+const messageSearchRateLimiter = new Map<string, number[]>();
 
 /**
  * Fiche membre complète :
  *   GET /members/:userId/summary   synthèse, signaux, statistiques d'activité
  *                                  et climat (Kotbo × AegisAI, si le module a servi)
  *   GET /members/:userId/timeline  chronologie, paginée par `before`
+ *   GET /members/:userId/messages  recherche Discord (`q`, `offset`), réservée au staff
  *
  * Même droit que le dossier membre (`GET /members/:userId`) : la section
  * Membres du centre de gestion.
@@ -87,6 +93,29 @@ export function createMemberProfileRouter(client: Client) {
     } catch (err) {
       logger.error('MemberProfileAPI', `Fiche de ${userId} :`, err);
       return fail(c, err, 'Erreur lors du chargement de la fiche membre', 'MemberProfileAPI');
+    }
+  });
+
+  // Contenu de messages : même niveau que les journaux de messages (staff).
+  router.get(`${base}/messages`, ...gate, async (c) => {
+    const level = c.var.effectiveAccess.level;
+    if (level !== 'admin' && level !== 'moderator') return send(c, { error: 'Accès refusé. Réservé au staff.' }, 403);
+    const member = await resolveMember(c);
+    if (member instanceof Response) return member;
+    const guildId = c.req.param('guildId')!;
+    const requesterId = c.var.dashboardUser.userId;
+    if (!checkRateLimit(messageSearchRateLimiter, `${requesterId}:${guildId}`, 15, 60_000)) {
+      return send(c, { error: 'Trop de recherches. Veuillez réessayer dans une minute.' }, 429);
+    }
+    try {
+      const guild = client.guilds.cache.get(guildId);
+      if (!guild) return send(c, { error: 'Serveur introuvable.' }, 404);
+      return send(c, await searchMemberMessages(guild, requesterId, member.userId, {
+        content: c.req.query('q')?.trim().slice(0, 1024),
+        offset: Number(c.req.query('offset')),
+      }));
+    } catch (err) {
+      return fail(c, err, 'Erreur lors de la recherche de messages', 'MemberProfileAPI');
     }
   });
 

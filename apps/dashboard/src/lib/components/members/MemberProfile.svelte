@@ -22,6 +22,8 @@
   import MemberCaseModal from '../MemberCaseModal.svelte';
   import BarList from '../analytics/BarList.svelte';
   import MemberClimateCard from '../aegis/MemberClimateCard.svelte';
+  import MemberMessageSearch from './MemberMessageSearch.svelte';
+  import { dashboardStore } from '../../stores/dashboard.svelte';
   import { fmtNumber } from '../analytics/analyticsFormat';
   import { Button, Callout, EmptyState, FilterPills, SectionCard, type FilterOption } from '../ui';
   import { memberAvatarSrc } from '../../discordMedia';
@@ -213,12 +215,15 @@
   }
 
   // ── Sections ───────────────────────────────────────────
-  type Section = 'summary' | 'timeline' | 'relations' | 'profile';
+  // Contenu de messages : réservé au staff de modération, comme l'API.
+  const canSearchMessages = $derived(!!dashboardStore.state.access?.canModerateContent);
+  type Section = 'summary' | 'timeline' | 'messages' | 'relations' | 'profile';
   let section = $state<Section>('summary');
   const sectionGroups = $derived.by(() => {
     const tabs = [
       { id: 'summary', label: m.mcm_tab_summary() },
       { id: 'timeline', label: m.mp_timeline_title() },
+      ...(canSearchMessages ? [{ id: 'messages', label: m.mp_messages() }] : []),
       { id: 'relations', label: m.fiche_tab_relations() },
       { id: 'profile', label: m.fiche_group_profile() },
     ];
@@ -514,6 +519,10 @@
           {/if}
         {/if}
       </SectionCard>
+        {:else if tab === 'messages'}
+          {#key userId}
+            <MemberMessageSearch {userId} />
+          {/key}
         {:else if tab === 'relations'}
           {#if stats}
             <div class="grid items-start gap-4 md:grid-cols-2">
