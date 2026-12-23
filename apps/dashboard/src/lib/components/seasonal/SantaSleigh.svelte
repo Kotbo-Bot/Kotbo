@@ -4,7 +4,7 @@
   d'étoiles), à une hauteur et dans un sens tirés à chaque passage. Il lâche
   trois cadeaux en route ; un clic dessus lui fait dire « Ho ho ho » et lâcher
   un cadeau de plus, et débloque une fois pour toutes le succès secret
-  « Lutin du traîneau » (bonnet, fond et motif de Noël de la carte de rang).
+  « Lutin du traîneau » (bonnet, fond, motif et barre d'XP de Noël de la carte de rang).
   Monté par SeasonalSkin, qui décide s'il est visible.
 -->
 <script lang="ts">

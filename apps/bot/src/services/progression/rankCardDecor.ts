@@ -8,6 +8,7 @@ import {
   type RankCardBadgeIconId,
 } from '@kotbo/shared';
 import { logger } from '../../utils/logger.js';
+import { drawCandyCaneBar } from './rankCardCandyBar.js';
 
 type Gradient = ReturnType<SKRSContext2D['createLinearGradient']>;
 
@@ -502,6 +503,11 @@ function roundRectPath(ctx: SKRSContext2D, x: number, y: number, width: number, 
 }
 
 export function drawProgressBar(ctx: SKRSContext2D, barStyleId: string, bar: ProgressBarGeometry): void {
+  if (barStyleId === 'candy_cane') {
+    drawCandyCaneBar(ctx, bar);
+    return;
+  }
+
   const { x, y, width, height, progress, accentStart, accentEnd } = bar;
   const radius = height / 2;
   const track = 'rgba(255, 255, 255, 0.06)';

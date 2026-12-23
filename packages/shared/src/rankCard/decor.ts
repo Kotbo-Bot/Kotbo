@@ -27,6 +27,7 @@ export const RANK_CARD_BAR_STYLES: RankCardDecorPreset[] = [
   { id: 'solid', label: { fr: 'Pleine', en: 'Solid' } },
   { id: 'segmented', label: { fr: 'Segmentée', en: 'Segmented' } },
   { id: 'striped', label: { fr: 'Rayée', en: 'Striped' } },
+  { id: 'candy_cane', label: { fr: "Sucre d'orge", en: 'Candy cane' }, unlockedBy: 'sleigh_catcher' },
 ];
 
 export const DEFAULT_RANK_CARD_FRAME_ID = 'classic';

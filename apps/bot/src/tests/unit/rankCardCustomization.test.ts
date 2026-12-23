@@ -197,10 +197,11 @@ describe('succes secret du traineau', () => {
     expect(rankCardAchievementsFromMetrics({ secret: 1000 })).toEqual([]);
   });
 
-  test('il ouvre le bonnet, la nuit de Noel et la guirlande', () => {
+  test('il ouvre le bonnet, la nuit de Noel, la guirlande et la barre en sucre d orge', () => {
     expect(RANK_CARD_FRAMES.find((preset) => preset.id === 'santa_hat')?.unlockedBy).toBe('sleigh_catcher');
     expect(RANK_CARD_BACKGROUNDS.find((preset) => preset.id === 'christmas_night')?.unlockedBy).toBe('sleigh_catcher');
     expect(RANK_CARD_PATTERNS.find((preset) => preset.id === 'garland')?.unlockedBy).toBe('sleigh_catcher');
+    expect(RANK_CARD_BAR_STYLES.find((preset) => preset.id === 'candy_cane')?.unlockedBy).toBe('sleigh_catcher');
   });
 
   test('le pass des administrateurs n ouvre ni les succes manuels ni les secrets', () => {
