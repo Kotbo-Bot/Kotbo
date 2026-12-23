@@ -10711,5 +10711,19 @@
   "rpg_book_boss_ready": "À combattre",
   "rpg_book_boss_resting": "Se repose",
   "rpg_book_boss_locked": "Niveau {level} requis",
-  "rpg_book_boss_wins": "vaincu {count} fois"
+  "rpg_book_boss_wins": "vaincu {count} fois",
+  "rpg_book_skill_dealt": "{skill} : {dmg}",
+  "rpg_book_points_left": "Points : {count}",
+  "rpg_book_talent_locked": "Au niveau {level}",
+  "rpg_book_guild_line": "Niv. {level}  ·  {members} / {max}",
+  "rpg_book_war_rank": "Rang {rank}",
+  "rpg_book_war_points": "{points} points",
+  "rpg_book_war_gap": "À {points} points de la tête",
+  "rpg_book_war_lead": "En tête du classement",
+  "rpg_book_war_none": "Vous ne portez aucune couleur",
+  "rpg_book_war_empty": "Aucun camp n’a encore marqué",
+  "rpg_book_leave_title": "Partir ?",
+  "rpg_book_leave_note": "La route est ouverte...",
+  "rpg_book_pay_note": "À qui les confier ?",
+  "rpg_book_owned": "Possédé : {count}"
 }

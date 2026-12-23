@@ -7,6 +7,10 @@ import { readableInk } from '../../services/features/rpg/grimoire/inks.js';
 import { canLetter, legibleName, plainText, splitName, wrapText } from '../../services/features/rpg/grimoire/lettering.js';
 import { fishFigure, itemFigure } from '../../services/features/rpg/grimoire/objects.js';
 import { dungeonWindow, fishOnPlate } from '../../services/features/rpg/grimoire/places.js';
+import { RPG_CLASS_LIST } from '../../services/features/rpg/rpgClasses.js';
+import { findSkillByName, RPG_SKILL_NODES } from '../../services/features/rpg/rpgSkillTree.js';
+import { hasSkillArt, nodeArt, plainBlow, SKILL_LAYERS } from '../../services/features/rpg/grimoire/skills.js';
+import { rowsOnPage, sidesOnPage } from '../../services/features/rpg/grimoire/rooms.js';
 import { bannerOf, socketLines } from '../../services/features/rpg/grimoire/halls.js';
 import { chapterScene, ingredientsOnCard, piecesOnPage } from '../../services/features/rpg/grimoire/workshops.js';
 import { RPG_CAMPAIGN } from '../../services/features/rpg/rpgCampaign.js';
@@ -218,7 +222,51 @@ describe('mise en page du livre', () => {
     expect(socketLines(['A', 'B', 'C'], 1)).toEqual(['A', 'B', '+ 2']);
   });
 
+  test('chaque attaque spéciale, de classe ou d’arbre, a son dessin', () => {
+    const skills = [...RPG_CLASS_LIST.flatMap((rpgClass) => rpgClass.skills), ...RPG_SKILL_NODES.flatMap((node) => node.grantsSkill ?? [])];
+    expect(skills.length).toBeGreaterThan(6);
+    // Un compte rendu ne garde que le nom : deux attaques homonymes se confondraient.
+    for (const { id, name } of skills) {
+      expect(findSkillByName(name)?.id).toBe(id);
+      expect([id, hasSkillArt(id)]).toEqual([id, true]);
+      expect([id, present(`skill-${id}`) && `skill-${id}` in sprites]).toEqual([id, true]);
+    }
+    for (const [id, layers] of Object.entries(SKILL_LAYERS)) {
+      for (const sprite of layers.map((layer) => `skill-${id}-${layer}`)) {
+        expect([sprite, present(sprite) && sprite in sprites]).toEqual([sprite, true]);
+      }
+    }
+  });
+
+  test('chaque nœud de l’arbre montre son attaque ou ce qu’il renforce', () => {
+    for (const node of RPG_SKILL_NODES) {
+      const sprite = nodeArt(node);
+      expect([node.id, sprite !== 'icon-star' && present(sprite) && sprite in sprites]).toEqual([node.id, true]);
+    }
+    expect(nodeArt({})).toBe('icon-star');
+  });
+
+  test('le camp du joueur reste au classement avec son vrai rang', () => {
+    const standings = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((key) => ({ key }));
+    expect(sidesOnPage(standings, 'b').map(({ rank }) => rank)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(sidesOnPage(standings, 'h').map(({ rank }) => rank)).toEqual([1, 2, 3, 4, 5, 8]);
+    expect(sidesOnPage(standings, null).length).toBe(6);
+  });
+
+  test('une rubrique annonce ce qui ne tient pas sur la page', () => {
+    expect(rowsOnPage([1, 2, 3, 4, 5])).toEqual({ shown: [1, 2, 3], hidden: 2 });
+    expect(rowsOnPage([1])).toEqual({ shown: [1], hidden: 0 });
+  });
+
+  test('une compétence sans dessin se joue comme un coup ordinaire', () => {
+    expect(hasSkillArt('competence-inconnue')).toBe(false);
+    expect(hasSkillArt('toString')).toBe(false);
+    expect(hasSkillArt(null)).toBe(false);
+    expect(plainBlow('warrior')).toBe(null);
+    for (const heroClass of ['ranger', 'mage'] as const) expect(hasSkillArt(plainBlow(heroClass))).toBe(true);
+  });
+
   test('chaque atelier et chaque salle a sa page', () => {
-    for (const page of ['forge', 'craft', 'chapter', 'altar', 'guild', 'hunt']) expect([page, present(`page-${page}`)]).toEqual([page, true]);
+    for (const page of ['forge', 'craft', 'chapter', 'altar', 'guild', 'hunt', 'talents', 'heralds', 'war', 'gate', 'counter', 'relic']) expect([page, present(`page-${page}`)]).toEqual([page, true]);
   });
 });

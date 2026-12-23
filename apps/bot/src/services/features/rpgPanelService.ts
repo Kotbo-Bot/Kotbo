@@ -117,6 +117,8 @@ import {
 import type { AltarScene } from './rpg/grimoire/halls.js';
 import { renderLevelPage, renderRaidPage, renderTrophyPage } from './rpg/grimoire/moments.js';
 import { fishFigure, itemFigure } from './rpg/grimoire/objects.js';
+import { levelText } from './rpg/grimoire/frame.js';
+import { renderCounterPage, renderHeraldsPage, renderWarPage } from './rpg/grimoire/rooms.js';
 import { renderBestiaryPage, renderFishBookPage, renderShelfPage, renderVillagePage } from './rpg/grimoire/places.js';
 import {
   bossPage,
@@ -129,16 +131,19 @@ import {
   enchantPage,
   type ForgeAttempt,
   forgePage,
+  gatePage,
   guildPage,
   heroLook,
   memberLook,
   raidBossArtwork,
+  relicPage,
+  talentsPage,
   victoryMomentPage,
 } from './rpg/rpgIllustrations.js';
 import { fishRarityLabel } from './rpg/rpgFishCatalog.js';
 import { formatEnchant, type EnchantStack } from './rpg/rpgEnchantments.js';
 import { listItemInstances, type ItemProgression } from './rpg/rpgItemInstanceService.js';
-import { getSkillNode } from './rpg/rpgSkillTree.js';
+import { findSkillByName, getSkillNode } from './rpg/rpgSkillTree.js';
 import { discountedPrice, type GuildPerks } from './rpg/rpgGuildBuildings.js';
 import {
   ArenaError,
@@ -3228,10 +3233,14 @@ async function handleArenaFight(interaction: StringSelectMenuInteraction, guildI
     interaction.guild?.members.fetch(opponentId).catch(() => null),
   ]);
   const lastTurn = outcome.turns.at(-1);
+  // La dernière attaque spéciale du vainqueur : c'est elle que la page montre.
+  const victor = outcome.won ? 'challenger' : 'opponent';
+  const finisher = outcome.turns.filter(({ attacker, skillName }) => attacker === victor && skillName !== null).at(-1);
   const illustration = await renderDuelPage({
     challenger: { name: interaction.user.displayName, look, hp: { current: Math.max(0, lastTurn?.challengerHp ?? 0), max: outcome.challengerMaxHp } },
     opponent: { name: opponent?.displayName ?? '', look: opponentLook, hp: { current: Math.max(0, lastTurn?.opponentHp ?? 0), max: outcome.opponentMaxHp } },
     won: outcome.won,
+    skillId: findSkillByName(finisher?.skillName)?.id,
   }, locale);
   await respond(interaction, { embeds: [embed], components: [row], illustration });
 }
@@ -3439,6 +3448,7 @@ async function buildGuildDirectoryView(guildId: string, ownerId: string, locale:
       new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select),
       backRow(ownerId, locale),
     ],
+    illustration: await renderHeraldsPage(m.rpg_guilds_title({}, { locale }), guilds, locale),
   };
 }
 
@@ -3790,7 +3800,18 @@ async function buildClanWarView(
       .setStyle(ButtonStyle.Secondary),
   ));
 
-  return { embeds: [embed], components };
+  const { teamKey, teamName, rank } = war.viewer;
+  const illustration = await renderWarPage({
+    title: m.rpg_war_title({}, { locale }),
+    side: war.mode === 'RPG_GUILD'
+      ? m.rpg_guilds_title({}, { locale })
+      : scope === 'week' ? m.rpg_war_scope_week({}, { locale }) : m.rpg_war_scope_season({}, { locale }),
+    // Un clan se compte en points, une guilde en niveau.
+    standings: war.standings.map(({ key, name, points, level }) => ({ key, name, points, ...(war.mode === 'RPG_GUILD' ? { level: level ?? 0 } : {}) })),
+    own: teamKey ? { key: teamKey, name: teamName ?? '', rank } : null,
+  }, locale);
+
+  return { embeds: [embed], components, illustration };
 }
 
 /** Changement de fenêtre observée depuis le menu du tableau de guerre. */
@@ -3805,7 +3826,7 @@ async function handleWarScopeSelect(
   await respond(interaction, view);
 }
 
-function buildGuildLeaveConfirmView(ownerId: string, locale: Locale): PanelView {
+async function buildGuildLeaveConfirmView(guildId: string, ownerId: string, locale: Locale): Promise<PanelView> {
   const embed = new EmbedBuilder()
     .setTitle(m.rpg_hub_guild_leave_confirm_title({}, { locale }))
     .setDescription(m.rpg_hub_guild_leave_confirm_desc({}, { locale }))
@@ -3816,7 +3837,7 @@ function buildGuildLeaveConfirmView(ownerId: string, locale: Locale): PanelView 
     new ButtonBuilder().setCustomId(`rpg:guildleaveno:${ownerId}`).setLabel(m.rpg_hub_guild_leave_confirm_no({}, { locale })).setStyle(ButtonStyle.Secondary),
   );
 
-  return { embeds: [embed], components: [row] };
+  return { embeds: [embed], components: [row], illustration: await gatePage(guildId, ownerId, locale) };
 }
 
 async function handleGuildLeaveConfirm(interaction: ButtonInteraction, guildId: string, ownerId: string, locale: Locale): Promise<void> {
@@ -4699,7 +4720,12 @@ async function buildItemBookView(
   );
   components.push(navRow);
 
-  return { embeds: [], components, container };
+  const illustration = await renderShelfPage(
+    m.rpg_itembook_title({}, { locale }),
+    `${page + 1} / ${pageCount}`,
+    shown.map(({ item }) => ({ ...item, note: levelText(item.levelRequired, locale) })),
+  );
+  return { embeds: [], components, container, illustration };
 }
 
 function dropChanceLabel(chance: number): string {
@@ -4815,7 +4841,19 @@ async function buildItemBookEntryView(
       .setStyle(ButtonStyle.Secondary),
   );
 
-  return { embeds: [], components: [navRow], container };
+  const illustration = await relicPage(guildId, detail, owned, {
+    heading: m.rpg_itembook_title({}, { locale }),
+    description: item.description,
+    origins: [
+      ...(isUniqueItem(entry) ? [{ sprite: 'icon-star', text: m.rpg_itembook_source_unique({}, { locale }) }] : []),
+      ...(isUnavailableItem(entry) ? [{ sprite: 'icon-lock', text: m.rpg_itembook_source_unavailable({}, { locale }) }] : []),
+      ...(entry.shop ? [{ sprite: 'item-pouch', text: m.rpg_itembook_source_shop({}, { locale }), side: gaugeNumber(item.price) }] : []),
+      ...entry.firstKill.map((name) => ({ sprite: 'icon-skull', text: m.rpg_itembook_first_kill({ names: name }, { locale }) })),
+      ...(entry.campaign ? [{ sprite: 'item-scroll', text: m.rpg_itembook_campaign({}, { locale }) }] : []),
+    ],
+    chanceLabel: dropChanceLabel,
+  }, locale);
+  return { embeds: [], components: [navRow], container, illustration };
 }
 
 /** Changer de filtre ramène en première page, comme partout ailleurs. */
@@ -5524,6 +5562,7 @@ async function startFightSession(
 
         skillCooldowns.set(skill.id, skill.cooldownTurns);
         usedSkillId = skill.id;
+        turn = { ...turn, skill };
         if (skill.effect.defenseMultiplier) defenseMultiplier = skill.effect.defenseMultiplier;
         if (skill.effect.evadeNextAttack) evadeNextAttack = true;
         if (skill.effect.healPercent) {
@@ -6129,7 +6168,7 @@ async function runBossFight(
   const illustration = moment ?? await renderFightPage({
     hero: { name: interaction.user.displayName, look, hp: { current: result.playerHpRemaining, max: maxHealth } },
     monster: { name: boss.name, artwork: creatureArtwork(boss), isBoss: true, hp: { current: result.monsterHpRemaining, max: boss.health } },
-    turn: lastBlow ? { dealt: lastBlow.damage, critical: lastBlow.critical, taken: 0, evaded: false } : null,
+    turn: lastBlow ? { dealt: lastBlow.damage, critical: lastBlow.critical, taken: 0, evaded: false, skill: findSkillByName(lastBlow.skillName) } : null,
     outcome: result.won ? 'victory' : 'defeat',
   }, locale);
   await interaction.editReply(fightScreen(embed, sellRow ? [sellRow, back] : [back], illustration));
@@ -6779,8 +6818,11 @@ async function buildPayView(guildId: string, ownerId: string, locale: Locale): P
     .setDescription(m.rpg_pay_pick_desc({ balance: profile.balance, emoji: config.currencyEmoji }, { locale }))
     .setColor(RPG_COLORS.trade);
 
+  const illustration = await renderCounterPage(m.rpg_hub_pay_modal_title({}, { locale }), `${gaugeNumber(profile.balance)} ${config.currencyName}`, locale);
+
   return {
     embeds: [embed],
+    illustration,
     components: [
       new ActionRowBuilder<UserSelectMenuBuilder>().addComponents(
         new UserSelectMenuBuilder()
@@ -7360,13 +7402,15 @@ function skillBonusLines(bonuses: SkillTreeState['bonuses'], locale: Locale): st
 async function buildSkillTreeView(guildId: string, ownerId: string, locale: Locale): Promise<PanelView> {
   const state = await getSkillTreeState(guildId, ownerId);
 
+  const illustration = await talentsPage(guildId, ownerId, state, m.rpg_skilltree_title({}, { locale }), locale);
+
   const embed = new EmbedBuilder()
     .setTitle(`${icon('rpgEnchant')} ${m.rpg_skilltree_title({}, { locale })}`)
     .setColor(RPG_COLORS.hub);
 
   if (!state.open) {
     embed.setDescription(m.rpg_skilltree_locked_desc({ level: state.unlockLevel }, { locale }));
-    return { embeds: [embed], components: [backRow(ownerId, locale)] };
+    return { embeds: [embed], components: [backRow(ownerId, locale)], illustration };
   }
 
   const rpgClass = getRpgClass(state.className);
@@ -7434,7 +7478,7 @@ async function buildSkillTreeView(guildId: string, ownerId: string, locale: Loca
   }
 
   components.push(backRow(ownerId, locale));
-  return { embeds: [embed], components };
+  return { embeds: [embed], components, illustration };
 }
 
 async function handleSkillNodeBuy(interaction: StringSelectMenuInteraction, guildId: string, ownerId: string, locale: Locale): Promise<void> {
@@ -7917,7 +7961,7 @@ async function renderSection(
 const DEFERRED_BUTTON_ACTIONS = new Set([
   'nav', 'shopbuy', 'shopopen', 'invopen', 'bestopen', 'itemopen', 'invtoggle', 'invuse2', 'invsell', 'invsalvage', 'invfav', 'sellloot',
   'work', 'allocstat', 'upgrade', 'enchantapply', 'dest', 'choice', 'dgenter', 'dgfight', 'dgleave', 'track', 'untrack',
-  'guildjoinid', 'guildleaveyes', 'guildleaveno',
+  'guildjoinid', 'guildleaveask', 'guildleaveyes', 'guildleaveno', 'skillrespec', 'paymodal',
 ]);
 
 /** Fenêtres de saisie qui reviennent à la fiche de guilde. */
@@ -7992,7 +8036,7 @@ export async function handleRpgButton(client: Client, customId: string, interact
       case 'guildcreateopen': await interaction.showModal(buildGuildCreateModal(ownerId, locale)); return;
       case 'guildjoinopen': await interaction.showModal(buildGuildJoinModal(ownerId, locale)); return;
       case 'guilddepositopen': await interaction.showModal(buildGuildDepositModal(ownerId, locale)); return;
-      case 'guildleaveask': await respond(interaction, buildGuildLeaveConfirmView(ownerId, locale)); return;
+      case 'guildleaveask': await respond(interaction, await buildGuildLeaveConfirmView(guildId, ownerId, locale)); return;
       case 'guildjoinid': await handleGuildJoinById(interaction, guildId, ownerId, locale, rest[0]); return;
       case 'guildeditopen': await handleGuildEditOpen(interaction, guildId, ownerId, locale); return;
       case 'guildleaveyes': await handleGuildLeaveConfirm(interaction, guildId, ownerId, locale); return;

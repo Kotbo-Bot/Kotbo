@@ -1,7 +1,7 @@
 // Fabrique les images du livre RPG dans `assets/rpg-grimoire/`. À relancer après une retouche de dessin.
 //   bun run scripts/rpg-grimoire/build.ts            tout, environ cinq minutes
 //   bun run scripts/rpg-grimoire/build.ts dragon     une figurine ou une page
-//   bun run scripts/rpg-grimoire/build.ts pages      une famille : pages, icons, heroes, creatures, items, fish, village, banners
+//   bun run scripts/rpg-grimoire/build.ts pages      une famille : pages, icons, heroes, creatures, items, fish, village, banners, skills
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
@@ -10,13 +10,15 @@ import { type Icon, icon, printBook } from './book.ts';
 import { fig } from './decor.ts';
 import * as buildings from './buildings.ts';
 import * as heroes from './heroes.ts';
-import { Sheet } from './ink.ts';
+import { rr, Sheet } from './ink.ts';
 import { chest, FISH, ITEMS } from './items.ts';
 import * as menagerie from './menagerie.ts';
 import * as halls from './halls.ts';
 import * as workshops from './workshops.ts';
 import * as pages from './pages.ts';
+import * as rooms from './rooms.ts';
 import * as scenes from './scenes.ts';
+import { SKILLS } from './skills.ts';
 import { printSprite } from './printSprite.ts';
 
 const OUT = fileURLToPath(new URL('../../assets/rpg-grimoire/', import.meta.url));
@@ -55,6 +57,12 @@ const PAGES: Record<string, { sheet: () => Sheet; mark: Icon }> = {
   altar: { sheet: halls.altarPage, mark: 'star' },
   guild: { sheet: halls.guildPage, mark: 'flag' },
   hunt: { sheet: halls.huntPage, mark: 'beast' },
+  talents: { sheet: rooms.talentsPage, mark: 'star' },
+  heralds: { sheet: rooms.heraldsPage, mark: 'flag' },
+  war: { sheet: rooms.warPage, mark: 'flag' },
+  gate: { sheet: rooms.gatePage, mark: 'map' },
+  counter: { sheet: rooms.counterPage, mark: 'coin' },
+  relic: { sheet: rooms.relicPage, mark: 'ring' },
   'fight-hall': { sheet: scenes.greatHall, mark: 'sword' },
 };
 
@@ -195,6 +203,17 @@ for (const [name, drawing] of Object.entries(ICONS)) {
 }
 for (const [name, draw] of Object.entries(EFFECTS)) {
   if (wanted(name)) writeSprite(name, draw, { x: 0, y: 0 });
+}
+for (const [name, { emblem, ...layers }] of Object.entries(SKILLS)) {
+  if (!wanted('skills') && !wanted(name)) continue;
+  if (emblem) writeSmall(`skill-${name}`, emblem);
+  for (const [layer, draw] of Object.entries(layers)) {
+    writeSprite(`skill-${name}-${layer}`, (sheet) => {
+      // Une attaque peut déborder du cadre, jamais sur les noms ni sur les légendes.
+      sheet.clip(rr(60, 160, 1062, 476, 0));
+      draw(sheet);
+    }, { x: 0, y: 0 });
+  }
 }
 // Aperçus du sélecteur de dessins, servis par le dashboard.
 const PREVIEWS = fileURLToPath(new URL('../../../dashboard/public/rpg-creatures/', import.meta.url));

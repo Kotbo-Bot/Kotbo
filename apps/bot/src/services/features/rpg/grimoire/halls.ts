@@ -30,9 +30,13 @@ export function socketLines(enchants: string[], freeSlots: number): (string | nu
   return sockets.length <= LINES_ON_CARD ? sockets : [...sockets.slice(0, LINES_ON_CARD - 1), `+ ${sockets.length - LINES_ON_CARD + 1}`];
 }
 
-function drawGem(ctx: SKRSContext2D, x: number, y: number, set: boolean): void {
+/** `[pierre, reflet]` d'une gemme sertie. */
+export type GemTone = readonly [string, string];
+const AMETHYST: GemTone = ['#9a5cc0', '#e6c2f4'];
+
+export function drawGem(ctx: SKRSContext2D, x: number, y: number, set: boolean, [stone, glint]: GemTone = AMETHYST): void {
   ctx.save();
-  ctx.fillStyle = set ? '#9a5cc0' : '#e6d5ab';
+  ctx.fillStyle = set ? stone : '#e6d5ab';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -44,7 +48,7 @@ function drawGem(ctx: SKRSContext2D, x: number, y: number, set: boolean): void {
   ctx.fill();
   ctx.stroke();
   if (set) {
-    ctx.fillStyle = '#e6c2f4';
+    ctx.fillStyle = glint;
     ctx.beginPath();
     ctx.moveTo(x, y - 7);
     ctx.lineTo(x, y + 1);
@@ -94,6 +98,14 @@ export function bannerOf(rpgGuildId: string): string {
   return `guild-banner-${sum % BANNERS}`;
 }
 
+/** Étendard au nom d'une équipe, pendu en `(x, y)`, avec son initiale sur l'écu. */
+export async function drawBanner(ctx: SKRSContext2D, { id, name }: { id: string; name: string }, x: number, y: number, scale: number): Promise<void> {
+  await drawSprite(ctx, bannerOf(id), x, y, { scale });
+  const initial = [...plainText(name).toUpperCase()].find((letter) => /\p{L}|\p{N}/u.test(letter) && canLetter(letter));
+  if (initial) writeTitle(ctx, initial, x, y + 151 * scale, 9.6 * scale, { align: 'center', color: RED });
+  else await drawIcon(ctx, 'sword', x, y + 122 * scale, 1.6 * scale);
+}
+
 export type Companion = { look: HeroLook; level: number };
 export type GuildPageInput = {
   id: string;
@@ -115,10 +127,7 @@ export const COMPANIONS_ON_PAGE = 5;
 export function renderGuildPage(guild: GuildPageInput, locale: BotLocale): Promise<Buffer | null> {
   return page('guild', async (ctx) => {
     writeHeader(ctx, guild.name, levelText(guild.level, locale));
-    await drawSprite(ctx, bannerOf(guild.id), 319, 184, { scale: 0.98 });
-    const initial = [...plainText(guild.name).toUpperCase()].find((letter) => /\p{L}|\p{N}/u.test(letter) && canLetter(letter));
-    if (initial) writeTitle(ctx, initial, 319, 332, 9.4, { align: 'center', color: RED });
-    else await drawIcon(ctx, 'sword', 319, 304, 1.6);
+    await drawBanner(ctx, guild, 319, 184, 0.98);
     if (guild.description) writeParagraph(ctx, guild.description, 112, 578, 32, { maxWidth: 420, step: 38, maxLines: 4 });
 
     await drawIcon(ctx, 'star', 672, 192, 1);
