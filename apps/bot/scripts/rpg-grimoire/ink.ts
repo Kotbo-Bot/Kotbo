@@ -128,6 +128,8 @@ export function hatch(s: S, p: Path2D, gap: number, w: number, cross = false, cx
   let i = 0;
   for (let r = D - span; r < D + span; r += g) {
     i++;
+    // Un dessin très réduit s'étend au-delà du centre des arcs.
+    if (r < 0) continue;
     l.lineWidth = w / s.k * (.75 + .5 * ((i * 7) % 5) / 5);
     l.beginPath();
     const a = Math.atan2(-Y0, -X0);

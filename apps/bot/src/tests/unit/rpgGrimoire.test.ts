@@ -38,9 +38,9 @@ describe('créatures du livre', () => {
     }
   });
 
-  test('aucune créature livrée ne reste une simple silhouette, sauf le Seigneur des Ombres', () => {
+  test('aucune créature livrée ne reste une simple silhouette', () => {
     const shades = [...RPG_MONSTERS, ...RAID_BOSSES].map(({ name }) => name).filter((name) => guessCreatureArtwork(name) === 'shade');
-    expect(shades).toEqual(['Seigneur des Ombres']);
+    expect(shades).toEqual([]);
   });
 
   test('reconnaît les familles, accents et rang compris', () => {
@@ -57,7 +57,35 @@ describe('créatures du livre', () => {
       'Matriarche Sylvestre': 'sylvan-queen',
       'Archange Déchu': 'fallen-angel',
       'Ce Qui Vient du Nord': 'frost',
-      'Roi Liche': 'skeleton',
+      'Squelette Guerrier': 'skeleton',
+      Liche: 'lich-king',
+      'Roi Liche': 'lich-king',
+      'Seigneur des Ombres': 'shadow-lord',
+      'Seigneur des Cendres': 'fire-spirit',
+      Wyverne: 'wyvern',
+      Vouivre: 'wyvern',
+      Gargouille: 'gargoyle',
+      'Golem de Pierre': 'golem',
+      'Cerbère': 'cerberus',
+      'Kraken': 'kraken',
+      'Léviathan des Abysses': 'leviathan',
+      'Méduse': 'medusa',
+      'Comte Vampire': 'vampire',
+      'Chauve-souris Vampire': 'bat',
+      'Coffre Mimique': 'mimic',
+      'Épouvantail': 'scarecrow',
+      Banshee: 'banshee',
+      Spectre: 'ghost',
+      'Colosse de Bronze': 'colossus',
+      "Golem d'Obsidienne ancien": 'golem',
+      'Loup-garou': 'werewolf',
+      'Loup Sauvage': 'wolf',
+      'Sorcière des Marais': 'witch',
+      'Sorcier Noir': 'necromancer',
+      Cyclope: 'cyclops',
+      'Yéti': 'yeti',
+      'Momie du Pharaon': 'mummy',
+      'Scorpion Géant': 'scorpion',
       'Élémentaire de Feu': 'fire-spirit',
     };
     for (const [name, figure] of Object.entries(expected)) expect([name, guessCreatureArtwork(name)]).toEqual([name, figure]);

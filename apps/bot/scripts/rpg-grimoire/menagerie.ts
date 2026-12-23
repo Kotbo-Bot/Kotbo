@@ -1,9 +1,10 @@
 // Suite du bestiaire : bêtes, humanoïdes et esprits. Tous regardent vers la gauche, pieds à 0,0.
+import { grasp } from './hands.ts';
 import { el, f, line, P, rr, sh, type Sheet as S } from './ink.ts';
 
-type Tone = string[];
-const DK = '#1d1320';
-const BONE = ['#fffbea', '#e6d8b4', '#94805a'],
+export type Tone = string[];
+export const DK = '#1d1320';
+export const BONE = ['#fffbea', '#e6d8b4', '#94805a'],
   GOLD = ['#ffe9a0', '#dca63a', '#8a5a1c'],
   STEEL = ['#f4f6f8', '#a9b2be', '#565f70'],
   BLACK = ['#8a8da2', '#474a60', '#1c1d2c'],
@@ -29,7 +30,7 @@ const BONE = ['#fffbea', '#e6d8b4', '#94805a'],
   WHITE = ['#ffffff', '#dcdce6', '#8488a0'],
   SKIN = ['#ffe3c0', '#dba67a', '#8a5638'];
 
-const at = (c: S, x: number, y: number, a: number, k: number | [number, number], draw: () => void) => {
+export const at = (c: S, x: number, y: number, a: number, k: number | [number, number], draw: () => void) => {
   c.save();
   c.translate(x, y);
   c.rotate(a);
@@ -38,22 +39,22 @@ const at = (c: S, x: number, y: number, a: number, k: number | [number, number],
   draw();
   c.restore();
 };
-const eye = (c: S, x: number, y: number, a = 10, b = 11, col = '#ffd94a') => {
+export const eye = (c: S, x: number, y: number, a = 10, b = 11, col = '#ffd94a') => {
   c.mark('eye', x, y, a / 10);
   f(c, el(x, y, a, b), col);
   line(c, el(x, y, a, b), 1.7);
   f(c, el(x - a * .3, y + 1, a * .34, b * .6), DK);
 };
-const glow = (c: S, x: number, y: number, col: string, a = 0) =>
+export const glow = (c: S, x: number, y: number, col: string, a = 0) =>
   at(c, x, y, a, 1, () => {
     c.mark('eye', 0, 0);
     f(c, P('M-15 2 Q0 -12 15 2 Q0 9 -15 2Z'), col);
   });
-const lines = (c: S, ds: string[], w = 1.8) => ds.forEach((d) => line(c, P(d), w));
+export const lines = (c: S, ds: string[], w = 1.8) => ds.forEach((d) => line(c, P(d), w));
 /** Une griffe ou un croc, pointe en bas. */
-const claw = (c: S, x: number, y: number, a: number, k = 1, tone: Tone = BONE) =>
+export const claw = (c: S, x: number, y: number, a: number, k = 1, tone: Tone = BONE) =>
   at(c, x, y, a, k, () => sh(c, P('M-7 -4 Q0 -8 7 -4 C7 12 3 24 -4 34 C-9 22 -8 8 -7 -4Z'), tone, 2));
-const foot = (c: S, x: number, tone: Tone, w = 74) => {
+export const foot = (c: S, x: number, tone: Tone, w = 74) => {
   sh(c, P(`M${x + w * .4} -30 L${x + w * .45} 0 L${x - w * .55} 0 C${x - w * .62} -16 ${x - w * .4} -28 ${x - w * .15} -32Z`), tone, 6);
   for (const k of [0, 1, 2]) claw(c, x - w * .5 + k * 15, -8, .9, .5);
 };
@@ -92,7 +93,7 @@ export function rat(c: S) {
 }
 
 /** Corps trapu commun au sanglier et aux fauves. */
-function trunk(c: S, tone: Tone, feet: (x: number, back: boolean) => void) {
+export function trunk(c: S, tone: Tone, feet: (x: number, back: boolean) => void) {
   for (const x of [118, -30]) feet(x, true);
   sh(c, P('M-110 -206 C-60 -268 80 -262 146 -214 C194 -176 186 -92 140 -66 C80 -44 -40 -40 -84 -66 C-134 -96 -140 -156 -110 -206Z'), tone, 20);
   for (const x of [84, -70]) feet(x, false);
@@ -132,7 +133,7 @@ export function boar(c: S) {
   lines(c, ['M-222 -156 l12 8', 'M-204 -164 l10 8', 'M-100 -150 l16 6', 'M-96 -128 l16 2', 'M-84 -174 l14 6']);
 }
 
-const paw = (tone: Tone, dark: Tone) => (c: S) => (x: number, back: boolean) => {
+export const paw = (tone: Tone, dark: Tone) => (c: S) => (x: number, back: boolean) => {
   const t = back ? dark : tone;
   sh(c, P(`M${x - 34} -110 C${x - 8} -134 ${x + 40} -122 ${x + 38} -88 C${x + 30} -58 ${x + 26} -40 ${x + 26} 0 L${x - 40} 0 C${x - 46} -16 ${x - 34} -26 ${x - 20} -30Z`), t, 9);
   for (const k of [0, 1, 2]) claw(c, x - 38 + k * 14, -8, .9, .5);
@@ -201,7 +202,7 @@ export function chimera(c: S) {
 
 type Build = { torso: Tone; legs: Tone; boots: Tone; arms?: Tone; hands?: Tone };
 /** Silhouette de base, bras avant tendu vers la gauche : mains à (-128, -178) et (112, -150). */
-function build(c: S, { torso, legs, boots, arms = torso, hands = SKIN }: Build) {
+export function build(c: S, { torso, legs, boots, arms = torso, hands = SKIN }: Build) {
   sh(c, P('M44 -262 C88 -256 120 -214 126 -166 L96 -156 C86 -186 68 -202 42 -208Z'), arms, 7);
   sh(c, el(110, -150, 17, 16), hands, 4);
   for (const k of [-1, 1]) {
@@ -212,15 +213,15 @@ function build(c: S, { torso, legs, boots, arms = torso, hands = SKIN }: Build) 
   sh(c, P('M-50 -262 C-98 -256 -124 -222 -140 -188 L-112 -166 C-98 -192 -72 -206 -44 -210Z'), arms, 8);
   sh(c, el(-128, -178, 18, 17), hands, 4);
 }
-const belt = (c: S, y = -118) => {
+export const belt = (c: S, y = -118) => {
   sh(c, P(`M-62 ${y} Q0 ${y + 12} 62 ${y} L63 ${y + 19} Q0 ${y + 31} -63 ${y + 19}Z`), LEATHER, 4);
   sh(c, rr(-13, y + 1, 26, 24, 4), GOLD, 3);
 };
-const cape = (c: S, tone: Tone) => {
+export const cape = (c: S, tone: Tone) => {
   sh(c, P('M-40 -276 C40 -290 96 -262 116 -190 C134 -120 140 -60 170 -10 C138 -24 122 -2 98 -8 C76 -22 50 -4 20 -14 L-70 -14 C-60 -110 -70 -210 -40 -276Z'), tone, 16);
   lines(c, ['M70 -240 C90 -170 100 -90 126 -26', 'M44 -230 C60 -160 66 -90 78 -24']);
 };
-const blade = (c: S, x: number, y: number, a: number, k: number, tone: Tone = STEEL, hilt: Tone = GOLD) =>
+export const blade = (c: S, x: number, y: number, a: number, k: number, tone: Tone = STEEL, hilt: Tone = GOLD) =>
   at(c, x, y, a, k, () => {
     sh(c, P('M-11 -18 L-13 -168 L0 -206 L13 -168 L11 -18Z'), tone, 7);
     line(c, P('M0 -26 L0 -176'), 1.8);
@@ -280,15 +281,14 @@ export function troll(c: S) {
   lines(c, ['M-6 -128 q6 8 12 0', 'M-46 -200 q-10 24 4 44', 'M54 -196 q10 22 -4 42']);
   sh(c, P('M-98 -106 L104 -106 L114 -52 L84 -70 L62 -40 L34 -66 L6 -38 L-22 -66 L-50 -40 L-74 -68 L-108 -50Z'), LEATHER, 8);
   for (const [x, y] of [[-96, -262], [104, -250], [92, -180]]) sh(c, el(x, y, 12, 9), LEAF, 3);
+  sh(c, P('M-84 -296 C-150 -292 -190 -250 -196 -210 L-150 -176 C-134 -204 -110 -216 -76 -222Z'), TROLL, 12);
   // gourdin cloute
-  at(c, -168, -214, -.5, 1, () => {
-    sh(c, P('M-13 40 L-20 -80 C-40 -110 -44 -160 -26 -188 C-6 -204 24 -200 34 -178 C46 -146 36 -108 22 -80 L13 40Z'), WOOD, 12);
+  at(c, -174, -206, -.5, 1, () => {
+    sh(c, P('M-13 62 L-20 -80 C-40 -110 -44 -160 -26 -188 C-6 -204 24 -200 34 -178 C46 -146 36 -108 22 -80 L13 62Z'), WOOD, 12);
     lines(c, ['M-8 20 L-12 -60', 'M8 10 L10 -60', 'M-20 -120 Q0 -108 22 -122']);
     for (const [x, y, a] of [[-40, -150, 1.5], [40, -146, -1.5], [-22, -190, 2.4], [28, -186, -2.4], [2, -140, 0]]) claw(c, x, y, a + Math.PI, .8, STEEL);
   });
-  sh(c, P('M-84 -296 C-150 -292 -190 -250 -196 -210 L-150 -176 C-134 -204 -110 -216 -76 -222Z'), TROLL, 12);
-  sh(c, el(-170, -196, 29, 26), TROLL, 6);
-  lines(c, ['M-190 -204 l14 4', 'M-190 -190 l14 2']);
+  grasp(c, -172, -194, TROLL, { angle: -.5, side: -1, size: 1.7 });
   // tête basse, long nez
   for (const [x, k] of [[-86, -1], [46, 1]]) sh(c, P(`M${x} -368 C${x + k * 40} -400 ${x + k * 66} -396 ${x + k * 78} -384 C${x + k * 60} -366 ${x + k * 40} -344 ${x} -338Z`), TROLL, 6);
   sh(c, P('M-96 -340 C-102 -404 -58 -426 -18 -426 C30 -426 60 -396 54 -340 C48 -294 12 -272 -24 -272 C-66 -274 -92 -300 -96 -340Z'), TROLL, 15);
@@ -317,6 +317,7 @@ export function minotaur(c: S) {
   lines(c, ['M0 -270 L0 -150', 'M-70 -240 Q-36 -214 -4 -238', 'M74 -240 Q40 -214 6 -238', 'M-42 -192 Q-22 -186 -6 -194', 'M44 -192 Q24 -186 8 -194', 'M-38 -166 Q-20 -160 -6 -168', 'M40 -166 Q22 -160 8 -168'], 2);
   sh(c, P('M-72 -128 L76 -128 L84 -60 L52 -76 L36 -46 L4 -72 L-26 -46 L-48 -74 L-80 -58Z'), RED, 8);
   belt(c, -138);
+  sh(c, P('M-76 -290 C-130 -288 -164 -250 -172 -214 L-132 -180 C-118 -206 -98 -220 -70 -224Z'), H, 11);
   // hache à deux tranchants
   at(c, -140, -200, -.24, 1, () => {
     sh(c, rr(-8, -190, 16, 280, 5), WOOD, 4);
@@ -326,9 +327,7 @@ export function minotaur(c: S) {
     }
     sh(c, rr(-13, -184, 26, 62, 5), GOLD, 4);
   });
-  sh(c, P('M-76 -290 C-130 -288 -164 -250 -172 -214 L-132 -180 C-118 -206 -98 -220 -70 -224Z'), H, 11);
-  sh(c, el(-146, -196, 24, 22), H, 5);
-  lines(c, ['M-164 -202 l14 4', 'M-164 -190 l14 2']);
+  grasp(c, -142, -192, H, { angle: -.24, side: -1, size: 1.4 });
   // tête de taureau
   for (const k of [-1, 1]) {
     sh(c, P(`M${k * 40 - 12} -392 C${k * 86} -388 ${k * 120} -412 ${k * 118} -460 C${k * 140} -410 ${k * 122} -352 ${k * 44 - 12} -350Z`), BONE, 9);
@@ -347,7 +346,7 @@ export function minotaur(c: S) {
   lines(c, ['M-60 -362 L-26 -352', 'M0 -352 L36 -364'], 6);
 }
 
-const batWing = (c: S, k: number, tone: Tone, lift = 0) => {
+export const batWing = (c: S, k: number, tone: Tone, lift = 0) => {
   sh(
     c,
     P(`M${k * 30} -250 C${k * 60} -330 ${k * 120} -400 ${k * 220} -${430 + lift} C${k * 206} -380 ${k * 226} -330 ${k * 256} -290 C${k * 216} -300 ${k * 190} -270 ${k * 190} -226 C${k * 158} -250 ${k * 124} -226 ${k * 118} -186 C${k * 92} -212 ${k * 58} -204 ${k * 40} -170Z`),
@@ -371,7 +370,7 @@ export function demon(c: S) {
     sh(c, rr(-6, -150, 12, 300, 4), BLACK, 4);
     sh(c, P('M-7 -146 L-7 -176 L-34 -176 L-34 -204 L-44 -204 L-30 -250 L-16 -204 L-22 -204 L-22 -190 L-7 -190 L-7 -214 L-14 -214 L0 -266 L14 -214 L7 -214 L7 -190 L22 -190 L22 -204 L16 -204 L30 -250 L44 -204 L34 -204 L34 -176 L7 -176 L7 -146Z'), GOLD, 5);
   });
-  sh(c, el(-128, -178, 19, 18), DEMON, 5);
+  grasp(c, -130, -176, DEMON, { angle: -.12, side: -1, size: 1.2 });
   for (const k of [-1, 1]) {
     sh(c, P(`M${k * 26 - 2} -384 C${k * 60} -400 ${k * 76} -432 ${k * 56} -474 C${k * 92} -440 ${k * 88} -380 ${k * 42 - 2} -352Z`), BLACK, 8);
     lines(c, [`M${k * 50} -398 L${k * 64} -380`, `M${k * 62} -416 L${k * 78} -402`]);
@@ -453,11 +452,11 @@ export function harpy(c: S) {
 
 // ── Robes et esprits ────────────────────────────────────────────────────────
 
-function robe(c: S, tone: Tone) {
+export function robe(c: S, tone: Tone) {
   sh(c, P('M-60 -262 C-20 -296 40 -294 66 -258 C92 -190 110 -90 150 -8 C118 -22 96 4 66 -6 C36 6 6 -10 -26 2 C-58 -10 -86 4 -122 -8 C-92 -90 -84 -190 -60 -262Z'), tone, 18);
   lines(c, ['M-30 -190 C-44 -120 -54 -60 -66 -18', 'M0 -190 L-6 -18', 'M30 -190 C42 -120 50 -60 60 -18', 'M54 -180 C74 -120 90 -60 108 -22']);
 }
-const skull = (c: S, x: number, y: number, k: number, eyes: string) =>
+export const skull = (c: S, x: number, y: number, k: number, eyes: string) =>
   at(c, x, y, 0, k, () => {
     sh(c, P('M-40 -10 C-46 -62 42 -64 40 -10 C40 10 26 16 24 34 L-24 34 C-26 16 -40 10 -40 -10Z'), BONE, 9);
     f(c, el(-17, -10, 11, 13, .15), DK);
@@ -501,7 +500,7 @@ export function necromancer(c: S) {
   });
   for (let i = 0; i < 9; i++) line(c, P(`M${-150 + Math.cos(i * .7) * 48} ${-368 + Math.sin(i * .7) * 48} L${-150 + Math.cos(i * .7) * 62} ${-368 + Math.sin(i * .7) * 62}`), 3, '#6f9f3c');
   sleeve(c, V);
-  sh(c, el(-140, -152, 15, 14), ['#d8e0c0', '#a0ac88', '#5a6650'], 4);
+  grasp(c, -140, -146, ['#d8e0c0', '#a0ac88', '#5a6650'], { angle: -.05, side: -1 });
   cowl(c, V);
   sh(c, P('M-34 -318 C-34 -360 34 -360 34 -318 C32 -284 16 -270 0 -266 C-18 -272 -34 -290 -34 -318Z'), ['#e4e8cc', '#aab694', '#5f6c54'], 6);
   glow(c, -16, -320, '#4f8a2c', .2);
@@ -738,7 +737,7 @@ export function wasp(c: S) {
 }
 
 /** Serpent dressé sur ses anneaux. */
-function coils(c: S, tone: Tone) {
+export function coils(c: S, tone: Tone) {
   sh(c, P('M30 -20 C120 -10 220 -10 262 -70 C276 -100 262 -130 246 -150 C240 -110 214 -84 160 -80 L20 -84Z'), tone, 9);
   sh(c, P('M-120 -36 C-126 -80 -60 -104 20 -104 C110 -104 170 -80 166 -40 C160 -4 90 4 20 4 C-60 4 -114 0 -120 -36Z'), tone, 14);
   sh(c, P('M-78 -100 C-84 -140 -30 -158 26 -158 C90 -158 132 -136 126 -100 C120 -70 70 -64 24 -64 C-30 -64 -74 -70 -78 -100Z'), tone, 12);
@@ -753,7 +752,7 @@ function neck(c: S, tone: Tone, belly: Tone, d: string, b: string) {
   for (let i = 0; i < 16; i++) line(c, P(`M-160 ${-392 + i * 20} Q-70 ${-376 + i * 20} 40 ${-396 + i * 20}`), 1.8);
   c.restore();
 }
-const viper = (c: S, x: number, y: number, a: number, k: number, tone: Tone, eyeCol: string, crest = true) =>
+export const viper = (c: S, x: number, y: number, a: number, k: number, tone: Tone, eyeCol: string, crest = true) =>
   at(c, x, y, a, k, () => {
     if (crest) for (const [u, v, r] of [[30, -54, .5], [54, -30, .9], [62, 0, 1.4]]) at(c, u, v, r, 1, () => sh(c, P('M-13 8 L4 -44 L15 8Z'), RED, 4));
     sh(c, P('M44 0 C40 24 -20 26 -58 30 L-96 26 C-70 40 -10 60 34 44 C52 34 60 16 56 0Z'), tone, 5);

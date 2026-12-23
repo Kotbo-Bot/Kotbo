@@ -12,6 +12,8 @@ import * as buildings from './buildings.ts';
 import * as heroes from './heroes.ts';
 import { rr, Sheet } from './ink.ts';
 import { chest, FISH, ITEMS } from './items.ts';
+import * as folklore from './folklore.ts';
+import * as legends from './legends.ts';
 import * as menagerie from './menagerie.ts';
 import * as halls from './halls.ts';
 import * as workshops from './workshops.ts';
@@ -122,6 +124,24 @@ const CREATURES: Record<string, Figure> = {
   basilisk: { draw: menagerie.basilisk, scale: 0.86, shadow: 200, head: [-58, -376, 112] },
   leviathan: { draw: menagerie.leviathan, scale: 0.88, shadow: 200, head: [-64, -384, 118] },
   hydra: { draw: menagerie.hydra, scale: 0.86, shadow: 220, head: [-56, -384, 104] },
+  'lich-king': { draw: legends.lichKing, scale: 0.84, shadow: 170, head: [0, -340, 112] },
+  'shadow-lord': { draw: legends.shadowLord, scale: 0.84, shadow: 190, head: [0, -344, 112] },
+  wyvern: { draw: legends.wyvern, scale: 0.86, shadow: 190, head: [-70, -384, 118] },
+  gargoyle: { draw: legends.gargoyle, scale: 0.86, shadow: 170, head: [0, -336, 106] },
+  cerberus: { draw: legends.cerberus, scale: 0.84, shadow: 190, head: [-86, -300, 118] },
+  kraken: { draw: legends.kraken, scale: 0.8, shadow: 250, head: [0, -220, 118] },
+  medusa: { draw: legends.medusa, scale: 0.84, shadow: 190, head: [0, -370, 124] },
+  vampire: { draw: legends.vampire, scale: 0.86, shadow: 180, head: [0, -346, 104] },
+  mimic: { draw: legends.mimic, scale: 0.9, shadow: 210, head: [-6, -240, 130] },
+  scarecrow: { draw: legends.scarecrow, scale: 0.86, shadow: 90, head: [0, -356, 124] },
+  banshee: { draw: folklore.banshee, scale: 0.86, shadow: 130, head: [0, -340, 118] },
+  colossus: { draw: folklore.colossus, scale: 0.82, shadow: 190, head: [4, -376, 112] },
+  werewolf: { draw: folklore.werewolf, scale: 0.84, shadow: 170, head: [-26, -356, 122] },
+  witch: { draw: folklore.witch, scale: 0.82, shadow: 170, head: [-4, -352, 118] },
+  cyclops: { draw: folklore.cyclops, scale: 0.84, shadow: 180, head: [0, -364, 108] },
+  yeti: { draw: folklore.yeti, scale: 0.8, shadow: 190, head: [0, -356, 120] },
+  mummy: { draw: folklore.mummy, scale: 0.88, shadow: 130, head: [0, -344, 108] },
+  scorpion: { draw: folklore.scorpion, scale: 0.88, shadow: 240, head: [-38, -122, 84] },
 };
 
 /** Effets : dessinés à leur place définitive dans la page. */

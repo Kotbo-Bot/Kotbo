@@ -1,3 +1,4 @@
+import { grasp } from './hands.ts';
 import { el, f, line, P, rr, sh, type Sheet as S, wash } from './ink.ts';
 export type Tone = string[];
 /** Ce que l'équipement change : l'armure et le tissu d'un côté, l'arme de l'autre. */
@@ -259,7 +260,7 @@ export function rangerStand(c: S) {
   sh(c, P('M95 -226 L112 -226 L112 -186 L95 -186Z'), L, 3);
   sh(c, P('M44 -248 C78 -242 92 -220 98 -204 L84 -186 L48 -212Z'), V, 6);
   sh(c, P('M78 -212 L100 -214 L106 -190 L88 -186Z'), L, 4);
-  sh(c, el(103, -200, 12, 13), W, 4);
+  grasp(c, 104, -204, W, { size: .92 });
   sh(c, P('M-54 -240 C-48 -272 -22 -280 0 -280 C22 -280 48 -272 54 -240 C30 -226 14 -236 0 -222 C-14 -236 -30 -226 -54 -240Z'), VD, 8);
   hood(c, 0);
   sh(c, el(0, -240, 8), G, 3);
@@ -395,16 +396,16 @@ export function mageStand(c: S) {
   sh(c, rr(-10, -183, 20, 20, 4), G, 3);
   sh(c, P('M-36 -168 L-14 -166 L-16 -128 L-36 -130Z'), ['#e8605a', '#a8272f', '#5a1024'], 4);
   line(c, P('M-32 -160 L-18 -159 M-32 -138 L-20 -137'), 1.3);
-  c.save();
-  c.translate(92, 0);
-  staff(c);
-  c.restore();
   sh(c, P('M-46 -250 C-78 -236 -92 -196 -96 -160 L-52 -150 L-42 -200Z'), M, 7);
   sh(c, P('M-98 -170 L-50 -158 L-54 -140 L-102 -152Z'), G, 3);
   sh(c, el(-74, -142, 13, 11), SK, 4);
-  sh(c, P('M46 -250 C78 -244 98 -222 104 -204 L86 -160 L48 -196Z'), M, 7);
-  sh(c, P('M88 -218 L110 -200 L92 -152 L74 -168Z'), G, 3);
-  sh(c, el(94, -196, 13, 12), SK, 4);
+  sh(c, P('M44 -252 C66 -248 82 -228 88 -208 L74 -158 L40 -186Z'), M, 7);
+  sh(c, P('M78 -216 L92 -206 L78 -150 L64 -162Z'), G, 3);
+  c.save();
+  c.translate(98, 0);
+  staff(c);
+  c.restore();
+  grasp(c, 98, -184, SK);
   sh(c, P('M-56 -238 C-50 -270 -24 -276 0 -276 C24 -276 50 -270 56 -238 C28 -226 -28 -226 -56 -238Z'), MD, 7);
   hat(c, 1);
 }
@@ -439,7 +440,7 @@ export const mageStaffArm = (c: S) => {
   c.restore();
   sh(c, P('M-42 -252 C-74 -258 -104 -250 -124 -238 L-112 -194 C-88 -200 -64 -206 -40 -212Z'), M, 7);
   sh(c, P('M-122 -244 L-104 -252 L-94 -196 L-112 -188Z'), G, 3);
-  sh(c, el(-124, -220, 13, 13), SK, 4);
+  grasp(c, -122, -220, SK, { angle: -.16, side: -1 });
 };
 export const mageHead = (c: S) => {
   sh(c, P('M-54 -236 C-48 -268 -22 -276 4 -276 C28 -274 48 -266 52 -238 C28 -226 -28 -226 -54 -236Z'), MD, 7);

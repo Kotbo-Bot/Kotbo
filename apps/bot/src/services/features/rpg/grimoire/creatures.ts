@@ -47,12 +47,12 @@ export type FightScene = 'fight' | `fight-${'forest' | 'cave' | 'swamp' | 'grave
 
 /** Ce qui n'est pas cité se bat devant le château. */
 const HABITATS: readonly (readonly [FightScene, readonly RpgArtwork[]])[] = [
-  ['fight-forest', ['goblin', 'goblin-king', 'boar', 'wolf', 'bear', 'wasp', 'mushroom', 'sylvan', 'sylvan-queen', 'bandit']],
-  ['fight-cave', ['rat', 'bat', 'spider', 'spider-queen', 'golem', 'minotaur', 'weaver']],
-  ['fight-swamp', ['slime', 'troll', 'basilisk', 'hydra', 'leviathan', 'water-spirit']],
-  ['fight-graveyard', ['raven', 'skeleton', 'ghoul', 'ghost', 'necromancer', 'reaper']],
-  ['fight-volcano', ['dragon', 'phoenix', 'fire-spirit', 'demon']],
-  ['fight-snow', ['frost', 'harpy']],
+  ['fight-forest', ['goblin', 'goblin-king', 'boar', 'wolf', 'bear', 'wasp', 'mushroom', 'sylvan', 'sylvan-queen', 'bandit', 'scarecrow', 'werewolf']],
+  ['fight-cave', ['rat', 'bat', 'spider', 'spider-queen', 'golem', 'minotaur', 'weaver', 'medusa', 'mimic', 'cyclops', 'scorpion']],
+  ['fight-swamp', ['slime', 'troll', 'basilisk', 'hydra', 'leviathan', 'water-spirit', 'kraken', 'witch']],
+  ['fight-graveyard', ['raven', 'skeleton', 'ghoul', 'ghost', 'necromancer', 'reaper', 'lich-king', 'vampire', 'banshee', 'mummy']],
+  ['fight-volcano', ['dragon', 'phoenix', 'fire-spirit', 'demon', 'wyvern', 'cerberus']],
+  ['fight-snow', ['frost', 'harpy', 'yeti']],
 ];
 
 export const fightScene = (figure: RpgArtwork): FightScene =>
