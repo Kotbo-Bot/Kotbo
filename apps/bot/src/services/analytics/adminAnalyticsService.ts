@@ -918,8 +918,6 @@ export interface SegmentsResult {
 
 export async function getSegmentsStats(options: {
   dimension?: AnalyticsDimension | null;
-  from?: string | null;
-  to?: string | null;
 }): Promise<SegmentsResult> {
   const dimension: AnalyticsDimension = options.dimension && ANALYTICS_DIMENSIONS.includes(options.dimension)
     ? options.dimension

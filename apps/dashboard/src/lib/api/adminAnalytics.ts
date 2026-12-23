@@ -238,13 +238,9 @@ export async function fetchAdminRetentionCohorts(): Promise<{ cohorts: CohortRow
 
 export async function fetchAdminSegmentsStats(options?: {
   dimension?: AnalyticsDimension;
-  from?: string;
-  to?: string;
 }): Promise<SegmentsStatsResult> {
   const params = new URLSearchParams();
   if (options?.dimension) params.set('dimension', options.dimension);
-  if (options?.from) params.set('from', options.from);
-  if (options?.to) params.set('to', options.to);
 
   const res = await authorizedFetch(`${API_BASE_URL}/api/admin/analytics/segments?${params.toString()}`);
   if (!res.ok) throw new Error(m.adm_err_couldn_t_load_the_segments_try_again());

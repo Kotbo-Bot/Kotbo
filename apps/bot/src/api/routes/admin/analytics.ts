@@ -117,8 +117,6 @@ export async function handleAdminAnalyticsRoutes(
     if (sub === 'segments' && method === 'GET') {
       const stats = await getSegmentsStats({
         dimension: url.searchParams.get('dimension') as AnalyticsDimension | null,
-        from: url.searchParams.get('from'),
-        to: url.searchParams.get('to'),
       });
       return reply(c, 200, stats);
 

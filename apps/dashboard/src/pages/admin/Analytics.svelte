@@ -142,7 +142,7 @@
       } else if (activeTab === 'revenue') {
         revenueData = await fetchAdminRevenueStats({ from, to, compare: comparePrevious });
       } else if (activeTab === 'segments') {
-        segmentsData = await fetchAdminSegmentsStats({ dimension: selectedDimension, from, to });
+        segmentsData = await fetchAdminSegmentsStats({ dimension: selectedDimension });
       } else if (activeTab === 'retention') {
         const [cohortsRes, modulesRes, risksRes] = await Promise.all([
           fetchAdminRetentionCohorts(),
@@ -557,7 +557,7 @@
 
 <AdminShell title={TITLES[activeTab]} description={DESCRIPTIONS[activeTab]}>
   {#snippet actions()}
-    {#if activeTab !== 'alerts' && activeTab !== 'retention'}
+    {#if activeTab !== 'alerts' && activeTab !== 'retention' && activeTab !== 'segments'}
       <FilterPills
         label="Période"
         value={periodPreset}
@@ -752,7 +752,7 @@
     {:else if activeTab === 'segments' && segmentsData}
       <FilterPills label="Regrouper les serveurs par" value={selectedDimension} onchange={(value) => (selectedDimension = value)} options={DIMENSIONS} />
 
-      <AdminTable columns={segmentColumns} rows={segmentsData.distribution ?? []} emptyTitle="Aucun serveur à regrouper" emptyHint="Change d’axe ou de période.">
+      <AdminTable columns={segmentColumns} rows={segmentsData.distribution ?? []} emptyTitle="Aucun serveur à regrouper" emptyHint="Change d’axe.">
         {#snippet row(item, _index)}
           {@const segment = item as SegmentsStatsResult['distribution'][number]}
           <tr
