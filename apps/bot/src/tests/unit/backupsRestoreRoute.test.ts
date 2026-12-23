@@ -51,10 +51,13 @@ const permissions: Record<string, bigint> = {
   [ADMIN.userId]: PermissionFlagsBits.Administrator,
   [GERANT.userId]: PermissionFlagsBits.ManageGuild,
 };
-const guild = { id: GUILD, members: { fetch: async (id: string) => ({ permissions: new PermissionsBitField(permissions[id]) }) } };
+const empty = { cache: new Map() };
+const guild = { id: GUILD, roles: empty, channels: empty, emojis: empty, stickers: empty, members: { fetch: async (id: string) => ({ permissions: new PermissionsBitField(permissions[id]) }) } };
 const router = createBackupsRouter({ guilds: { cache: new Map([[GUILD, guild]]) } } as unknown as Client);
 const restaurer = (backupId: string) =>
   dashboardCall(router, 'POST', `/api/dashboard/guilds/${GUILD}/backups/${backupId}/restore`);
+const apercu = (backupId: string) =>
+  dashboardCall(router, 'GET', `/api/dashboard/guilds/${GUILD}/backups/${backupId}/restore-preview`);
 
 beforeEach(() => {
   restoreBackup.mockClear();
@@ -107,5 +110,26 @@ describe('restauration d’une sauvegarde depuis le dashboard', () => {
     restoreRunning = true;
     expect((await restaurer('sauvegarde-du-serveur')).status).toBe(409);
     expect(restoreBackup).not.toHaveBeenCalled();
+  });
+});
+
+describe('aperçu d’une restauration depuis le dashboard', () => {
+  test('rend l’aperçu sans rien restaurer', async () => {
+    const { status, body } = await apercu('sauvegarde-du-serveur');
+    expect(status).toBe(200);
+    expect(body).toEqual({
+      roles: { created: [], updated: [] },
+      channels: { created: [], updated: [] },
+      emojis: [], stickers: [], members: 0, messages: 0, modules: [],
+    });
+    expect(restoreBackup).not.toHaveBeenCalled();
+    expect(auditCreate).not.toHaveBeenCalled();
+  });
+
+  test('suit les mêmes droits que la restauration', async () => {
+    expect((await apercu('sauvegarde-d-un-autre-serveur')).status).toBe(403);
+    expect((await apercu('inconnue')).status).toBe(404);
+    setDashboardAccess(DASHBOARD_ACCESS_ADMIN, GERANT);
+    expect((await apercu('sauvegarde-du-serveur')).status).toBe(403);
   });
 });
