@@ -2110,6 +2110,9 @@ export const createTask = async (
   const creatorId = creator?.id ?? fallbackCreatorStaffId;
   if (!creatorId) throw new Error("Le créateur n'est pas un membre du staff.");
 
+  const assignee = await prisma.staffMember.findFirst({ where: { id: assigneeStaffId, guildId }, select: { id: true } });
+  if (!assignee) throw new UserFacingError('Membre du staff introuvable');
+
   const task = await prisma.staffTask.create({
     data: {
       guildId,

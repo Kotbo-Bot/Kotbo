@@ -78,7 +78,7 @@ export function createWorkflowsRouter(client: Client) {
    * un rôle plus haut que le sien, ni une sanction qu'il n'aurait pas le droit d'appliquer.
    */
   const actorRefusal = async (c: Context, guildId: string, graph: WorkflowGraph): Promise<string | null> =>
-    c.var.effectiveAccess.canManageSettings
+    c.var.effectiveAccess.level === 'admin'
       ? null
       : workflowActorRefusal(client, guildId, c.var.dashboardUser.userId, graph);
 

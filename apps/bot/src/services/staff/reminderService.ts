@@ -238,12 +238,12 @@ export async function createReminder(data: {
   });
 }
 
-export async function deleteReminder(id: string, userId: string) {
+export async function deleteReminder(id: string, userId: string, guildId?: string) {
   const reminder = await prisma.staffReminder.findUnique({
     where: { id }
   });
 
-  if (!reminder || reminder.userId !== userId) {
+  if (!reminder || reminder.userId !== userId || (guildId && reminder.guildId !== guildId)) {
     throw new Error('Rappel introuvable ou accès non autorisé');
   }
 

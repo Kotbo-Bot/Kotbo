@@ -1085,6 +1085,15 @@ export async function checkScheduledEvents(client: Client, now = new Date()) {
 // ÉVÉNEMENTS CUSTOM (Discord Scheduled Event + Annonce)
 // ============================================================================
 
+/** Un événement ne se lie qu'à un formulaire de son serveur. */
+export async function assertGuildForm(guildId: string, formId: unknown): Promise<void> {
+  if (!formId) return;
+  const form = typeof formId === 'string'
+    ? await prisma.customForm.findFirst({ where: { id: formId, guildId }, select: { id: true } })
+    : null;
+  if (!form) throw new UserFacingError('Formulaire introuvable sur ce serveur');
+}
+
 export async function createCustomEvent(
   client: Client,
   guildId: string,
@@ -1102,6 +1111,7 @@ export async function createCustomEvent(
     type?: 'CUSTOM' | 'TOURNAMENT';
   }
 ) {
+  await assertGuildForm(guildId, data.formId);
   const event = await prisma.event.create({
     data: {
       guildId,

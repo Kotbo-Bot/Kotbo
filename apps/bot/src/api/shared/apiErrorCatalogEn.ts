@@ -13,6 +13,7 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
   'Cette transcription ne peut pas être relue depuis ses sources': 'This transcript can\'t be re-read from its sources',
   'Entrée d’ancrage introuvable dans cette transcription': 'Anchor entry not found in this transcript',
   'Date de fenêtre invalide': 'Invalid window date',
+  'Tu as déjà envoyé 5 retours sur cette annonce': 'You have already sent 5 pieces of feedback on this announcement',
   'Le début de la fenêtre doit précéder sa fin': 'The window start must be before its end',
   'La fenêtre ne peut pas dépasser un an': 'The window can\'t exceed one year',
   'Choisissez au moins une source': 'Choose at least one source',

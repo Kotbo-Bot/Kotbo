@@ -27,6 +27,13 @@ export function createUpdatesRouter(client: Client) {
   const channelPath = '/api/dashboard/guilds/:guildId/patch-notes';
   const gate = guildRoute(client);
 
+  /** Le serveur annoncé n'est retenu que si la personne en est membre. */
+  const memberGuildId = async (value: unknown, userId: string): Promise<string> => {
+    if (typeof value !== 'string' || !SNOWFLAKE.test(value)) return 'dashboard';
+    const member = await client.guilds.cache.get(value)?.members.fetch(userId).catch(() => null);
+    return member ? value : 'dashboard';
+  };
+
   router.get(channelPath, ...gate, async (c) => {
     try {
       const guild = await prisma.guild.findUnique({
@@ -170,7 +177,7 @@ export function createUpdatesRouter(client: Client) {
     try {
       const body = await readBody<{ optionIndex?: unknown; guildId?: unknown }>(c);
       const optionIndex = typeof body?.optionIndex === 'number' ? body.optionIndex : -1;
-      const guildId = typeof body?.guildId === 'string' && SNOWFLAKE.test(body.guildId) ? body.guildId : 'dashboard';
+      const guildId = await memberGuildId(body?.guildId, userId);
 
       const broadcast = await prisma.broadcastLog.findUnique({
         where: { id: broadcastId },
@@ -215,7 +222,7 @@ export function createUpdatesRouter(client: Client) {
     try {
       const body = await readBody<{ content?: unknown; guildId?: unknown }>(c);
       const content = typeof body?.content === 'string' ? body.content.trim() : '';
-      const guildId = typeof body?.guildId === 'string' && SNOWFLAKE.test(body.guildId) ? body.guildId : 'dashboard';
+      const guildId = await memberGuildId(body?.guildId, userId);
 
       const broadcast = await prisma.broadcastLog.findUnique({
         where: { id: broadcastId },
@@ -231,6 +238,10 @@ export function createUpdatesRouter(client: Client) {
         return send(c, { error: 'Le retour doit contenir entre 5 et 1500 caractères.' }, 400);
       }
 
+      // shortcut: compter puis créer, 5 envois simultanés peuvent passer ; le débit global borne le reste.
+      if (await prisma.broadcastFeedback.count({ where: { broadcastId, userId } }) >= 5) {
+        return send(c, { error: 'Tu as déjà envoyé 5 retours sur cette annonce.' }, 400);
+      }
       await prisma.broadcastFeedback.create({
         data: { broadcastId, userId, guildId, content },
       });

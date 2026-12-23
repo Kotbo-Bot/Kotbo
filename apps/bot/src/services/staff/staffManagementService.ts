@@ -1956,9 +1956,15 @@ export const updateStaffRole = async (
   });
   if (!role) return null;
 
+  if (data.hierarchyId && !(await prisma.staffHierarchy.findFirst({ where: { id: data.hierarchyId, guildId }, select: { id: true } }))) {
+    throw new UserFacingError('Hiérarchie introuvable sur ce serveur');
+  }
+
+  // Champs choisis un à un : le corps de la requête arrive tel quel.
+  const { name, level, discordRoleId, color, hierarchyId, isResponsable, sortOrder, clearanceLevelId } = data;
   const updated = await prisma.staffRole.update({
     where: { id: roleId },
-    data,
+    data: { name, level, discordRoleId, color, hierarchyId, isResponsable, sortOrder, clearanceLevelId },
   });
 
   // Le grade change de pôle : ses membres le suivent. Un membre déjà présent

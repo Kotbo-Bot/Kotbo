@@ -58,7 +58,7 @@ export function createMemberProfileRouter(client: Client) {
         }),
         // Les extraits de messages restent au staff de modération.
         aegisUsed
-          ? getMemberClimate(guildId, userId, Math.min(days, 30), access.level === 'admin' || access.level === 'moderator').catch((err) => {
+          ? getMemberClimate(guildId, userId, Math.min(days, 30), access.canModerateContent).catch((err) => {
             logger.warn('MemberProfileAPI', `Climat de ${userId} indisponible :`, err);
             return null;
           })

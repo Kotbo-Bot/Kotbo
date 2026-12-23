@@ -201,6 +201,7 @@ export async function getRecruitmentForm(formId: string, guildId: string) {
   if (form.apiKeyId) {
     apiKey = await prisma.aPIKey.findUnique({
       where: { id: form.apiKeyId },
+      select: { id: true, displayKey: true, isActive: true, lastUsedAt: true },
     });
   }
 
@@ -220,11 +221,14 @@ export async function updateRecruitmentForm(
     isActive?: boolean;
   }
 ) {
-  const { structure, ...rest } = updates;
+  // Champs choisis un à un : le corps de la requête arrive tel quel (guildId, apiKeyId...).
+  const { name, description, structure, isActive } = updates;
   return await prisma.recruitmentForm.updateMany({
     where: { id: formId, guildId },
     data: {
-      ...rest,
+      name,
+      description,
+      isActive,
       ...(structure !== undefined && {
         structure: structure as unknown as Parameters<typeof prisma.recruitmentForm.create>[0]['data']['structure'],
       }),
@@ -239,8 +243,9 @@ export async function deleteRecruitmentForm(formId: string, guildId: string) {
   });
   
   // Delete associated API key
+  // La clé part en cascade avec son créateur : `delete` échouerait alors.
   if (form?.apiKeyId) {
-    await prisma.aPIKey.delete({
+    await prisma.aPIKey.deleteMany({
       where: { id: form.apiKeyId },
     });
   }
@@ -312,7 +317,7 @@ export function generateGoogleAppsScript(
 // GOOGLE APPS SCRIPT FOR KOTBO RECRUITMENT FORM
 // ============================================================================
 // This script sends form submissions to your Kotbo bot webhook
-// Form: ${formTitle}
+// Form: ${formTitle.replace(/[\r\n\u2028\u2029]+/g, ' ')}
 // ============================================================================
 
 function onSubmit(e) {

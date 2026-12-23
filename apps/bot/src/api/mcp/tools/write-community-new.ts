@@ -1,6 +1,6 @@
 /** Outils MCP - write community new (permission WRITE_COMMUNITY). */
 import { createCustomForm, deleteCustomForm } from '../../../services/features/customFormService.js';
-import { createCustomEvent, deleteEvent } from '../../../services/features/eventService.js';
+import { assertGuildForm, createCustomEvent, deleteEvent } from '../../../services/features/eventService.js';
 import { followCustomEventUpdate, publishCustomEventAnnouncement } from '../../../services/features/customEventDiscord.js';
 import { buildEventUpdate } from '../../../services/features/customEventUpdate.js';
 import { deleteGuildQuest, saveGuildQuest } from '../../../services/features/rpg/rpgQuestService.js';
@@ -724,7 +724,10 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
             if (!resolvedAnn.ok) return resolvedAnn.response;
             updateData.announcementChannelId = resolvedAnn.channel.id;
           }
-          if (form_id !== undefined) updateData.formId = form_id || null;
+          if (form_id !== undefined) {
+            await assertGuildForm(guildId, form_id);
+            updateData.formId = form_id || null;
+          }
 
           const updated = await prisma.event.update({
             where: { id: event_id },

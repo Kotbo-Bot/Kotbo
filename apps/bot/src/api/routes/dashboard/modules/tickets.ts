@@ -40,6 +40,12 @@ import { publicErrorMessage } from '../../../../utils/publicError.js';
  * colonne oubliee ici revient a `undefined`, s'affiche a sa valeur par defaut
  * et ecrase la base au prochain enregistrement.
  */
+/** Le secret du relais e-mail ne sert qu'à qui peut modifier la configuration. */
+function visibleTicketConfig<T extends { ticketInboundEmailSecret?: string | null }>(config: T | null, level: string) {
+  if (!config) return {};
+  return level === 'admin' ? config : { ...config, ticketInboundEmailSecret: null };
+}
+
 /** Un e-mail entrant sans secret serait ouvert à tous : on en garde un, ou on en génère un. */
 async function inboundSecretFallback(guildId: string): Promise<string> {
   const g = await prisma.guild.findUnique({ where: { id: guildId }, select: { ticketInboundEmailSecret: true } });
@@ -231,7 +237,7 @@ export function createTicketsRouter(client: Client) {
         where: { id: guildId },
         select: TICKET_CONFIG_SELECT,
       });
-      return send(c, guildConfig || {});
+      return send(c, visibleTicketConfig(guildConfig, c.var.effectiveAccess.level));
     } catch (err) {
       logger.error('TicketsAPI', 'Error getting ticket config:', err);
       return fail(c, err, 'Erreur configuration', 'TicketsAPI');
@@ -1141,7 +1147,7 @@ export function createTicketsRouter(client: Client) {
 
       return send(c, {
         tickets: enrichedTickets,
-        config: guildConfig || {},
+        config: visibleTicketConfig(guildConfig, c.var.effectiveAccess.level),
         ...(viewCounts ? { views: viewCounts } : {}),
         pagination: {
           limit,

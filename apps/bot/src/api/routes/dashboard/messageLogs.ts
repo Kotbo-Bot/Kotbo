@@ -240,7 +240,9 @@ export function createMessageLogsRouter(client: Client) {
       if (channelId) where.channelId = channelId;
       if (before) {
         const d = new Date(before);
-        if (!isNaN(d.getTime())) where.createdAt = { lt: d };
+        // Une date illisible ignorée ne laisserait que le serveur : tout serait effacé.
+        if (isNaN(d.getTime())) return send(c, { error: 'Date de fenêtre invalide' }, 400);
+        where.createdAt = { lt: d };
       }
       // Guard against wiping the entire guild by accident: require at least one filter.
       if (!channelId && !before) {

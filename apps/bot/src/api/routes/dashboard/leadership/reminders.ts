@@ -78,7 +78,7 @@ export function createRemindersRouter(client: Client) {
     const reminderId = c.req.param('reminderId');
     try {
       const { deleteReminder } = await import('../../../../services/staff/reminderService.js');
-      await deleteReminder(reminderId, user.userId);
+      await deleteReminder(reminderId, user.userId, c.req.param('guildId'));
       return send(c, { ok: true });
     } catch (err) {
       logger.error('RemindersAPI', 'Error deleting reminder:', err);

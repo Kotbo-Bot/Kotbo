@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { Hono } from 'hono';
 import { Prisma } from '@prisma/client';
 import {
@@ -1078,7 +1079,7 @@ export function createGuildGeneralRouter(client: Client) {
         return send(c, { error: 'Preset introuvable ou accès refusé.' }, 404);
       }
       // Generate a unique share token
-      const shareToken = existing.shareToken ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
+      const shareToken = existing.shareToken ?? randomBytes(16).toString('base64url');
       const updated = await prisma.dashboardLayoutPreset.update({
         where: { id: presetId },
         data: { shareToken, isPublic: true }
