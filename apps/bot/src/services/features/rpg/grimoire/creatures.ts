@@ -1,34 +1,7 @@
-/** Quelle figurine du livre représente quelle créature, et quel héros. */
+/** Quels dessins du livre représentent quel héros, et dans quel décor vit quelle créature. */
+import type { RpgArtwork } from '@kotbo/shared';
 
 export type HeroClass = 'warrior' | 'ranger' | 'mage';
-
-/**
- * Familles de créatures, de la plus précise à la plus large : la première qui convient gagne.
- *
- * Le nom sert de clé, et non l'identifiant : un serveur renomme ou invente ses monstres, et
- * « Loup des neiges » doit trouver le loup sans que personne n'ait rien à régler.
- */
-const FAMILIES: readonly [RegExp, string][] = [
-  [/\b(roi|king|seigneur)\b.*\b(gobelin|goblin)/, 'goblin-king'],
-  [/\b(reine|queen)\b.*(araignee|spider)|(araignee|spider).*\b(reine|queen)\b/, 'spider-queen'],
-  [/gobelin|goblin|\borc\b/, 'goblin'],
-  [/araignee|spider/, 'spider'],
-  [/slime|gelee|\bblob\b/, 'slime'],
-  [/golem|colosse|gargouille|titan|elementaire de pierre/, 'golem'],
-  [/dragon|wyverne|wyvern|vouivre|\bdrake\b/, 'dragon'],
-  [/squelette|skeleton|\bliche?\b/, 'skeleton'],
-  [/loup|wolf|\bwarg\b/, 'wolf'],
-  [/chauve-souris|\bbat\b/, 'bat'],
-  [/spectre|fantome|ghost|banshee|\besprit\b/, 'ghost'],
-];
-
-/** Forme encapuchonnée : une créature sans portrait reste menaçante plutôt que mal dessinée. */
-const UNKNOWN = 'shade';
-
-export function creatureFigure(name: string): string {
-  const key = name.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
-  return FAMILIES.find(([pattern]) => pattern.test(key))?.[1] ?? UNKNOWN;
-}
 
 const HEROES: Record<string, HeroClass> = { WARRIOR: 'warrior', RANGER: 'ranger', MAGE: 'mage' };
 
@@ -36,3 +9,28 @@ const HEROES: Record<string, HeroClass> = { WARRIOR: 'warrior', RANGER: 'ranger'
 export function heroClass(classId: string | null | undefined): HeroClass {
   return HEROES[classId ?? ''] ?? 'warrior';
 }
+
+/** Ce qui habille le héros : sa classe, et la rareté de ce qu'il porte. */
+export type HeroLook = { classId: string | null; weapon: string | null; armor: string | null };
+
+/** Trois tenues : la modeste, l'habituelle et la légendaire. */
+const TIERS: Record<string, 1 | 2 | 3> = { RARE: 2, EPIC: 2, LEGENDARY: 3 };
+const tierOf = (rarity: string | null): 1 | 2 | 3 => TIERS[rarity ?? ''] ?? 1;
+
+export const heroFigure = ({ classId, weapon, armor }: HeroLook, pose: 'fight' | 'stand'): string =>
+  `${heroClass(classId)}-${pose}-${tierOf(armor)}${tierOf(weapon)}`;
+
+export type FightScene = 'fight' | `fight-${'forest' | 'cave' | 'swamp' | 'graveyard' | 'volcano' | 'snow'}`;
+
+/** Ce qui n'est pas cité se bat devant le château. */
+const HABITATS: readonly (readonly [FightScene, readonly RpgArtwork[]])[] = [
+  ['fight-forest', ['goblin', 'goblin-king', 'boar', 'wolf', 'bear', 'wasp', 'mushroom', 'sylvan', 'sylvan-queen', 'bandit']],
+  ['fight-cave', ['rat', 'bat', 'spider', 'spider-queen', 'golem', 'minotaur', 'weaver']],
+  ['fight-swamp', ['slime', 'troll', 'basilisk', 'hydra', 'leviathan', 'water-spirit']],
+  ['fight-graveyard', ['raven', 'skeleton', 'ghoul', 'ghost', 'necromancer', 'reaper']],
+  ['fight-volcano', ['dragon', 'phoenix', 'fire-spirit', 'demon']],
+  ['fight-snow', ['frost', 'harpy']],
+];
+
+export const fightScene = (figure: RpgArtwork): FightScene =>
+  HABITATS.find(([, figures]) => figures.includes(figure))?.[0] ?? 'fight';

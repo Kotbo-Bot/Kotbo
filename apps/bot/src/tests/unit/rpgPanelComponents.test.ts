@@ -157,4 +157,16 @@ describe('page du livre', () => {
     expect(view(null).files).toEqual([]);
     expect(view(image).files.length).toBe(1);
   });
+
+  test('un écran déjà au plafond part sans sa page plutôt que d’être refusé', () => {
+    const texts = (count: number) => {
+      const container = new ContainerBuilder();
+      for (let i = 0; i < count; i++) container.addTextDisplayComponents(new TextDisplayBuilder().setContent(`${i}`));
+      return renderPanelView({ embeds: [], components: [], container, illustration: image });
+    };
+
+    expect(texts(MAX_MESSAGE_COMPONENTS - 2).files.length).toBe(1);
+    expect(texts(MAX_MESSAGE_COMPONENTS - 1).files).toEqual([]);
+    expect(countComponents(json(texts(MAX_MESSAGE_COMPONENTS - 1).components))).toBe(MAX_MESSAGE_COMPONENTS);
+  });
 });

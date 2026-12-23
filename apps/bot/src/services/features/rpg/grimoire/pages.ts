@@ -5,11 +5,10 @@
  * appelle. Et elles ne bloquent rien : une page qui ne se dessine pas rend `null`, et
  * l'écran garde son texte.
  */
-import type { Canvas, SKRSContext2D } from '@napi-rs/canvas';
+import type { RpgArtwork } from '@kotbo/shared';
+import type { SKRSContext2D } from '@napi-rs/canvas';
 import * as m from '../../../../lib/paraglide/messages.js';
-import { encodeCanvas } from '../../../../utils/canvasEncode.js';
 import type { BotLocale } from '../../../../utils/i18n.js';
-import { logger } from '../../../../utils/logger.js';
 import { gaugeNumber } from '../rpgIcons.js';
 import {
   BROWN,
@@ -22,41 +21,17 @@ import {
   type Gauge,
   type IconName,
   INK,
-  openPage,
   paintNumber,
-  type PageName,
   RED,
   writeHand,
   writeTitle,
 } from './art.js';
 import { loadAvatar } from './avatar.js';
-import { creatureFigure, heroClass } from './creatures.js';
+import { fightScene, heroClass, heroFigure, type HeroLook } from './creatures.js';
+import { AMBER, BLUE, count, CRIMSON, GREEN, heroName, levelText, lifeColor, page, RARITY_INK } from './frame.js';
 import { readableInk } from './inks.js';
-import { legibleName } from './lettering.js';
 
 export const GRIMOIRE_FILENAME = 'grimoire.webp';
-const WEBP_QUALITY = 84;
-
-const GREEN = '#6f9a4a';
-const AMBER = '#d08a34';
-const CRIMSON = '#c2453a';
-const BLUE = '#4d78ad';
-
-/** Dessine une page, et rend `null` si quoi que ce soit échoue. */
-async function page(name: PageName, draw: (ctx: SKRSContext2D) => Promise<void>): Promise<Buffer | null> {
-  try {
-    const { canvas, ctx }: { canvas: Canvas; ctx: SKRSContext2D } = await openPage(name);
-    await draw(ctx);
-    return await encodeCanvas(canvas, 'webp', WEBP_QUALITY);
-  } catch (err) {
-    logger.warn('RpgGrimoire', `Page « ${name} » non dessinée :`, err);
-    return null;
-  }
-}
-
-const levelText = (level: number, locale: BotLocale): string => m.y1_card_level({ level }, { locale });
-const heroName = (name: string, locale: BotLocale): string => legibleName(name, m.rpg_book_hero({}, { locale }));
-const count = ({ current, max }: Gauge): string => `${gaugeNumber(current)} / ${gaugeNumber(max)}`;
 
 // ─────────────────────────────────────────────────────────────
 // Combat
@@ -66,8 +41,8 @@ const count = ({ current, max }: Gauge): string => `${gaugeNumber(current)} / ${
 export type FightTurn = { dealt: number; critical: boolean; taken: number; evaded: boolean };
 
 export type FightPageInput = {
-  hero: { name: string; className: string | null; hp: Gauge };
-  monster: { name: string; isBoss: boolean; hp: Gauge };
+  hero: { name: string; look: HeroLook; hp: Gauge };
+  monster: { name: string; artwork: RpgArtwork; isBoss: boolean; hp: Gauge };
   /** `null` avant le premier coup. */
   turn: FightTurn | null;
   /** `fled` : le joueur est parti, ou n'a plus répondu. */
@@ -78,8 +53,6 @@ const HERO_FEET = { x: 336, y: 614 };
 const MONSTER_FEET = { x: 846, y: 614 };
 /** Le perdant s'efface de la page. */
 const FALLEN = 0.35;
-
-const lifeColor = ({ current, max }: Gauge): string => (current > max / 2 ? GREEN : current > max / 4 ? AMBER : CRIMSON);
 
 function fightCaptions({ turn, outcome }: FightPageInput, locale: BotLocale): [string, string] {
   if (outcome === 'fled') return [m.rpg_book_fled({}, { locale }), ''];
@@ -99,52 +72,112 @@ function fightCaptions({ turn, outcome }: FightPageInput, locale: BotLocale): [s
   return [left, turn.taken > 0 ? m.rpg_book_taken({ dmg: turn.taken }, { locale }) : ''];
 }
 
-export function renderFightPage(input: FightPageInput, locale: BotLocale): Promise<Buffer | null> {
-  return page('fight', async (ctx) => {
-    const { hero, monster, turn, outcome } = input;
-    const heroSprite = heroClass(hero.className);
-    const monsterSprite = creatureFigure(monster.name);
-    const struck = outcome !== 'fled' && turn !== null && turn.dealt > 0;
+/** Un des deux adversaires. `mirrored` : un héros venu de l'autre côté. */
+type Opponent = { figure: string; name: string; nameInk: string; hp: Gauge; hpInk: string; fallen: boolean; mirrored?: boolean };
 
-    await drawSprite(ctx, monsterSprite, MONSTER_FEET.x, MONSTER_FEET.y, { alpha: outcome === 'victory' ? FALLEN : 1 });
-    if (struck && heroSprite === 'warrior') await drawSprite(ctx, 'slash', 0, 0);
-    await drawSprite(ctx, `${heroSprite}-fight`, HERO_FEET.x, HERO_FEET.y, { alpha: outcome === 'defeat' || outcome === 'fled' ? FALLEN : 1 });
+const drawOpponent = (ctx: SKRSContext2D, { figure, fallen, mirrored }: Opponent, feet: { x: number; y: number }): Promise<void> =>
+  drawSprite(ctx, figure, feet.x, feet.y, { alpha: fallen ? FALLEN : 1, mirrored });
+
+/** Portraits, noms et jauges des deux adversaires, en haut de la page. */
+async function drawBanner(ctx: SKRSContext2D, left: Opponent, right: Opponent): Promise<void> {
+  await drawHead(ctx, left.figure, 122, 106, 44, { mirrored: left.mirrored });
+  await drawHead(ctx, right.figure, 1060, 106, 44, { mirrored: right.mirrored });
+  drawRing(ctx, 122, 106, 47);
+  drawRing(ctx, 1060, 106, 47);
+  writeTitle(ctx, left.name, 184, 98, 6, { maxWidth: 366, color: left.nameInk });
+  writeTitle(ctx, right.name, 998, 98, 6, { align: 'right', maxWidth: 366, color: right.nameInk });
+  drawGauge(ctx, 184, 112, 364, 42, left.hp, left.hpInk, { label: count(left.hp) });
+  drawGauge(ctx, 632, 112, 366, 42, right.hp, right.hpInk, { fromRight: true, label: count(right.hp) });
+}
+
+function writeCaptions(ctx: SKRSContext2D, left: string, right: string): void {
+  writeHand(ctx, left, 320, 696, 42, { align: 'center', maxWidth: 440 });
+  writeHand(ctx, right, 858, 696, 42, { align: 'center', maxWidth: 440 });
+}
+
+export function renderFightPage(input: FightPageInput, locale: BotLocale): Promise<Buffer | null> {
+  const { hero, monster, turn, outcome } = input;
+  return page(fightScene(monster.artwork), async (ctx) => {
+    const struck = outcome !== 'fled' && turn !== null && turn.dealt > 0;
+    const left: Opponent = {
+      figure: heroFigure(hero.look, 'fight'),
+      name: heroName(hero.name, locale),
+      nameInk: INK,
+      hp: hero.hp,
+      hpInk: lifeColor(hero.hp),
+      fallen: outcome === 'defeat' || outcome === 'fled',
+    };
+    const right: Opponent = {
+      figure: monster.artwork,
+      name: monster.name,
+      nameInk: monster.isBoss ? RED : INK,
+      hp: monster.hp,
+      hpInk: CRIMSON,
+      fallen: outcome === 'victory',
+    };
+
+    await drawOpponent(ctx, right, MONSTER_FEET);
+    if (struck && heroClass(hero.look.classId) === 'warrior') await drawSprite(ctx, 'slash', 0, 0);
+    await drawOpponent(ctx, left, HERO_FEET);
     if (struck) await drawSprite(ctx, 'impact', 0, 0);
     if (outcome !== 'fled' && turn && turn.taken > 0) await drawSprite(ctx, 'claws', 0, 0);
-
-    await drawHead(ctx, `${heroSprite}-fight`, 122, 106, 44);
-    await drawHead(ctx, monsterSprite, 1060, 106, 44);
-    drawRing(ctx, 122, 106, 47);
-    drawRing(ctx, 1060, 106, 47);
-    writeTitle(ctx, heroName(hero.name, locale), 184, 98, 6, { maxWidth: 366 });
-    writeTitle(ctx, monster.name, 998, 98, 6, { align: 'right', maxWidth: 366, color: monster.isBoss ? RED : INK });
-    drawGauge(ctx, 184, 112, 364, 42, hero.hp, lifeColor(hero.hp), { label: count(hero.hp) });
-    drawGauge(ctx, 632, 112, 366, 42, monster.hp, CRIMSON, { fromRight: true, label: count(monster.hp) });
+    await drawBanner(ctx, left, right);
 
     if (struck) {
       const text = String(turn.dealt);
       paintNumber(ctx, text, 540, 330, text.length > 4 ? 12 : 16);
       if (turn.critical) writeTitle(ctx, m.rpg_book_critical({}, { locale }), 548, 384, 4.8, { align: 'center', halo: 15 });
     }
+    writeCaptions(ctx, ...fightCaptions(input, locale));
+  });
+}
 
-    const [left, right] = fightCaptions(input, locale);
-    writeHand(ctx, left, 320, 696, 42, { align: 'center', maxWidth: 440 });
-    writeHand(ctx, right, 858, 696, 42, { align: 'center', maxWidth: 440 });
+// ─────────────────────────────────────────────────────────────
+// Arène
+// ─────────────────────────────────────────────────────────────
+
+export type Duellist = { name: string; look: HeroLook; hp: Gauge };
+
+export function renderDuelPage(input: { challenger: Duellist; opponent: Duellist; won: boolean }, locale: BotLocale): Promise<Buffer | null> {
+  return page('arena', async (ctx) => {
+    const side = ({ name, look, hp }: Duellist, fallen: boolean, mirrored: boolean): Opponent => ({
+      figure: heroFigure(look, 'fight'), name: heroName(name, locale), nameInk: INK, hp, hpInk: lifeColor(hp), fallen, mirrored,
+    });
+    const left = side(input.challenger, !input.won, false);
+    const right = side(input.opponent, input.won, true);
+    await drawOpponent(ctx, right, MONSTER_FEET);
+    await drawOpponent(ctx, left, HERO_FEET);
+    await drawSprite(ctx, 'impact', 0, 0);
+    await drawBanner(ctx, left, right);
+    const verdicts = [m.rpg_book_victory({}, { locale }), m.rpg_book_defeat({}, { locale })] as const;
+    writeCaptions(ctx, verdicts[input.won ? 0 : 1], verdicts[input.won ? 1 : 0]);
+  });
+}
+
+export type ArenaPageInput = { name: string; look: HeroLook; tier: string; rating: number; rank: number; wins: number; losses: number };
+
+/** Affiche du joueur : son palier, ses points et son bilan. */
+export function renderArenaPage(input: ArenaPageInput, locale: BotLocale): Promise<Buffer | null> {
+  return page('arena', async (ctx) => {
+    const figure = heroFigure(input.look, 'fight');
+    await drawSprite(ctx, figure, HERO_FEET.x, HERO_FEET.y);
+    await drawHead(ctx, figure, 122, 106, 44);
+    drawRing(ctx, 122, 106, 47);
+    await drawIcon(ctx, 'sword', 1060, 106, 1.3);
+    writeTitle(ctx, heroName(input.name, locale), 184, 122, 7, { maxWidth: 366 });
+    writeTitle(ctx, m.rpg_arena_title({}, { locale }), 998, 122, 7, { align: 'right', maxWidth: 366, color: RED });
+
+    drawLabel(ctx, 862, 236, 400, 330);
+    writeTitle(ctx, input.tier, 862, 306, 6.4, { align: 'center', maxWidth: 360, color: RED });
+    writeTitle(ctx, m.rpg_book_points({ points: input.rating }, { locale }), 862, 390, 7, { align: 'center', maxWidth: 360 });
+    writeHand(ctx, m.rpg_book_rank({ rank: input.rank }, { locale }), 862, 462, 42, { align: 'center', color: BROWN, maxWidth: 360 });
+    writeHand(ctx, m.rpg_book_record({ wins: input.wins, losses: input.losses }, { locale }), 862, 528, 42, { align: 'center', maxWidth: 360 });
   });
 }
 
 // ─────────────────────────────────────────────────────────────
 // Personnage
 // ─────────────────────────────────────────────────────────────
-
-/** Encre de chaque rareté, assez foncée pour se lire sur le papier. */
-const RARITY_INK: Record<string, string> = {
-  COMMON: '#5a4a3a',
-  UNCOMMON: '#3f6d33',
-  RARE: '#2a5590',
-  EPIC: '#7a3a90',
-  LEGENDARY: '#a05f0c',
-};
 
 export type HeroSlot = {
   kind: 'weapon' | 'armor' | 'accessory';
@@ -162,7 +195,7 @@ export type HeroPageInput = {
   name: string;
   avatarUrl: string | null;
   level: number;
-  classId: string | null;
+  look: HeroLook;
   className: string | null;
   /** Titre porté, dans la couleur que le serveur lui a donnée. */
   title: { name: string; color: string } | null;
@@ -200,7 +233,7 @@ async function drawAvatar(ctx: SKRSContext2D, url: string | null, x: number, y: 
 
 export function renderHeroPage(input: HeroPageInput, locale: BotLocale): Promise<Buffer | null> {
   return page('hero', async (ctx) => {
-    await drawSprite(ctx, `${heroClass(input.classId)}-stand`, 320, 606);
+    await drawSprite(ctx, heroFigure(input.look, 'stand'), 320, 606);
     writeTitle(ctx, heroName(input.name, locale), 320, 128, 8.2, { align: 'center', maxWidth: 256 });
     writeTitle(ctx, levelText(input.level, locale), 320, 690, 6, { align: 'center', color: RED });
     await drawAvatar(ctx, input.avatarUrl, 474, 612, 44);
@@ -227,7 +260,7 @@ export function renderHeroPage(input: HeroPageInput, locale: BotLocale): Promise
     for (const [i, [icon, value]] of stats.entries()) {
       const x = 662 + i * 107;
       await drawIcon(ctx, icon, x, 348);
-      writeHand(ctx, value, x + 28, 361, 36, { maxWidth: 58, whole: true });
+      writeHand(ctx, value, x + 28, 361, 36, { maxWidth: 52, whole: true });
     }
 
     for (const [i, slot] of input.slots.entries()) {
@@ -245,6 +278,7 @@ export function renderHeroPage(input: HeroPageInput, locale: BotLocale): Promise
 
 export type BeastPageInput = {
   name: string;
+  artwork: RpgArtwork;
   isBoss: boolean;
   level: number;
   stats: { health: number; attack: number; defense: number; speed: number };
@@ -283,7 +317,7 @@ export function renderBeastPage(input: BeastPageInput, locale: BotLocale): Promi
       writeHand(ctx, drop.name, 112, y, 36, { maxWidth: 420 - chance });
     }
 
-    await drawSprite(ctx, creatureFigure(input.name), 850, 612, { scale: 0.92 });
+    await drawSprite(ctx, input.artwork, 850, 612, { scale: 0.92 });
     writeHand(ctx, m.rpg_book_kills({ count: input.kills }, { locale }), 862, 716, 38, { align: 'center', maxWidth: 430 });
   });
 }
@@ -326,12 +360,12 @@ const PLACES: readonly { label: [number, number]; traveller: [number, number] }[
 
 export type MapPageInput = {
   destinations: { label: string }[];
-  classId: string | null;
+  look: HeroLook;
   /** Destination en cours, ou `null` quand le joueur est au village. */
   travellingTo: number | null;
 };
 
-export function renderMapPage({ destinations, classId, travellingTo }: MapPageInput, locale: BotLocale): Promise<Buffer | null> {
+export function renderMapPage({ destinations, look, travellingTo }: MapPageInput, locale: BotLocale): Promise<Buffer | null> {
   return page('map', async (ctx) => {
     writeTitle(ctx, m.rpg_book_map({}, { locale }), 863, 108, 5, { align: 'center', color: RED, maxWidth: 370 });
     for (const [i, { label }] of destinations.entries()) {
@@ -345,6 +379,6 @@ export function renderMapPage({ destinations, classId, travellingTo }: MapPageIn
       writeHand(ctx, duration, x, y + 72, 32, { align: 'center', color: BROWN });
     }
     const traveller = travellingTo === null ? null : PLACES[travellingTo]?.traveller;
-    if (traveller) await drawSprite(ctx, `${heroClass(classId)}-stand`, traveller[0], traveller[1], { scale: 0.3 });
+    if (traveller) await drawSprite(ctx, heroFigure(look, 'stand'), traveller[0], traveller[1], { scale: 0.3 });
   });
 }

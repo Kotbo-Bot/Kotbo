@@ -1,40 +1,97 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { creatureFigure, heroClass } from '../../services/features/rpg/grimoire/creatures.js';
+import { creatureArtwork, guessCreatureArtwork, parseCreatureArtwork, RPG_ARTWORKS } from '@kotbo/shared';
+import { fightScene, heroFigure } from '../../services/features/rpg/grimoire/creatures.js';
 import { readableInk } from '../../services/features/rpg/grimoire/inks.js';
-import { canLetter, legibleName, plainText } from '../../services/features/rpg/grimoire/lettering.js';
-import { RPG_MONSTERS } from '../../services/features/rpg/rpgContent.js';
+import { canLetter, legibleName, plainText, splitName } from '../../services/features/rpg/grimoire/lettering.js';
+import { fishFigure, itemFigure } from '../../services/features/rpg/grimoire/objects.js';
+import { dungeonWindow, fishOnPlate } from '../../services/features/rpg/grimoire/places.js';
+import { RPG_ITEMS, RPG_MONSTERS } from '../../services/features/rpg/rpgContent.js';
+import { DEFAULT_FISH } from '../../services/features/rpg/rpgFishCatalog.js';
+import { RPG_GUILD_BUILDINGS } from '../../services/features/rpg/rpgGuildBuildings.js';
+import { RAID_BOSSES } from '../../services/features/rpg/rpgRaidContent.js';
 
 const ASSETS = fileURLToPath(new URL('../../../assets/rpg-grimoire/', import.meta.url));
 const sprites = JSON.parse(readFileSync(`${ASSETS}sprites.json`, 'utf8')) as Record<string, { x: number; y: number; head?: number[] }>;
 
-describe('figurines du livre', () => {
-  test('chaque créature du jeu a une image présente, avec un portrait', () => {
-    for (const monster of RPG_MONSTERS) {
-      const figure = creatureFigure(monster.name);
-      expect(existsSync(`${ASSETS}${figure}.webp`)).toBe(true);
+const present = (name: string) => existsSync(`${ASSETS}${name}.webp`);
+
+describe('créatures du livre', () => {
+  test('chaque dessin proposé existe, avec un portrait et un décor', () => {
+    for (const figure of RPG_ARTWORKS) {
+      expect(present(figure)).toBe(true);
       expect(sprites[figure]?.head).toHaveLength(3);
+      expect(present(`page-${fightScene(figure)}`)).toBe(true);
     }
+  });
+
+  test('aucune créature livrée ne reste une simple silhouette, sauf le Seigneur des Ombres', () => {
+    const shades = [...RPG_MONSTERS, ...RAID_BOSSES].map(({ name }) => name).filter((name) => guessCreatureArtwork(name) === 'shade');
+    expect(shades).toEqual(['Seigneur des Ombres']);
   });
 
   test('reconnaît les familles, accents et rang compris', () => {
-    expect(creatureFigure('Araignée Géante')).toBe('spider');
-    expect(creatureFigure('Reine Araignée')).toBe('spider-queen');
-    expect(creatureFigure('Roi Gobelin')).toBe('goblin-king');
-    expect(creatureFigure("Golem d'Obsidienne")).toBe('golem');
-    expect(creatureFigure('Dragon Ancien')).toBe('dragon');
+    const expected: Record<string, string> = {
+      'Araignée Géante': 'spider',
+      'Reine Araignée': 'spider-queen',
+      'Roi Gobelin': 'goblin-king',
+      "Golem d'Obsidienne": 'golem',
+      'Titan de Glace': 'frost',
+      'Dragon Ancien': 'dragon',
+      'Chauve-souris des Cavernes': 'bat',
+      'Ours des Cavernes': 'bear',
+      'Hydre des Marais': 'hydra',
+      'Matriarche Sylvestre': 'sylvan-queen',
+      'Archange Déchu': 'fallen-angel',
+      'Ce Qui Vient du Nord': 'frost',
+      'Roi Liche': 'skeleton',
+      'Élémentaire de Feu': 'fire-spirit',
+    };
+    for (const [name, figure] of Object.entries(expected)) expect([name, guessCreatureArtwork(name)]).toEqual([name, figure]);
   });
 
   test('une créature inventée par un serveur retombe sur la silhouette', () => {
-    expect(creatureFigure('Le Patron du Bar')).toBe('shade');
-    expect(creatureFigure('')).toBe('shade');
+    expect(guessCreatureArtwork('Le Patron du Bar')).toBe('shade');
+    expect(guessCreatureArtwork('')).toBe('shade');
   });
 
-  test('chaque classe a ses deux poses, et l’absence de classe aussi', () => {
-    for (const name of ['WARRIOR', 'RANGER', 'MAGE', null, 'INCONNUE']) {
-      for (const pose of ['fight', 'stand']) expect(existsSync(`${ASSETS}${heroClass(name)}-${pose}.webp`)).toBe(true);
+  test('le dessin choisi au dashboard passe avant le nom, un choix inconnu est ignoré', () => {
+    expect(creatureArtwork({ name: 'Loup Sauvage', artwork: 'bear' })).toBe('bear');
+    expect(creatureArtwork({ name: 'Loup Sauvage', artwork: null })).toBe('wolf');
+    expect(creatureArtwork({ name: 'Loup Sauvage', artwork: '../secret' })).toBe('wolf');
+    expect(parseCreatureArtwork('warrior-fight-11')).toBeNull();
+    expect(parseCreatureArtwork(undefined)).toBeNull();
+  });
+});
+
+describe('héros et objets du livre', () => {
+  test('chaque classe a ses deux poses dans toutes les tenues, et l’absence de classe aussi', () => {
+    const rarities = [null, 'COMMON', 'RARE', 'LEGENDARY'];
+    for (const classId of ['WARRIOR', 'RANGER', 'MAGE', null, 'INCONNUE']) {
+      for (const pose of ['fight', 'stand'] as const) {
+        for (const weapon of rarities) for (const armor of rarities) expect(present(heroFigure({ classId, weapon, armor }, pose))).toBe(true);
+      }
     }
+  });
+
+  test('la tenue suit la rareté : l’armure d’abord, puis l’arme', () => {
+    expect(heroFigure({ classId: 'MAGE', weapon: 'LEGENDARY', armor: null }, 'fight')).toBe('mage-fight-13');
+    expect(heroFigure({ classId: 'MAGE', weapon: 'UNCOMMON', armor: 'EPIC' }, 'stand')).toBe('mage-stand-21');
+  });
+
+  test('chaque objet, poisson et bâtiment livré a son dessin', () => {
+    for (const item of RPG_ITEMS) expect([item.name, present(itemFigure(item))]).toEqual([item.name, true]);
+    for (const fish of DEFAULT_FISH) expect([fish.name, present(fishFigure(fish))]).toEqual([fish.name, true]);
+    for (const { id, tiers } of RPG_GUILD_BUILDINGS) for (const [i] of tiers.entries()) expect([id, present(`build-${id}-${i + 1}`)]).toEqual([id, true]);
+  });
+
+  test('un objet inventé prend l’allure de sa famille, une potion celle de son effet', () => {
+    expect(itemFigure({ name: 'Le Machin', type: 'WEAPON' })).toBe('item-sword');
+    expect(itemFigure({ name: 'Le Machin', type: 'QUEST' })).toBe('item-pouch');
+    expect(itemFigure({ name: 'Tisane de Mousse', type: 'POTION', hpRestore: 110 })).toBe('item-potion-red');
+    expect(itemFigure({ name: 'Élixir', type: 'POTION', hpRestore: 1, energyRestore: 1 })).toBe('item-potion-gold');
+    expect(fishFigure({ name: 'Gluarp', rarity: 'EPIC' })).toBe('fish-ancient');
   });
 });
 
@@ -89,5 +146,27 @@ describe('écriture gothique', () => {
     expect(plainText('🐉 **Dragon** <:feu:123456789>')).toBe('Dragon');
     expect(plainText('✈️ Voyage')).toBe('Voyage');
     expect(plainText('Lyra 19')).toBe('Lyra 19');
+  });
+});
+
+describe('mise en page du livre', () => {
+  test('un donjon plus long que le plan reste centré sur la salle en cours', () => {
+    expect(dungeonWindow(4, 2)).toEqual({ start: 0, end: 4 });
+    expect(dungeonWindow(12, 0)).toEqual({ start: 0, end: 8 });
+    expect(dungeonWindow(12, 6)).toEqual({ start: 3, end: 11 });
+    expect(dungeonWindow(12, 12)).toEqual({ start: 4, end: 12 });
+  });
+
+  test('la planche de pêche montre d’abord ce qui a été pris, sans dépasser seize cases', () => {
+    const entries = Array.from({ length: 20 }, (_, i) => ({ name: `p${i}`, rarity: 'COMMON', caught: i % 2 }));
+    const shown = fishOnPlate(entries);
+    expect(shown).toHaveLength(16);
+    expect(shown.slice(0, 10).every((fish) => fish.caught > 0)).toBe(true);
+    expect(entries[0]?.name).toBe('p0');
+  });
+
+  test('un nom long passe sur deux lignes, coupé près du milieu', () => {
+    expect(splitName('Parchemin d’Embrasement III')).toEqual(['Parchemin', 'd’Embrasement III']);
+    expect(splitName('Excalibur')).toEqual(['Excalibur']);
   });
 });

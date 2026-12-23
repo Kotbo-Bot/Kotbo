@@ -10666,5 +10666,18 @@
   "rpg_book_no_class": "Adventure",
   "rpg_book_kills": "Defeated {count} times",
   "rpg_book_map": "Travel Map",
-  "rpg_book_vitals": "**You** {hp}  ·  **{name}** {enemyHp}"
+  "rpg_book_vitals": "**You** {hp}  ·  **{name}** {enemyHp}",
+  "rpg_book_level_up": "Level up!",
+  "rpg_book_loot": "Precious loot",
+  "rpg_book_catch": "Nice catch!",
+  "rpg_book_chest": "Dungeon treasure",
+  "rpg_book_wanted": "Wanted",
+  "rpg_book_slain": "Slain",
+  "rpg_book_first": "First to win",
+  "rpg_book_assaults": "Assaults left: {left}",
+  "rpg_book_points": "{points} points",
+  "rpg_book_rank": "Rank {rank}",
+  "rpg_book_record": "{wins} W  ·  {losses} L",
+  "rpg_book_bestiary": "Bestiary",
+  "rpg_book_floor": "Floor {floor} of {total}"
 }

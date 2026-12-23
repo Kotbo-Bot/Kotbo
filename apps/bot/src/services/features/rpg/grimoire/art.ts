@@ -9,7 +9,8 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createCanvas, GlobalFonts, loadImage, type Canvas, type Image, type SKRSContext2D } from '@napi-rs/canvas';
 import { ensureCanvasFonts } from '../../../../utils/canvasFonts.js';
-import { canLetter, letterPath, plainText } from './lettering.js';
+import type { FightScene } from './creatures.js';
+import { canLetter, letterPath, plainText, splitName } from './lettering.js';
 
 const ART_DIR = fileURLToPath(new URL('../../../../../assets/rpg-grimoire/', import.meta.url));
 const SERIF_FILE = fileURLToPath(new URL('../../../../../assets/rank-fonts/ptserif.ttf', import.meta.url));
@@ -25,20 +26,26 @@ const MIN_PEN = 2.6;
 /** Inclinaison donnée à la police droite pour en faire une cursive. */
 const SLANT = -0.16;
 
-export type PageName = 'fight' | 'hero' | 'beast' | 'quests' | 'map';
+export type PageName =
+  | FightScene
+  | 'hero' | 'beast' | 'quests' | 'map' | 'arena' | 'raid' | 'shelf' | 'dungeon' | 'fish-book' | 'valley' | 'bestiary'
+  | 'level' | 'loot' | 'wanted';
 export type IconName = 'heart' | 'star' | 'bolt' | 'sword' | 'shield' | 'boot' | 'ring' | 'lock' | 'skull';
 export type Gauge = { current: number; max: number };
 /** Décalage entre l'ancre (les pieds) et le coin de l'image, et portrait `[x, y, rayon]`. */
 type Sprite = { x: number; y: number; head?: [number, number, number] };
 
+/** Images gardées en mémoire. Le livre en compte deux cents : toutes les retenir pèserait 150 Mo. */
+const MAX_IMAGES = 48;
+/** De la plus anciennement servie à la plus récente. */
 const images = new Map<string, Promise<Image>>();
 
-/** Image lue une fois puis gardée. Une lecture ratée n'est pas retenue : la suivante réessaie. */
+/** Image lue une fois puis gardée tant qu'elle sert. Une lecture ratée n'est pas retenue : la suivante réessaie. */
 function art(name: string): Promise<Image> {
-  const known = images.get(name);
-  if (known) return known;
-  const loading = readFile(`${ART_DIR}${name}.webp`).then((file) => loadImage(file));
+  const loading = images.get(name) ?? readFile(`${ART_DIR}${name}.webp`).then((file) => loadImage(file));
+  images.delete(name);
   images.set(name, loading);
+  if (images.size > MAX_IMAGES) images.delete(images.keys().next().value ?? '');
   loading.catch(() => images.delete(name));
   return loading;
 }
@@ -74,23 +81,39 @@ export async function openPage(name: PageName): Promise<{ canvas: Canvas; ctx: S
   return { canvas, ctx };
 }
 
+/** `mirrored` : la figurine regarde de l'autre côté. `shadow` : seule sa forme, dans cette couleur. */
+type SpriteOptions = { scale?: number; alpha?: number; mirrored?: boolean; shadow?: string };
+
+/** Forme pleine d'une figurine, pour ce que le joueur n'a pas encore découvert. */
+function silhouette(image: Image, color: string): Canvas {
+  const canvas = createCanvas(image.width, image.height);
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(image, 0, 0);
+  ctx.globalCompositeOperation = 'source-in';
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, image.width, image.height);
+  return canvas;
+}
+
 /** Pose une figurine, ses pieds en `(x, y)`. */
 export async function drawSprite(
   ctx: SKRSContext2D,
   name: string,
   x: number,
   y: number,
-  { scale = 1, alpha = 1 }: { scale?: number; alpha?: number } = {},
+  { scale = 1, alpha = 1, mirrored = false, shadow }: SpriteOptions = {},
 ): Promise<void> {
   const [image, sprite] = await Promise.all([art(name), spriteOf(name)]);
   ctx.save();
   ctx.globalAlpha = alpha;
-  ctx.drawImage(image, x + sprite.x * scale, y + sprite.y * scale, image.width * scale, image.height * scale);
+  ctx.translate(x, y);
+  ctx.scale(mirrored ? -scale : scale, scale);
+  ctx.drawImage(shadow ? silhouette(image, shadow) : image, sprite.x, sprite.y);
   ctx.restore();
 }
 
 /** Portrait d'une figurine dans un médaillon rond. */
-export async function drawHead(ctx: SKRSContext2D, name: string, x: number, y: number, radius: number): Promise<void> {
+export async function drawHead(ctx: SKRSContext2D, name: string, x: number, y: number, radius: number, options: Omit<SpriteOptions, 'scale'> = {}): Promise<void> {
   const { head } = await spriteOf(name);
   if (!head) return;
   const scale = radius / head[2];
@@ -98,7 +121,7 @@ export async function drawHead(ctx: SKRSContext2D, name: string, x: number, y: n
   ctx.beginPath();
   ctx.arc(x, y, radius, 0, Math.PI * 2);
   ctx.clip();
-  await drawSprite(ctx, name, x - head[0] * scale, y - head[1] * scale, { scale });
+  await drawSprite(ctx, name, x - head[0] * scale * (options.mirrored ? -1 : 1), y - head[1] * scale, { ...options, scale });
   ctx.restore();
 }
 
@@ -176,6 +199,17 @@ export function writeTitle(ctx: SKRSContext2D, raw: string, x: number, y: number
   ctx.stroke(path);
   ctx.restore();
   return width;
+}
+
+/**
+ * Écrit un nom sur une ligne, ou sur deux quand il faudrait trop le réduire pour qu'il tienne.
+ * `y` est la ligne du bas : un nom coupé monte, sans descendre sur ce qui suit.
+ */
+export function writeName(ctx: SKRSContext2D, raw: string, x: number, y: number, pen: number, options: TitleOptions & { maxWidth: number }): void {
+  const text = plainText(raw);
+  const lines = letterPath(text, pen).width > options.maxWidth * 1.25 ? splitName(text) : [text];
+  const size = lines.length > 1 ? pen * 0.86 : pen;
+  for (const [i, line] of lines.entries()) writeTitle(ctx, line, x, y - (lines.length - 1 - i) * size * 9, size, options);
 }
 
 /** Chiffre de dégâts peint en rouge, cerné d'encre puis de papier. */

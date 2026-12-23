@@ -191,3 +191,12 @@ export function letterPath(text: string, pen: number): { path: Path2D; width: nu
 
   return { path, width: Math.max(0, x - LETTER_GAP) * pen };
 }
+
+/** Coupe un nom en deux lignes, à l'espace le plus proche du milieu. */
+export function splitName(name: string): string[] {
+  const spaces = [...name.matchAll(/\s/g)].map(({ index }) => index);
+  if (spaces.length === 0) return [name];
+  const middle = name.length / 2;
+  const cut = spaces.reduce((best, at) => (Math.abs(at - middle) < Math.abs(best - middle) ? at : best));
+  return [name.slice(0, cut), name.slice(cut + 1)];
+}
