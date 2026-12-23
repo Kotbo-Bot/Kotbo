@@ -58,6 +58,14 @@ const palm = (s: Sheet, x: number, y: number, angle: number): void =>
     sh(s, el(0, -2, 16, 14), SK, 4);
   }, 1.35);
 
+/** Poing fermé, les phalanges vers l'adversaire. */
+const fist = (s: Sheet, x: number, y: number, angle: number): void =>
+  turn(s, x, y, angle, () => {
+    sh(s, P('M-14 -13 Q0 -19 13 -14 Q20 0 13 14 Q0 19 -14 13Z'), SK, 5);
+    for (const v of [-7, 0, 7]) line(s, P(`M4 ${v} Q11 ${v - 1} 17 ${v}`), 1.5);
+    sh(s, P('M-10 -4 Q2 -11 9 -3 Q7 5 -8 5Z'), SK, 3);
+  }, 1.3);
+
 /** Un genou à terre. Le buste descend d'autant. */
 const KNEEL = 42;
 const kneel = (s: Sheet, thigh: Tone, shin: Tone): void => {
@@ -79,7 +87,96 @@ const dagger: Draw = (s) => {
 const slungShield: Draw = (s) => turn(s, -136, 6, -.06, warriorShield);
 const slungBow: Draw = (s) => turn(s, 96, -84, -.5, (q) => turn(q, -150, 60, 0, bowLoose));
 
+/** Fiole tenue par la panse, le goulot vers le haut avant rotation. */
+const flask: Draw = (s) => {
+  sh(s, P('M-7 -46 L7 -46 L7 -24 C26 -16 28 18 0 20 C-28 18 -26 -16 -7 -24Z'), ['#ffffff', '#dfe8e2', '#8a9a94'], 4);
+  sh(s, P('M-19 -8 Q0 -2 19 -8 C22 10 14 17 0 18 C-14 17 -22 10 -19 -8Z'), ['#d8f08a', '#7cb043', '#38611f'], 4);
+  sh(s, P('M-10 -52 L10 -52 L10 -44 L-10 -44Z'), G, 2);
+};
+/** Tête renversée pour boire. */
+const tilted = (s: Sheet, head: Draw): void =>
+  turn(s, 0, -262, -.2, () => {
+    s.translate(0, 262);
+    head(s);
+  });
+
 export const POSES: Record<string, Draw> = {
+  // ───────── Défense : bouclier, dagues croisées, sort de protection
+  'warrior-guard': (s) => {
+    warriorCape(s);
+    warriorLegs(s);
+    lean(s, .06, () => {
+      turn(s, -112, -282, -.75, sword);
+      steelArm(s, [-46, -244], [-104, -222], [-112, -278]);
+      warriorTorso(s);
+      warriorHead(s);
+      steelArm(s, [36, -242], [80, -220], [112, -214]);
+      turn(s, 30, 92, 0, warriorShield, 1.5);
+    });
+  },
+  'ranger-guard': (s) => {
+    lowered(s, () => {
+      rangerCape(s);
+      slungBow(s);
+    });
+    kneel(s, L, W);
+    lowered(s, () => {
+      clothArm(s, [34, -240], [92, -214], [154, -224]);
+      turn(s, 156, -228, -.62, dagger, 1.15);
+      rangerTorso(s);
+      rangerHead(s);
+      turn(s, 104, -206, .62, dagger, 1.15);
+      clothArm(s, [-42, -238], [20, -182], [102, -204]);
+    });
+  },
+  'mage-guard': (s) => {
+    mageCape(s);
+    mageRobe(s);
+    lean(s, -.05, () => {
+      mageStaffArm(s);
+      palm(s, 178, -290, .2);
+      sleeve(s, [34, -240], [94, -238], [162, -262]);
+      mageHead(s);
+    });
+  },
+
+  // ───────── Potion
+  'warrior-potion': (s) => {
+    warriorCape(s);
+    warriorLegs(s);
+    lean(s, -.08, () => {
+      turn(s, -124, -160, -2.5, sword);
+      steelArm(s, [-46, -242], [-104, -214], [-124, -164]);
+      warriorTorso(s);
+      tilted(s, warriorHead);
+      turn(s, 82, -322, -1.9, flask, 1.25);
+      steelArm(s, [36, -242], [106, -236], [92, -310]);
+    });
+  },
+  'ranger-potion': (s) => {
+    rangerCape(s);
+    slungBow(s);
+    rangerLegs(s);
+    lean(s, -.08, () => {
+      clothArm(s, [-40, -242], [-98, -214], [-54, -172]);
+      rangerTorso(s);
+      tilted(s, rangerHead);
+      turn(s, 78, -302, -1.9, flask, 1.25);
+      clothArm(s, [34, -238], [106, -224], [90, -292]);
+    });
+  },
+  'mage-potion': (s) => {
+    mageCape(s);
+    mageRobe(s);
+    lean(s, -.05, () => {
+      mageStaffArm(s);
+      tilted(s, mageHead);
+      turn(s, 70, -290, -1.8, flask, 1.25);
+      sh(s, el(80, -282, 14, 13), SK, 4);
+      sleeve(s, [34, -238], [108, -196], [96, -254]);
+    });
+  },
+
   // ───────── Guerrier
   /** L'épée s'abat à deux mains. */
   'warrior-brutal_strike': (s) => {
@@ -224,15 +321,15 @@ export const POSES: Record<string, Draw> = {
       mageHead(s);
     });
   },
-  /** Le sang tenu entre les deux mains. Le bâton flotte derrière lui. */
+  /** Penché en avant, le bâton en main, l'autre poing serré : le sang en coule. */
   'mage-mag_hemorrhage': (s) => {
     mageCape(s);
-    turn(s, -124, -70, -.2, staff);
     mageRobe(s);
-    palm(s, 214, -206, .5);
-    sleeve(s, [34, -226], [96, -186], [188, -200]);
-    palm(s, 198, -322, 2.5);
-    sleeve(s, [-30, -236], [70, -258], [170, -310]);
-    mageHead(s);
+    lean(s, .07, () => {
+      mageStaffArm(s);
+      sleeve(s, [34, -236], [102, -226], [178, -234]);
+      fist(s, 206, -238, -.12);
+      mageHead(s);
+    });
   },
 };

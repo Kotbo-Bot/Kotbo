@@ -27,11 +27,15 @@ export const ATTACK_POSES: Readonly<Record<HeroClass, readonly string[]>> = {
   mage: ['fireball', 'life_drain', 'mag_meteor', 'mag_hemorrhage'],
 };
 
-/** Le héros pendant son attaque. Sans attaque spéciale, ou sans pose pour elle, il reste en garde. */
-export function attackFigure(look: HeroLook, skillId: string | null): string {
+/** Gestes que les trois classes savent faire, chacune à sa façon. */
+export const GESTURES = ['guard', 'potion'] as const;
+export type Gesture = (typeof GESTURES)[number];
+
+/** Le héros pendant son action : attaque spéciale, défense ou potion. Sans pose pour elle, il reste en garde. */
+export function actionFigure(look: HeroLook, action: string | null): string {
   const hero = heroClass(look.classId);
-  return skillId !== null && ATTACK_POSES[hero].includes(skillId)
-    ? `${hero}-${skillId}-${tierOf(look.armor)}${tierOf(look.weapon)}`
+  return action !== null && [...GESTURES, ...ATTACK_POSES[hero]].includes(action)
+    ? `${hero}-${action}-${tierOf(look.armor)}${tierOf(look.weapon)}`
     : heroFigure(look, 'fight');
 }
 

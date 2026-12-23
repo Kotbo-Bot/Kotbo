@@ -5548,6 +5548,7 @@ async function startFightSession(
         actionTaken = strike(null);
       } else if (action === 'combat_defend') {
         defenseMultiplier = 2;
+        turn = { ...turn, gesture: 'guard' };
         actionTaken = m.rpg_fight_action_defend({}, { locale });
       } else if (action.startsWith('combat_skill_')) {
         const skillId = action.slice('combat_skill_'.length);
@@ -5590,6 +5591,7 @@ async function startFightSession(
         } else {
           const restored = drunk.item.hpRestore;
           playerHp = Math.min(playerMaxHp, playerHp + restored);
+          turn = { ...turn, gesture: 'potion', healed: restored };
           actionTaken = m.rpg_fight_action_potion({ item: drunk.item.name, hp: restored }, { locale });
         }
       } else if (action === 'combat_flee') {

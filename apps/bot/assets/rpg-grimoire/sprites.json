@@ -130,10 +130,6 @@
       104
     ]
   },
-  "claws": {
-    "x": 317,
-    "y": 367
-  },
   "demon": {
     "x": -224,
     "y": -407,
@@ -151,6 +147,10 @@
       -325,
       108
     ]
+  },
+  "dusk": {
+    "x": 102,
+    "y": 185
   },
   "fallen-angel": {
     "x": -249,
@@ -661,6 +661,42 @@
     "x": -223,
     "y": -397
   },
+  "mage-guard-11": {
+    "x": -223,
+    "y": -417
+  },
+  "mage-guard-12": {
+    "x": -223,
+    "y": -417
+  },
+  "mage-guard-13": {
+    "x": -223,
+    "y": -417
+  },
+  "mage-guard-21": {
+    "x": -223,
+    "y": -417
+  },
+  "mage-guard-22": {
+    "x": -223,
+    "y": -417
+  },
+  "mage-guard-23": {
+    "x": -223,
+    "y": -417
+  },
+  "mage-guard-31": {
+    "x": -223,
+    "y": -417
+  },
+  "mage-guard-32": {
+    "x": -223,
+    "y": -417
+  },
+  "mage-guard-33": {
+    "x": -223,
+    "y": -417
+  },
   "mage-life_drain-11": {
     "x": -223,
     "y": -423
@@ -699,39 +735,39 @@
   },
   "mage-mag_hemorrhage-11": {
     "x": -223,
-    "y": -397
+    "y": -432
   },
   "mage-mag_hemorrhage-12": {
     "x": -223,
-    "y": -397
+    "y": -432
   },
   "mage-mag_hemorrhage-13": {
     "x": -223,
-    "y": -397
+    "y": -432
   },
   "mage-mag_hemorrhage-21": {
     "x": -223,
-    "y": -397
+    "y": -432
   },
   "mage-mag_hemorrhage-22": {
     "x": -223,
-    "y": -397
+    "y": -432
   },
   "mage-mag_hemorrhage-23": {
     "x": -223,
-    "y": -397
+    "y": -432
   },
   "mage-mag_hemorrhage-31": {
     "x": -223,
-    "y": -397
+    "y": -432
   },
   "mage-mag_hemorrhage-32": {
     "x": -223,
-    "y": -397
+    "y": -432
   },
   "mage-mag_hemorrhage-33": {
     "x": -223,
-    "y": -397
+    "y": -432
   },
   "mage-mag_meteor-11": {
     "x": -223,
@@ -768,6 +804,42 @@
   "mage-mag_meteor-33": {
     "x": -223,
     "y": -454
+  },
+  "mage-potion-11": {
+    "x": -223,
+    "y": -417
+  },
+  "mage-potion-12": {
+    "x": -223,
+    "y": -417
+  },
+  "mage-potion-13": {
+    "x": -223,
+    "y": -417
+  },
+  "mage-potion-21": {
+    "x": -223,
+    "y": -417
+  },
+  "mage-potion-22": {
+    "x": -223,
+    "y": -417
+  },
+  "mage-potion-23": {
+    "x": -223,
+    "y": -417
+  },
+  "mage-potion-31": {
+    "x": -223,
+    "y": -417
+  },
+  "mage-potion-32": {
+    "x": -223,
+    "y": -417
+  },
+  "mage-potion-33": {
+    "x": -223,
+    "y": -417
   },
   "mage-stand-11": {
     "x": -122,
@@ -958,6 +1030,78 @@
       60
     ]
   },
+  "ranger-guard-11": {
+    "x": -208,
+    "y": -311
+  },
+  "ranger-guard-12": {
+    "x": -208,
+    "y": -311
+  },
+  "ranger-guard-13": {
+    "x": -208,
+    "y": -311
+  },
+  "ranger-guard-21": {
+    "x": -208,
+    "y": -311
+  },
+  "ranger-guard-22": {
+    "x": -208,
+    "y": -311
+  },
+  "ranger-guard-23": {
+    "x": -208,
+    "y": -311
+  },
+  "ranger-guard-31": {
+    "x": -208,
+    "y": -355
+  },
+  "ranger-guard-32": {
+    "x": -208,
+    "y": -355
+  },
+  "ranger-guard-33": {
+    "x": -208,
+    "y": -355
+  },
+  "ranger-potion-11": {
+    "x": -208,
+    "y": -343
+  },
+  "ranger-potion-12": {
+    "x": -208,
+    "y": -343
+  },
+  "ranger-potion-13": {
+    "x": -208,
+    "y": -343
+  },
+  "ranger-potion-21": {
+    "x": -208,
+    "y": -343
+  },
+  "ranger-potion-22": {
+    "x": -208,
+    "y": -343
+  },
+  "ranger-potion-23": {
+    "x": -208,
+    "y": -343
+  },
+  "ranger-potion-31": {
+    "x": -208,
+    "y": -355
+  },
+  "ranger-potion-32": {
+    "x": -208,
+    "y": -355
+  },
+  "ranger-potion-33": {
+    "x": -208,
+    "y": -355
+  },
   "ranger-precise_shot-11": {
     "x": -208,
     "y": -325
@@ -1129,6 +1273,10 @@
       84
     ]
   },
+  "seal": {
+    "x": -217,
+    "y": -79
+  },
   "shade": {
     "x": -187,
     "y": -396,
@@ -1183,6 +1331,22 @@
     "x": 539,
     "y": 285
   },
+  "skill-guard-mage-back": {
+    "x": 141,
+    "y": 234
+  },
+  "skill-guard-mage-over": {
+    "x": 121,
+    "y": 191
+  },
+  "skill-guard-ranger-over": {
+    "x": 429,
+    "y": 325
+  },
+  "skill-guard-warrior-over": {
+    "x": 446,
+    "y": 288
+  },
   "skill-life_drain": {
     "x": -23,
     "y": -38
@@ -1200,8 +1364,8 @@
     "y": -39
   },
   "skill-mag_hemorrhage-over": {
-    "x": 485,
-    "y": 235
+    "x": 507,
+    "y": 240
   },
   "skill-mag_hemorrhage-under": {
     "x": 636,
@@ -1214,6 +1378,14 @@
   "skill-mag_meteor-over": {
     "x": 592,
     "y": 195
+  },
+  "skill-potion-back": {
+    "x": 146,
+    "y": 230
+  },
+  "skill-potion-over": {
+    "x": 147,
+    "y": 223
   },
   "skill-precise_shot": {
     "x": -43,
@@ -1317,6 +1489,62 @@
       -143,
       102
     ]
+  },
+  "strike-bite": {
+    "x": 201,
+    "y": 312
+  },
+  "strike-blade": {
+    "x": 195,
+    "y": 293
+  },
+  "strike-claws": {
+    "x": 317,
+    "y": 367
+  },
+  "strike-feathers": {
+    "x": 198,
+    "y": 371
+  },
+  "strike-fire": {
+    "x": 219,
+    "y": 332
+  },
+  "strike-frost": {
+    "x": 204,
+    "y": 340
+  },
+  "strike-shadow": {
+    "x": 216,
+    "y": 300
+  },
+  "strike-smash": {
+    "x": 170,
+    "y": 330
+  },
+  "strike-spores": {
+    "x": 184,
+    "y": 381
+  },
+  "strike-sting": {
+    "x": 302,
+    "y": 387
+  },
+  "strike-venom": {
+    "x": 225,
+    "y": 346
+  },
+  "strike-vines": {
+    "x": 198,
+    "y": 358
+  },
+  "strike-water": {
+    "x": 200,
+    "y": 333
+  },
+  "strike-web": {
+    "x": 201,
+    "y": 266
   },
   "sylvan": {
     "x": -218,
@@ -1461,6 +1689,78 @@
       -273,
       57
     ]
+  },
+  "warrior-guard-11": {
+    "x": -246,
+    "y": -401
+  },
+  "warrior-guard-12": {
+    "x": -246,
+    "y": -401
+  },
+  "warrior-guard-13": {
+    "x": -246,
+    "y": -402
+  },
+  "warrior-guard-21": {
+    "x": -246,
+    "y": -401
+  },
+  "warrior-guard-22": {
+    "x": -246,
+    "y": -401
+  },
+  "warrior-guard-23": {
+    "x": -246,
+    "y": -402
+  },
+  "warrior-guard-31": {
+    "x": -246,
+    "y": -401
+  },
+  "warrior-guard-32": {
+    "x": -246,
+    "y": -401
+  },
+  "warrior-guard-33": {
+    "x": -246,
+    "y": -402
+  },
+  "warrior-potion-11": {
+    "x": -246,
+    "y": -349
+  },
+  "warrior-potion-12": {
+    "x": -246,
+    "y": -349
+  },
+  "warrior-potion-13": {
+    "x": -246,
+    "y": -349
+  },
+  "warrior-potion-21": {
+    "x": -246,
+    "y": -349
+  },
+  "warrior-potion-22": {
+    "x": -246,
+    "y": -349
+  },
+  "warrior-potion-23": {
+    "x": -246,
+    "y": -349
+  },
+  "warrior-potion-31": {
+    "x": -246,
+    "y": -355
+  },
+  "warrior-potion-32": {
+    "x": -246,
+    "y": -355
+  },
+  "warrior-potion-33": {
+    "x": -246,
+    "y": -355
   },
   "warrior-stand-11": {
     "x": -138,

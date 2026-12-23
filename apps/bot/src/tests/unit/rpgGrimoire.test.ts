@@ -2,14 +2,16 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { creatureArtwork, guessCreatureArtwork, parseCreatureArtwork, RPG_ARTWORKS } from '@kotbo/shared';
-import { ATTACK_POSES, attackFigure, fightScene, heroFigure } from '../../services/features/rpg/grimoire/creatures.js';
+import { actionFigure, ATTACK_POSES, fightScene, GESTURES, heroFigure } from '../../services/features/rpg/grimoire/creatures.js';
 import { readableInk } from '../../services/features/rpg/grimoire/inks.js';
 import { canLetter, legibleName, plainText, splitName, wrapText } from '../../services/features/rpg/grimoire/lettering.js';
 import { fishFigure, itemFigure } from '../../services/features/rpg/grimoire/objects.js';
 import { dungeonWindow, fishOnPlate } from '../../services/features/rpg/grimoire/places.js';
 import { RPG_CLASS_LIST } from '../../services/features/rpg/rpgClasses.js';
 import { findSkillByName, RPG_SKILL_NODES } from '../../services/features/rpg/rpgSkillTree.js';
-import { hasSkillArt, nodeArt, plainBlow, SKILL_LAYERS } from '../../services/features/rpg/grimoire/skills.js';
+import { gestureArt, hasSkillArt, nodeArt, plainBlow, SKILL_LAYERS } from '../../services/features/rpg/grimoire/skills.js';
+import { isFatalBlow } from '../../services/features/rpg/grimoire/pages.js';
+import { strikeSprite } from '../../services/features/rpg/grimoire/strikes.js';
 import { rowsOnPage, sidesOnPage } from '../../services/features/rpg/grimoire/rooms.js';
 import { bannerOf, socketLines } from '../../services/features/rpg/grimoire/halls.js';
 import { chapterScene, ingredientsOnCard, piecesOnPage } from '../../services/features/rpg/grimoire/workshops.js';
@@ -245,7 +247,7 @@ describe('mise en page du livre', () => {
       for (const id of learnt) {
         for (const armor of [null, 'EPIC', 'LEGENDARY']) {
           for (const weapon of [null, 'EPIC', 'LEGENDARY']) {
-            const sprite = attackFigure({ classId, armor, weapon }, id);
+            const sprite = actionFigure({ classId, armor, weapon }, id);
             expect([sprite, sprite.includes(id) && present(sprite) && sprite in sprites]).toEqual([sprite, true]);
           }
         }
@@ -253,11 +255,44 @@ describe('mise en page du livre', () => {
     }
   });
 
+  test('chaque classe a sa défense et sa potion, dans toutes les tenues', () => {
+    for (const classId of ['WARRIOR', 'RANGER', 'MAGE'] as const) {
+      for (const gesture of GESTURES) {
+        for (const armor of [null, 'EPIC', 'LEGENDARY']) {
+          for (const weapon of [null, 'EPIC', 'LEGENDARY']) {
+            const sprite = actionFigure({ classId, armor, weapon }, gesture);
+            expect([sprite, sprite.includes(gesture) && present(sprite) && sprite in sprites]).toEqual([sprite, true]);
+          }
+        }
+        expect(hasSkillArt(gestureArt(gesture, classId.toLowerCase() as 'warrior' | 'ranger' | 'mage'))).toBe(true);
+      }
+    }
+  });
+
+  test('chaque créature a son attaque imprimée', () => {
+    for (const artwork of RPG_ARTWORKS) {
+      const sprite = strikeSprite(artwork);
+      expect([artwork, present(sprite) && sprite in sprites]).toEqual([artwork, true]);
+    }
+    expect(strikeSprite('dragon')).toBe('strike-fire');
+    expect(strikeSprite('spider')).toBe('strike-web');
+  });
+
+  test('seul un critique qui achève la créature est un coup fatal', () => {
+    const turn = { dealt: 90, critical: true, taken: 0, evaded: false };
+    expect(isFatalBlow({ turn, outcome: 'victory' })).toBe(true);
+    expect(isFatalBlow({ turn: { ...turn, critical: false }, outcome: 'victory' })).toBe(false);
+    expect(isFatalBlow({ turn, outcome: 'defeat' })).toBe(false);
+    expect(isFatalBlow({ turn })).toBe(false);
+    expect(isFatalBlow({ turn: null, outcome: 'victory' })).toBe(false);
+    for (const sprite of ['dusk', 'seal']) expect(present(sprite) && sprite in sprites).toBe(true);
+  });
+
   test('sans pose à lui, le héros reste en garde', () => {
     const mage = { classId: 'MAGE', weapon: null, armor: null } as const;
-    expect(attackFigure(mage, null)).toBe('mage-fight-11');
-    expect(attackFigure(mage, 'brutal_strike')).toBe('mage-fight-11');
-    expect(attackFigure(mage, 'inconnue')).toBe('mage-fight-11');
+    expect(actionFigure(mage, null)).toBe('mage-fight-11');
+    expect(actionFigure(mage, 'brutal_strike')).toBe('mage-fight-11');
+    expect(actionFigure(mage, 'inconnue')).toBe('mage-fight-11');
   });
 
   test('chaque nœud de l’arbre montre son attaque ou ce qu’il renforce', () => {
