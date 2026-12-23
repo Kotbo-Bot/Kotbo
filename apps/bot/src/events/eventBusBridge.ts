@@ -26,6 +26,13 @@ const voiceJoinTimestamps = new Map<string, number>();
 const recentBans = new Map<string, number>();
 const SOFTBAN_WINDOW_MS = 60_000;
 
+/**
+ * Auteurs des messages hors cache réagis : Discord ne les donne qu'à l'ajout. Sans
+ * cette mémoire, le retrait ne serait pas déduit et ajouter/retirer en boucle
+ * gonflerait le compteur. La clé est l'objet message, libéré avec le cache.
+ */
+const reactionAuthors = new WeakMap<object, string>();
+
 function pruneRecentBans(now: number): void {
   for (const [key, bannedAt] of recentBans) {
     if (now - bannedAt > SOFTBAN_WINDOW_MS) recentBans.delete(key);
@@ -269,17 +276,24 @@ export function registerEventBusBridge(client: Client): void {
   });
 
   // ── MessageReactionAdd ────────────────────────────────────────
-  client.on(Events.MessageReactionAdd, (reaction, user) => {
+  const reactionAuthor = (message: Message | PartialMessage) => {
+    const id = message.author?.id ?? reactionAuthors.get(message);
+    // Auteur inconnu du cache : supposé humain, pour ne pas appeler l'API.
+    const bot = message.author?.bot ?? (id ? client.users.cache.get(id)?.bot : false) ?? false;
+    return { messageAuthorId: id, messageAuthorIsBot: bot };
+  };
+
+  client.on(Events.MessageReactionAdd, (reaction, user, details) => {
     if (!reaction.message.guildId) return;
     if (user.bot) return;
+    if (!reaction.message.author && details.messageAuthorId) reactionAuthors.set(reaction.message, details.messageAuthorId);
 
     kotboEventBus.publish('reaction:add', {
       guildId: reaction.message.guildId,
       channelId: reaction.message.channelId,
       userId: user.id,
       messageId: reaction.message.id,
-      messageAuthorId: reaction.message.author?.id,
-      messageAuthorIsBot: reaction.message.author?.bot ?? false,
+      ...reactionAuthor(reaction.message),
       emoji: reaction.emoji.name ?? reaction.emoji.id ?? '?',
       // Discord compte déjà la réaction ajoutée.
       ...(typeof reaction.count === 'number' ? { before: reaction.count - 1, after: reaction.count } : {}),
@@ -297,8 +311,7 @@ export function registerEventBusBridge(client: Client): void {
       channelId: reaction.message.channelId,
       userId: user.id,
       messageId: reaction.message.id,
-      messageAuthorId: reaction.message.author?.id,
-      messageAuthorIsBot: reaction.message.author?.bot ?? false,
+      ...reactionAuthor(reaction.message),
       emoji: reaction.emoji.name ?? reaction.emoji.id ?? '?',
       timestamp: Date.now(),
     });

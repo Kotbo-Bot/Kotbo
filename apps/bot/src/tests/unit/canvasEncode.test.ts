@@ -27,6 +27,7 @@ describe('encodage des images', () => {
 
   test('aucun dessin n appelle canvas.encode directement : la toile pourrait être libérée en cours de route', () => {
     const direct = (readdirSync(SRC, { recursive: true }) as string[])
+      .map((file) => file.replaceAll('\\', '/'))
       .filter((file) => file.endsWith('.ts') && !file.startsWith('tests') && file !== 'utils/canvasEncode.ts')
       .filter((file) => /\.encode\(\s*['"](?:png|jpeg|webp|avif)['"]/.test(readFileSync(SRC + file, 'utf8')));
     expect(direct).toEqual([]);

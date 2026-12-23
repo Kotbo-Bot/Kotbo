@@ -1535,7 +1535,7 @@ export function registerAdvancedLogsListener(client: Client): void {
     await sendLogEmbed(member.guild, embed, 'member_leave', [buildMemberCaseActionRow(member.id, o.locale)]);
   });
 
-  client.on(Events.MessageReactionAdd, async (reaction, user) => {
+  client.on(Events.MessageReactionAdd, async (reaction, user, reactionDetails) => {
     if (!reaction.message.guildId || user.bot) return;
     void incrementGuildHourlyStat(reaction.message.guildId, 'reaction');
 
@@ -1551,7 +1551,7 @@ export function registerAdvancedLogsListener(client: Client): void {
         eventType: 'Discord',
         details: truncate([
           `Emoji: ${reaction.emoji.name}`,
-          `Cible: ${reaction.message.author?.tag ?? 'Inconnu'} (<@${reaction.message.author?.id ?? '0'}>)`,
+          `Cible: ${reaction.message.author?.tag ?? 'Inconnu'} (<@${reaction.message.author?.id ?? reactionDetails.messageAuthorId ?? '0'}>)`,
           `Message ID: ${reaction.message.id}`
         ].join(' | '), 900),
         dateIso: new Date(),
