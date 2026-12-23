@@ -154,7 +154,7 @@ async function findGuildItem(client: Prisma.TransactionClient, guildId: string, 
 async function findOwnedDungeon(guildId: string, dungeonId: string): Promise<RpgDungeon> {
   const dungeon = await prisma.rpgDungeon.findUnique({ where: { id: dungeonId } });
   if (!dungeon) throw new DungeonError(m.x5_dungeon_not_found({}, { locale: await resolveGuildLocale(guildId) }), 404);
-  if (dungeon.guildId !== guildId) throw new DungeonError(m.x5_dungeon_other_guild({}, { locale: await resolveGuildLocale(guildId) }), 403);
+  if ((dungeon.guildId !== guildId && !(await prisma.rpgDungeon.findFirst({ where: { id: dungeonId, guildId }, select: { id: true } })))) throw new DungeonError(m.x5_dungeon_other_guild({}, { locale: await resolveGuildLocale(guildId) }), 403);
   return dungeon;
 }
 

@@ -43,7 +43,7 @@ export const LOCAL_MODELS: ReadonlySet<string> = new Set([
   // État Discord éphémère : salons, messages, invitations et panneaux d'un serveur.
   'TempVoiceChannel', 'TempVoiceAccessRequestConfig', 'TempVoiceModPermissionsConfig',
   'ChannelLockdown', 'CaptchaSession', 'GuildInvite', 'MemberInvite', 'InviteApprovalRequest',
-  'SuspendedInviter', 'ChannelLinkGroupMember', 'ChannelLinkInvite', 'PanelThread',
+  'SuspendedInviter', 'ChannelLinkGroup', 'ChannelLinkGroupMember', 'ChannelLinkInvite', 'PanelThread',
   'ThreadPanel', 'StickyMessage', 'AutoThreadConfig', 'AutoThreadCreated', 'BumpState',
   'ReactionRoleMenu', 'StarboardConfig', 'StarboardEntry', 'WelcomeConfig',
   'WelcomeThreadConfig', 'WelcomeThreadCreated', 'WelcomeThreadStep', 'WelcomeMenuPage',

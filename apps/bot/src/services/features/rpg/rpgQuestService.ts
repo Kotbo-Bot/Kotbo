@@ -147,7 +147,7 @@ export async function saveGuildQuest(guildId: string, input: RpgQuestInput, ques
 
   const existing = await prisma.rpgQuest.findUnique({ where: { id: questId }, select: { guildId: true } });
   if (!existing) throw new QuestError('Quête introuvable.', 404);
-  if (existing.guildId !== guildId) throw new QuestError('Cette quête appartient à un autre serveur.', 403);
+  if ((existing.guildId !== guildId && !(await prisma.rpgQuest.findFirst({ where: { id: questId, guildId }, select: { id: true } })))) throw new QuestError('Cette quête appartient à un autre serveur.', 403);
 
   const quest = await prisma.rpgQuest.update({ where: { id: questId }, data });
   await invalidateActiveQuests(guildId);
@@ -157,7 +157,7 @@ export async function saveGuildQuest(guildId: string, input: RpgQuestInput, ques
 export async function deleteGuildQuest(guildId: string, questId: string) {
   const existing = await prisma.rpgQuest.findUnique({ where: { id: questId }, select: { guildId: true, name: true } });
   if (!existing) throw new QuestError('Quête introuvable.', 404);
-  if (existing.guildId !== guildId) throw new QuestError('Cette quête appartient à un autre serveur.', 403);
+  if ((existing.guildId !== guildId && !(await prisma.rpgQuest.findFirst({ where: { id: questId, guildId }, select: { id: true } })))) throw new QuestError('Cette quête appartient à un autre serveur.', 403);
 
   await prisma.rpgQuest.delete({ where: { id: questId } });
   // Les quêtes qui l'exigeaient ne doivent pas rester verrouillées pour toujours.

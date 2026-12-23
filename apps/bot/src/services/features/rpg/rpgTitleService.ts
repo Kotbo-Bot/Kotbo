@@ -50,7 +50,7 @@ export async function saveGuildTitle(
   }
 
   const existing = await prisma.rpgTitle.findUnique({ where: { id: titleId }, select: { guildId: true } });
-  if (!existing || existing.guildId !== guildId) throw new TitleError('Titre introuvable.', 404);
+  if (!existing || (existing.guildId !== guildId && !(await prisma.rpgTitle.findFirst({ where: { id: titleId, guildId }, select: { id: true } })))) throw new TitleError('Titre introuvable.', 404);
   await assertTitleNameIsFree(guildId, data.name, titleId);
 
   const title = await prisma.rpgTitle.update({ where: { id: titleId }, data });
@@ -67,7 +67,7 @@ export async function saveGuildTitle(
  */
 export async function deleteGuildTitle(guildId: string, titleId: string): Promise<RpgTitle> {
   const existing = await prisma.rpgTitle.findUnique({ where: { id: titleId } });
-  if (!existing || existing.guildId !== guildId) throw new TitleError('Titre introuvable.', 404);
+  if (!existing || (existing.guildId !== guildId && !(await prisma.rpgTitle.findFirst({ where: { id: titleId, guildId }, select: { id: true } })))) throw new TitleError('Titre introuvable.', 404);
 
   const cleanup = await adventureTitleCleanup(guildId, new Set([titleId]));
   await prisma.$transaction([...cleanup, prisma.rpgTitle.delete({ where: { id: titleId } })]);

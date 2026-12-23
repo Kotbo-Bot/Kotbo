@@ -1740,7 +1740,7 @@ export async function saveTowerReward(
   }
 
   const existing = await prisma.rpgTowerReward.findUnique({ where: { id: rewardId } });
-  if (!existing || existing.guildId !== guildId) throw new TowerError('Récompense introuvable.', 404);
+  if (!existing || (existing.guildId !== guildId && !(await prisma.rpgTowerReward.findFirst({ where: { id: rewardId, guildId }, select: { id: true } })))) throw new TowerError('Récompense introuvable.', 404);
   return { reward: await prisma.rpgTowerReward.update({ where: { id: rewardId }, data }), created: false };
 }
 
@@ -1815,7 +1815,7 @@ export async function previewTowerFloor(guildId: string, input: { layout?: unkno
 
 export async function deleteTowerReward(guildId: string, rewardId: string): Promise<RpgTowerReward> {
   const existing = await prisma.rpgTowerReward.findUnique({ where: { id: rewardId } });
-  if (!existing || existing.guildId !== guildId) throw new TowerError('Récompense introuvable.', 404);
+  if (!existing || (existing.guildId !== guildId && !(await prisma.rpgTowerReward.findFirst({ where: { id: rewardId, guildId }, select: { id: true } })))) throw new TowerError('Récompense introuvable.', 404);
   return prisma.rpgTowerReward.delete({ where: { id: rewardId } });
 }
 

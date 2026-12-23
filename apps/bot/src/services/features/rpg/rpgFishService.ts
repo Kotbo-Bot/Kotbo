@@ -69,7 +69,7 @@ async function findTarget(guildId: string, key: string): Promise<Target> {
 
   const row = await prisma.rpgFish.findUnique({ where: { id: key } });
   if (!row) throw new FishCatalogError(m.x5_fish_not_found({}, { locale: await resolveGuildLocale(guildId) }), 404);
-  if (row.guildId !== guildId) throw new FishCatalogError(m.x5_fish_other_guild({}, { locale: await resolveGuildLocale(guildId) }), 403);
+  if ((row.guildId !== guildId && !(await prisma.rpgFish.findFirst({ where: { id: key, guildId }, select: { id: true } })))) throw new FishCatalogError(m.x5_fish_other_guild({}, { locale: await resolveGuildLocale(guildId) }), 403);
   return { row, defaultName: isDefaultFishName(row.name) ? row.name : null };
 }
 

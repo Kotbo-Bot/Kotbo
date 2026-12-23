@@ -108,7 +108,7 @@ export async function saveGuildRecipe(guildId: string, input: RecipeInput, recip
   if (existing.guildId === null) {
     throw new RecipeError('Les recettes fournies de base sont partagées par tous les serveurs.', 403);
   }
-  if (existing.guildId !== guildId) throw new RecipeError('Cette recette appartient à un autre serveur.', 403);
+  if ((existing.guildId !== guildId && !(await prisma.rpgRecipe.findFirst({ where: { id: recipeId, guildId }, select: { id: true } })))) throw new RecipeError('Cette recette appartient à un autre serveur.', 403);
 
   return { recipe: await prisma.rpgRecipe.update({ where: { id: recipeId }, data: payload }), created: false };
 }
@@ -122,7 +122,7 @@ export async function deleteGuildRecipe(guildId: string, recipeId: string) {
   if (existing.guildId === null) {
     throw new RecipeError('Les recettes fournies de base sont partagées par tous les serveurs.', 403);
   }
-  if (existing.guildId !== guildId) throw new RecipeError('Cette recette appartient à un autre serveur.', 403);
+  if ((existing.guildId !== guildId && !(await prisma.rpgRecipe.findFirst({ where: { id: recipeId, guildId }, select: { id: true } })))) throw new RecipeError('Cette recette appartient à un autre serveur.', 403);
 
   await prisma.rpgRecipe.delete({ where: { id: recipeId } });
   return { name: existing.resultItem.name };

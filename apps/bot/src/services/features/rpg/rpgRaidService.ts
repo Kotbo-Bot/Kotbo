@@ -159,7 +159,7 @@ export async function saveGuildRaidBoss(guildId: string, input: RaidBossInput, b
 
   const existing = await prisma.rpgRaidBoss.findUnique({ where: { id: bossId }, select: { guildId: true, name: true } });
   if (!existing) throw new RaidError('Boss de raid introuvable.', 404);
-  if (existing.guildId !== guildId) throw new RaidError('Ce boss appartient à un autre serveur.', 403);
+  if ((existing.guildId !== guildId && !(await prisma.rpgRaidBoss.findFirst({ where: { id: bossId, guildId }, select: { id: true } })))) throw new RaidError('Ce boss appartient à un autre serveur.', 403);
 
   const boss = await prisma.rpgRaidBoss.update({ where: { id: bossId }, data: payload });
 
@@ -179,7 +179,7 @@ export async function saveGuildRaidBoss(guildId: string, input: RaidBossInput, b
 export async function deleteGuildRaidBoss(guildId: string, bossId: string) {
   const existing = await prisma.rpgRaidBoss.findUnique({ where: { id: bossId }, select: { guildId: true, name: true } });
   if (!existing) throw new RaidError('Boss de raid introuvable.', 404);
-  if (existing.guildId !== guildId) throw new RaidError('Ce boss appartient à un autre serveur.', 403);
+  if ((existing.guildId !== guildId && !(await prisma.rpgRaidBoss.findFirst({ where: { id: bossId, guildId }, select: { id: true } })))) throw new RaidError('Ce boss appartient à un autre serveur.', 403);
 
   // Les raids passés gardent leur instantané : la relation est mise à null, pas en cascade,
   // pour qu'un palmarès ne disparaisse pas avec la fiche qui l'a produit.

@@ -302,7 +302,7 @@ export function createEconomyRouter(client: Client) {
     try {
       const titleId = c.req.param('titleId')!;
       const title = await prisma.rpgTitle.findUnique({ where: { id: titleId } });
-      if (!title || title.guildId !== guildId) {
+      if (!title || (title.guildId !== guildId && !(await prisma.rpgTitle.findFirst({ where: { id: titleId, guildId }, select: { id: true } })))) {
         return send(c, { error: 'Titre introuvable.' }, 404);
       }
 
