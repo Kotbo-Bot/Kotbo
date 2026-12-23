@@ -45,6 +45,9 @@
   cursor: pointer;
   transition: color 0.2s;
 }
+/* En-tête : des onglets serrés, et un titre qui passe à la ligne plutôt que d'être coupé. */
+.module-page__actions .lgj-seg__opt { padding: 0 0.625rem; }
+@media (min-width: 768px) { .module-page:has(.lgj-page) .module-page__identity { min-width: max-content; } }
 .lgj-seg__opt:hover { color: var(--on-surface); }
 .lgj-seg__opt[aria-checked='true'] { color: var(--on-surface); font-weight: 700; }
 

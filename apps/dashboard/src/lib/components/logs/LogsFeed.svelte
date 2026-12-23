@@ -515,8 +515,8 @@
 {#snippet exportMenu()}
       <LogPopover bind:open={exportMenuOpen} label={m.lgj_export_menu()} align="end">
         {#snippet trigger({ toggle, open })}
-          <button type="button" class={$isPhone ? ROUND : 'inline-flex h-10 items-center gap-2 rounded-full border border-outline-variant bg-surface-container-lowest px-4 text-sm font-semibold text-on-surface'} aria-haspopup="menu" aria-expanded={open} data-tip={m.lgj_export_tip()} data-tip-pos="bend" onclick={toggle}>
-            <Papicon icon="download" size={16} /><span class="max-md:sr-only">{m.lgj_export()}</span>
+          <button type="button" class={$isPhone ? ROUND : 'inline-flex h-10 w-10 items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest text-on-surface'} aria-haspopup="menu" aria-expanded={open} data-tip={m.lgj_export_tip()} data-tip-pos="bend" onclick={toggle}>
+            <Papicon icon="download" size={16} /><span class="sr-only">{m.lgj_export()}</span>
           </button>
         {/snippet}
         {#snippet children({ close })}
@@ -560,8 +560,8 @@
 
 {#snippet modeToggle()}
   <div class="lgj-views" role="group" aria-label={m.lgj_display_label()}>
-    <button type="button" aria-pressed={mode === 'time'} aria-label={m.lgj_display_timeline()} onclick={() => (mode = 'time')}><Papicon icon="list" size={18} /></button>
-    <button type="button" aria-pressed={mode === 'team'} aria-label={m.lgj_display_team()} onclick={() => (mode = 'team')}><Papicon icon="users" size={18} /></button>
+    <button type="button" aria-pressed={mode === 'time'} aria-label={m.lgj_display_timeline()} data-tip={m.lgj_display_timeline()} data-tip-pos="b" onclick={() => (mode = 'time')}><Papicon icon="list" size={18} /></button>
+    <button type="button" aria-pressed={mode === 'team'} aria-label={m.lgj_display_team()} data-tip={m.lgj_display_team()} data-tip-pos="b" onclick={() => (mode = 'team')}><Papicon icon="users" size={18} /></button>
   </div>
 {/snippet}
 
@@ -572,12 +572,7 @@
   <!-- Déplacés dans l'en-tête de la page ; le parent reste là pour que Svelte sache les retirer. -->
   <div class="contents">
     <div use:intoHeader={toolsSlot} class="flex flex-wrap items-center gap-2">
-      <LogSegmented
-        label={m.lgj_display_label()}
-        value={mode}
-        onchange={(v) => (mode = v)}
-        options={[{ value: 'time', label: m.lgj_display_timeline() }, { value: 'team', label: m.lgj_display_team() }]}
-      />
+      {@render modeToggle()}
       {@render exportMenu()}
     </div>
   </div>

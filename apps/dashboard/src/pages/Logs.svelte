@@ -13,7 +13,6 @@
   import { resolveTabFromUrl, gotoTab } from '../lib/tabRouting';
   import { Button } from '../lib/components/ui';
   import ModulePage from '../lib/components/ModulePage.svelte';
-  import RefreshButton from '../lib/components/RefreshButton.svelte';
   import LogsFeed from '../lib/components/logs/LogsFeed.svelte';
   import LogSourceSwitch from '../lib/components/logs/LogSourceSwitch.svelte';
   import TranscriptsList from '../lib/components/transcripts/TranscriptsList.svelte';
@@ -81,9 +80,8 @@
     {#snippet actions()}
       <LogSourceSwitch value={source} onchange={pickSource} />
       <div bind:this={toolsSlot} class="contents"></div>
-      {#if !feedTools}<RefreshButton onClick={() => dashboardStore.refresh()} loading={dashboardStore.state.loading} label={m.common_refresh()} />{/if}
       {#if canManageSettings && !feedTools}
-        <Button icon="sliders-horizontal" href="/logs/settings" data-tip={m.lgj_settings_tip()} data-tip-pos="bend">{m.lgj_settings()}</Button>
+        <Button icon="sliders-horizontal" href="/logs/settings" aria-label={m.lgj_settings()} data-tip={m.lgj_settings_tip()} data-tip-pos="bend" />
       {/if}
     {/snippet}
 
