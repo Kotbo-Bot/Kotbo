@@ -33,6 +33,7 @@ const mockDb = {
   },
   memberInvite: { findMany: mock(async () => activeJoins), updateMany: markedLeft },
   dashboardAuditLog: { create: auditWrites },
+  $transaction: async (operations: Promise<unknown>[]) => Promise.all(operations),
 };
 for (const dbPath of ['../../utils/db.ts', '../../utils/db.js']) {
   mock.module(path.resolve(import.meta.dir, dbPath), () => ({ default: mockDb, prisma: mockDb, prismaRead: mockDb }));

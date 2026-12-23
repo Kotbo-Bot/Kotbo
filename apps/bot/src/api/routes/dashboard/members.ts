@@ -136,6 +136,9 @@ export function createMembersRouter(client: Client) {
       if (!body?.status) {
         return send(c, { error: 'Statut requis' }, 400);
       }
+      if (body.status !== 'VALIDATED' && body.status !== 'REJECTED') {
+        return send(c, { error: 'Statut invalide' }, 400);
+      }
 
       // Filtré par serveur : le lien d'un autre serveur se validait ou se supprimait sinon.
       const link = await prisma.linkedAccount.findFirst({
@@ -1308,20 +1311,20 @@ export function createMembersRouter(client: Client) {
         const reason = body.reason || null;
         const cascade = !!body.cascade;
 
-        const suspendedInviter = await prisma.suspendedInviter.upsert({
-          where: { guildId_userId: { guildId, userId } },
-          update: { userTag, reason },
-          create: { guildId, userId, userTag, reason },
-        });
+        const [suspendedInviter] = await prisma.$transaction([
+          prisma.suspendedInviter.upsert({
+            where: { guildId_userId: { guildId, userId } },
+            update: { userTag, reason },
+            create: { guildId, userId, userTag, reason },
+          }),
+          ...(cascade
+            ? [prisma.guildInvite.updateMany({ where: { guildId, inviterId: userId }, data: { isSuspended: true } })]
+            : []),
+        ]);
 
         let cascadeResult = null;
 
         if (cascade) {
-          await prisma.guildInvite.updateMany({
-            where: { guildId, inviterId: userId },
-            data: { isSuspended: true },
-          });
-
           const discordGuild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
           if (discordGuild) {
             const activeJoins = await prisma.memberInvite.findMany({
