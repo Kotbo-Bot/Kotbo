@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { creatureArtwork, guessCreatureArtwork, parseCreatureArtwork, RPG_ARTWORKS } from '@kotbo/shared';
-import { fightScene, heroFigure } from '../../services/features/rpg/grimoire/creatures.js';
+import { ATTACK_POSES, attackFigure, fightScene, heroFigure } from '../../services/features/rpg/grimoire/creatures.js';
 import { readableInk } from '../../services/features/rpg/grimoire/inks.js';
 import { canLetter, legibleName, plainText, splitName, wrapText } from '../../services/features/rpg/grimoire/lettering.js';
 import { fishFigure, itemFigure } from '../../services/features/rpg/grimoire/objects.js';
@@ -236,6 +236,28 @@ describe('mise en page du livre', () => {
         expect([sprite, present(sprite) && sprite in sprites]).toEqual([sprite, true]);
       }
     }
+  });
+
+  test('chaque attaque spéciale a sa pose, dans toutes les tenues', () => {
+    for (const { id: classId, skills } of RPG_CLASS_LIST) {
+      const learnt = [...skills, ...RPG_SKILL_NODES.filter((node) => node.classId === classId).flatMap(({ grantsSkill }) => grantsSkill ?? [])].map(({ id }) => id);
+      expect([...ATTACK_POSES[classId.toLowerCase() as keyof typeof ATTACK_POSES]].sort()).toEqual([...learnt].sort());
+      for (const id of learnt) {
+        for (const armor of [null, 'EPIC', 'LEGENDARY']) {
+          for (const weapon of [null, 'EPIC', 'LEGENDARY']) {
+            const sprite = attackFigure({ classId, armor, weapon }, id);
+            expect([sprite, sprite.includes(id) && present(sprite) && sprite in sprites]).toEqual([sprite, true]);
+          }
+        }
+      }
+    }
+  });
+
+  test('sans pose à lui, le héros reste en garde', () => {
+    const mage = { classId: 'MAGE', weapon: null, armor: null } as const;
+    expect(attackFigure(mage, null)).toBe('mage-fight-11');
+    expect(attackFigure(mage, 'brutal_strike')).toBe('mage-fight-11');
+    expect(attackFigure(mage, 'inconnue')).toBe('mage-fight-11');
   });
 
   test('chaque nœud de l’arbre montre son attaque ou ce qu’il renforce', () => {

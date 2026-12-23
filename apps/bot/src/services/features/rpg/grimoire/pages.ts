@@ -28,7 +28,7 @@ import {
 } from './art.js';
 import { loadAvatar } from './avatar.js';
 import { drawSkill, hasSkillArt, plainBlow } from './skills.js';
-import { fightScene, heroClass, heroFigure, type HeroLook } from './creatures.js';
+import { attackFigure, fightScene, heroClass, heroFigure, type HeroLook } from './creatures.js';
 import { AMBER, BLUE, count, CRIMSON, GREEN, heroName, levelText, lifeColor, page, RARITY_INK } from './frame.js';
 import { readableInk } from './inks.js';
 
@@ -78,10 +78,10 @@ function fightCaptions({ turn, outcome }: FightPageInput, locale: BotLocale): [s
 }
 
 /** Un des deux adversaires. `mirrored` : un héros venu de l'autre côté. */
-type Opponent = { figure: string; name: string; nameInk: string; hp: Gauge; hpInk: string; fallen: boolean; mirrored?: boolean };
+type Opponent = { /** Portrait, toujours en garde. */ figure: string; /** Silhouette en pied, si elle quitte sa garde. */ pose?: string; name: string; nameInk: string; hp: Gauge; hpInk: string; fallen: boolean; mirrored?: boolean };
 
-const drawOpponent = (ctx: SKRSContext2D, { figure, fallen, mirrored }: Opponent, feet: { x: number; y: number }): Promise<void> =>
-  drawSprite(ctx, figure, feet.x, feet.y, { alpha: fallen ? FALLEN : 1, mirrored });
+const drawOpponent = (ctx: SKRSContext2D, { figure, pose = figure, fallen, mirrored }: Opponent, feet: { x: number; y: number }): Promise<void> =>
+  drawSprite(ctx, pose, feet.x, feet.y, { alpha: fallen ? FALLEN : 1, mirrored });
 
 /** Portraits, noms et jauges des deux adversaires, en haut de la page. */
 async function drawBanner(ctx: SKRSContext2D, left: Opponent, right: Opponent): Promise<void> {
@@ -133,7 +133,7 @@ export function renderFightPage(input: FightPageInput, locale: BotLocale): Promi
     if (special === 'evasion') {
       for (const [offset, alpha] of AFTERIMAGES) await drawSprite(ctx, left.figure, HERO_FEET.x - offset, HERO_FEET.y, { alpha });
     }
-    await drawOpponent(ctx, left, HERO_FEET);
+    await drawOpponent(ctx, { ...left, pose: attackFigure(hero.look, special) }, HERO_FEET);
     if (struck && !special) await drawSprite(ctx, 'impact', 0, 0);
     await drawSkill(ctx, blow, 'over');
     if (outcome !== 'fled' && turn && turn.taken > 0) await drawSprite(ctx, 'claws', 0, 0);
@@ -167,7 +167,8 @@ export function renderDuelPage(input: { challenger: Duellist; opponent: Duellist
     await drawSkill(ctx, special, 'under', !input.won);
     await drawOpponent(ctx, loser, loserFeet);
     await drawSkill(ctx, special, 'back', !input.won);
-    await drawOpponent(ctx, victor, victorFeet);
+    const { look } = input.won ? input.challenger : input.opponent;
+    await drawOpponent(ctx, { ...victor, pose: attackFigure(look, special) }, victorFeet);
     if (special) await drawSkill(ctx, special, 'over', !input.won);
     else await drawSprite(ctx, 'impact', 0, 0);
     await drawBanner(ctx, left, right);

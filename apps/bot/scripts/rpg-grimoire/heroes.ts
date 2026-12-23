@@ -1,5 +1,5 @@
 import { el, f, line, P, rr, sh, type Sheet as S } from './ink.ts';
-type Tone = string[];
+export type Tone = string[];
 /** Ce que l'équipement change : l'armure et le tissu d'un côté, l'arme de l'autre. */
 type Armour = { A: Tone; G: Tone; K: Tone; B: Tone; V: Tone; VD: Tone; M: Tone; MD: Tone };
 type Weapon = { WB: Tone; WG: Tone; WW: Tone; WO: Tone };
@@ -44,14 +44,14 @@ const WEAPONS: Record<Tier, Weapon> = {
   2: { WB: ['#ffffff', '#dde5ef', '#7f8ba4'], WG: GOLD, WW: ['#e8c795', '#b98a50', '#6b4524'], WO: ['#c8fff6', '#4fc4c0', '#1f6a78'] },
   3: { WB: ['#fffbd8', '#ffc04e', '#c8501e'], WG: ['#b98ae8', '#6d34a4', '#301452'], WW: ['#fff6c8', '#f4c14e', '#9a641e'], WO: ['#ffe4ff', '#d66ee4', '#6e1e88'] },
 };
-const L = ['#b98a60', '#805a3c', '#3e291b'],
-  W = ['#e8c795', '#b98a50', '#6b4524'],
-  SK = ['#ffe3c0', '#eab98a', '#9a6440'],
+export const L = ['#b98a60', '#805a3c', '#3e291b'],
+  W: Tone = ['#e8c795', '#b98a50', '#6b4524'],
+  SK: Tone = ['#ffe3c0', '#eab98a', '#9a6440'],
   T = ['#c8fff6', '#4fc4c0', '#1f6a78'],
   BL = ['#ffffff', '#dde5ef', '#7f8ba4'],
   DK = '#1d1320';
-let { A, G, K, B, V, VD, M, MD } = ARMOURS[2];
-let { WB, WG, WW, WO } = WEAPONS[2];
+export let { A, G, K, B, V, VD, M, MD } = ARMOURS[2];
+export let { WB, WG, WW, WO } = WEAPONS[2];
 let armourTier: Tier = 2, weaponTier: Tier = 2;
 
 /** Dessine une tenue avec l'armure et l'arme du palier voulu. */
@@ -95,8 +95,7 @@ const star = (s: S, x: number, y: number, k: number) => {
 const eyes = (s: S, x: number, y: number, d: number, c = '#ffe9a0') => {
   for (const k of [-1, 1]) f(s, el(x + k * d, y, 4.6, 6.4, k * .2), c);
 };
-/** Le guerrier en garde : même heaume, même surcot, même cape que sur la fiche. */
-export function warriorFight(c: S) {
+export const warriorCape = (c: S) => {
   sh(
     c,
     P('M-16 -268 C-70 -262 -110 -214 -150 -190 C-196 -164 -232 -176 -276 -140 C-240 -142 -226 -128 -250 -96 C-216 -118 -196 -104 -210 -66 C-176 -92 -150 -84 -160 -36 C-120 -76 -84 -84 -30 -120 L14 -250Z'),
@@ -106,6 +105,8 @@ export function warriorFight(c: S) {
   for (const d of ['M-40 -244 C-90 -210 -130 -170 -200 -130', 'M-30 -210 C-80 -170 -120 -130 -160 -84', 'M-34 -180 C-70 -150 -100 -118 -130 -84']) {
     line(c, P(d), 1.8);
   }
+};
+export const warriorLegs = (c: S) => {
   sh(c, P('M-34 -142 L-2 -128 L-44 -76 L-74 -68 L-62 -98Z'), L, 7);
   sh(c, P('M-76 -84 L-46 -72 L-84 -14 L-72 0 L-124 0 L-116 -18Z'), A, 7);
   sh(c, el(-60, -78, 18, 16), A, 5);
@@ -113,6 +114,8 @@ export function warriorFight(c: S) {
   sh(c, P('M54 -92 L88 -88 L84 -20 Q112 -14 118 0 L52 0 L58 -30Z'), A, 8);
   sh(c, P('M50 -104 Q74 -118 94 -98 L88 -72 L60 -70Z'), A, 6);
   line(c, P('M56 -10 L104 -10'), 1.4);
+};
+export const warriorTorso = (c: S) => {
   // surcot : il part en arrière avec le mouvement
   sh(
     c,
@@ -124,24 +127,22 @@ export function warriorFight(c: S) {
   star(c, -10, -222, .95);
   sh(c, P('M-44 -182 Q0 -170 40 -182 L42 -166 Q0 -154 -46 -167Z'), L, 4);
   sh(c, rr(-8, -181, 20, 20, 4), G, 3);
+};
+export const warriorShield = (c: S) => {
   sh(c, P('M20 -248 Q64 -262 96 -238 Q104 -170 66 -128 Q22 -160 20 -248Z'), G, 7);
   sh(c, P('M30 -240 Q62 -250 88 -231 Q92 -176 65 -143 Q32 -172 30 -240Z'), K, 8);
   star(c, 61, -204, 1.05);
-  c.save();
-  c.translate(-58, -346);
-  c.rotate(.62);
+};
+/** Épée, lame vers le haut, la garde sous la main posée en (0, 0). */
+export const sword = (c: S) => {
   blaze(c, -218, -30);
   sh(c, P('M-9 -20 L-10 -190 L0 -218 L10 -190 L9 -20Z'), WB, 6);
   line(c, P('M0 -30 L0 -180'), 1.7);
   sh(c, P('M-42 -30 Q0 -18 42 -30 L40 -16 Q0 -4 -40 -16Z'), WG, 4);
   sh(c, rr(-6, -14, 12, 40, 4), L, 3);
   sh(c, el(0, 32, 9), WG, 4);
-  c.restore();
-  sh(c, P('M-46 -262 L-20 -248 L-44 -300 L-40 -336 L-66 -346 L-82 -300Z'), A, 7);
-  sh(c, el(-60, -342, 17, 15), L, 5);
-  line(c, P('M-72 -346 L-52 -334 M-70 -338 L-54 -330'), 1.3);
-  sh(c, P('M-72 -240 C-78 -282 -46 -292 -22 -280 C-10 -268 -10 -250 -14 -238 C-34 -248 -54 -248 -72 -240Z'), A, 7);
-  line(c, P('M-70 -250 Q-44 -264 -14 -250'), 2.4, '#f3c968');
+};
+export const warriorHead = (c: S) => {
   // heaume de trois quarts
   wings(c, -330);
   sh(c, P('M-26 -266 Q12 -242 46 -266 L40 -294 L-20 -294Z'), A, 5);
@@ -158,6 +159,24 @@ export function warriorFight(c: S) {
       if (i < 2) f(c, el(32 + i * 7, -289 + j * 8, 1.6), DK);
     }
   }
+};
+/** Le guerrier en garde : même heaume, même surcot, même cape que sur la fiche. */
+export function warriorFight(c: S) {
+  warriorCape(c);
+  warriorLegs(c);
+  warriorTorso(c);
+  warriorShield(c);
+  c.save();
+  c.translate(-58, -346);
+  c.rotate(.62);
+  sword(c);
+  c.restore();
+  sh(c, P('M-46 -262 L-20 -248 L-44 -300 L-40 -336 L-66 -346 L-82 -300Z'), A, 7);
+  sh(c, el(-60, -342, 17, 15), L, 5);
+  line(c, P('M-72 -346 L-52 -334 M-70 -338 L-54 -330'), 1.3);
+  sh(c, P('M-72 -240 C-78 -282 -46 -292 -22 -280 C-10 -268 -10 -250 -14 -238 C-34 -248 -54 -248 -72 -240Z'), A, 7);
+  line(c, P('M-70 -250 Q-44 -264 -14 -250'), 2.4, '#f3c968');
+  warriorHead(c);
 }
 const hood = (c: S, k = 1) => {
   wings(c, -330);
@@ -222,7 +241,7 @@ export function rangerStand(c: S) {
   hood(c, 0);
   sh(c, el(0, -240, 8), G, 3);
 }
-export function rangerFight(c: S) {
+export const rangerCape = (c: S) => {
   quiver(c, -62, -246, -.5);
   sh(
     c,
@@ -231,6 +250,8 @@ export function rangerFight(c: S) {
     13,
   );
   for (const d of ['M-40 -236 C-86 -196 -126 -160 -176 -130', 'M-34 -196 C-70 -160 -106 -126 -144 -100']) line(c, P(d), 1.8);
+};
+export const rangerLegs = (c: S) => {
   sh(c, P('M-32 -146 L0 -132 L-46 -74 L-76 -70 L-62 -100Z'), L, 7);
   sh(c, P('M-80 -86 L-46 -72 L-84 -16 L-72 0 L-126 0 L-116 -20Z'), W, 7);
   line(c, P('M-92 -46 L-66 -36 M-104 -28 L-78 -20'), 1.6);
@@ -238,6 +259,8 @@ export function rangerFight(c: S) {
   sh(c, P('M52 -96 L90 -92 L84 -20 Q110 -14 114 0 L52 0 L58 -30Z'), W, 8);
   sh(c, P('M48 -104 L94 -100 L92 -82 L50 -86Z'), L, 3);
   line(c, P('M58 -56 L86 -54 M58 -36 L84 -34'), 1.6);
+};
+export const rangerTorso = (c: S) => {
   sh(
     c,
     P('M-44 -260 Q0 -280 42 -258 Q50 -222 38 -178 C46 -150 58 -128 68 -112 L42 -100 L30 -114 L10 -94 L0 -118 L-18 -94 L-34 -108 L-64 -96 C-54 -122 -46 -150 -42 -178 Q-54 -224 -44 -260Z'),
@@ -248,25 +271,48 @@ export function rangerFight(c: S) {
   sh(c, P('M-44 -248 L-32 -256 L40 -188 L38 -172Z'), L, 3);
   sh(c, P('M-44 -184 Q0 -172 40 -184 L42 -168 Q0 -156 -46 -169Z'), L, 4);
   sh(c, rr(-8, -183, 20, 20, 4), G, 3);
-  // corde tendue, flèche, arc
-  const hx = -34, hy = -268;
-  line(c, P(`M112 -404 L${hx} ${hy} L112 -136`), 1.9);
+};
+/** Bois de l'arc, tenu en (150, -270). */
+const bowWood = (c: S) => {
   sh(c, P('M110 -410 C162 -372 168 -320 158 -270 C168 -220 162 -168 110 -130 C134 -170 146 -222 142 -270 C146 -318 134 -368 110 -410Z'), WW, 6);
   sh(c, P('M140 -292 L161 -290 L161 -250 L140 -248Z'), L, 3);
+};
+/** Arc au repos, ou qui vient de lâcher sa flèche. */
+export const bowLoose = (c: S) => {
+  line(c, P('M112 -404 L112 -136'), 1.9);
+  bowWood(c);
+};
+/** Arc bandé : la corde et la flèche partent de la main arrière. */
+export const bowDrawn = (c: S) => {
+  const hx = -34, hy = -268;
+  line(c, P(`M112 -404 L${hx} ${hy} L112 -136`), 1.9);
+  bowWood(c);
   line(c, P(`M${hx} ${hy} L206 -272`), 4.6);
   line(c, P(`M${hx} ${hy} L206 -272`), 2, '#f3dfae');
   sh(c, P('M200 -284 L234 -273 L200 -261 L206 -273Z'), WB, 2);
   if (weaponTier === 3) for (const [x, y, k] of [[236, -298, .8], [180, -386, .7], [176, -150, .7]]) spark(c, x, y, k, '#ffb84a');
   sh(c, P(`M${hx - 4} -268 L${hx + 4} -280 L${hx + 30} -280 L${hx + 22} -269 L${hx + 30} -258 L${hx + 4} -257Z`), K, 2);
+};
+export const rangerHead = (c: S) => {
   hood(c, 1);
   sh(c, P('M-52 -236 C-46 -268 -22 -276 4 -276 C26 -274 44 -266 48 -242 C28 -230 14 -238 0 -224 C-14 -236 -34 -226 -52 -236Z'), VD, 8);
-  // bras avant tendu, bras arrière plié
+};
+/** Bras de l'archer en position de tir : l'avant tendu, l'arrière plié. */
+export const rangerAim = (c: S) => {
   sh(c, P('M26 -254 C58 -272 96 -280 132 -284 L136 -258 C98 -250 64 -238 34 -226Z'), V, 6);
   sh(c, P('M88 -280 L136 -286 L140 -256 L94 -252Z'), L, 5);
   sh(c, el(150, -270, 14, 14), W, 4);
   sh(c, P('M-40 -256 C-66 -262 -92 -258 -100 -246 C-96 -234 -72 -230 -44 -232Z'), V, 6);
   sh(c, P('M-102 -250 C-90 -270 -62 -282 -38 -282 L-34 -260 C-58 -258 -78 -248 -88 -234Z'), L, 5);
   sh(c, el(-30, -270, 13, 12), W, 4);
+};
+export function rangerFight(c: S) {
+  rangerCape(c);
+  rangerLegs(c);
+  rangerTorso(c);
+  bowDrawn(c);
+  rangerHead(c);
+  rangerAim(c);
 }
 const hat = (c: S, k: number) => {
   wings(c, -296);
@@ -306,7 +352,7 @@ const orb = (c: S, x: number, y: number, q: number) => {
   sh(c, el(x, y, q), WO, 7);
   f(c, el(x - q * .32, y - q * .34, q * .26, q * .18, -.6), '#ffffff');
 };
-const staff = (c: S) => {
+export const staff = (c: S) => {
   sh(c, P('M-5 -300 L5 -300 L6 10 L-6 10Z'), WW, 3);
   for (let y = -270; y < 0; y += 46) line(c, P(`M-5 ${y} Q0 ${y + 7} 6 ${y - 2}`), 1.4);
   sh(c, P('M-6 -296 C-36 -308 -40 -346 -20 -364 C-26 -340 -14 -326 0 -322 C14 -326 26 -340 20 -364 C40 -346 36 -308 6 -296Z'), WW, 5);
@@ -336,7 +382,7 @@ export function mageStand(c: S) {
   sh(c, P('M-56 -238 C-50 -270 -24 -276 0 -276 C24 -276 50 -270 56 -238 C28 -226 -28 -226 -56 -238Z'), MD, 7);
   hat(c, 1);
 }
-export function mageFight(c: S) {
+export const mageCape = (c: S) => {
   sh(
     c,
     P('M-14 -264 C-66 -250 -100 -190 -160 -160 C-200 -140 -222 -148 -250 -118 C-214 -122 -204 -104 -222 -72 C-186 -94 -168 -84 -176 -40 C-130 -72 -90 -70 -40 -90 L10 -250Z'),
@@ -344,6 +390,8 @@ export function mageFight(c: S) {
     14,
   );
   for (const d of ['M-36 -232 C-86 -190 -136 -150 -194 -122', 'M-34 -190 C-76 -150 -116 -110 -160 -82']) line(c, P(d), 1.8);
+};
+export const mageRobe = (c: S) => {
   sh(c, P('M-42 -254 Q0 -270 40 -254 L42 -178 C64 -126 92 -60 112 0 C76 -12 48 -6 20 -10 C-20 -4 -60 -14 -118 0 C-92 -50 -66 -120 -42 -178Z'), M, 13);
   for (const d of ['M-30 -150 C-46 -100 -64 -50 -82 -12', 'M-8 -150 L-26 -14', 'M14 -150 C24 -100 32 -60 38 -12', 'M32 -150 C48 -100 66 -50 78 -12']) {
     line(c, P(d), 1.6);
@@ -354,6 +402,9 @@ export function mageFight(c: S) {
   for (const [x, y] of [[4, -140], [7, -96], [9, -50]]) star(c, x, y, .36);
   sh(c, P('M-44 -184 Q0 -172 42 -184 L44 -168 Q0 -156 -45 -168Z'), L, 4);
   sh(c, rr(-8, -183, 20, 20, 4), G, 3);
+};
+/** Bras arrière du mage, le bâton planté à côté de lui. */
+export const mageStaffArm = (c: S) => {
   c.save();
   c.translate(-104, -110);
   c.rotate(-.16);
@@ -362,13 +413,21 @@ export function mageFight(c: S) {
   sh(c, P('M-42 -252 C-74 -258 -104 -250 -124 -238 L-112 -194 C-88 -200 -64 -206 -40 -212Z'), M, 7);
   sh(c, P('M-122 -244 L-104 -252 L-94 -196 L-112 -188Z'), G, 3);
   sh(c, el(-124, -220, 13, 13), SK, 4);
+};
+export const mageHead = (c: S) => {
+  sh(c, P('M-54 -236 C-48 -268 -22 -276 4 -276 C28 -274 48 -266 52 -238 C28 -226 -28 -226 -54 -236Z'), MD, 7);
+  hat(c, 1);
+};
+export function mageFight(c: S) {
+  mageCape(c);
+  mageRobe(c);
+  mageStaffArm(c);
   // main tendue : le sort part de là
   sh(c, P('M36 -254 C66 -272 104 -286 140 -290 L150 -230 C112 -226 72 -218 40 -206Z'), M, 7);
   sh(c, P('M134 -294 L152 -294 L162 -228 L144 -226Z'), G, 3);
   sh(c, P('M154 -274 C166 -280 178 -286 184 -280 C180 -272 190 -274 196 -266 C190 -262 194 -256 188 -252 C178 -248 164 -250 156 -252Z'), SK, 3);
   orb(c, 226, -268, 21);
-  sh(c, P('M-54 -236 C-48 -268 -22 -276 4 -276 C28 -274 48 -266 52 -238 C28 -226 -28 -226 -54 -236Z'), MD, 7);
-  hat(c, 1);
+  mageHead(c);
 }
 /** Le guerrier au repos : de face, mains posées sur son épée plantée. Hauteur ~350. */
 export function warriorStand(c: S) {

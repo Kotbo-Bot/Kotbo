@@ -152,7 +152,6 @@ export const SKILLS: Record<string, SkillArt> = {
     },
     over: (s) => {
       waves(s, 372, 344, [128, 186, 246], .5, CORE);
-      at(s, 420, 480, 1.9, -.08, shield);
       for (const [x, y, q] of [[330, 236, 9], [250, 300, 7], [486, 414, 9], [348, 560, 8], [500, 560, 6]] as const) spark(s, x, y, q, '#fff0b0');
     },
   },

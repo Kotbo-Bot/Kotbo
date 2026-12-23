@@ -1,7 +1,7 @@
 // Fabrique les images du livre RPG dans `assets/rpg-grimoire/`. À relancer après une retouche de dessin.
 //   bun run scripts/rpg-grimoire/build.ts            tout, environ cinq minutes
 //   bun run scripts/rpg-grimoire/build.ts dragon     une figurine ou une page
-//   bun run scripts/rpg-grimoire/build.ts pages      une famille : pages, icons, heroes, creatures, items, fish, village, banners, skills
+//   bun run scripts/rpg-grimoire/build.ts pages      une famille : pages, icons, heroes, creatures, items, fish, village, banners, skills, poses
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
@@ -17,6 +17,7 @@ import * as halls from './halls.ts';
 import * as workshops from './workshops.ts';
 import * as pages from './pages.ts';
 import * as rooms from './rooms.ts';
+import { POSES } from './poses.ts';
 import * as scenes from './scenes.ts';
 import { SKILLS } from './skills.ts';
 import { printSprite } from './printSprite.ts';
@@ -142,11 +143,11 @@ const wanted = (name: string) => only.length === 0 || only.includes(name);
 const MANIFEST = `${OUT}sprites.json`;
 const manifest: Record<string, { x: number; y: number; head?: [number, number, number] }> = {};
 
-function writeSprite(name: string, draw: Draw, origin: { x: number; y: number }, head?: [number, number, number]): void {
+function writeSprite(name: string, draw: Draw, origin: { x: number; y: number }, head?: [number, number, number], quality = 90): void {
   const sheet = new Sheet();
   draw(sheet);
   const { canvas, left, top } = printSprite(sheet);
-  writeFileSync(`${OUT}${name}.webp`, canvas.encodeSync('webp', 90));
+  writeFileSync(`${OUT}${name}.webp`, canvas.encodeSync('webp', quality));
   manifest[name] = { x: left - origin.x, y: top - origin.y, ...(head ? { head } : {}) };
 }
 
@@ -178,6 +179,15 @@ const writeSmall = (name: string, draw: Draw): void =>
 for (const [name, figure] of Object.entries(HEROES)) {
   if (!wanted('heroes') && !wanted(name)) continue;
   for (const armour of TIERS) for (const weapon of TIERS) writeFigure(`${name}-${armour}${weapon}`, { ...figure, draw: heroes.dressed(figure.draw, armour, weapon) });
+}
+// Une pose par attaque, dans les neuf tenues : un peu plus compressées, elles passent à l'écran le temps d'un tour.
+for (const [name, draw] of Object.entries(POSES)) {
+  if (!wanted('poses') && !wanted(name)) continue;
+  for (const armour of TIERS) {
+    for (const weapon of TIERS) {
+      writeSprite(`${name}-${armour}${weapon}`, (sheet) => fig(sheet, heroes.dressed(draw, armour, weapon), FEET.x, FEET.y, 0.86, 170), FEET, undefined, 80);
+    }
+  }
 }
 for (const [name, figure] of Object.entries(CREATURES)) if (wanted('creatures') || wanted(name)) writeFigure(name, figure);
 if (wanted('items')) {
