@@ -4,6 +4,8 @@
   import Papicon from '../Papicon.svelte';
   import UserDisplay from '../UserDisplay.svelte';
   import SelectedRuleChips from './SelectedRuleChips.svelte';
+  import EvidenceViewer from './EvidenceViewer.svelte';
+  import Modal from '../Modal.svelte';
   import { evidenceKind } from '../../sanctions/evidenceKind';
   import type { ReportRuleOption } from '../../sanctions/reportRules';
   import { m, dateLocale } from '../../i18n';
@@ -28,6 +30,15 @@
 
   const author = $derived(report.createdByTag || report.createdByUserId);
   const evidence = $derived((report.evidenceLinks ?? []).filter((link) => /^https?:\/\//i.test(link)).map((link) => ({ link, ...evidenceKind(link) })));
+
+  // Un fichier envoyé s'ouvre par-dessus la fiche ; Ctrl ou clic molette gardent le nouvel onglet.
+  let openedFile = $state<string | null>(null);
+
+  function openEvidence(e: MouseEvent, item: { kind: string; label: string }) {
+    if (item.kind !== 'file' || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    openedFile = item.label;
+  }
 
   const KINDS = {
     image: { icon: 'image', label: () => m.fiche_evidence_image() },
@@ -78,7 +89,7 @@
       <ul class="space-y-2">
         {#each evidence as item, index (index)}
           <li>
-            <a class="evidence" href={item.link} target="_blank" rel="noopener noreferrer">
+            <a class="evidence" href={item.link} target="_blank" rel="noopener noreferrer" onclick={(e) => openEvidence(e, item)}>
               {#if item.kind === 'image'}<img src={item.link} alt="" loading="lazy" />{/if}
               <span class="evidence__row">
                 <Papicon icon={KINDS[item.kind].icon} size={16} />
@@ -102,6 +113,14 @@
   <span>{m.sc_report_by()}</span>
   <UserDisplay userId={report.createdByUserId} name={author} size="xs" onClick={onOpenMember ? () => onOpenMember(report.createdByUserId, author) : null} />
 </div>
+
+{#if openedFile}
+  <Modal open={true} onClose={() => (openedFile = null)} ariaLabel={m.fiche_evidence_file()} size="xl" showCloseButton={false} flush aboveCase>
+    <div class="h-[75vh]">
+      <EvidenceViewer fileId={openedFile} onClose={() => (openedFile = null)} />
+    </div>
+  </Modal>
+{/if}
 
 <style>
   .evidence {

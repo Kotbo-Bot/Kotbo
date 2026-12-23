@@ -47,7 +47,7 @@
     // Si c'est un fichier uploade en base, on le supprime de la base pour liberer de l'espace de stockage
     const prefix = `${window.location.origin}/sanction-evidence/`;
     if (linkToRemove && linkToRemove.startsWith(prefix)) {
-      const fileId = linkToRemove.substring(prefix.length);
+      const fileId = linkToRemove.substring(prefix.length).split('?')[0];
       try {
         await deleteEvidenceFile(fileId, guildId);
       } catch (err) {
