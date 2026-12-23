@@ -182,6 +182,12 @@ describe('resolveOgMetadata - ressources protégées', () => {
     expect(meta.description.toLowerCase()).toContain('sanction');
   });
 
+  test('un partage à la signature fausse ne montre pas le fichier', async () => {
+    const meta = await resolveOgMetadata(emptyClient, '/sanction-evidence/abc123?share=9999999999.abcdef');
+    expect(meta.media).toBeUndefined();
+    expect(meta.card?.art?.type).toBe('redactedChat');
+  });
+
   test('un lien de vérification ne dépend pas de son jeton', async () => {
     // Deux jetons différents pour un même serveur doivent produire la même
     // carte : sinon le jeton se retrouverait dans une URL d'image publique.

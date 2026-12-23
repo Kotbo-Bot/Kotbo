@@ -23,6 +23,7 @@ import { resolveDashboardAccess, resolveMemberFeatureAccess } from '../../../sha
 import { evaluateGuildGate } from '../../../routes/dashboard/guildGate.js';
 import { sanitizePublicTheme } from '../../../../utils/publicTheme.js';
 import { SNOWFLAKE, authOf, fail, headersOf, readBody, send, underLimit } from './kit.js';
+import { createEvidenceShare, evidenceShareQuery } from '../../../../services/moderation/evidenceShare.js';
 
 /**
  * Giveaways terminés encore listés sur la page publique. Les concours en cours
@@ -680,12 +681,16 @@ export function createPublicCommunityRouter(client: Client): Hono {
     const fileId = c.req.param('fileId');
     if (!/^[a-zA-Z0-9_-]+$/.test(fileId)) return send(c, { error: 'ID de fichier invalide' }, 400);
 
-    const auth = await authOf(c);
-    if (!auth) return send(c, { error: 'Connectez-vous avec Discord pour voir cette preuve.' }, 401);
+    // Un lien de partage valide dispense de la connexion ; expiré, on retombe sur la garde habituelle.
+    const shared = evidenceShareQuery(fileId, c.req.query('share'));
+    const auth = shared ? null : await authOf(c);
+    if (!shared && !auth) return send(c, { error: 'Connectez-vous avec Discord pour voir cette preuve.' }, 401);
 
     try {
       const file = await prisma.sanctionEvidenceFile.findUnique({ where: { id: fileId }, select: { guildId: true, fileName: true, mimeType: true, size: true } });
       if (!file) return send(c, { error: 'Fichier de preuve introuvable.' }, 404);
+      const meta = { fileName: file.fileName, mimeType: file.mimeType, size: file.size };
+      if (!auth) return send(c, { signedUrl: `/api/public/sanction-evidence/${fileId}?${shared}`, ...meta });
 
       const parts = ['api', 'dashboard', 'guilds', file.guildId, 'sanctions', 'evidence-files', fileId, 'signed-url'];
       const gate = await evaluateGuildGate(client, auth, parts, 'GET');
@@ -696,9 +701,8 @@ export function createPublicCommunityRouter(client: Client): Hono {
       // Les métadonnées partent d'ici : le navigateur ne lit pas `Content-Disposition` d'une autre origine.
       return send(c, {
         signedUrl: `/api/public/sanction-evidence/${fileId}?expires=${expires}&sig=${signature}`,
-        fileName: file.fileName,
-        mimeType: file.mimeType,
-        size: file.size,
+        share: createEvidenceShare(fileId),
+        ...meta,
       });
     } catch (err: unknown) {
       logger.error('PublicAPI', `Error issuing evidence access for ${fileId}: ${err instanceof Error ? err.message : String(err)}`);
