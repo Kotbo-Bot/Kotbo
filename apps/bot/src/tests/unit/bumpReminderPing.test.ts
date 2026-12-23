@@ -61,7 +61,6 @@ const {
   processDueBumpReminders,
   acceptsBumpReminderPing,
   setBumpReminderPingOptOut,
-  BUMP_PING_OPT_OUT_HINT,
 } = await import('../../services/integrations/bumpDetectionService.js');
 const { bumpPingCommand } = await import('../../commands/utility/bump-ping.js');
 
@@ -197,9 +196,19 @@ describe('processDueBumpReminders', () => {
       await processDueBumpReminders(client);
 
       expect(sent[0].components).toHaveLength(2);
-      expect(sent[0].components[1].toJSON()).toMatchObject({ content: BUMP_PING_OPT_OUT_HINT });
+      expect(sent[0].components[1].toJSON()).toMatchObject({ content: '-# 🔕 Pour ne plus être ping : /bump-ping desactiver' });
     }
-    expect(BUMP_PING_OPT_OUT_HINT).toBe('-# 🔕 Pour ne plus être ping : /bump-ping desactiver');
+  });
+
+  test('rend /bump et /bump-ping cliquables', async () => {
+    dueStates = [dueState()];
+    const { client, sent } = fakeClient();
+    Object.assign(client, { application: { commands: { cache: [{ name: 'bump-ping', id: '42' }] } } });
+
+    await processDueBumpReminders(client);
+
+    expect(renderedText(sent[0])).toContain('</bump:947088344167366698>');
+    expect(sent[0].components[1].toJSON()).toMatchObject({ content: '-# 🔕 Pour ne plus être ping : </bump-ping disable:42>' });
   });
 });
 
@@ -241,6 +250,7 @@ describe('/bump-ping', () => {
       guildLocale: 'fr',
       locale: 'fr',
       guild: null,
+      client: {},
       user: { id: BUMPER },
       options: { getSubcommand: () => subcommand },
       reply: async (payload: { content?: string }) => { replies.push({ kind: 'reply', payload }); },

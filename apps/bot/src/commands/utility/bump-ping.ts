@@ -15,7 +15,7 @@ import {
   type ChatInputCommandInteraction,
 } from 'discord.js';
 import { getEffectiveLocale, localized } from '../../utils/i18n.js';
-import { setBumpReminderPingOptOut } from '../../services/integrations/bumpDetectionService.js';
+import { bumpPingMention, setBumpReminderPingOptOut } from '../../services/integrations/bumpDetectionService.js';
 import { memberProfileIdentity } from '../../services/moderation/memberIdentityService.js';
 import * as m from '../../lib/paraglide/messages.js';
 
@@ -49,7 +49,9 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
   );
 
   await interaction.editReply({
-    content: optedOut ? m.bumpping_disabled({}, { locale }) : m.bumpping_enabled({}, { locale }),
+    content: optedOut
+      ? m.bumpping_disabled({ command: await bumpPingMention(interaction.client, 'enable', locale) }, { locale })
+      : m.bumpping_enabled({}, { locale }),
   });
 }
 
