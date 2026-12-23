@@ -929,7 +929,7 @@ export async function handleMCPRoutes(
     const state               = p.get('state') ?? '';
     const codeChallenge       = p.get('code_challenge') ?? '';
     const codeChallengeMethod = p.get('code_challenge_method') ?? 'S256';
-    const resource            = p.get('resource') ?? undefined;
+    const resource            = p.get('resource') || undefined;
 
     if (!clientId || !redirectUri || !codeChallenge) {
       mcpLog(req, 'authorize_get_invalid', { guildId, hasClientId: !!clientId, hasRedirectUri: !!redirectUri, hasCodeChallenge: !!codeChallenge });
@@ -995,7 +995,9 @@ export async function handleMCPRoutes(
   // ── Authorization endpoint - POST (form submit, validate key, issue code) ─
   if (subPath === 'oauth/authorize' && method === 'POST') {
     const p = parseFormBody(req.bodyText ?? '');
-    const { client_id, redirect_uri, state, code_challenge, code_challenge_method, api_key, resource } = p;
+    const { client_id, redirect_uri, state, code_challenge, code_challenge_method, api_key } = p;
+    // `resource=` vide vaut absent, sinon `iss` partait vide.
+    const resource = p.resource || undefined;
 
     if (!client_id || !redirect_uri || !code_challenge || !api_key) {
       mcpLog(req, 'authorize_post_invalid', { guildId, hasClientId: !!client_id, hasRedirectUri: !!redirect_uri, hasCodeChallenge: !!code_challenge, hasApiKey: !!api_key });
@@ -1074,7 +1076,8 @@ export async function handleMCPRoutes(
     }
 
     const basicCredentials = readBasicClientCredentials(req.headers.authorization);
-    const { grant_type, code, code_verifier, redirect_uri, resource } = p;
+    const { grant_type, code, code_verifier, redirect_uri } = p;
+    const resource = p.resource || undefined;
     const clientId = basicCredentials?.clientId ?? p.client_id;
     const clientSecret = basicCredentials?.clientSecret ?? p.client_secret;
     mcpLog(req, 'token_request', {
