@@ -87,6 +87,9 @@ function parseSteps(value: unknown): { steps: Prisma.CampaignStepCreateManyCampa
   return { steps };
 }
 
+/** Une date fournie mais illisible ; vide ou absente veut dire « sans date ». */
+const isBadDate = (value: unknown) => typeof value === 'string' && value !== '' && Number.isNaN(Date.parse(value));
+
 export function createCampaignsRouter(client: Client) {
   const router = new Hono();
   const base = '/api/dashboard/guilds/:guildId';
@@ -148,6 +151,9 @@ export function createCampaignsRouter(client: Client) {
     const auditUser = auditUserOf(c);
     try {
       const body = (await readBody<Record<string, unknown>>(c)) ?? {};
+      if (isBadDate(body.startAt)) {
+        return send(c, { error: 'Date invalide' }, 400);
+      }
       const name = typeof body.name === 'string' ? body.name.trim().slice(0, 120) : '';
       if (!name) {
         return send(c, { error: 'Le nom de la campagne est obligatoire.' }, 400);
@@ -222,6 +228,13 @@ export function createCampaignsRouter(client: Client) {
       const parsed = wantsSteps ? parseSteps(body.steps) : null;
       if (parsed && 'error' in parsed) {
         return send(c, { error: parsed.error }, 400);
+      }
+
+      if (typeof body.name === 'string' && !body.name.trim()) {
+        return send(c, { error: 'Le nom de la campagne est obligatoire.' }, 400);
+      }
+      if (isBadDate(body.startAt)) {
+        return send(c, { error: 'Date invalide' }, 400);
       }
 
       if (body.targetGuildIds !== undefined && !(await allTargetsManaged(client, guildId, user.userId, body.targetGuildIds))) {
@@ -316,6 +329,12 @@ export function createCampaignsRouter(client: Client) {
 
       if (wanted === 'SCHEDULED' && !existing.startAt) {
         return send(c, { error: 'Donnez une date de départ avant de lancer la campagne.' }, 400);
+      }
+
+      // Partie (ou annulée après un premier envoi) : la relancer renverrait ce qui l'a déjà été.
+      if (wanted === 'DRAFT' && (existing.status === CampaignStatus.RUNNING || existing.status === CampaignStatus.COMPLETED
+        || await prisma.campaignStep.count({ where: { campaignId, status: CampaignStepStatus.SENT } }) > 0)) {
+        return send(c, { error: 'Une campagne déjà partie ne peut pas revenir en brouillon.' }, 409);
       }
 
       const campaign = await prisma.campaign.update({
