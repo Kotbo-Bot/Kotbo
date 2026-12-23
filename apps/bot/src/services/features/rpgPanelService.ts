@@ -114,18 +114,22 @@ import {
   type FightTurn,
   type HeroSlot,
 } from './rpg/grimoire/pages.js';
+import type { AltarScene } from './rpg/grimoire/halls.js';
 import { renderLevelPage, renderRaidPage, renderTrophyPage } from './rpg/grimoire/moments.js';
 import { fishFigure, itemFigure } from './rpg/grimoire/objects.js';
 import { renderBestiaryPage, renderFishBookPage, renderShelfPage, renderVillagePage } from './rpg/grimoire/places.js';
 import {
+  bossPage,
   campaignPage,
   craftedPage,
   craftPage,
   dungeonEndPage,
   dungeonHallPage,
   dungeonRunPage,
+  enchantPage,
   type ForgeAttempt,
   forgePage,
+  guildPage,
   heroLook,
   memberLook,
   raidBossArtwork,
@@ -152,6 +156,7 @@ import {
   RPG_GUILD_DESCRIPTION_MAX,
   editRpgGuild,
   getGuildProfile,
+  guildMemberCapacity,
   listRpgGuilds,
   type GuildDirectoryEntry,
 } from './rpg/rpgGuildDirectoryService.js';
@@ -2890,7 +2895,17 @@ async function buildGuildView(
     new ButtonBuilder().setCustomId(`rpg:guildleaveask:${ownerId}`).setLabel(m.rpg_hub_guild_btn_leave({}, { locale })).setEmoji(icon('rpgTravel')).setStyle(ButtonStyle.Danger),
   );
 
-  return { embeds: [embed], components: [row, secondRow] };
+  const illustration = await guildPage({
+    id: rpgGuild.id,
+    name: rpgGuild.name,
+    description: rpgGuild.description,
+    level: rpgGuild.level,
+    xp: { current: rpgGuild.xp, max: xpNeeded },
+    members: { current: rpgGuild.members.length, max: guildMemberCapacity(rpgGuild.level) },
+    treasury: rpgGuild.treasury,
+    villageOpen,
+  }, locale);
+  return { embeds: [embed], components: [row, secondRow], illustration };
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -3518,7 +3533,17 @@ async function buildGuildProfileView(
       .setStyle(ButtonStyle.Secondary),
   );
 
-  return { embeds: [embed], components: [row] };
+  const illustration = await guildPage({
+    id: view.id,
+    name: view.name,
+    description: view.description,
+    level: view.level,
+    xp: { current: view.xp, max: view.xpNeeded },
+    members: { current: view.memberCount, max: view.capacity },
+    treasury: view.treasury ?? undefined,
+    villageOpen: view.villageOpen,
+  }, locale);
+  return { embeds: [embed], components: [row], illustration };
 }
 
 async function handleGuildProfileSelect(interaction: StringSelectMenuInteraction, guildId: string, ownerId: string, locale: Locale): Promise<void> {
@@ -5911,7 +5936,8 @@ async function buildBossSelectView(guildId: string, ownerId: string, locale: Loc
       .setStyle(ButtonStyle.Secondary),
   );
 
-  return { embeds: [], components: [navRow], container };
+  const illustration = await bossPage(shown, profile.energy, locale);
+  return { embeds: [], components: [navRow], container, illustration };
 }
 
 // Sans délai entre deux boss, plus rien ne sérialise les combats d'un même joueur : deux
@@ -7630,11 +7656,19 @@ async function buildEnchantView(
   ownerId: string,
   locale: Locale,
   selectedScrollId?: string,
+  /** Geste qui vient d'être fait à l'autel, et l'emplacement concerné. */
+  done?: { scene: AltarScene; slot: string },
 ): Promise<PanelView> {
   const [state, { disenchantCost }] = await Promise.all([
     getEnchantAltarState(guildId, ownerId),
     getRpgRules(guildId),
   ]);
+
+  const selected = selectedScrollId ? state.scrolls.find((scroll) => scroll.itemId === selectedScrollId) : null;
+  const scene: AltarScene | undefined = selected
+    ? { kind: 'picked', enchant: formatEnchant({ id: selected.enchantId, tier: selected.tier }), chance: Math.round(selected.successChance * 100) }
+    : done?.scene;
+  const illustration = await enchantPage(guildId, state, scene, done?.slot, locale);
 
   const embed = new EmbedBuilder()
     .setTitle(m.rpg_enchant_title({}, { locale }))
@@ -7643,7 +7677,7 @@ async function buildEnchantView(
 
   if (state.pieces.length === 0) {
     embed.setDescription(m.rpg_enchant_nothing_equipped({}, { locale }));
-    return { embeds: [embed], components: [backRow(ownerId, locale)] };
+    return { embeds: [embed], components: [backRow(ownerId, locale)], illustration };
   }
 
   for (const piece of state.pieces) {
@@ -7662,7 +7696,7 @@ async function buildEnchantView(
   if (state.scrolls.length === 0) {
     embed.addFields({ name: m.rpg_enchant_field_scrolls({}, { locale }), value: m.rpg_enchant_no_scroll({}, { locale }) });
     components.push(backRow(ownerId, locale));
-    return { embeds: [embed], components };
+    return { embeds: [embed], components, illustration };
   }
 
   const select = new StringSelectMenuBuilder()
@@ -7686,7 +7720,6 @@ async function buildEnchantView(
 
   // Un parchemin sélectionné ouvre les emplacements où il peut réellement être posé :
   // seulement ceux que l'enchantement accepte ET où un objet est effectivement porté.
-  const selected = selectedScrollId ? state.scrolls.find((scroll) => scroll.itemId === selectedScrollId) : null;
   if (selected) {
     // Le catalogue d'enchantements ne connaît que trois emplacements : les accessoires
     // secondaires doivent donc être ramenés à `accessory` avant la comparaison, sinon
@@ -7745,7 +7778,7 @@ async function buildEnchantView(
   }
 
   components.push(backRow(ownerId, locale));
-  return { embeds: [embed], components };
+  return { embeds: [embed], components, illustration };
 }
 
 /** Sélection d'un parchemin : on réaffiche l'autel avec les emplacements compatibles. */
@@ -7766,7 +7799,10 @@ async function handleEnchantApply(
   const result = await applyEnchantScroll(guildId, ownerId, slotRaw, scrollItemId);
   await trackQuest(interaction.client, guildId, ownerId, 'COINS_SPENT', result.coinCost);
 
-  const view = await buildEnchantView(guildId, ownerId, locale);
+  const view = await buildEnchantView(guildId, ownerId, locale, undefined, {
+    scene: result.success ? { kind: 'success', enchant: result.enchantName } : { kind: 'failure' },
+    slot: slotRaw,
+  });
   view.embeds[0]?.setFooter({
     text: result.success
       ? m.rpg_enchant_success({
@@ -7787,7 +7823,7 @@ async function handleEnchantRemove(interaction: StringSelectMenuInteraction, gui
   const result = await removeEnchant(guildId, ownerId, slotRaw, enchantId);
   await trackQuest(interaction.client, guildId, ownerId, 'COINS_SPENT', result.coinCost);
 
-  const view = await buildEnchantView(guildId, ownerId, locale);
+  const view = await buildEnchantView(guildId, ownerId, locale, undefined, { scene: { kind: 'removed', enchant: result.enchantName }, slot: slotRaw });
   view.embeds[0]?.setFooter({
     text: m.rpg_enchant_removed({ enchant: result.enchantName, item: result.itemName, cost: result.coinCost }, { locale }),
   });
@@ -7881,7 +7917,11 @@ async function renderSection(
 const DEFERRED_BUTTON_ACTIONS = new Set([
   'nav', 'shopbuy', 'shopopen', 'invopen', 'bestopen', 'itemopen', 'invtoggle', 'invuse2', 'invsell', 'invsalvage', 'invfav', 'sellloot',
   'work', 'allocstat', 'upgrade', 'enchantapply', 'dest', 'choice', 'dgenter', 'dgfight', 'dgleave', 'track', 'untrack',
+  'guildjoinid', 'guildleaveyes', 'guildleaveno',
 ]);
+
+/** Fenêtres de saisie qui reviennent à la fiche de guilde. */
+const DEFERRED_MODAL_ACTIONS = new Set(['guildcreatesubmit', 'guildjoinsubmit', 'guilddepositsubmit', 'guildeditsubmit']);
 
 const DEFERRED_SELECT_ACTIONS = new Set([
   'navsel', 'invcat', 'invtoggleselect', 'shopitem', 'shopcat', 'bmbuy', 'craft', 'bestfilter',
@@ -8081,6 +8121,8 @@ export async function handleRpgModalSubmit(client: Client, customId: string, int
   if (!guildId) return;
 
   try {
+    if (DEFERRED_MODAL_ACTIONS.has(action) && interaction.isFromMessage()) await interaction.deferUpdate();
+
     switch (action) {
       case 'guildcreatesubmit': await handleGuildCreateSubmit(interaction, guildId, ownerId, locale); return;
       case 'guildjoinsubmit': await handleGuildJoinSubmit(interaction, guildId, ownerId, locale); return;

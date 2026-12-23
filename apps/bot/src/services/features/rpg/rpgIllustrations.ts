@@ -11,13 +11,15 @@ import prisma from '../../../utils/db.js';
 import type { BotLocale } from '../../../utils/i18n.js';
 import { logger } from '../../../utils/logger.js';
 import type { HeroLook } from './grimoire/creatures.js';
+import { type AltarScene, type BossPoster, type Companion, COMPANIONS_ON_PAGE, type GuildPageInput, renderBossPage, renderEnchantPage, renderGuildPage } from './grimoire/halls.js';
 import { renderLevelPage, renderTrophyPage, renderWantedPage } from './grimoire/moments.js';
 import { itemFigure } from './grimoire/objects.js';
 import { type DungeonNode, renderDungeonHallPage, renderDungeonPage } from './grimoire/places.js';
 import { renderFightPage } from './grimoire/pages.js';
-import { quotesOnPage, RECIPES_ON_PAGE, renderChapterPage, renderCraftPage, renderForgePage } from './grimoire/workshops.js';
+import { piecesOnPage, RECIPES_ON_PAGE, renderChapterPage, renderCraftPage, renderForgePage } from './grimoire/workshops.js';
 import type { CampaignState } from './rpgCampaignService.js';
 import { fishRarityLabel } from './rpgFishCatalog.js';
+import type { EnchantAltarState } from './rpgEnchantService.js';
 import type { CraftableRecipe, UpgradeQuote } from './rpgProgressionService.js';
 import { MAX_UPGRADE_LEVEL } from './rpgStats.js';
 import type { DungeonFloor, DungeonFloorResult, DungeonHallEntry, DungeonRunState, DungeonSettlement } from './rpgDungeonService.js';
@@ -164,7 +166,7 @@ export async function dungeonEndPage(
 export type ForgeAttempt = { slot: string; success: boolean; newLevel: number };
 
 export async function forgePage(guildId: string, quotes: UpgradeQuote[], purse: string, attempt: ForgeAttempt | undefined, locale: BotLocale): Promise<Buffer | null> {
-  const shown = quotesOnPage(quotes, attempt?.slot);
+  const shown = piecesOnPage(quotes, attempt?.slot);
   const faces = shown.length > 0 ? await itemsByName(guildId, shown.map(({ itemName }) => itemName)) : [];
   return renderForgePage({
     items: shown.map(({ itemName, currentLevel, maxed, cost, successChance }) => {
@@ -226,3 +228,56 @@ export function campaignPage({ chapter, steps, current, chapterNumber, totalChap
     reward: chapter.reward,
   }, look, locale);
 }
+
+// ─────────────────────────────────────────────────────────────
+// Autel, guilde, boss
+// ─────────────────────────────────────────────────────────────
+
+/** `worked` : emplacement de l'objet que le joueur vient d'enchanter ou de purifier. */
+export async function enchantPage(guildId: string, { pieces, scrolls }: EnchantAltarState, scene: AltarScene | undefined, worked: string | undefined, locale: BotLocale): Promise<Buffer | null> {
+  const shown = piecesOnPage(pieces, worked);
+  const faces = shown.length > 0 ? await itemsByName(guildId, shown.map(({ itemName }) => itemName)) : [];
+  return renderEnchantPage({
+    items: shown.map(({ itemName, rarity, enchants, freeSlots }) => ({
+      figure: itemFigure(faces.find(({ name }) => name === itemName) ?? { name: itemName, type: 'MATERIAL' }),
+      name: itemName,
+      rarity,
+      enchants: enchants.map(({ label }) => label),
+      freeSlots,
+    })),
+    hidden: pieces.length - shown.length,
+    scrolls: scrolls.reduce((sum, { quantity }) => sum + quantity, 0),
+    scene,
+  }, locale);
+}
+
+/** Les membres les plus avancés de la guilde, dans leur tenue. */
+async function companionsOf(rpgGuildId: string): Promise<Companion[]> {
+  const members = await decor(prisma.rpgProfile.findMany({
+    where: { rpgGuildId },
+    select: { level: true, className: true, weaponId: true, armorId: true },
+    orderBy: { level: 'desc' },
+    take: COMPANIONS_ON_PAGE,
+  }), []);
+  return Promise.all(members.map(async ({ level, ...worn }) => ({ level, look: await heroLook(worn) })));
+}
+
+/** `villageOpen` : les bâtiments ne se comptent que si le serveur a ouvert le village. */
+export async function guildPage({ villageOpen, ...guild }: Omit<GuildPageInput, 'companions' | 'buildings'> & { villageOpen: boolean }, locale: BotLocale): Promise<Buffer | null> {
+  const [companions, buildings] = await Promise.all([
+    companionsOf(guild.id),
+    villageOpen ? decor<number | undefined>(prisma.rpgGuildBuilding.count({ where: { rpgGuildId: guild.id } }), undefined) : undefined,
+  ]);
+  return renderGuildPage({ ...guild, companions, buildings }, locale);
+}
+
+type ListedBoss = { boss: { name: string; artwork: string | null; level: number }; readiness: { kind: BossPoster['state'] }; kills: number };
+
+export const bossPage = (rows: ListedBoss[], energy: number, locale: BotLocale): Promise<Buffer | null> =>
+  renderBossPage(rows.map(({ boss, readiness, kills }) => ({
+    artwork: creatureArtwork(boss),
+    name: boss.name,
+    level: boss.level,
+    state: readiness.kind,
+    kills,
+  })), energy, locale);

@@ -7,7 +7,8 @@ import { readableInk } from '../../services/features/rpg/grimoire/inks.js';
 import { canLetter, legibleName, plainText, splitName, wrapText } from '../../services/features/rpg/grimoire/lettering.js';
 import { fishFigure, itemFigure } from '../../services/features/rpg/grimoire/objects.js';
 import { dungeonWindow, fishOnPlate } from '../../services/features/rpg/grimoire/places.js';
-import { chapterScene, ingredientsOnCard, quotesOnPage } from '../../services/features/rpg/grimoire/workshops.js';
+import { bannerOf, socketLines } from '../../services/features/rpg/grimoire/halls.js';
+import { chapterScene, ingredientsOnCard, piecesOnPage } from '../../services/features/rpg/grimoire/workshops.js';
 import { RPG_CAMPAIGN } from '../../services/features/rpg/rpgCampaign.js';
 import { RPG_ITEMS, RPG_MONSTERS } from '../../services/features/rpg/rpgContent.js';
 import { DEFAULT_FISH } from '../../services/features/rpg/rpgFishCatalog.js';
@@ -189,7 +190,7 @@ describe('mise en page du livre', () => {
 
   test('l’objet qui vient d’être forgé reste visible, même au-delà des trois fiches', () => {
     const quotes = ['WEAPON', 'ARMOR', 'ACCESSORY', 'ACCESSORY_2', 'ACCESSORY_3'].map((slot) => ({ slot }));
-    const slots = (tried?: string) => quotesOnPage(quotes, tried).map(({ slot }) => slot);
+    const slots = (tried?: string) => piecesOnPage(quotes, tried).map(({ slot }) => slot);
     expect(slots()).toEqual(['WEAPON', 'ARMOR', 'ACCESSORY']);
     expect(slots('ARMOR')).toEqual(['WEAPON', 'ARMOR', 'ACCESSORY']);
     expect(slots('ACCESSORY_3')).toEqual(['WEAPON', 'ARMOR', 'ACCESSORY_3']);
@@ -204,7 +205,20 @@ describe('mise en page du livre', () => {
     expect(ingredientsOnCard(all.slice(0, 2)).hidden).toBe(0);
   });
 
-  test('la forge, l’établi et la campagne ont leurs pages', () => {
-    for (const page of ['forge', 'craft', 'chapter']) expect([page, present(`page-${page}`)]).toEqual([page, true]);
+  test('une guilde garde toujours le même étendard, et chacun est dessiné', () => {
+    const names = ['guilde-a', 'guilde-b', 'guilde-c', 'guilde-d', 'guilde-e', 'guilde-f', 'guilde-g', 'guilde-h'];
+    expect(names.map(bannerOf)).toEqual(names.map(bannerOf));
+    expect(new Set(names.map(bannerOf)).size).toBeGreaterThan(1);
+    for (const sprite of names.map(bannerOf)) expect([sprite, present(sprite) && sprite in sprites]).toEqual([sprite, true]);
+  });
+
+  test('un objet montre ses enchantements puis ses places libres, sans déborder de sa fiche', () => {
+    expect(socketLines(['Rempart II'], 1)).toEqual(['Rempart II', null]);
+    expect(socketLines(['A', 'B', 'C'], 0)).toEqual(['A', 'B', 'C']);
+    expect(socketLines(['A', 'B', 'C'], 1)).toEqual(['A', 'B', '+ 2']);
+  });
+
+  test('chaque atelier et chaque salle a sa page', () => {
+    for (const page of ['forge', 'craft', 'chapter', 'altar', 'guild', 'hunt']) expect([page, present(`page-${page}`)]).toEqual([page, true]);
   });
 });

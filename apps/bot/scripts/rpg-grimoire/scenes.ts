@@ -76,7 +76,7 @@ const grass = (s: Sheet, seed: number, n: number, col?: string) => {
     line(s, P(`M${x} ${y} l-5 -15 M${x} ${y} l1 -20 M${x} ${y} l7 -14`), 1.7, col);
   }
 };
-const torch = (s: Sheet, x: number, y: number) => {
+export const torch = (s: Sheet, x: number, y: number) => {
   halo(s, x, y - 34, 90, '#ffb84a', 3);
   sh(s, P(`M${x - 7} ${y - 8} L${x + 7} ${y - 8} L${x + 4} ${y + 52} L${x - 4} ${y + 52}Z`), WOOD, 3);
   sh(s, P(`M${x - 15} ${y - 18} L${x + 15} ${y - 18} L${x + 9} ${y} L${x - 9} ${y}Z`), GOLD, 3);

@@ -29,7 +29,7 @@ const SLANT = -0.16;
 export type PageName =
   | FightScene
   | 'hero' | 'beast' | 'quests' | 'map' | 'arena' | 'raid' | 'shelf' | 'dungeon' | 'fish-book' | 'valley' | 'bestiary'
-  | 'level' | 'loot' | 'wanted' | 'forge' | 'craft' | 'chapter';
+  | 'level' | 'loot' | 'wanted' | 'forge' | 'craft' | 'chapter' | 'altar' | 'guild' | 'hunt';
 export type IconName = 'heart' | 'star' | 'bolt' | 'sword' | 'shield' | 'boot' | 'ring' | 'lock' | 'skull';
 export type Gauge = { current: number; max: number };
 /** Décalage entre l'ancre (les pieds) et le coin de l'image, et portrait `[x, y, rayon]`. */
@@ -184,12 +184,17 @@ export function writeParagraph(
   size: number,
   { maxWidth, step, maxLines, indent = 0, color }: { maxWidth: number; step: number; maxLines: number; indent?: number; color?: string },
 ): void {
-  ctx.font = serif(size);
   const start = (line: number) => (line < 2 ? indent : 0);
-  const lines = wrapText(plainText(raw), (line) => maxWidth - start(line), (text) => ctx.measureText(text).width);
-  // Ce qui dépasse finit sur la dernière ligne, que la plume réduit puis coupe.
-  const shown = lines.length > maxLines ? [...lines.slice(0, maxLines - 1), lines.slice(maxLines - 1).join(' ')] : lines;
-  for (const [i, line] of shown.entries()) writeHand(ctx, line, x + start(i), y + i * step, size, { color, maxWidth: maxWidth - start(i) });
+  const wrapAt = (px: number): string[] => {
+    ctx.font = serif(px);
+    return wrapText(plainText(raw), (line) => maxWidth - start(line), (text) => ctx.measureText(text).width);
+  };
+  // Un texte un peu long s'écrit plus petit d'un bout à l'autre ; au-delà, il s'interrompt.
+  let written = size;
+  let lines = wrapAt(written);
+  while (lines.length > maxLines && written > size * 0.82) lines = wrapAt(--written);
+  const shown = lines.length > maxLines ? [...lines.slice(0, maxLines - 1), `${lines[maxLines - 1]}...`] : lines;
+  for (const [i, line] of shown.entries()) writeHand(ctx, line, x + start(i), y + i * step, written, { color, maxWidth: maxWidth - start(i) });
 }
 
 /** `halo` : épaisseur du papier laissé autour des lettres, pour les textes posés sur un dessin. */

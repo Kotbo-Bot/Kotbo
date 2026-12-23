@@ -1,7 +1,7 @@
 // Fabrique les images du livre RPG dans `assets/rpg-grimoire/`. À relancer après une retouche de dessin.
 //   bun run scripts/rpg-grimoire/build.ts            tout, environ cinq minutes
 //   bun run scripts/rpg-grimoire/build.ts dragon     une figurine ou une page
-//   bun run scripts/rpg-grimoire/build.ts pages      une famille : pages, icons, heroes, creatures, items, fish, village
+//   bun run scripts/rpg-grimoire/build.ts pages      une famille : pages, icons, heroes, creatures, items, fish, village, banners
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
@@ -13,6 +13,7 @@ import * as heroes from './heroes.ts';
 import { Sheet } from './ink.ts';
 import { chest, FISH, ITEMS } from './items.ts';
 import * as menagerie from './menagerie.ts';
+import * as halls from './halls.ts';
 import * as workshops from './workshops.ts';
 import * as pages from './pages.ts';
 import * as scenes from './scenes.ts';
@@ -51,6 +52,9 @@ const PAGES: Record<string, { sheet: () => Sheet; mark: Icon }> = {
   forge: { sheet: workshops.forgePage, mark: 'shield' },
   craft: { sheet: workshops.benchPage, mark: 'ring' },
   chapter: { sheet: workshops.chapterPage, mark: 'scroll' },
+  altar: { sheet: halls.altarPage, mark: 'star' },
+  guild: { sheet: halls.guildPage, mark: 'flag' },
+  hunt: { sheet: halls.huntPage, mark: 'beast' },
   'fight-hall': { sheet: scenes.greatHall, mark: 'sword' },
 };
 
@@ -176,6 +180,15 @@ if (wanted('fish')) for (const [name, draw] of Object.entries(FISH)) writeSmall(
 if (wanted('village')) {
   writeSmall('build-plot', buildings.plot);
   for (const [name, draw] of Object.entries(BUILDINGS)) for (const level of TIERS) writeSmall(`build-${name}-${level}`, draw(level));
+}
+if (wanted('banners')) for (const [i, tone] of halls.BANNERS.entries()) {
+  writeSprite(`guild-banner-${i}`, (sheet) => {
+    sheet.save();
+    // Pendu à sa hampe : il descend sous son ancre, au contraire des objets posés.
+    sheet.translate(600, 300);
+    halls.banner(tone)(sheet);
+    sheet.restore();
+  }, { x: 600, y: 300 });
 }
 for (const [name, drawing] of Object.entries(ICONS)) {
   if (wanted('icons')) writeSprite(`icon-${name}`, (sheet) => icon(sheet, drawing, FEET.x, FEET.y, 1.05), FEET);

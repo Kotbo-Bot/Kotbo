@@ -8,8 +8,8 @@ import { type FightScene, heroFigure, type HeroLook } from './creatures.js';
 import { BLUE, count, page, RARITY_INK, writeHeader } from './frame.js';
 import { plainText } from './lettering.js';
 
-const DONE = '#3f6d33';
-const FADED = '#a08a68';
+export const DONE = '#3f6d33';
+export const FADED = '#a08a68';
 
 /** Coche tracée à la plume. */
 function tick(ctx: SKRSContext2D, x: number, y: number, size: number): void {
@@ -42,14 +42,14 @@ export type ForgePageInput = {
   outcome?: { success: boolean; level: number };
 };
 
-/** Fiches d'objet que la page porte. */
-const FORGE_CARDS = 3;
+/** Fiches d'objet de la page de droite, à la forge comme à l'autel. */
+const PIECE_CARDS = 3;
 
-/** Devis montrés sur la page. L'objet qui vient d'être forgé y figure toujours. */
-export function quotesOnPage<T extends { slot: string }>(quotes: T[], tried?: string): T[] {
-  const shown = quotes.slice(0, FORGE_CARDS);
-  const forged = quotes.find(({ slot }) => slot === tried);
-  return !forged || shown.includes(forged) ? shown : [...shown.slice(0, -1), forged];
+/** Objets portés que la page montre. Celui qui vient de passer entre les mains de l'artisan y figure toujours. */
+export function piecesOnPage<T extends { slot: string }>(pieces: T[], tried?: string): T[] {
+  const shown = pieces.slice(0, PIECE_CARDS);
+  const worked = pieces.find(({ slot }) => slot === tried);
+  return !worked || shown.includes(worked) ? shown : [...shown.slice(0, -1), worked];
 }
 
 /** Un rivet par niveau d'amélioration, doré une fois gagné. */
@@ -67,10 +67,21 @@ function drawRivets(ctx: SKRSContext2D, x: number, y: number, width: number, lev
   ctx.restore();
 }
 
+/** Sous les fiches : ce qui n'y tient pas, ou pourquoi elles sont vides. */
+export function writeMargins(ctx: SKRSContext2D, empty: string | null, hidden: number, locale: BotLocale): void {
+  if (hidden > 0) writeHand(ctx, m.rpg_book_forge_more({ count: hidden }, { locale }), 864, 690, 32, { align: 'center', color: BROWN, maxWidth: 420 });
+  if (empty) writeHand(ctx, empty, 864, 410, 38, { align: 'center', color: BROWN, maxWidth: 420 });
+}
+
+/** Sous l'atelier : ce que la dernière tentative a donné. */
+export const writeOutcome = (ctx: SKRSContext2D, text: string, color: string): void => {
+  writeHand(ctx, text, 320, 700, 42, { align: 'center', color, maxWidth: 440 });
+};
+
 export function renderForgePage({ items, hidden = 0, maxLevel, purse, outcome }: ForgePageInput, locale: BotLocale): Promise<Buffer | null> {
   return page('forge', async (ctx) => {
     writeHeader(ctx, m.rpg_forge_title({}, { locale }), purse);
-    for (const [i, item] of items.slice(0, FORGE_CARDS).entries()) {
+    for (const [i, item] of items.slice(0, PIECE_CARDS).entries()) {
       const y = 160 + i * 164;
       await drawSprite(ctx, item.figure, 715, y + 130, { scale: 0.86 });
       writeTitle(ctx, item.name, 790, y + 52, 4.8, { color: RARITY_INK[item.rarity] ?? INK, maxWidth: 280 });
@@ -81,11 +92,9 @@ export function renderForgePage({ items, hidden = 0, maxLevel, purse, outcome }:
         : m.rpg_book_forge_quote({ cost: gaugeNumber(item.cost), chance: item.chance }, { locale });
       writeHand(ctx, quote, 790, y + 132, 32, { color: item.maxed ? DONE : BROWN, maxWidth: 284 });
     }
-    if (hidden > 0) writeHand(ctx, m.rpg_book_forge_more({ count: hidden }, { locale }), 864, 690, 32, { align: 'center', color: BROWN, maxWidth: 420 });
-    if (items.length === 0) writeHand(ctx, m.rpg_book_forge_empty({}, { locale }), 864, 410, 38, { align: 'center', color: BROWN, maxWidth: 420 });
+    writeMargins(ctx, items.length === 0 ? m.rpg_book_forge_empty({}, { locale }) : null, hidden, locale);
     if (outcome) {
-      const text = outcome.success ? m.rpg_book_forge_success({ level: outcome.level }, { locale }) : m.rpg_book_forge_failure({}, { locale });
-      writeHand(ctx, text, 320, 700, 42, { align: 'center', color: outcome.success ? DONE : RED, maxWidth: 420 });
+      writeOutcome(ctx, outcome.success ? m.rpg_book_forge_success({ level: outcome.level }, { locale }) : m.rpg_book_forge_failure({}, { locale }), outcome.success ? DONE : RED);
     }
   });
 }

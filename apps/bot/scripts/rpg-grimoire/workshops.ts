@@ -2,13 +2,13 @@
 import { cut, el, line, mix, P, rng, rr, sh, Sheet, wash } from './ink.ts';
 import { border, halo, panel, vine } from './decor.ts';
 
-const STONE = ['#e4dccf', '#b3a797', '#5a5250'], DARK_STONE = ['#a59c92', '#746b66', '#352f32'];
-const WOOD = ['#c99a68', '#8a6240', '#432c1c'], IRON = ['#d5dbe4', '#848e9e', '#363c4a'];
+export const STONE = ['#e4dccf', '#b3a797', '#5a5250'], DARK_STONE = ['#a59c92', '#746b66', '#352f32'];
+export const WOOD = ['#c99a68', '#8a6240', '#432c1c'], IRON = ['#d5dbe4', '#848e9e', '#363c4a'];
 const FLAME = ['#fff0a0', '#f39a34', '#b8341c'], EMBER = ['#f6a040', '#b8341c', '#4c1418'];
-const LEATHER = ['#d79a68', '#9a5a34', '#472416'];
+export const LEATHER = ['#d79a68', '#9a5a34', '#472416'];
 
 /** Mur appareillé : chaque pierre a sa nuance, une assise sur deux est décalée. */
-function masonry(s: Sheet, x: number, y: number, w: number, h: number, seed: number, tone = STONE, bw = 62, bh = 30): void {
+export function masonry(s: Sheet, x: number, y: number, w: number, h: number, seed: number, tone = STONE, bw = 62, bh = 30): void {
   const r = rng(seed);
   s.save();
   s.clip(rr(x, y, w, h, 0));
@@ -20,7 +20,7 @@ function masonry(s: Sheet, x: number, y: number, w: number, h: number, seed: num
   s.restore();
 }
 /** Encadre une scène de page gauche. */
-function plate(s: Sheet, x: number, y: number, w: number, h: number, draw: () => void): void {
+export function plate(s: Sheet, x: number, y: number, w: number, h: number, draw: () => void): void {
   s.save();
   s.clip(rr(x, y, w, h, 0));
   draw();
@@ -35,6 +35,16 @@ const fire = (s: Sheet, x: number, y: number, k: number) => {
   sh(s, P('M-24 0 C-34 -24 -14 -36 -14 -58 C-2 -48 0 -34 4 -36 C10 -42 12 -48 12 -54 C28 -32 30 -14 22 0Z'), ['#fffbe0', '#ffdc70', '#f39a34'], 5);
   s.restore();
 };
+
+/** Trois fiches d'équipement sur la page de droite. */
+export function itemCards(s: Sheet): void {
+  for (let j = 0; j < 3; j++) {
+    const y = 160 + j * 164;
+    panel(s, 640, y, 446, 152, j % 2 ? '#f6ecd0' : '#eadfbd');
+    sh(s, rr(656, y + 16, 118, 120, 8), ['#ecd8a8', '#d8c08c', '#a07c50'], 6);
+    line(s, rr(663, y + 23, 104, 106, 5), 1.3, '#8a5a1c');
+  }
+}
 
 /** Forge : la fumée et le feu à gauche, trois fiches d'équipement à droite. */
 export function forgePage(): Sheet {
@@ -98,12 +108,7 @@ export function forgePage(): Sheet {
     for (const x of [492, 510, 526]) line(s, P(`M${x} ${600 - (x - 470) * .5} L${x} ${600 + (x - 470) * .5}`), 1.6);
     sh(s, P('M446 594 L474 596 L474 604 L446 606Z'), IRON, 3);
   });
-  for (let j = 0; j < 3; j++) {
-    const y = 160 + j * 164;
-    panel(s, 640, y, 446, 152, j % 2 ? '#f6ecd0' : '#eadfbd');
-    sh(s, rr(656, y + 16, 118, 120, 8), ['#ecd8a8', '#d8c08c', '#a07c50'], 6);
-    line(s, rr(663, y + 23, 104, 106, 5), 1.3, '#8a5a1c');
-  }
+  itemCards(s);
   return s;
 }
 
