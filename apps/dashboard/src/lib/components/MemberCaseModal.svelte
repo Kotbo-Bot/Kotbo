@@ -36,6 +36,7 @@
   import { staff } from './staff/staffStore.svelte';
   import { dashboardFetch, fetchMemberCase, fetchMemberDetailedAnalytics, updateSanctionReport, linkMemberAccount, unlinkMemberAccount, updateMemberNote, runMemberCaseAction, searchMessages, formatMessageSearchTotal, fetchMessageLogChannels } from '../api';
   import type { MessageLogEntry } from '../api/messageLogs';
+  import { navigationStore } from '../stores/navigation.svelte';
   import { toDateTimeLocal, typeLabel as formatTypeLabel } from '../sanctions/formatters';
   import { buildReportRuleOptions, getRuleIdsFromBrokenRules, getRulesFromBrokenRules, buildBrokenRulesPayload } from '../sanctions/reportRules';
   import SanctionDossier from './sanctions/SanctionDossier.svelte';
@@ -149,7 +150,7 @@
     const id = userId;
     wellbeingAccess = false;
     wellbeingCanWrite = false;
-    if (!open || !id || caseGuildId) return;
+    if (!open || !id || caseGuildId || navigationStore.isModuleDisabled('wellbeing')) return;
     dashboardFetch('/wellbeing/status')
       .then((res) => (res.ok ? res.json() : null))
       .then((st) => {
@@ -1248,7 +1249,7 @@
                         authorId: userId,
                         authorName: displayName,
                         authorAvatar: caseData?.profile?.avatarUrl ?? null,
-                        isBot: Boolean(caseData?.profile?.bot),
+                        isBot: Boolean(caseData?.profile?.isBot),
                         content: msg.content || '',
                         createdAt: msg.createdAt,
                         editedAt: msg.editedAt,
@@ -1361,7 +1362,7 @@
                 title={m.mcm_open_server_details()}
                 onclick={() => {
                   const st = caseData?.serverTag;
-                  if (st?.guildId) serverDetailsModal.show(st.guildId, st.guildName ?? undefined);
+                  if (st?.guildId) serverDetailsModal.show(st.guildId, st.serverName ?? undefined);
                 }}
               >
                 {#if caseData.serverTag.badgeUrl}
@@ -1704,7 +1705,7 @@
                         title={m.mcm_open_server_details()}
                         onclick={() => {
                           const st = caseData?.serverTag;
-                          if (st?.guildId) serverDetailsModal.show(st.guildId, st.guildName ?? undefined);
+                          if (st?.guildId) serverDetailsModal.show(st.guildId, st.serverName ?? undefined);
                         }}
                       >
                         {#if caseData.serverTag.badgeUrl}
@@ -1713,8 +1714,8 @@
                           <Papicon icon="tag" size={11} />
                         {/if}
                         <span>{caseData.serverTag.tag}</span>
-                        {#if caseData.serverTag.guildName}
-                          <span class="text-on-surface-variant">({caseData.serverTag.guildName})</span>
+                        {#if caseData.serverTag.serverName}
+                          <span class="text-on-surface-variant">({caseData.serverTag.serverName})</span>
                         {/if}
                       </button>
                     </div>
@@ -2393,7 +2394,7 @@
         </Field>
         <div class="field">
           <span class="field-label">{m.mcm_evidence()}</span>
-          <EvidenceInputList bind:links={editReportData.evidenceLinks} sanctionId={viewingReportSanctionId} />
+          <EvidenceInputList bind:links={editReportData.evidenceLinks} sanctionId={viewingReportSanctionId} guildId={caseGuildId ?? undefined} />
         </div>
         <Field label={m.mcm_extra_notes()}>
           {#snippet children(id)}<textarea {id} class="input resize-none" rows="2" placeholder={m.mcm_extra_notes_placeholder()} bind:value={editReportData.additionalNotes}></textarea>{/snippet}

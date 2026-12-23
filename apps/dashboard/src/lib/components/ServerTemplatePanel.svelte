@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { router } from 'tinro';
   import InlineFeedback from './InlineFeedback.svelte';
   import Papicon from './Papicon.svelte';
   import Skeleton from './Skeleton.svelte';
@@ -661,12 +662,13 @@
       // taire, sinon l'admin croit son serveur en place et decouvre plus tard
       // que la moitie ne s'execute pas. Le ton n'est pas celui d'une erreur -
       // rien n'a echoue, il manque un abonnement, et rien ne sera a refaire.
+      const openBilling = () => router.goto('/billing');
       if (result.preparedModules?.length) {
         const names = result.preparedModules.map((id) => MODULE_LABELS[id]?.name() ?? id);
         toast.info(
           m.st_prepared_modules_info({ count: names.length, names: names.join(', ') }),
           12_000,
-          { label: m.st_prepared_modules_cta(), onClick: () => { window.location.href = '/billing'; } },
+          { label: m.st_prepared_modules_cta(), onClick: openBilling },
         );
       }
       if (result.panelSent) toast.success(m.st_panel_sent());
