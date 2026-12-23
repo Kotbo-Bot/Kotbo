@@ -8,6 +8,21 @@
 export const PETS = ['CRAB', 'PARROT', 'CAT'] as const;
 export type Pet = (typeof PETS)[number];
 
+/** Emplacements de décoration du bateau, et ce qu'on peut y mettre, du moins cher au plus cher. */
+export const DECOR_SLOTS = ['figurehead', 'flag', 'lantern', 'wake'] as const;
+export type DecorSlot = (typeof DECOR_SLOTS)[number];
+export const DECORS_BY_SLOT = {
+  figurehead: ['DOLPHIN', 'UNICORN', 'DRAGON'],
+  flag: ['PENNANT', 'STAR', 'SKULL'],
+  lantern: ['GOLD', 'EMERALD', 'AMETHYST'],
+  wake: ['BUBBLES', 'STARDUST', 'RAINBOW'],
+} as const satisfies Record<DecorSlot, readonly string[]>;
+export type Decor = (typeof DECORS_BY_SLOT)[DecorSlot][number];
+export const DECORS: readonly Decor[] = DECOR_SLOTS.flatMap((slot): readonly Decor[] => DECORS_BY_SLOT[slot]);
+/** Décoration posée à chaque emplacement ; rien là où la clé manque. */
+export type WornDecors = Partial<Record<DecorSlot, Decor>>;
+export const decorSlot = (decor: Decor): DecorSlot => DECOR_SLOTS.find((slot) => (DECORS_BY_SLOT[slot] as readonly Decor[]).includes(decor))!;
+
 /** Le nécessaire d'un contexte 2D : celui du bot et celui du navigateur conviennent tous les deux. */
 export interface SpriteContext {
   fillStyle: unknown;
@@ -103,6 +118,64 @@ export const pine: Sprite = (ctx) => {
   }
 };
 
+export const snowyPine: Sprite = (ctx) => {
+  oval(ctx, 4, 1, 9, 3.5, GROUND_SHADOW);
+  box(ctx, -1.5, -4, 3, 5, 1, WOOD);
+  for (const [y, half] of [[-3, 9], [-10, 7.5], [-17, 5.5]] as const) {
+    polygon(ctx, [[-half, y], [0, y - 12], [half, y]], '#3f7f86');
+    polygon(ctx, [[-half * 0.72, y - 3.4], [0, y - 12], [half * 0.72, y - 3.4], [half * 0.3, y - 2], [0, y - 4], [-half * 0.35, y - 1.8]], '#ffffff');
+  }
+};
+
+/** Arbre calciné dont les braises couvent encore. */
+export const charredTree: Sprite = (ctx) => {
+  oval(ctx, 4, 1, 9, 3.5, GROUND_SHADOW);
+  stroke(ctx, '#4a3a42', 2.6, () => {
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, -20);
+    ctx.moveTo(0, -9);
+    ctx.lineTo(-7, -17);
+    ctx.moveTo(0, -13);
+    ctx.lineTo(7, -22);
+  });
+  for (const [x, y, radius] of [[-7, -18, 2.6], [7, -23, 3], [0, -22, 3.2]] as const) oval(ctx, x, y, radius, radius, '#ff8a4c');
+};
+
+/** Petits décors posés sur l'eau, propres au thème de la mer. */
+export const iceFloe: Sprite = (ctx) => {
+  polygon(ctx, [[-17, 2], [-8, -5], [9, -6], [18, 0], [10, 7], [-9, 8]], '#b9dcea');
+  polygon(ctx, [[-17, 0], [-8, -7], [9, -8], [18, -2], [10, 4], [-9, 5]], '#f7fcff');
+  polygon(ctx, [[-5, -2], [0, -14], [6, -2]], '#dceff7');
+  polygon(ctx, [[0, -14], [6, -2], [1, -1]], '#a9cfe0');
+};
+
+export const reef: Sprite = (ctx) => {
+  oval(ctx, 0, 4, 16, 5, 'rgba(8, 90, 100, 0.25)');
+  const branch = (color: string, x: number, height: number) => stroke(ctx, color, 3.4, () => {
+    ctx.moveTo(x, 3);
+    ctx.lineTo(x, 3 - height);
+    ctx.moveTo(x, 3 - height * 0.4);
+    ctx.lineTo(x - 5, 3 - height * 0.85);
+    ctx.moveTo(x, 3 - height * 0.5);
+    ctx.lineTo(x + 5, 3 - height * 0.95);
+  });
+  branch('#ff8fa3', -6, 15);
+  branch('#ffb45e', 7, 11);
+  oval(ctx, 0, 4, 4, 2.4, '#c58be0');
+};
+
+export const lavaRock: Sprite = (ctx) => {
+  oval(ctx, 0, 4, 16, 5, 'rgba(255, 138, 76, 0.4)');
+  polygon(ctx, [[-13, 4], [-8, -7], [2, -10], [11, -4], [14, 4], [2, 7]], '#4f3f4c');
+  polygon(ctx, [[-13, 4], [-8, -7], [2, -10], [-2, 6]], '#6b5562');
+  stroke(ctx, '#ff8a4c', 1.8, () => {
+    ctx.moveTo(1, -9);
+    ctx.lineTo(3, -3);
+    ctx.lineTo(0, 1);
+    ctx.lineTo(4, 6);
+  });
+};
+
 const PALM_LEAVES = [[-2.9, '#3f9d57'], [-0.2, '#3f9d57'], [-2.2, '#5cb865'], [-0.95, '#5cb865'], [2.5, '#4aab5e'], [0.6, '#4aab5e']] as const;
 
 export const palm: Sprite = (ctx) => {
@@ -158,12 +231,13 @@ export const lighthouse = (lit: boolean): Sprite => (ctx) => {
   box(ctx, -2.5, -8, 5, 8, 2, '#46536b');
 };
 
-export const volcano: Sprite = (ctx) => {
+/** `slope` : la couleur de ses flancs, qui change d'une mer à l'autre. */
+export const volcano = ([slope, slopeShade]: TwoTone = ['#5fae5a', '#4a964f']): Sprite => (ctx) => {
   oval(ctx, 14, 3, 60, 13, GROUND_SHADOW);
   polygon(ctx, [[-56, 2], [-17, -58], [17, -58], [56, 2], [20, 9], [-20, 9]], '#8d7484');
   polygon(ctx, [[6, 9], [4, -58], [17, -58], [56, 2], [20, 9]], '#705a6e');
-  polygon(ctx, [[-56, 2], [-40, -22], [-28, -12], [-16, -26], [-2, -12], [12, -24], [26, -13], [40, -22], [56, 2], [20, 9], [-20, 9]], '#5fae5a');
-  polygon(ctx, [[5, 9], [4, -17], [12, -24], [26, -13], [40, -22], [56, 2], [20, 9]], '#4a964f');
+  polygon(ctx, [[-56, 2], [-40, -22], [-28, -12], [-16, -26], [-2, -12], [12, -24], [26, -13], [40, -22], [56, 2], [20, 9], [-20, 9]], slope);
+  polygon(ctx, [[5, 9], [4, -17], [12, -24], [26, -13], [40, -22], [56, 2], [20, 9]], slopeShade);
   oval(ctx, 0, -58, 17, 5, '#54404f');
   oval(ctx, 0, -57, 12, 3.2, '#ff8a4c');
   polygon(ctx, [[-7, -56], [2, -56], [0, -40], [-4, -32], [-6, -42]], '#ff8a4c');
@@ -272,7 +346,7 @@ export const current: Sprite = (ctx) => {
 };
 
 /** Ce que montre le bateau : une caisse par niveau de cale, un tonneau par niveau de vivres, une bande de fer par niveau de coque. */
-export type BoatGear = { hold?: number; pantry?: number; hull?: number; pet?: Pet | null };
+export type BoatGear = { hold?: number; pantry?: number; hull?: number; pet?: Pet | null; decor?: WornDecors };
 
 const crab: Sprite = (ctx) => {
   stroke(ctx, CORAL[1], 0.8, () => {
@@ -332,13 +406,127 @@ function seatPet(ctx: SpriteContext, { pet, hold = 0, pantry = 0 }: BoatGear): v
   ctx.restore();
 }
 
-export const boat = ([sail, sailShade]: TwoTone, gear?: BoatGear): Sprite => (ctx) => {
-  stroke(ctx, 'rgba(255, 255, 255, 0.65)', 2, () => {
-    ctx.moveTo(-20, 5);
-    ctx.lineTo(-34, 8);
-    ctx.moveTo(-18, 9);
-    ctx.lineTo(-27, 12);
+/** Étoile à cinq branches centrée en (x, y). */
+function star(ctx: SpriteContext, x: number, y: number, radius: number, color: string): void {
+  polygon(ctx, Array.from({ length: 10 }, (_, index) => {
+    const angle = (Math.PI / 5) * index - Math.PI / 2;
+    const reach = index % 2 ? radius * 0.45 : radius;
+    return [x + Math.cos(angle) * reach, y + Math.sin(angle) * reach] as const;
+  }), color);
+}
+
+const MAST_TOP = -46;
+/** Pavillon à l'arrière du mât, assez haut pour laisser sa place au perroquet. */
+const flag = (color: string, emblem: Sprite): Sprite => (ctx) => {
+  box(ctx, -0.9, MAST_TOP - 17, 1.8, 18, 0.8, '#7a4a2b');
+  oval(ctx, 0, MAST_TOP - 17.5, 1.5, 1.5, AMBER[0]);
+  polygon(ctx, [[-1, MAST_TOP - 16], [-19, MAST_TOP - 14.5], [-15.5, MAST_TOP - 10], [-19, MAST_TOP - 5.5], [-1, MAST_TOP - 5]], color);
+  emblem(ctx);
+};
+
+/** Lanterne de poupe, avec son halo. */
+const lantern = (light: string, halo: string): Sprite => (ctx) => {
+  const glow = ctx.createRadialGradient(-23, -13, 0, -23, -13, 13);
+  glow.addColorStop(0, halo);
+  glow.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  polygon(ctx, [[-36, -26], [-10, -26], [-10, 0], [-36, 0]], glow);
+  stroke(ctx, '#7a4a2b', 1.6, () => {
+    ctx.moveTo(-18.5, -5);
+    ctx.quadraticCurveTo(-18.5, -20, -23, -19);
   });
+  box(ctx, -25.6, -18, 5.2, 1.8, 0.8, '#46536b');
+  box(ctx, -25, -16.4, 4, 6, 1.2, light);
+  box(ctx, -25.6, -10.8, 5.2, 1.6, 0.8, '#46536b');
+};
+
+/** Cou et tête sculptés, communs aux figures de proue. */
+function carving(ctx: SpriteContext, [light, shade]: TwoTone): void {
+  polygon(ctx, [[16, -3], [21, -7], [25, -15], [29, -15], [27, -6], [20, 1]], shade);
+  polygon(ctx, [[18, -5], [21.5, -8], [25, -15], [27, -15], [25, -7]], light);
+}
+
+const DECOR_SPRITES: Record<Decor, Sprite> = {
+  DOLPHIN: (ctx) => {
+    polygon(ctx, [[23, -16], [19, -21.5], [28, -18]], AZURE[1]);
+    ctx.fillStyle = AZURE[0];
+    ctx.beginPath();
+    ctx.moveTo(16, -1);
+    ctx.bezierCurveTo(16, -16, 26, -21, 32, -16);
+    ctx.quadraticCurveTo(34, -14.5, 39.5, -14);
+    ctx.quadraticCurveTo(40.5, -12.6, 38.5, -12);
+    ctx.quadraticCurveTo(33, -11, 30, -9.5);
+    ctx.bezierCurveTo(26, -6, 24, 1, 18, 2);
+    ctx.fill();
+    ctx.fillStyle = CREAM;
+    ctx.beginPath();
+    ctx.moveTo(38, -12.2);
+    ctx.quadraticCurveTo(32, -12.6, 28.5, -11);
+    ctx.quadraticCurveTo(23.5, -7, 20, 1.2);
+    ctx.quadraticCurveTo(25, -1, 30, -9.5);
+    ctx.fill();
+    polygon(ctx, [[23, -8], [19, -1.5], [26, -6]], AZURE[1]);
+    oval(ctx, 31.4, -14.8, 1, 1.1, '#2b2140');
+  },
+  UNICORN: (ctx) => {
+    carving(ctx, [CREAM, '#e6dcc9']);
+    polygon(ctx, [[23, -17], [29, -18], [35, -12], [33, -10], [26, -12]], CREAM);
+    polygon(ctx, [[28, -17], [36, -26], [30.5, -16]], AMBER[0]);
+    for (const [x, y] of [[22, -15], [20.5, -11], [18.8, -7.5]] as const) oval(ctx, x, y, 2.4, 2.6, VIOLET[0]);
+    oval(ctx, 29, -14.8, 0.9, 0.9, '#2b2140');
+  },
+  DRAGON: (ctx) => {
+    carving(ctx, MINT);
+    polygon(ctx, [[23, -18], [30, -20], [38, -15], [37, -12.5], [30, -12], [25, -11]], MINT[0]);
+    polygon(ctx, [[30, -12], [37, -11], [30, -9.4], [26, -10]], MINT[1]);
+    for (const [x, y] of [[22, -17], [20, -12.5], [18, -8]] as const) polygon(ctx, [[x + 2, y - 2], [x - 3.5, y - 1], [x + 1, y + 3]], CORAL[0]);
+    polygon(ctx, [[25, -18], [21, -25], [29, -19]], AMBER[0]);
+    oval(ctx, 30, -16.4, 1.1, 1.1, AMBER[0]);
+    polygon(ctx, [[38, -13], [45, -15], [42, -12], [46, -10], [38, -11]], '#ff8a4c');
+  },
+  PENNANT: flag(CREAM, (ctx) => {
+    for (const x of [-6, -13]) polygon(ctx, [[x, MAST_TOP - 15.6], [x - 3.5, MAST_TOP - 15.3], [x - 3.5, MAST_TOP - 5.3], [x, MAST_TOP - 5.2]], CORAL[0]);
+  }),
+  STAR: flag(AZURE[1], (ctx) => star(ctx, -8.5, MAST_TOP - 10.2, 4.2, AMBER[0])),
+  SKULL: flag('#39414f', (ctx) => {
+    oval(ctx, -8.5, MAST_TOP - 11, 3.3, 3, CREAM);
+    box(ctx, -10.2, MAST_TOP - 9.6, 3.4, 2.8, 0.6, CREAM);
+    for (const x of [-9.7, -7.3]) oval(ctx, x, MAST_TOP - 11, 0.8, 0.9, '#39414f');
+  }),
+  GOLD: lantern('#ffe07a', 'rgba(255, 224, 122, 0.85)'),
+  EMERALD: lantern('#7df0b4', 'rgba(110, 240, 175, 0.85)'),
+  AMETHYST: lantern('#d6b3ff', 'rgba(200, 150, 255, 0.9)'),
+  BUBBLES: (ctx) => {
+    for (const [x, y, radius] of [[-23, 6, 3], [-29, 3, 2.2], [-31, 9, 3.4], [-37, 5, 2.4], [-41, 10, 1.8]] as const) {
+      oval(ctx, x, y, radius, radius, 'rgba(255, 255, 255, 0.6)');
+      oval(ctx, x - radius * 0.3, y - radius * 0.35, radius * 0.35, radius * 0.35, '#ffffff');
+    }
+  },
+  STARDUST: (ctx) => {
+    for (const [x, y, radius] of [[-24, 5, 3.4], [-31, 9, 4], [-35, 2, 2.6], [-41, 8, 3]] as const) star(ctx, x, y, radius, radius > 3.2 ? AMBER[0] : '#fff3c4');
+  },
+  RAINBOW: (ctx) => {
+    [CORAL[0], AMBER[0], MINT[0], AZURE[0], VIOLET[0]].forEach((color, index) => stroke(ctx, color, 2.3, () => {
+      const y = 0.5 + index * 2.1;
+      ctx.moveTo(-17, y);
+      ctx.bezierCurveTo(-25, y - 4, -33, y + 5, -43, y + 1);
+    }));
+  },
+};
+
+export const boat = ([sail, sailShade]: TwoTone, gear?: BoatGear): Sprite => (ctx) => {
+  const adorn = (slot: DecorSlot) => {
+    const decor = gear?.decor?.[slot];
+    if (decor) DECOR_SPRITES[decor](ctx);
+    return decor !== undefined;
+  };
+  if (!adorn('wake')) {
+    stroke(ctx, 'rgba(255, 255, 255, 0.65)', 2, () => {
+      ctx.moveTo(-20, 5);
+      ctx.lineTo(-34, 8);
+      ctx.moveTo(-18, 9);
+      ctx.lineTo(-27, 12);
+    });
+  }
   oval(ctx, 0, 6, 22, 5, 'rgba(10, 80, 110, 0.28)');
   for (let index = 0; index < (gear?.hold ?? 0); index++) box(ctx, 2.6 + index * 5.6, -11, 5.3, 6, 0.8, index % 2 ? '#c98f4e' : '#dba65f');
   for (let index = 0; index < (gear?.pantry ?? 0); index++) box(ctx, -7 - index * 4.6, -11, 4, 6, 1.6, index % 2 ? '#7a4a2b' : '#94603a');
@@ -352,6 +540,9 @@ export const boat = ([sail, sailShade]: TwoTone, gear?: BoatGear): Sprite => (ct
   ctx.fill();
   for (let index = 0; index < (gear?.hull ?? 0); index++) polygon(ctx, [[-12 + index * 9, -2], [-9 + index * 9, -2], [-9 + index * 9, 7], [-12 + index * 9, 6]], '#5d6b7a');
   polygon(ctx, [[-20, -5], [22, -6], [20, -2.5], [-19, -1.5]], CREAM);
+  adorn('figurehead');
+  adorn('lantern');
+  adorn('flag');
   box(ctx, -1.2, -46, 2.6, 41, 1, '#7a4a2b');
   const canvas = (color: string, left: number, top: number, bulge: Point) => {
     ctx.fillStyle = color;
@@ -550,4 +741,50 @@ export const kraken: Sprite = (ctx) => {
   });
   // L'écume cache le bas du corps.
   for (const [x, y, rx] of [[-40, 7, 11], [40, 7, 11], [-23, 9, 12], [23, 9, 12], [0, 10, 21]] as const) oval(ctx, x, y, rx, 4, 'rgba(255, 255, 255, 0.85)');
+};
+
+/** Bouée rayée qui marque le départ de la mer. */
+export const buoy: Sprite = (ctx) => {
+  oval(ctx, 0, 2, 11, 4, 'rgba(255, 255, 255, 0.6)');
+  polygon(ctx, [[-7, 0], [7, 0], [3, -18], [-3, -18]], CORAL[0]);
+  polygon(ctx, [[1, 0], [7, 0], [3, -18], [1, -18]], CORAL[1]);
+  polygon(ctx, [[-5.4, -7], [5.4, -7], [4.2, -12.5], [-4.2, -12.5]], CREAM);
+  box(ctx, -0.8, -27, 1.6, 10, 0.6, WOOD);
+  polygon(ctx, [[0.5, -27], [10, -23.5], [0.5, -20]], AMBER[0]);
+};
+
+/** Parchemin déroulé, assez large pour porter les indices du trésor englouti. */
+export const parchment: Sprite = (ctx) => {
+  box(ctx, -98, -58, 200, 124, 8, 'rgba(12, 60, 85, 0.22)');
+  box(ctx, -100, -62, 200, 124, 6, '#fbeecb');
+  box(ctx, -100, -62, 200, 124, 6, 'rgba(227, 189, 124, 0.25)');
+  box(ctx, -94, -56, 188, 112, 5, '#fdf3d8');
+  for (const y of [-66, 58]) {
+    box(ctx, -106, y, 212, 9, 4.5, '#e3bd7c');
+    box(ctx, -106, y, 212, 4, 2, '#f1d69f');
+    for (const x of [-108, 102]) box(ctx, x, y - 1, 6, 11, 3, WOOD);
+  }
+};
+
+export const padlock: Sprite = (ctx) => {
+  stroke(ctx, '#8a7a5c', 2.4, () => {
+    ctx.moveTo(-3.6, -8);
+    ctx.bezierCurveTo(-3.6, -16, 3.6, -16, 3.6, -8);
+  });
+  box(ctx, -6, -9, 12, 9, 2, '#b99f6b');
+  oval(ctx, 0, -5, 1.4, 1.7, '#5f4d2c');
+};
+
+/** Fusée de détresse au-dessus d'un bateau à court de vivres. */
+export const flare: Sprite = (ctx) => {
+  const glow = ctx.createRadialGradient(0, -66, 0, 0, -66, 26);
+  glow.addColorStop(0, 'rgba(255, 110, 80, 0.75)');
+  glow.addColorStop(1, 'rgba(255, 110, 80, 0)');
+  polygon(ctx, [[-26, -92], [26, -92], [26, -40], [-26, -40]], glow);
+  stroke(ctx, 'rgba(255, 255, 255, 0.8)', 2, () => {
+    ctx.moveTo(0, -36);
+    ctx.quadraticCurveTo(4, -50, 0, -60);
+  });
+  star(ctx, 0, -66, 9, CORAL[0]);
+  star(ctx, 0, -66, 4.5, '#ffe07a');
 };

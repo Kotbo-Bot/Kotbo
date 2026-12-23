@@ -5,7 +5,6 @@ import {
   ENCOUNTER_KINDS,
   FRAGMENTS_FOR_TREASURE,
   KRAKEN_LIVES,
-  LIGHTHOUSE_RADIUS,
   SUPPLY_INTERVAL_MS,
   actionRefusal,
   applyOutcome,
@@ -23,6 +22,7 @@ import {
   type Sailor,
 } from '../../services/features/archipelago/archipelagoEngine.js';
 import {
+  SEA_RULES,
   generateSea,
   hexDistance,
   neighbors,
@@ -190,7 +190,7 @@ describe('îles', () => {
     applyOutcome(progress, 'lea', outcome);
     const island = sea.islands.find((entry) => entry.id === outcome.litIsland)!;
     for (const key of sea.cells.keys()) {
-      if (hexDistance(key, island.center) <= LIGHTHOUSE_RADIUS) expect(progress.discovered.has(key)).toBe(true);
+      if (hexDistance(key, island.center) <= SEA_RULES.SUNNY.lighthouseRadius) expect(progress.discovered.has(key)).toBe(true);
     }
     expect(refusal(() => act(sailor({ position }), { kind: 'LIGHT' }, context(), progress))).toBe('ALREADY_LIT');
   });
@@ -254,7 +254,7 @@ describe('écran', () => {
     expect(offered).toContainEqual({ kind: 'SEARCH', daring: true });
     expect(offered).not.toContainEqual({ kind: 'SELL' });
     for (const action of offered) expect(refusal(() => act(from, action, context(), progress))).toBe('NONE');
-    expect(availableActions(sea, progress, sailor({ supplies: 0 }), context()).every((action) => action.kind === 'MOVE')).toBe(true);
+    expect(availableActions(sea, progress, sailor({ supplies: 0 }), context()).every((action) => action.kind === 'MOVE' || action.kind === 'SOS')).toBe(true);
   });
 
   test('résoudre une action ne modifie ni le marin ni la mer reçus', () => {

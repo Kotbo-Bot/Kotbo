@@ -14,8 +14,9 @@ import { encodeCanvas } from '../../../utils/canvasEncode.js';
 import { createRenderGate } from '../../../utils/renderGate.js';
 import { ensureFonts, font } from '../../system/ogImageService.js';
 import { SEA_RADIUS, cellKey, type Sea } from './archipelagoMap.js';
+import { SEA_PALETTES } from './archipelagoPalette.js';
 import {
-  HEX, INK, INK_SOFT, SEA_COLOR, TILT,
+  HEX, INK, INK_SOFT, TILT,
   beaconPoint, cellPoint, drawClouds, drawEvents, drawIslandNames, drawKrakenNames, drawKrakenWaters, drawKrakens, drawSeabed,
   islandExtent, islandNamePoint, knownLayers, krakenPoint, moorCrew, paintIslandCanvas, shorten, shownKrakens, write,
   type Point, type SeaImageInput, type SeaLayers,
@@ -82,7 +83,7 @@ async function drawChart(input: ChartInput, maxWidth: number, area: ArchipelagoC
 
   const canvas = createCanvas(Math.round(width * scale), Math.round(height * scale));
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = SEA_COLOR;
+  ctx.fillStyle = SEA_PALETTES[sea.theme].sea;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.scale(scale, scale);
   ctx.translate(-left, -top);
@@ -120,6 +121,7 @@ export function chartLife(input: ChartInput, crew: readonly (SeaImageInput['othe
       name: shorten(mate.name),
       colors: mate.colors,
       pet: mate.pet,
+      decor: mate.decor ?? {},
       more: mate.first ? moored.get(mate.position)! - 1 : null,
       ...place(mate),
     })),

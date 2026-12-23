@@ -1,7 +1,6 @@
 /**
- * Ce que tout le serveur doit savoir d'une mer : kraken aperçu ou repoussé, moitié explorée,
- * entièrement explorée, ou
- * refermée par le staff. Une mer qui se termine laisse un souvenir en image.
+ * Ce que tout le serveur doit savoir d'une mer : kraken aperçu ou repoussé, trésor englouti
+ * trouvé, moitié explorée, entièrement explorée, ou refermée par le staff. Une mer qui se termine laisse un souvenir en image.
  */
 
 import type { Client, MessageCreateOptions } from 'discord.js';
@@ -13,11 +12,11 @@ import { krakens } from './archipelagoEngine.js';
 import { archipelagoLeaderboard, getEndedSea, sailorNames } from './archipelagoService.js';
 import { getArchipelagoSettings } from './archipelagoSettings.js';
 
-export type SeaNews = 'HALF' | 'DONE' | 'CLOSED' | 'KRAKEN' | 'BEATEN';
+export type SeaNews = 'HALF' | 'DONE' | 'CLOSED' | 'KRAKEN' | 'BEATEN' | 'RIDDLE';
 /** La mer se termine : elle laisse un souvenir. */
 const ENDINGS: readonly SeaNews[] = ['DONE', 'CLOSED'];
 
-const TEXTS = { HALF: m.arc_announce_half, DONE: m.arc_announce_done, CLOSED: m.arc_announce_closed, KRAKEN: m.arc_announce_kraken, BEATEN: m.arc_announce_beaten } as const;
+const TEXTS = { HALF: m.arc_announce_half, DONE: m.arc_announce_done, CLOSED: m.arc_announce_closed, KRAKEN: m.arc_announce_kraken, BEATEN: m.arc_announce_beaten, RIDDLE: m.arc_announce_riddle } as const;
 const SOUVENIR_FILENAME = 'archipel-souvenir.jpg';
 const SOUVENIR_RANKS = 5;
 const DAY_MS = 86_400_000;

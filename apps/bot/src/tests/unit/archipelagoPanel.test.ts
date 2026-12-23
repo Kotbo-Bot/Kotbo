@@ -5,8 +5,8 @@ mock.module('../../utils/db.js', () => ({ default: {}, prisma: {}, prismaRead: {
 
 const { ENCOUNTER_KINDS, SUPPLY_INTERVAL_MS, createProgress, createSailor, explorationPercent, islandAt } = await import('../../services/features/archipelago/archipelagoEngine');
 const { cellsWithin, generateSea, hexDistance, neighbors } = await import('../../services/features/archipelago/archipelagoMap');
-const { CARGO_MAX, NEW_SHIP, SHIP_LEVEL_MAX } = await import('../../services/features/archipelago/archipelagoShip');
-const { actionId, encounterComponents, islandComponents, outcomeLines, parseArchipelagoRoute, seaComponents, shipComponents, statusLines } = await import('../../services/features/archipelago/archipelagoPanel');
+const { CARGO_MAX, DECORS, DECOR_SLOTS, NEW_SHIP, SHIP_LEVEL_MAX } = await import('../../services/features/archipelago/archipelagoShip');
+const { actionId, clueTexts, decorComponents, encounterComponents, islandComponents, outcomeLines, parseArchipelagoRoute, riddleComponents, seaComponents, shipComponents, statusLines } = await import('../../services/features/archipelago/archipelagoPanel');
 const { SeededRng } = await import('../../utils/seededRng');
 type Island = ReturnType<typeof generateSea>['islands'][number];
 
@@ -38,7 +38,7 @@ function shoreOf(type: Island['type']): { island: Island; position: string } {
 
 describe('boutons de L Archipel', () => {
   test('un bouton d action se relit tel qu il a été écrit', () => {
-    for (const action of [{ kind: 'MOVE', direction: 5 }, { kind: 'SEARCH', daring: true }, { kind: 'SELL' }, { kind: 'MEET', choice: 1 }, { kind: 'UPGRADE', part: 'hull' }, { kind: 'SAIL' }, { kind: 'PET', pet: 'PARROT' }, { kind: 'FIGHT' }] as const) {
+    for (const action of [{ kind: 'MOVE', direction: 5 }, { kind: 'SEARCH', daring: true }, { kind: 'SELL' }, { kind: 'MEET', choice: 1 }, { kind: 'UPGRADE', part: 'hull' }, { kind: 'SAIL' }, { kind: 'PET', pet: 'PARROT' }, { kind: 'FIGHT' }, { kind: 'SOS' }, { kind: 'RESCUE' }, { kind: 'DIVE' }, ...DECORS.map((decor) => ({ kind: 'DECOR', decor }) as const)] as const) {
       expect(parseArchipelagoRoute(actionId('u1', game(), action))).toEqual({ kind: 'act', ownerId: 'u1', seaNumber: 3, version: 7, action });
     }
   });
@@ -113,6 +113,32 @@ describe('rencontres et bateau', () => {
   });
 });
 
+describe('entraide, décorations et énigme', () => {
+  const codes = (rows: ReturnType<typeof seaComponents>) => buttons(rows).filter((entry) => entry.custom_id.includes(':do:')).map((entry) => entry.custom_id.split(':').at(-1));
+
+  test('l appel à l aide n apparaît que sans vivre, le secours que près d un marin en détresse', () => {
+    expect(codes(seaComponents(game(), 'u1', 'fr'))).not.toContain('sos');
+    expect(codes(seaComponents(game({ supplies: 0 }), 'u1', 'fr'))).toContain('sos');
+    expect(codes(seaComponents(game(), 'u1', 'fr'))).not.toContain('rescue');
+    const near = { ...game(), progress: { ...progress, castaways: new Map([['lea', neighbors(sea.start)[0]]]) } };
+    expect(codes(seaComponents(near, 'u1', 'fr'))).toContain('rescue');
+  });
+
+  test('toutes les décorations tiennent sur les rangées de Discord, les trop chères éteintes', () => {
+    const rows = decorComponents(game({ doubloons: 0, ship: { ...NEW_SHIP, decors: ['STAR'] } }), 'u1', 'fr');
+    expect(rows.length).toBe(DECOR_SLOTS.length + 1);
+    expect(rows.length).toBeLessThanOrEqual(5);
+    expect(codes(rows)).toEqual(DECORS.map((decor) => decor.toLowerCase()));
+    expect(buttons(rows).filter((entry) => entry.custom_id.includes(':do:') && !entry.disabled).map((entry) => entry.custom_id.split(':').at(-1))).toEqual(['star']);
+  });
+
+  test('trois indices distincts, et plus de plongée une fois le trésor trouvé', () => {
+    expect(new Set(clueTexts(sea.riddle!, 'fr')).size).toBe(3);
+    expect(codes(riddleComponents(game(), 'u1', 'fr'))).toEqual(['dive']);
+    expect(codes(riddleComponents({ ...game(), progress: { ...progress, riddleBy: 'lea' } }, 'u1', 'fr'))).toEqual([]);
+  });
+});
+
 describe('état du marin', () => {
   test('les vivres regagnés pendant une absence sont comptés sans attendre une action', () => {
     const away = (hours: number) => statusLines(game({ supplies: 3, suppliesAt: NOW - hours * 3_600_000 }), 'fr')[0];
@@ -125,7 +151,7 @@ describe('état du marin', () => {
 });
 
 describe('récit de l action', () => {
-  const quiet = { doubloons: 0, gained: [], lost: [], fragments: 0, supplies: 0, renown: 0, revealed: [], foundIslands: [], litIsland: null, lootedCell: null, meeting: null };
+  const quiet = { doubloons: 0, gained: [], lost: [], fragments: 0, supplies: 0, renown: 0, revealed: [], foundIslands: [], litIsland: null, lootedCell: null, meeting: null, sightedKraken: false, strike: null, rescued: null, dive: null };
 
   test('une traversée calme ne raconte rien', () => {
     expect(outcomeLines({ kind: 'MOVE', direction: 0 }, quiet, { sea }, 'fr')).toEqual([]);

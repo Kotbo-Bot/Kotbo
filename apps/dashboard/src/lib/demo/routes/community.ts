@@ -578,6 +578,7 @@ export function registerCommunityRoutes(): void {
     number: 2,
     name: 'Taaniros',
     size: 'SMALL',
+    theme: 'SUNNY',
     startedAt: ago(9 * DAY),
     completedAt: null as string | null,
     percent: 47,

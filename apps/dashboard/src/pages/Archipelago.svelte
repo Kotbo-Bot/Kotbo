@@ -4,6 +4,7 @@
     ARCHIPELAGO_SEA_SIZES,
     DEFAULT_ARCHIPELAGO_SETTINGS,
     type ArchipelagoSeaSize,
+    type ArchipelagoSeaTheme,
     type ArchipelagoSettings,
   } from '@kotbo/shared';
   import { closeArchipelagoSea, fetchArchipelagoData, fetchDiscordChannels, updateArchipelagoConfig, type ArchipelagoData, type ArchipelagoSea } from '../lib/api';
@@ -26,6 +27,14 @@
     SMALL: { name: m.arcp_size_small, desc: m.arcp_size_small_desc },
     MEDIUM: { name: m.arcp_size_medium, desc: m.arcp_size_medium_desc },
     LARGE: { name: m.arcp_size_large, desc: m.arcp_size_large_desc },
+  };
+
+  const THEME_LABELS: Record<ArchipelagoSeaTheme, () => string> = {
+    SUNNY: m.arcp_theme_sunny,
+    ICE: m.arcp_theme_ice,
+    MIST: m.arcp_theme_mist,
+    CORAL: m.arcp_theme_coral,
+    FIRE: m.arcp_theme_fire,
   };
 
   let loading = $state(true);
@@ -99,7 +108,7 @@
   }
 
   function seaDescription(sea: ArchipelagoSea): string {
-    if (!sea.completedAt) return m.arcp_sea_since({ number: sea.number, size: SIZE_LABELS[sea.size].name(), date: formatDate(sea.startedAt) });
+    if (!sea.completedAt) return m.arcp_sea_since({ number: sea.number, size: SIZE_LABELS[sea.size].name(), theme: THEME_LABELS[sea.theme](), date: formatDate(sea.startedAt) });
     const ended = sea.percent < 100 ? m.arcp_sea_closed : m.arcp_sea_done;
     return ended({ date: formatDate(sea.completedAt) });
   }

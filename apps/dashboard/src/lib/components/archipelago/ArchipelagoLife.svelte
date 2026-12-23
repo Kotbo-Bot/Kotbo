@@ -31,7 +31,7 @@
   {/each}
   {#each life.boats as boat, index (boat.userId)}
     <span class="spot sailing" style={at(boat)}>
-      <span class="anchor" style:transform={BOAT_ANCHOR}><img class="boat" src={boatImage(boat.colors, boat.pet)} alt="" draggable="false" style={offbeat(index, 3)} /></span>
+      <span class="anchor" style:transform={BOAT_ANCHOR}><img class="boat" src={boatImage(boat.colors, boat.pet, boat.decor ?? {})} alt="" draggable="false" style={offbeat(index, 3)} /></span>
       {#if boat.more !== null}
         <span class="label label--boat"><i style:background={boat.colors[0]}></i>{boat.name}{boat.more > 0 ? ` +${boat.more}` : ''}</span>
       {/if}
@@ -65,8 +65,8 @@
     max-width: none;
   }
   .boat {
-    width: max(1.7rem, calc(var(--cell) * 0.65));
-    transform-origin: 56% 85%;
+    width: max(2.5rem, calc(var(--cell) * 0.95));
+    transform-origin: 49% 85%;
     animation: bob 3s ease-in-out infinite;
   }
   .kraken {

@@ -24879,7 +24879,7 @@
   "arcp_load_error": "Could not load The Archipelago.",
   "arcp_retry": "Retry",
   "arcp_sea_title": "Sea of {name}",
-  "arcp_sea_since": "Sea no. {number} ({size}), opened on {date}",
+  "arcp_sea_since": "Sea no. {number} ({size}, {theme}), opened on {date}",
   "arcp_sea_done": "Fully explored on {date}. The next one opens when a member sets sail again.",
   "arcp_explored": "Exploration",
   "arcp_stat_sailors": "Sailors aboard",
@@ -24939,5 +24939,10 @@
   "api_err_arc_bad_member": "This member is not valid.",
   "api_err_arc_bad_amount": "This amount is not valid.",
   "api_err_arc_sea_ended": "This sea has already ended.",
-  "arcp_stat_kraken": "Krakens driven off"
+  "arcp_stat_kraken": "Krakens driven off",
+  "arcp_theme_sunny": "sunny",
+  "arcp_theme_ice": "ice",
+  "arcp_theme_mist": "misty",
+  "arcp_theme_coral": "coral",
+  "arcp_theme_fire": "fire"
 }

@@ -1,10 +1,10 @@
 /** Les dessins du jeu, changés en images que la page peut animer. */
-import { boat, kraken, type Pet, type Sprite } from '@kotbo/shared/archipelago/sprites';
+import { boat, kraken, type Pet, type Sprite, type WornDecors } from '@kotbo/shared/archipelago/sprites';
 
 /** Ce qu'occupe un dessin autour de son point d'ancrage, dans ses propres unités. */
 type Frame = { left: number; top: number; width: number; height: number };
 
-const BOAT_FRAME: Frame = { left: -36, top: -56, width: 64, height: 70 };
+const BOAT_FRAME: Frame = { left: -46, top: -66, width: 94, height: 82 };
 const KRAKEN_FRAME: Frame = { left: -63, top: -54, width: 126, height: 78 };
 /** Pixels par unité : net même au zoom maximal. */
 const DENSITY = 4;
@@ -26,8 +26,8 @@ function spriteImage(key: string, sprite: Sprite, frame: Frame): string {
   return url;
 }
 
-export const boatImage = (colors: readonly [string, string], pet: Pet | null): string =>
-  spriteImage(`boat:${colors.join()}:${pet}`, boat(colors, { pet }), BOAT_FRAME);
+export const boatImage = (colors: readonly [string, string], pet: Pet | null, decor: WornDecors): string =>
+  spriteImage(`boat:${colors.join()}:${pet}:${Object.values(decor).join()}`, boat(colors, { pet, decor }), BOAT_FRAME);
 export const krakenImage = (): string => spriteImage('kraken', kraken, KRAKEN_FRAME);
 
 /** Décalage qui pose le point d'ancrage du dessin à l'endroit voulu. */

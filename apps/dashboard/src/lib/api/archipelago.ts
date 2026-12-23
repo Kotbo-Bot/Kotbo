@@ -1,5 +1,5 @@
 /** L'Archipel : réglages du serveur, mer en cours et classement. */
-import type { ArchipelagoChartArea, ArchipelagoLife, ArchipelagoSeaSize, ArchipelagoSettings } from '@kotbo/shared';
+import type { ArchipelagoChartArea, ArchipelagoLife, ArchipelagoSeaSize, ArchipelagoSeaTheme, ArchipelagoSettings } from '@kotbo/shared';
 import { authStore } from '../stores/auth.svelte';
 import { BASE_URL, authorizedFetch, dashboardRequest } from './client';
 import { m } from '../i18n';
@@ -8,6 +8,7 @@ export interface ArchipelagoSea {
   number: number;
   name: string;
   size: ArchipelagoSeaSize;
+  theme: ArchipelagoSeaTheme;
   startedAt: string;
   /** Renseignée quand tout est exploré ou que le staff l'a refermée : la suivante s'ouvre au prochain départ. */
   completedAt: string | null;

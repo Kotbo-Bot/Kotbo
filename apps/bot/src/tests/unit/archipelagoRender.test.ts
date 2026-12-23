@@ -2,9 +2,10 @@ import { describe, expect, test } from 'bun:test';
 import { loadImage } from '@napi-rs/canvas';
 import { cellsWithin, generateSea } from '../../services/features/archipelago/archipelagoMap.js';
 import { ENCOUNTER_KINDS } from '../../services/features/archipelago/archipelagoEngine.js';
-import { NEW_SHIP, PETS, SAIL_COUNT } from '../../services/features/archipelago/archipelagoShip.js';
+import { DECORS, NEW_SHIP, PETS, SAIL_COUNT, decorSlot } from '../../services/features/archipelago/archipelagoShip.js';
+import { ARCHIPELAGO_SEA_THEMES } from '@kotbo/shared';
 import { SAIL_COLORS } from '@kotbo/shared/archipelago/sprites';
-import { renderEncounterImage, renderIslandImage, renderSeaImage, renderShipImage, type SeaImageInput } from '../../services/features/archipelago/archipelagoRender.js';
+import { renderEncounterImage, renderIslandImage, renderRiddleImage, renderSeaImage, renderShipImage, type SeaImageInput } from '../../services/features/archipelago/archipelagoRender.js';
 
 const sea = generateSea(11, 'SMALL');
 const card = { title: sea.name, subtitle: 'Explorée à 12 %', progress: 0.12 };
@@ -63,16 +64,40 @@ describe('rendu d une île', () => {
   });
 });
 
+describe('rendu des ambiances, de la détresse et de l énigme', () => {
+  test('chaque thème a ses couleurs', () => {
+    const images = ARCHIPELAGO_SEA_THEMES.map((theme) => renderSeaImage(view({ sea: { ...sea, theme } }))!.toString('base64'));
+    expect(new Set(images).size).toBe(ARCHIPELAGO_SEA_THEMES.length);
+  });
+
+  test('une bouée marque le départ, d où partent les indices de l énigme', () => {
+    const position = cellsWithin(sea.start, 1).find((key) => key !== sea.start)!;
+    const elsewhere = { ...sea, start: sea.lairs[0]! };
+    expect(renderSeaImage(view({ position }))!.equals(renderSeaImage(view({ position, sea: elsewhere }))!)).toBe(false);
+  });
+
+  test('un appel à l aide se voit sur la carte', () => {
+    const others = (sos: boolean) => [{ position: sea.start, name: 'Léa', sail: null, pet: null, sos }];
+    expect(renderSeaImage(view({ others: others(true) }))!.equals(renderSeaImage(view({ others: others(false) }))!)).toBe(false);
+    expect(renderSeaImage(view({ sos: true }))!.equals(renderSeaImage(view())!)).toBe(false);
+  });
+
+  test('l énigme change quand un indice se dévoile, puis quand le trésor est trouvé', () => {
+    const draw = (known: boolean, found: boolean) => renderRiddleImage({ theme: 'SUNNY', clues: [{ text: 'Cap nord-est', known }], found, card })!.toString('base64');
+    expect(new Set([draw(false, false), draw(true, false), draw(true, true)]).size).toBe(3);
+  });
+});
+
 describe('rendu des rencontres et du bateau', () => {
   test('chaque rencontre a son image', () => {
     const images = ENCOUNTER_KINDS.map((encounter) =>
-      renderEncounterImage({ encounter, ship: NEW_SHIP, choices: ['Ouvrir', 'Boire'], card: { title: 'Rencontre', subtitle: 'En mer' } }));
+      renderEncounterImage({ theme: 'SUNNY', encounter, ship: NEW_SHIP, choices: ['Ouvrir', 'Boire'], card: { title: 'Rencontre', subtitle: 'En mer' } }));
     expect(new Set(images.map((image) => image!.toString('base64'))).size).toBe(ENCOUNTER_KINDS.length);
   });
 
   test('chaque amélioration et chaque couleur se voient sur le bateau', () => {
-    const draw = (over: object) => (renderShipImage({ ship: { ...NEW_SHIP, ...over }, parts: [], card: { title: 'Bateau', subtitle: '' } }))!.toString('base64');
-    const images = [{}, { hold: 1 }, { pantry: 1 }, { hull: 1 }, { sail: 2 }, ...PETS.map((pet) => ({ pet }))].map(draw);
+    const draw = (over: object) => (renderShipImage({ theme: 'SUNNY', ship: { ...NEW_SHIP, ...over }, parts: [], card: { title: 'Bateau', subtitle: '' } }))!.toString('base64');
+    const images = [{}, { hold: 1 }, { pantry: 1 }, { hull: 1 }, { sail: 2 }, ...PETS.map((pet) => ({ pet })), ...DECORS.map((decor) => ({ decor: { [decorSlot(decor)]: decor } }))].map(draw);
     expect(new Set(images).size).toBe(images.length);
     expect(SAIL_COLORS.length).toBe(SAIL_COUNT);
   });

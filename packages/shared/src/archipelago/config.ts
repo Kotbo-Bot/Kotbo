@@ -1,8 +1,12 @@
 /** Réglages de L'Archipel, partagés entre le bot (validation de l'API) et le dashboard. */
-import type { Pet } from './sprites.js';
+import type { Pet, WornDecors } from './sprites.js';
 
 export const ARCHIPELAGO_SEA_SIZES = ['SMALL', 'MEDIUM', 'LARGE'] as const;
 export type ArchipelagoSeaSize = (typeof ARCHIPELAGO_SEA_SIZES)[number];
+
+/** Ambiances de mer. Chacune change les couleurs et une seule règle ; `SUNNY` n'en change aucune. */
+export const ARCHIPELAGO_SEA_THEMES = ['SUNNY', 'ICE', 'MIST', 'CORAL', 'FIRE'] as const;
+export type ArchipelagoSeaTheme = (typeof ARCHIPELAGO_SEA_THEMES)[number];
 
 export interface ArchipelagoSettings {
   /** Taille des prochaines mers : celle en cours garde la sienne. */
@@ -83,7 +87,7 @@ export interface ArchipelagoLife {
   cell: number;
   islands: (ChartPoint & { name: string })[];
   /** `more` : bateaux de plus sur la même case, `null` pour ceux que l'étiquette du premier compte déjà. */
-  boats: (ChartPoint & { userId: string; name: string; colors: readonly [string, string]; pet: Pet | null; more: number | null })[];
+  boats: (ChartPoint & { userId: string; name: string; colors: readonly [string, string]; pet: Pet | null; decor: WornDecors; more: number | null })[];
   krakens: (ChartPoint & { left: number; total: number })[];
   storms: ChartPoint[];
   /** Lanternes des phares allumés. */

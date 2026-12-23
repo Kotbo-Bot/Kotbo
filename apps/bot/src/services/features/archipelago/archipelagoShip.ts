@@ -1,8 +1,8 @@
 /** Le bateau d'un marin : trois améliorations de trois niveaux, la couleur de ses voiles et son compagnon. */
 
-import { PETS, type Pet } from '@kotbo/shared/archipelago/sprites';
+import { DECORS, DECORS_BY_SLOT, DECOR_SLOTS, PETS, decorSlot, type Decor, type DecorSlot, type Pet, type WornDecors } from '@kotbo/shared/archipelago/sprites';
 
-export { PETS, type Pet };
+export { DECORS, DECORS_BY_SLOT, DECOR_SLOTS, PETS, decorSlot, type Decor, type DecorSlot, type Pet, type WornDecors };
 
 export type ShipPart = 'hold' | 'pantry' | 'hull';
 export const SHIP_PARTS: readonly ShipPart[] = ['hold', 'pantry', 'hull'];
@@ -10,13 +10,22 @@ export const SHIP_PARTS: readonly ShipPart[] = ['hold', 'pantry', 'hull'];
 /** Prix d'adoption, en doublons. */
 export const PET_PRICES: Record<Pet, number> = { CRAB: 250, PARROT: 500, CAT: 1000 };
 
+/** Prix des décorations, en doublons. Purement décoratives : elles ne changent aucune chance. */
+export const DECOR_PRICES: Record<Decor, number> = {
+  DOLPHIN: 300, UNICORN: 700, DRAGON: 1500,
+  PENNANT: 200, STAR: 450, SKULL: 900,
+  GOLD: 250, EMERALD: 550, AMETHYST: 1000,
+  BUBBLES: 400, STARDUST: 1000, RAINBOW: 2500,
+};
+
 /**
  * `sail` : rang de la couleur choisie, `null` tant que le marin n'en a pas choisi.
  * `pets` : compagnons adoptés ; `pet` : celui qui est à bord.
+ * `decors` : décorations achetées ; `decor` : celles qui sont posées.
  */
-export type Ship = Record<ShipPart, number> & { sail: number | null; pets: readonly Pet[]; pet: Pet | null };
+export type Ship = Record<ShipPart, number> & { sail: number | null; pets: readonly Pet[]; pet: Pet | null; decors: readonly Decor[]; decor: WornDecors };
 
-export const NEW_SHIP: Readonly<Ship> = { hold: 0, pantry: 0, hull: 0, sail: null, pets: [], pet: null };
+export const NEW_SHIP: Readonly<Ship> = { hold: 0, pantry: 0, hull: 0, sail: null, pets: [], pet: null, decors: [], decor: {} };
 
 export const SUPPLIES_MAX = 12;
 export const CARGO_MAX = 10;

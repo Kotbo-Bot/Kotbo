@@ -22,11 +22,13 @@ import {
   type Sailor,
   type SeaProgress,
 } from './archipelagoEngine.js';
-import { generateSea, neighbors, type IslandType, type Sea, type SeaSize } from './archipelagoMap.js';
+import { generateSea, neighbors, type IslandType, type Sea, type SeaSize, type SeaTheme } from './archipelagoMap.js';
 import { NEW_SHIP, cargoMax, type Ship } from './archipelagoShip.js';
 
 export type ArchipelagoSimInput = {
   size: SeaSize;
+  /** Ensoleillée par défaut. */
+  theme?: SeaTheme;
   sailors: number;
   seed: number;
   /** Chance qu'un marin joue un jour donné ; il y dépense alors tous ses vivres. */
@@ -89,7 +91,7 @@ function chooseAction(sea: Sea, progress: SeaProgress, sailor: Sailor, offered: 
 }
 
 export function simulateArchipelago(input: ArchipelagoSimInput): ArchipelagoSimReport {
-  const sea = generateSea(input.seed, input.size);
+  const sea = generateSea(input.seed, input.size, input.theme);
   const progress = createProgress(sea);
   const rng = new SeededRng(input.seed ^ 0x5bd1e995);
   const crew = Array.from({ length: input.sailors }, () => ({ ...createSailor(sea, 0), ship: input.ship ?? NEW_SHIP }));

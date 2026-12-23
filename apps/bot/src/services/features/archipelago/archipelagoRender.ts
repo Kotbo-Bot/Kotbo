@@ -11,13 +11,14 @@ import { createCanvas, type Canvas, type SKRSContext2D } from '@napi-rs/canvas';
 import { logger } from '../../../utils/logger.js';
 import { SeededRng } from '../../../utils/seededRng.js';
 import { ensureFonts, font } from '../../system/ogImageService.js';
-import { cellKey, lairCells, neighbors, parseCell, type Island, type IslandType, type Sea } from './archipelagoMap.js';
+import { cellKey, lairCells, neighbors, parseCell, type Island, type IslandType, type Sea, type SeaTheme } from './archipelagoMap.js';
 import type { Encounter, Kraken } from './archipelagoEngine.js';
-import type { Pet, Ship } from './archipelagoShip.js';
+import { SEA_PALETTES, type LandColors } from './archipelagoPalette.js';
+import type { Pet, Ship, WornDecors } from './archipelagoShip.js';
 import {
   AMBER, AZURE, CORAL, CREW_COLORS, LANTERN_Y, SAIL_COLORS,
-  boat, bottle, box, campfire, castaway, chest, current, house, kraken, lighthouse, merchant, oval, palm, pine, pirates, ruins, storm, tree, volcano, whale, wreck,
-  type Sprite,
+  boat, bottle, box, buoy, campfire, castaway, chest, current, flare, house, kraken, lighthouse, merchant, oval, padlock, palm, parchment, pine, pirates, ruins, storm, tree, volcano, whale, wreck,
+  type Sprite, type TwoTone,
 } from '@kotbo/shared/archipelago/sprites';
 
 export const ARCHIPELAGO_IMAGE_FILENAME = 'archipel.png';
@@ -28,17 +29,8 @@ const HEIGHT = 750;
 export const HEX = 44;
 export const TILT = 0.8;
 
-type Rgb = readonly [number, number, number];
-const hex = (value: string): Rgb => [1, 3, 5].map((at) => parseInt(value.slice(at, at + 2), 16)) as unknown as Rgb;
-
-export const SEA_COLOR = '#1c9fc9';
 export const INK = '#17435c';
 export const INK_SOFT = '#5b8296';
-const LAND = {
-  mid: hex('#35b8d8'), shallow: hex('#66d3e0'), lagoon: hex('#a0e9e4'), foam: hex('#ffffff'),
-  sand: hex('#fbe3ab'), sandShade: hex('#e3bd7c'), cliff: hex('#c98f5c'),
-  grass: hex('#8fd16a'), meadow: hex('#74c05a'), hillside: hex('#5fa84c'), hill: hex('#a5dd78'),
-};
 /** Altitudes où commence chaque bande de couleur. */
 const LEVEL = { mid: -0.3, shallow: -0.06, lagoon: 0.12, foam: 0.235, sand: 0.262, grass: 0.4, meadow: 0.56, hill: 0.74 };
 /** Hauteur des falaises, en pixels de carte. */
@@ -58,7 +50,9 @@ export type SeaImageInput = {
   /** Directions ouvertes, de 0 à 5 : le bouton porte le numéro suivant. */
   moves: readonly number[];
   ship: Ship;
-  others: readonly { position: string; name: string; /** Couleur choisie, `null` sinon. */ sail: number | null; pet: Pet | null }[];
+  others: readonly { position: string; name: string; /** Couleur choisie, `null` sinon. */ sail: number | null; pet: Pet | null; decor?: WornDecors; /** Appelle à l'aide. */ sos?: boolean }[];
+  /** Le joueur appelle à l'aide. */
+  sos?: boolean;
   selfLabel: string;
   card: ImageCard;
 };
@@ -73,10 +67,13 @@ export type IslandImageInput = {
   card: ImageCard;
 };
 
-export type EncounterImageInput = { encounter: Encounter; ship: Ship; /** Libellés des deux réponses. */ choices: readonly string[]; card: ImageCard };
+export type EncounterImageInput = { theme: SeaTheme; encounter: Encounter; ship: Ship; /** Libellés des deux réponses. */ choices: readonly string[]; card: ImageCard };
 
 /** `parts` : une étiquette par amélioration, dans l'ordre des boutons. */
-export type ShipImageInput = { ship: Ship; parts: readonly string[]; card: ImageCard };
+export type ShipImageInput = { theme: SeaTheme; ship: Ship; parts: readonly string[]; card: ImageCard };
+
+/** Le parchemin de l'énigme. Un indice inconnu dit quand il se dévoilera. */
+export type RiddleImageInput = { theme: SeaTheme; clues: readonly { text: string; known: boolean }[]; found: boolean; card: ImageCard };
 
 // ─────────────────────────────────────────────────────────────
 // Géométrie et bruit
@@ -133,7 +130,7 @@ type Placed = Point & { sprite: Sprite; scale: number };
 /** `clear` : rayon sans arbre autour du dessin. */
 type Landmark = Point & { sprite: Sprite; scale: number; clear: number };
 type IslandDecor = {
-  landmarks: (lit: boolean) => Landmark[];
+  landmarks: (lit: boolean, slope?: TwoTone) => Landmark[];
   trees: readonly [Sprite, Sprite];
   treeGap: number;
   /** Où pointent les actions, sur l'île vue de près. */
@@ -155,7 +152,7 @@ const DECOR: Record<IslandType, IslandDecor> = {
   LIGHTHOUSE: { landmarks: (lit) => [{ x: 0, y: 2, sprite: lighthouse(lit), scale: 1.05, clear: 30 }], trees: [tree, pine], treeGap: 21, pins: [{ x: 0, y: 14 }, { x: 0, y: 34 }] },
   FOREST: { landmarks: () => [{ x: 6, y: 14, sprite: campfire, scale: 0.8, clear: 20 }], trees: [pine, tree], treeGap: 15, pins: [{ x: 6, y: 26 }, { x: 6, y: 42 }] },
   RUINS: { landmarks: () => [{ x: 0, y: 4, sprite: ruins, scale: 0.95, clear: 46 }], trees: [palm, tree], treeGap: 22, pins: [{ x: -42, y: 24 }, { x: 42, y: 24 }] },
-  VOLCANO: { landmarks: () => [{ x: 0, y: 14, sprite: volcano, scale: 0.92, clear: 60 }], trees: [palm, tree], treeGap: 20, pins: [{ x: 0, y: 34 }, { x: 0, y: 50 }] },
+  VOLCANO: { landmarks: (_, slope) => [{ x: 0, y: 14, sprite: volcano(slope), scale: 0.92, clear: 60 }], trees: [palm, tree], treeGap: 20, pins: [{ x: 0, y: 34 }, { x: 0, y: 50 }] },
   TREASURE: { landmarks: () => [{ x: 2, y: 2, sprite: chest, scale: 0.85, clear: 25 }, { x: -20, y: -4, sprite: palm, scale: 0.8, clear: 16 }], trees: [palm, palm], treeGap: 24, pins: [{ x: 2, y: 12 }, { x: 2, y: 22 }] },
 };
 
@@ -186,7 +183,7 @@ function elevation(sea: Sea, island: Island): (x: number, y: number) => number {
 }
 
 /** Relief d'une île, à `zoom` pixels d'image par pixel de carte, centré dans la toile. */
-function paintLand(ctx: SKRSContext2D, width: number, height: number, zoom: number, center: Point, level: (x: number, y: number) => number, reach: number): void {
+function paintLand(ctx: SKRSContext2D, colors: LandColors, width: number, height: number, zoom: number, center: Point, level: (x: number, y: number) => number, reach: number): void {
   const cliff = Math.round(CLIFF * zoom);
   const hill = Math.round(HILL * zoom);
   const rows = height + cliff + hill + 1;
@@ -199,7 +196,7 @@ function paintLand(ctx: SKRSContext2D, width: number, height: number, zoom: numb
   let red = 0;
   let green = 0;
   let blue = 0;
-  const paint = (color: Rgb, amount: number) => {
+  const paint = (color: LandColors['mid'], amount: number) => {
     red += (color[0] - red) * amount;
     green += (color[1] - green) * amount;
     blue += (color[2] - blue) * amount;
@@ -216,18 +213,18 @@ function paintLand(ctx: SKRSContext2D, width: number, height: number, zoom: numb
       const here = field[y * width + x];
       const alpha = cover(here, LEVEL.mid);
       if (alpha === 0 && grassEdge > y + cliff) continue;
-      [red, green, blue] = LAND.mid;
-      paint(LAND.shallow, cover(here, LEVEL.shallow));
-      paint(LAND.lagoon, cover(here, LEVEL.lagoon));
-      paint(LAND.foam, cover(here, LEVEL.foam));
-      paint(LAND.sand, cover(here, LEVEL.sand));
-      paint(LAND.sandShade, cover(field[Math.max(0, y - Math.round(4 * zoom)) * width + x], LEVEL.grass) * 0.55);
-      if (grassEdge <= y + cliff) paint(LAND.cliff, 1);
+      [red, green, blue] = colors.mid;
+      paint(colors.shallow, cover(here, LEVEL.shallow));
+      paint(colors.lagoon, cover(here, LEVEL.lagoon));
+      paint(colors.foam, cover(here, LEVEL.foam));
+      paint(colors.sand, cover(here, LEVEL.sand));
+      paint(colors.sandShade, cover(field[Math.max(0, y - Math.round(4 * zoom)) * width + x], LEVEL.grass) * 0.55);
+      if (grassEdge <= y + cliff) paint(colors.cliff, 1);
       const ground = field[(y + cliff) * width + x];
-      paint(LAND.grass, cover(ground, LEVEL.grass));
-      paint(LAND.meadow, cover(ground, LEVEL.meadow));
-      if (hillEdge >= y + cliff && hillEdge <= y + cliff + hill) paint(LAND.hillside, 1);
-      paint(LAND.hill, cover(field[(y + cliff + hill) * width + x], LEVEL.hill));
+      paint(colors.grass, cover(ground, LEVEL.grass));
+      paint(colors.meadow, cover(ground, LEVEL.meadow));
+      if (hillEdge >= y + cliff && hillEdge <= y + cliff + hill) paint(colors.hillside, 1);
+      paint(colors.hill, cover(field[(y + cliff + hill) * width + x], LEVEL.hill));
       image.data.set([red, green, blue, 255 * alpha], (y * width + x) * 4);
     }
   }
@@ -243,7 +240,8 @@ function hidesLandmark(x: number, y: number, mark: Landmark): boolean {
 }
 
 function plantTrees(sea: Sea, island: Island, level: (x: number, y: number) => number, landmarks: readonly Landmark[]): Placed[] {
-  const { trees, treeGap } = DECOR[island.type];
+  const { treeGap } = DECOR[island.type];
+  const trees = SEA_PALETTES[sea.theme].trees ?? DECOR[island.type].trees;
   const rng = new SeededRng(hash(island.id, 13, sea.seed));
   const reach = islandReach(island);
   const planted: (Placed & { ground: number })[] = [];
@@ -271,8 +269,8 @@ function drawSprite(ctx: SKRSContext2D, { x, y, sprite, scale }: Placed): void {
 function paintIsland(ctx: SKRSContext2D, sea: Sea, island: Island, lit: boolean, zoom: number, center: Point): void {
   const { width, height } = ctx.canvas;
   const level = elevation(sea, island);
-  const landmarks = DECOR[island.type].landmarks(lit);
-  paintLand(ctx, width, height, zoom, center, level, islandReach(island));
+  const landmarks = DECOR[island.type].landmarks(lit, SEA_PALETTES[sea.theme].volcanoSlope);
+  paintLand(ctx, SEA_PALETTES[sea.theme].land, width, height, zoom, center, level, islandReach(island));
   ctx.save();
   ctx.translate(center.x, center.y);
   ctx.scale(zoom, zoom);
@@ -296,7 +294,7 @@ export function paintIslandCanvas(sea: Sea, island: Island, lit: boolean, zoom: 
 }
 
 function islandCanvas(sea: Sea, island: Island, lit: boolean): Canvas {
-  const key = `${sea.seed}:${sea.size}:${island.id}:${lit}`;
+  const key = `${sea.seed}:${sea.size}:${sea.theme}:${island.id}:${lit}`;
   const canvas = islandCache.get(key) ?? paintIslandCanvas(sea, island, lit, 1);
   islandCache.delete(key);
   islandCache.set(key, canvas);
@@ -373,8 +371,8 @@ function drawAction(ctx: SKRSContext2D, value: string, number: number, { x, y }:
 }
 
 /** Mer au large, sans repère de carte. */
-function fillOpenSea(ctx: SKRSContext2D, seed: number): void {
-  ctx.fillStyle = SEA_COLOR;
+function fillOpenSea(ctx: SKRSContext2D, theme: SeaTheme, seed: number): void {
+  ctx.fillStyle = SEA_PALETTES[theme].sea;
   ctx.fillRect(0, 0, WIDTH, HEIGHT);
   const rng = new SeededRng(seed);
   for (let index = 0; index < 34; index++) drawWave(ctx, { x: rng.next() * WIDTH, y: rng.next() * HEIGHT }, 1.6);
@@ -399,6 +397,7 @@ function cellsInView(position: string): string[] {
 
 /** Nuages : trois bouffées par case cachée, dessinées en nappes superposées. */
 export function drawClouds(ctx: SKRSContext2D, sea: Sea, hidden: readonly string[]): void {
+  const { clouds } = SEA_PALETTES[sea.theme];
   const covered = new Set(hidden);
   // Au coeur des nuages rien ne dépasse : un seul disque par case, au lieu de douze.
   const heart = hidden.filter((key) => neighbors(key).every((next) => covered.has(next)));
@@ -423,15 +422,15 @@ export function drawClouds(ctx: SKRSContext2D, sea: Sea, hidden: readonly string
   ctx.globalAlpha = 0.2;
   ctx.drawImage(shadow, 0, 0);
   ctx.restore();
-  sheet(ctx, 0, 6, '#c9e3ef', 1);
-  sheet(ctx, 0, 0, '#e6f3f9', 1);
-  sheet(ctx, -2, -6, '#f8fcff', 0.9);
+  sheet(ctx, 0, 6, clouds.shade, 1);
+  sheet(ctx, 0, 0, clouds.body, 1);
+  sheet(ctx, -2, -6, clouds.top, 0.9);
   for (const key of heart) {
     const { x, y } = cellPoint(key);
-    oval(ctx, x - 2, y - 6, 47, 47, '#f8fcff');
+    oval(ctx, x - 2, y - 6, 47, 47, clouds.top);
   }
 
-  ctx.strokeStyle = '#d5e8f2';
+  ctx.strokeStyle = clouds.line;
   ctx.lineWidth = 3;
   ctx.lineCap = 'round';
   for (const key of heart) {
@@ -457,9 +456,18 @@ export function knownLayers(sea: Sea, discovered: ReadonlySet<string>, cells: re
   return { water: known.filter((key) => sea.cells.get(key)!.islandId === null), islands: [...ids].map((id) => sea.islands[id]) };
 }
 
+/** Part des cases d'eau qui portent une vague, puis un petit décor. */
+const WAVE_SHARE = 0.18;
+const ORNAMENT_SHARE = 0.11;
+
 /** Vagues, îles et quadrillage. `imageOf` rend l'île dessinée à `zoom`. */
 export function drawSeabed(ctx: SKRSContext2D, sea: Sea, { water, islands }: SeaLayers, imageOf: (island: Island) => Canvas, zoom = 1): void {
-  for (const key of water) if (cellRng(sea, key).next() < 0.18) drawWave(ctx, cellPoint(key), 1);
+  const { ornament } = SEA_PALETTES[sea.theme];
+  for (const key of water) {
+    const roll = cellRng(sea, key).next();
+    if (roll < WAVE_SHARE) drawWave(ctx, cellPoint(key), 1);
+    else if (ornament && roll < WAVE_SHARE + ORNAMENT_SHARE && sea.cells.get(key)!.kind === 'CALM') drawSprite(ctx, { ...cellPoint(key), sprite: ornament, scale: 0.8 });
+  }
   for (const island of islands) {
     const { x, y } = cellPoint(island.center);
     const image = imageOf(island);
@@ -474,11 +482,25 @@ export function drawSeabed(ctx: SKRSContext2D, sea: Sea, { water, islands }: Sea
   }
 }
 
+/** Part des cases voilées d'une mer brumeuse. */
+const HAZE_SHARE = 0.4;
 const EVENT_SPRITES: Partial<Record<string, Sprite>> = { STORM: storm, CURRENT: current, WRECK: wreck };
 export function drawEvents(ctx: SKRSContext2D, sea: Sea, { water }: SeaLayers, looted: ReadonlySet<string>): void {
   for (const key of water) {
     const sprite = EVENT_SPRITES[sea.cells.get(key)!.kind];
     if (sprite && !looted.has(key)) drawSprite(ctx, { ...cellPoint(key), sprite, scale: 0.85 });
+  }
+  if (water.includes(sea.start)) {
+    const { x, y } = cellPoint(sea.start);
+    drawSprite(ctx, { x: x - 22, y: y + 14, sprite: buoy, scale: 0.8 });
+  }
+  const { haze } = SEA_PALETTES[sea.theme];
+  if (!haze) return;
+  for (const key of water) {
+    const rng = cellRng(sea, key);
+    if (rng.next() > HAZE_SHARE) continue;
+    const { x, y } = cellPoint(key);
+    for (const [dy, width] of [[-10, 74], [0, 104], [10, 60]] as const) box(ctx, x - width / 2 + (rng.next() - 0.5) * 40, y + dy, width, 9, 4.5, haze);
   }
 }
 
@@ -534,7 +556,10 @@ export function moorCrew<T extends Other>(others: readonly T[], taken: string | 
 }
 
 function drawBoats(ctx: SKRSContext2D, { mates }: Crew): void {
-  for (const mate of mates) drawSprite(ctx, { x: mate.x, y: mate.y, sprite: boat(mate.colors, { pet: mate.pet }), scale: 0.72 });
+  for (const mate of mates) {
+    drawSprite(ctx, { x: mate.x, y: mate.y, sprite: boat(mate.colors, { pet: mate.pet, decor: mate.decor }), scale: 0.72 });
+    if (mate.sos) drawSprite(ctx, { x: mate.x, y: mate.y, sprite: flare, scale: 0.85 });
+  }
 }
 
 export function islandNamePoint(island: Island): Point {
@@ -564,7 +589,7 @@ function drawSeaImage(input: SeaImageInput): Buffer {
   const { sea, discovered } = input;
   const canvas = createCanvas(WIDTH, HEIGHT);
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = SEA_COLOR;
+  ctx.fillStyle = SEA_PALETTES[sea.theme].sea;
   ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
   const home = cellPoint(input.position);
@@ -591,6 +616,7 @@ function drawSeaImage(input: SeaImageInput): Buffer {
   const crew = moorCrew(input.others.filter((other) => inView.has(other.position) && discovered.has(other.position)), input.position);
   drawBoats(ctx, crew);
   drawSprite(ctx, { x: home.x, y: home.y + 12, sprite: ownBoat(input.ship), scale: 1.02 });
+  if (input.sos) drawSprite(ctx, { x: home.x, y: home.y + 12, sprite: flare, scale: 1.1 });
 
   drawClouds(ctx, sea, cells.filter((key) => !discovered.has(key)));
 
@@ -630,7 +656,7 @@ function drawIslandImage({ sea, island, ship, lit, actions, card }: IslandImageI
   ctx.globalCompositeOperation = 'destination-over';
   const rng = new SeededRng(hash(island.id, 21, sea.seed));
   for (let index = 0; index < 26; index++) drawWave(ctx, { x: rng.next() * WIDTH, y: rng.next() * HEIGHT }, 1.6);
-  ctx.fillStyle = SEA_COLOR;
+  ctx.fillStyle = SEA_PALETTES[sea.theme].sea;
   ctx.fillRect(0, 0, WIDTH, HEIGHT);
   ctx.restore();
 
@@ -655,10 +681,10 @@ const ENCOUNTER_SPRITES: Record<Encounter, { sprite: Sprite; scale: number }> = 
   PIRATES: { sprite: pirates, scale: 6.6 },
 };
 
-function drawEncounterImage({ encounter, ship, choices, card }: EncounterImageInput): Buffer {
+function drawEncounterImage({ theme, encounter, ship, choices, card }: EncounterImageInput): Buffer {
   const canvas = createCanvas(WIDTH, HEIGHT);
   const ctx = canvas.getContext('2d');
-  fillOpenSea(ctx, 5);
+  fillOpenSea(ctx, theme, 5);
   drawSprite(ctx, { x: 790, y: 460, ...ENCOUNTER_SPRITES[encounter] });
   drawSprite(ctx, { x: 290, y: 500, sprite: ownBoat(ship), scale: 5 });
   choices.forEach((choice, index) => drawAction(ctx, choice, index + 1, { x: 400 + index * 400, y: 650 }));
@@ -667,14 +693,47 @@ function drawEncounterImage({ encounter, ship, choices, card }: EncounterImageIn
 }
 
 /** Où pointent les étiquettes du bateau : cale, réserve, coque. */
-const SHIP_PINS: readonly Point[] = [{ x: 850, y: 440 }, { x: 330, y: 440 }, { x: 600, y: 650 }];
+const SHIP_PINS: readonly Point[] = [{ x: 850, y: 430 }, { x: 350, y: 430 }, { x: 600, y: 665 }];
 
-function drawShipImage({ ship, parts, card }: ShipImageInput): Buffer {
+function drawShipImage({ theme, ship, parts, card }: ShipImageInput): Buffer {
   const canvas = createCanvas(WIDTH, HEIGHT);
   const ctx = canvas.getContext('2d');
-  fillOpenSea(ctx, 9);
-  drawSprite(ctx, { x: WIDTH / 2, y: 545, sprite: ownBoat(ship), scale: 10 });
+  fillOpenSea(ctx, theme, 9);
+  drawSprite(ctx, { x: WIDTH / 2, y: 560, sprite: ownBoat(ship), scale: 8 });
   parts.forEach((part, index) => drawAction(ctx, part, index + 1, SHIP_PINS[index]));
+  drawCard(ctx, card);
+  return canvas.toBuffer('image/png');
+}
+
+/** Coupe un texte en lignes qui tiennent dans `width`, avec la police courante. */
+function wrap(ctx: SKRSContext2D, value: string, width: number): string[] {
+  const lines: string[] = [];
+  for (const word of value.split(' ')) {
+    const longer = `${lines.at(-1) ?? ''} ${word}`.trim();
+    if (lines.length > 0 && ctx.measureText(longer).width <= width) lines[lines.length - 1] = longer;
+    else lines.push(word);
+  }
+  return lines;
+}
+
+const CLUE_LINE = 34;
+function drawRiddleImage({ theme, clues, found, card }: RiddleImageInput): Buffer {
+  const canvas = createCanvas(WIDTH, HEIGHT);
+  const ctx = canvas.getContext('2d');
+  fillOpenSea(ctx, theme, 13);
+  drawSprite(ctx, { x: WIDTH / 2, y: 415, sprite: parchment, scale: 4.4 });
+  clues.forEach(({ text, known }, index) => {
+    const y = 235 + index * 140;
+    oval(ctx, 270, y, 30, 30, known ? CORAL[0] : '#e3d3ab');
+    if (known) {
+      ctx.font = font(28, 'title');
+      write(ctx, String(index + 1), 270, y + 1, 'center', '#ffffff');
+    } else drawSprite(ctx, { x: 270, y: y + 13, sprite: padlock, scale: 2 });
+    ctx.font = font(27, 'semibold');
+    const lines = wrap(ctx, text, found ? 420 : 610);
+    lines.forEach((line, row) => write(ctx, line, 330, y + (row - (lines.length - 1) / 2) * CLUE_LINE, 'left', known ? '#5a4326' : '#a8946a'));
+  });
+  if (found) drawSprite(ctx, { x: 880, y: 470, sprite: chest, scale: 8 });
   drawCard(ctx, card);
   return canvas.toBuffer('image/png');
 }
@@ -709,4 +768,8 @@ export function renderEncounterImage(input: EncounterImageInput): Buffer | null 
 
 export function renderShipImage(input: ShipImageInput): Buffer | null {
   return guarded(() => drawShipImage(input));
+}
+
+export function renderRiddleImage(input: RiddleImageInput): Buffer | null {
+  return guarded(() => drawRiddleImage(input));
 }
