@@ -1024,10 +1024,15 @@
                 load={() => import("./pages/Logs.svelte")}
               />
             {/if}
-            <LazyRoute
-              path="/workflows"
-              load={() => import("./pages/Workflows.svelte")}
-            />
+            <!-- Anciennes adresses de Déclencheurs et d'Accueil : le menu ne les
+                 connaît pas et restait replié. L'onglet et les paramètres
+                 (rejeu d'une alerte d'échec) suivent la redirection. -->
+            <Route path="/workflows">
+              <div use:redirectTo={$router.url.replace("/workflows", "/triggers")}></div>
+            </Route>
+            <Route path="/welcome/*">
+              <div use:redirectTo={$router.url.replace("/welcome", "/announcement")}></div>
+            </Route>
             <!-- Securite : six pages, la plupart decoupees en onglets.
                  Les anciennes URL sont redirigees plus bas. -->
             <LazyRoute
@@ -1110,7 +1115,7 @@
                    qu'elles ont fusionné : l'ancienne adresse y renvoie, elle
                    court encore dans des liens et des favoris. -->
               <Route path="/server-template">
-                <div use:navigate={"/setup"}></div>
+                <div use:redirectTo={"/setup"}></div>
               </Route>
               <LazyRoute
                 path="/setup"
@@ -1195,7 +1200,7 @@
               load={() => import("./pages/Birthdays.svelte")}
             />
             <Route path="/satisfaction">
-              <div use:navigate={"/tickets"}></div>
+              <div use:redirectTo={"/tickets"}></div>
             </Route>
             <LazyRoute
               path="/seasons"
@@ -1206,7 +1211,7 @@
               load={() => import("./pages/Prestige.svelte")}
             />
             <Route path="/predictions">
-              <div use:navigate={"/pulse"}></div>
+              <div use:redirectTo={"/pulse"}></div>
             </Route>
             <LazyRoute
               path="/evaluations"
@@ -1222,7 +1227,7 @@
             />
             <!-- Le widget de profil est devenu un onglet des parametres utilisateur. -->
             <Route path="/widget">
-              <div use:navigate={"/userSettings/widget"}></div>
+              <div use:redirectTo={"/userSettings/widget"}></div>
             </Route>
             <LazyRoute
               path="/billing"
@@ -1273,7 +1278,7 @@
             />
             <!-- Fondue dans l'onglet Transcriptions des Tickets. -->
             <Route path="/transcripts-list">
-              <div use:navigate={"/tickets/transcripts"}></div>
+              <div use:redirectTo={"/tickets/transcripts"}></div>
             </Route>
             <LazyRoute
               path="/message-search"
@@ -1282,10 +1287,10 @@
             <!-- Fondue dans l'onglet Reunions du Planning, qui fait la meme chose
                  avec le calendrier en plus. -->
             <Route path="/meetings">
-              <div use:navigate={"/planning/meeting"}></div>
+              <div use:redirectTo={"/planning/meeting"}></div>
             </Route>
             <Route path="/absences">
-              <div use:navigate={"/planning"}></div>
+              <div use:redirectTo={"/planning"}></div>
             </Route>
             <LazyRoute
               path="/planning/*"
@@ -1293,7 +1298,7 @@
             />
             <!-- La boîte personnelle a pris la place de l'Inbox : les anciens liens y mènent. -->
             <Route path="/inbox/*">
-              <div use:navigate={"/notifications"}></div>
+              <div use:redirectTo={"/notifications"}></div>
             </Route>
             <LazyRoute
               path="/notifications"
@@ -1344,10 +1349,6 @@
               load={() => import("./pages/Giveaways.svelte")}
             />
             <LazyRoute
-              path="/welcome/*"
-              load={() => import("./pages/Announcement.svelte")}
-            />
-            <LazyRoute
               path="/announcement/*"
               load={() => import("./pages/Announcement.svelte")}
             />
@@ -1364,10 +1365,10 @@
                  segments d'onglet eventuels sur la nouvelle adresse. -->
             {#each LEGACY_SECURITY_PATHS as legacyPath (legacyPath)}
               <Route path="{legacyPath}/*">
-                <div use:navigate={resolveSecurityRedirect($router.path) ?? "/security"}></div>
+                <div use:redirectTo={resolveSecurityRedirect($router.path) ?? "/security"}></div>
               </Route>
               <Route path={legacyPath}>
-                <div use:navigate={resolveSecurityRedirect(legacyPath) ?? "/security"}></div>
+                <div use:redirectTo={resolveSecurityRedirect(legacyPath) ?? "/security"}></div>
               </Route>
             {/each}
             <LazyRoute

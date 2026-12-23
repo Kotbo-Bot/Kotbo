@@ -142,7 +142,7 @@ export function resolveSecurityRedirect(path: string): string | null {
 }
 
 /**
- * Pages fondues dans l'onglet d'une autre. Leurs routes redirigent vers
+ * Pages fondues dans l'onglet d'une autre, ou renommees. Leurs routes redirigent vers
  * l'onglet (App.svelte) ; cette table sert aux favoris et recents deja
  * enregistres, qui doivent viser une entree du menu et non un onglet.
  */
@@ -150,6 +150,8 @@ export const MERGED_PAGE_REDIRECTS: Record<string, string> = {
   '/meetings': '/planning',
   '/absences': '/planning',
   '/transcripts-list': '/tickets',
+  '/workflows': '/triggers',
+  '/welcome': '/announcement',
 };
 
 /** Ancienne URL d'une page de menu -> son adresse actuelle, sinon null. */
@@ -330,4 +332,42 @@ export function getPageStatus(path: string, url: string = path): { beta: boolean
     }
   }
   return null;
+}
+
+/**
+ * Adresses du menu, sans leur eventuelle requete. Fixes : calculees une fois.
+ * Sans les pages `hidden` : absentes du menu, elles eteignaient leur parente
+ * (Filtres sur /security/filters/nicknames) sans rien allumer a sa place.
+ */
+const NAV_BASE_PATHS = allPages.filter((page) => !page.hidden).map((page) => page.href.split('?')[0]);
+
+/**
+ * La page staff n'a pas d'entree a sa racine, seulement deux de ses onglets :
+ * l'annuaire s'allume pour les autres (sondages, discipline, liste noire).
+ */
+const SHARED_PAGE_ROOTS: Record<string, string> = {
+  '/staff-management/members': '/staff-management',
+};
+
+/**
+ * Shared active-route test so sidebar and sheet always agree on highlighting.
+ *
+ * L'entree la plus precise gagne : sans cela `/security` restait allume sur
+ * `/security/anti-raid` et deux entrees du meme groupe s'eclairaient ensemble.
+ * Une entree sans voisine plus longue garde son prefixe, et les sous-pages
+ * absentes du menu - `/admin/servers`, un onglet - continuent d'allumer leur
+ * entree parente.
+ */
+export function isActiveNavItem(href: string, path: string, url: string): boolean {
+  if (href === '/') return path === '/';
+  const [base, query] = href.split('?');
+  if (query) return path === base && url.includes(query);
+  if (path === base) return true;
+  const root = SHARED_PAGE_ROOTS[base] ?? base;
+  if (path !== root && !path.startsWith(`${root}/`)) return false;
+
+  return !NAV_BASE_PATHS.some(
+    (candidate) => candidate.length > root.length
+      && (path === candidate || path.startsWith(`${candidate}/`)),
+  );
 }

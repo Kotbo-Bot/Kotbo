@@ -98,7 +98,7 @@
   let showBoostPresets   = $state(false);
   const announcementTabs = ['welcome', 'leave', 'boost', 'autoroles', 'thread', 'experiments'] as const;
   type AnnouncementTab = typeof announcementTabs[number];
-  const ANNOUNCE_BASE = window.location.pathname.startsWith('/welcome') ? '/welcome' : '/announcement';
+  const ANNOUNCE_BASE = '/announcement';
   let activeTab = $state<AnnouncementTab>('welcome');
 
   $effect(() => {

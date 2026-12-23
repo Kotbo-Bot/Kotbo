@@ -193,7 +193,7 @@ async function notifyManagersOfSuspectedDC(guildId: string, member: GuildMember)
     title: m7.x7_dcdetect_notif_title({}, o),
     message: m7.x7_dcdetect_notif_message({ tag: member.user.tag }, o),
     severity: 'WARNING',
-    link: '/double-accounts?tab=detections',
+    link: '/security/accounts/detections',
     groupKey: 'security.alt_detected',
     dm: false,
   });
