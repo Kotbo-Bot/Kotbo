@@ -90,6 +90,7 @@ const LAIR_COUNT: Record<SeaSize, number> = { SMALL: 1, MEDIUM: 2, LARGE: 3 };
 const LAIR_SPACING = 12;
 const LAIR_SALT = 0x6b72616b;
 const RIDDLE_SALT = 0x74726573;
+const WHALE_SALT = 0x7768616c;
 /** Part du rayon de la mer sous laquelle le trésor serait trop vite trouvé. */
 const RIDDLE_DEPTH = 0.4;
 const RIDDLE_DISTANCES = [2, 3, 4] as const;
@@ -249,7 +250,7 @@ function rangeOf(distance: number): RiddleClues['range'] {
   return { from, to: from + RIDDLE_RANGE - 1 };
 }
 
-const canHideTreasure = (sea: Sea, key: string): boolean => {
+const isQuietWater = (sea: Sea, key: string): boolean => {
   const cell = sea.cells.get(key);
   return cell?.islandId === null && cell.kind === 'CALM' && !sea.lairs.some((lair) => lairCells(lair).includes(key));
 };
@@ -261,7 +262,7 @@ export function riddleMatches(sea: Sea, { sector, range, landmark }: RiddleClues
     .map((island) => stepFrom(island.center, landmark.direction, landmark.distance))
     .filter((key) => {
       const distance = hexDistance(sea.start, key);
-      return canHideTreasure(sea, key) && headingFrom(sea.start, key) === sector && distance >= range.from && distance <= range.to;
+      return isQuietWater(sea, key) && headingFrom(sea.start, key) === sector && distance >= range.from && distance <= range.to;
     });
 }
 
@@ -269,10 +270,20 @@ export function riddleMatches(sea: Sea, { sector, range, landmark }: RiddleClues
 function hideTreasure(sea: Sea): Riddle | null {
   const spots = sea.islands.filter((island) => island.type !== 'VILLAGE').flatMap((island) => RIDDLE_DISTANCES.flatMap((distance) => (
     DIRECTIONS.map((_, direction) => ({ cell: stepFrom(island.center, direction, distance), landmark: { type: island.type, distance, direction } }))
-  ))).filter(({ cell }) => canHideTreasure(sea, cell) && hexDistance(sea.start, cell) >= SEA_RADIUS[sea.size] * RIDDLE_DEPTH);
+  ))).filter(({ cell }) => isQuietWater(sea, cell) && hexDistance(sea.start, cell) >= SEA_RADIUS[sea.size] * RIDDLE_DEPTH);
   if (spots.length === 0) return null;
   const { cell, landmark } = new SeededRng(sea.seed ^ RIDDLE_SALT).pick(spots);
   return { cell, landmark, sector: headingFrom(sea.start, cell), range: rangeOf(hexDistance(sea.start, cell)) };
+}
+
+/** Le village voisin du départ, que tout le serveur fait grandir. */
+export const townOf = (sea: Sea): Island => sea.islands[0];
+
+/** Où nage la baleine blanche ce jour-là : la même case pour tout le serveur. */
+export function whaleCell(sea: Sea, dayKey: string): string {
+  let seed = sea.seed ^ WHALE_SALT;
+  for (const letter of dayKey) seed = Math.imul(seed ^ letter.charCodeAt(0), 0x01000193);
+  return new SeededRng(seed).pick([...sea.cells.keys()].filter((key) => isQuietWater(sea, key)));
 }
 
 /** Ambiance de la mer suivante, jamais celle qu'on quitte. La toute première fait découvrir le jeu sans surprise. */

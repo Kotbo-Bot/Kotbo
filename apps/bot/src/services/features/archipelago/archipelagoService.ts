@@ -24,8 +24,10 @@ import {
   krakens,
   applyOutcome,
   milestonesCrossed,
+  nextTownStep,
   resolveAction,
   supplyCastaway,
+  townStage,
   type ArchipelagoAction,
   type ArchipelagoContext,
   type ArchipelagoOutcome,
@@ -102,6 +104,8 @@ function readProgress(row: SeaRow, exceptUserId?: string): SeaProgress {
     krakenHits: row.krakenHits,
     castaways: new Map(calls.map(({ userId, position }) => [userId, position])),
     riddleBy: row.sailors.find(({ riddleFound }) => riddleFound)?.userId ?? null,
+    townGifts: row.townGifts,
+    whalePhotoDay: row.whalePhotoDay,
   };
 }
 
@@ -122,12 +126,15 @@ function readSailor(row: ArchipelagoSailor, doubloons: number): Sailor {
     encounter: ENCOUNTER_KINDS.find((kind) => kind === row.encounter) ?? null,
     sosAt: row.sosAt?.getTime() ?? null,
     sosOpen: row.sosOpen,
+    photoDay: row.photoDay,
   };
 }
 
+const dayKeyAt = async (guildId: string, date: Date): Promise<string> => towerDayKey(date, await resolveGuildTimezone(guildId));
+
 async function buildContext(guildId: string): Promise<ArchipelagoContext> {
   const now = new Date();
-  return { now: now.getTime(), dayKey: towerDayKey(now, await resolveGuildTimezone(guildId)), rng: new SeededRng(randomSeed()) };
+  return { now: now.getTime(), dayKey: await dayKeyAt(guildId, now), rng: new SeededRng(randomSeed()) };
 }
 
 type Db = Pick<Prisma.TransactionClient, 'archipelagoPurse'>;
@@ -285,12 +292,13 @@ export async function actArchipelago(
         encounter: sailor.encounter,
         sosAt: sailor.sosAt === null ? null : new Date(sailor.sosAt),
         sosOpen: sailor.sosOpen,
+        photoDay: sailor.photoDay,
         riddleFound: progress.riddleBy === userId,
         version: { increment: 1 },
         lastActionAt: new Date(context.now),
       },
     });
-    if (outcome.revealed.length > 0 || outcome.litIsland !== null || outcome.lootedCell !== null || outcome.strike?.hit) {
+    if (outcome.revealed.length > 0 || outcome.litIsland !== null || outcome.lootedCell !== null || outcome.strike?.hit || outcome.gifts > 0 || outcome.photo?.first) {
       await tx.archipelagoSea.update({
         where: { id: row.id },
         data: {
@@ -298,6 +306,8 @@ export async function actArchipelago(
           lit: { push: outcome.litIsland === null ? [] : [outcome.litIsland] },
           looted: { push: outcome.lootedCell === null ? [] : [outcome.lootedCell] },
           krakenHits: { push: outcome.strike?.hit ? [outcome.strike.kraken] : [] },
+          townGifts: progress.townGifts,
+          whalePhotoDay: progress.whalePhotoDay,
           milestone: milestones.at(-1) ?? row.milestone,
           completedAt: milestones.includes(100) ? new Date(context.now) : null,
         },
@@ -326,6 +336,8 @@ export type SeaOverview = {
   lighthouses: { lit: number; total: number };
   sailors: number;
   krakens: { beaten: number; total: number };
+  /** Étape de la ville, de 0 à 3. `next` : dons à réunir pour la suivante, `null` au grand port. */
+  town: { stage: number; gifts: number; next: number | null };
 };
 
 /** Dernière mer du serveur, vue du dashboard. La consulter n'en ouvre pas une nouvelle. */
@@ -352,14 +364,15 @@ export async function getSeaOverview(guildId: string): Promise<SeaOverview | nul
     lighthouses: { lit: row.lit.length, total: sea.islands.filter((island) => island.type === 'LIGHTHOUSE').length },
     sailors: row._count.sailors,
     krakens: { beaten: krakens(sea, progress).filter(({ left }) => left === 0).length, total: sea.lairs.length },
+    town: { stage: townStage(sea, progress), gifts: progress.townGifts, next: nextTownStep(sea, progress) },
   };
 }
 
-/** Ce qu'il faut pour dessiner la dernière mer du serveur en entier. */
-export async function getSeaChart(guildId: string): Promise<{ sea: Sea; progress: SeaProgress; crew: CrewMate[] } | null> {
+/** Ce qu'il faut pour dessiner la dernière mer du serveur en entier, telle qu'elle est aujourd'hui. */
+export async function getSeaChart(guildId: string): Promise<{ sea: Sea; progress: SeaProgress; crew: CrewMate[]; dayKey: string } | null> {
   const row = await prisma.archipelagoSea.findFirst({ where: { guildId }, orderBy: { number: 'desc' }, include: seaInclude });
   if (!row) return null;
-  return { sea: chartOf(row), progress: readProgress(row), crew: await listCrew(guildId, row.number) };
+  return { sea: chartOf(row), progress: readProgress(row), crew: await listCrew(guildId, row.number), dayKey: await dayKeyAt(guildId, new Date()) };
 }
 
 /** Une mer terminée, avec son bilan. */
@@ -368,7 +381,7 @@ export async function getEndedSea(guildId: string, number: number) {
   if (!row?.completedAt) return null;
   const sea = chartOf(row);
   const progress = readProgress(row);
-  return { sea, progress, percent: explorationPercent(sea, progress), startedAt: row.startedAt, completedAt: row.completedAt, sailors: row._count.sailors };
+  return { sea, progress, percent: explorationPercent(sea, progress), startedAt: row.startedAt, completedAt: row.completedAt, dayKey: await dayKeyAt(guildId, row.completedAt), sailors: row._count.sailors };
 }
 
 /**

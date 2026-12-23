@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { loadImage } from '@napi-rs/canvas';
 import { parseChartArea } from '@kotbo/shared';
-import { chartLife, renderChartImage, type ChartInput } from '../../services/features/archipelago/archipelagoChart.js';
+import { chartLife as chartLifeOf, renderChartImage, renderSouvenirImage, type ChartInput } from '../../services/features/archipelago/archipelagoChart.js';
 import { cellsWithin, generateSea } from '../../services/features/archipelago/archipelagoMap.js';
 
 const sea = generateSea(11, 'SMALL');
@@ -13,8 +13,10 @@ const input = (over: Partial<ChartInput> = {}): ChartInput => ({
   lit: new Set([lighthouse.id]),
   looted: new Set(),
   krakens: [{ lair, left: 9, total: 15 }],
+  scene: { stage: 0, feast: null },
   ...over,
 });
+const chartLife = (view: ChartInput, crew: Parameters<typeof chartLifeOf>[1], whale = sea.start) => chartLifeOf(view, crew, whale);
 const mate = (userId: string, position: string) => ({ userId, position, name: userId, sail: null, pet: null });
 
 describe('carte vivante du dashboard', () => {
@@ -45,6 +47,17 @@ describe('carte vivante du dashboard', () => {
     expect(chartLife(input({ krakens: [{ lair, left: 8, total: 15 }] }), []).revision).toBe(chartLife(input(), []).revision);
   });
 
+  test('la baleine blanche ne se montre que sur une case découverte', () => {
+    const seen = chartLife(input(), []).whale!;
+    expect(Math.abs(seen.x - 0.5)).toBeLessThan(0.02);
+    expect(chartLife(input({ discovered: new Set([sea.start]) }), [], lair).whale).toBeNull();
+  });
+
+  test('la ville qui grandit et une fête redemandent un fond', () => {
+    const revisions = [{ stage: 0, feast: null }, { stage: 1, feast: null }, { stage: 1, feast: 'CHRISTMAS' as const }].map((scene) => chartLife(input({ scene }), []).revision);
+    expect(new Set(revisions).size).toBe(3);
+  });
+
   test('sur une case partagée, seul le premier bateau porte une étiquette', () => {
     const { boats } = chartLife(input(), ['a', 'b', 'c'].map((id) => mate(id, sea.start)));
     expect(boats.map((boat) => boat.more).sort()).toEqual([2, null, null]);
@@ -61,6 +74,13 @@ describe('carte vivante du dashboard', () => {
   test('un long pseudo est raccourci, comme sur les images du jeu', () => {
     const { boats } = chartLife(input(), [{ ...mate('a', sea.start), name: 'x'.repeat(32) }]);
     expect(boats[0]!.name.length).toBeLessThan(32);
+  });
+
+  test('le souvenir se dessine, et montre la ville telle qu elle a fini', async () => {
+    const souvenir = (stage: number) => renderSouvenirImage({
+      ...input({ scene: { stage, feast: null } }), title: 'Mer', facts: ['Explorée à 100 %'], rankingTitle: 'Explorateurs', ranking: [{ name: 'Léa', score: '40' }],
+    });
+    expect((await souvenir(0)).equals(await souvenir(3))).toBe(false);
   });
 
   test('un détail a les proportions de la carte entière', async () => {

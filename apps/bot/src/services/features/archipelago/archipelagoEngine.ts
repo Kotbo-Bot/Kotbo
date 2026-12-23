@@ -8,7 +8,7 @@
  */
 
 import type { SeededRng } from '../../../utils/seededRng.js';
-import { DIRECTION_COUNT, SEA_RULES, cellsWithin, hexDistance, lairCells, neighbors, type Island, type Sea, type SeaSize } from './archipelagoMap.js';
+import { DIRECTION_COUNT, SEA_RULES, cellsWithin, hexDistance, lairCells, neighbors, townOf, whaleCell, type Island, type Sea, type SeaSize } from './archipelagoMap.js';
 import { DECOR_PRICES, LEVEL_GAIN, NEW_SHIP, PET_PRICES, SUPPLIES_MAX, cargoMax, decorSlot, nextLevelPrice, nextSail, suppliesMax, type Decor, type Pet, type Ship, type ShipPart } from './archipelagoShip.js';
 
 export type CargoItem = 'FRUIT' | 'SPICE' | 'PEARL' | 'RELIC' | 'GEM';
@@ -35,6 +35,8 @@ export type Sailor = {
   sosAt: number | null;
   /** L'appel attend encore une réponse. */
   sosOpen: boolean;
+  /** Jour de sa dernière photo de la baleine blanche. */
+  photoDay: string | null;
 };
 
 export type SeaProgress = {
@@ -49,6 +51,10 @@ export type SeaProgress = {
   castaways: ReadonlyMap<string, string>;
   /** Qui a trouvé le trésor englouti, `null` s'il attend toujours. */
   riddleBy: string | null;
+  /** Marchandises données à la ville. */
+  townGifts: number;
+  /** Dernier jour où quelqu'un a photographié la baleine blanche. */
+  whalePhotoDay: string | null;
 };
 
 export type ArchipelagoAction =
@@ -56,6 +62,8 @@ export type ArchipelagoAction =
   | { kind: 'LOOT' }
   | { kind: 'FIGHT' }
   | { kind: 'SELL' }
+  | { kind: 'GIVE' }
+  | { kind: 'PHOTO' }
   | { kind: 'LIGHT' }
   | { kind: 'GATHER' }
   | { kind: 'SEARCH'; daring: boolean }
@@ -95,12 +103,18 @@ export type ArchipelagoOutcome = {
   /** Marin secouru : l'appelant lui remet ses vivres avec `supplyCastaway`. */
   rescued: string | null;
   dive: 'FOUND' | 'WARM' | 'COLD' | null;
+  /** Marchandises données à la ville. */
+  gifts: number;
+  /** Étape que ce don fait atteindre à la ville. */
+  townStage: number | null;
+  /** `first` : personne ne l'avait encore photographiée ce jour-là. */
+  photo: { day: string; first: boolean } | null;
 };
 
 export type RefusalCode =
   | 'NO_SUPPLIES' | 'LAND' | 'EDGE' | 'NOTHING_HERE' | 'EMPTY_CARGO' | 'CARGO_FULL'
   | 'ALREADY_VISITED' | 'ALREADY_LIT' | 'MISSING_FRAGMENTS'
-  | 'ENCOUNTER' | 'KRAKEN' | 'TOO_POOR' | 'MAXED' | 'NO_SOS';
+  | 'ENCOUNTER' | 'KRAKEN' | 'TOO_POOR' | 'MAXED' | 'NO_SOS' | 'ALREADY_PHOTO';
 
 export class ArchipelagoRefused extends Error {
   constructor(public readonly code: RefusalCode) {
@@ -135,10 +149,16 @@ export const CLUE_PERCENTS = [0, 25, 50] as const;
 /** Distance à laquelle un plongeur sent qu'il brûle. */
 const WARM_REACH = 2;
 
+/** Marchandises à donner pour atteindre chaque étape de la ville, du campement au grand port. */
+export const TOWN_STEPS: Record<SeaSize, readonly [number, number, number]> = { SMALL: [4, 10, 20], MEDIUM: [10, 25, 50], LARGE: [20, 50, 100] };
+/** Ce que chaque étape ajoute au prix de vente en ville. */
+export const TOWN_BONUS = 0.05;
+const PHOTO_REACH = 1;
+
 const START_RADIUS = 2;
 const SIGHT_RADIUS = 1;
 const TREASURE_DOUBLOONS = 350;
-const RENOWN = { cell: 1, island: 10, lighthouse: 15, treasure: 10, rescue: 20, victory: 10, strike: 5, riddle: 30 } as const;
+const RENOWN = { cell: 1, island: 10, lighthouse: 15, treasure: 10, rescue: 20, victory: 10, strike: 5, riddle: 30, gift: 4, photo: 10 } as const;
 
 const ENCOUNTER_CHANCE = 0.12;
 const STORM_HIT_CHANCE = 0.5;
@@ -163,11 +183,11 @@ const LOOT = {
 const LOOT_COUNT = { wreck: 2, forest: 2, ruins: 1, daring: 2, volcano: 2, crate: 1, dive: 2, pirates: 2 } as const satisfies Record<keyof typeof LOOT, number>;
 
 export function createSailor(sea: Sea, now: number): Sailor {
-  return { position: sea.start, supplies: SUPPLIES_MAX, suppliesAt: now, cargo: [], fragments: 0, renown: 0, doubloons: 0, visits: {}, ship: { ...NEW_SHIP }, encounter: null, sosAt: null, sosOpen: false };
+  return { position: sea.start, supplies: SUPPLIES_MAX, suppliesAt: now, cargo: [], fragments: 0, renown: 0, doubloons: 0, visits: {}, ship: { ...NEW_SHIP }, encounter: null, sosAt: null, sosOpen: false, photoDay: null };
 }
 
 export function createProgress(sea: Sea): SeaProgress {
-  return { discovered: new Set(cellsWithin(sea.start, START_RADIUS)), founders: new Map(), lit: new Set(), looted: new Set(), krakenHits: [], castaways: new Map(), riddleBy: null };
+  return { discovered: new Set(cellsWithin(sea.start, START_RADIUS)), founders: new Map(), lit: new Set(), looted: new Set(), krakenHits: [], castaways: new Map(), riddleBy: null, townGifts: 0, whalePhotoDay: null };
 }
 
 export function refillSupplies(sailor: Sailor, now: number): Sailor {
@@ -198,6 +218,27 @@ export function castawayInReach({ castaways }: Pick<SeaProgress, 'castaways'>, p
 
 /** Combien d'indices du trésor englouti sont dévoilés. */
 export const knownClues = (percent: number): number => CLUE_PERCENTS.filter((from) => percent >= from).length;
+
+/** Étape de la ville : 0 pour le campement, 3 pour le grand port. */
+export const townStage = (sea: Sea, { townGifts }: Pick<SeaProgress, 'townGifts'>): number => TOWN_STEPS[sea.size].filter((step) => townGifts >= step).length;
+
+/** Marchandises à réunir pour l'étape suivante, `null` au grand port. */
+export const nextTownStep = (sea: Sea, { townGifts }: Pick<SeaProgress, 'townGifts'>): number | null => TOWN_STEPS[sea.size].find((step) => townGifts < step) ?? null;
+
+export const isTown = (sea: Sea, island: Island): boolean => island.id === townOf(sea).id;
+const townGrows = (sea: Sea, progress: SeaProgress, island: Island): boolean => isTown(sea, island) && nextTownStep(sea, progress) !== null;
+
+/** Ce qu'un village paie de cette cale. La ville paie mieux à mesure qu'elle grandit. */
+export function cargoWorth(sea: Sea, progress: SeaProgress, village: Island, cargo: readonly CargoItem[]): number {
+  const bonus = isTown(sea, village) ? townStage(sea, progress) * TOWN_BONUS : 0;
+  return Math.round(cargo.reduce((sum, item) => sum + CARGO_VALUE[item], 0) * (1 + bonus));
+}
+
+/** La baleine blanche nage à portée de photo, et on la voit. */
+export function whaleInReach(sea: Sea, { discovered }: Pick<SeaProgress, 'discovered'>, position: string, dayKey: string): boolean {
+  const cell = whaleCell(sea, dayKey);
+  return discovered.has(cell) && hexDistance(position, cell) <= PHOTO_REACH;
+}
 
 /** L'île que borde le bateau. Deux îles sont trop éloignées pour qu'il y en ait deux. */
 export function islandAt(sea: Sea, position: string): Island | null {
@@ -243,6 +284,8 @@ export function applyOutcome(progress: SeaProgress, sailorId: string, outcome: A
   if (outcome.lootedCell !== null) progress.looted.add(outcome.lootedCell);
   if (outcome.strike?.hit) progress.krakenHits.push(outcome.strike.kraken);
   if (outcome.dive === 'FOUND') progress.riddleBy = sailorId;
+  if (outcome.photo) progress.whalePhotoDay = outcome.photo.day;
+  progress.townGifts += outcome.gifts;
 }
 
 /** Une action en cours : le marin copié, que les gestes modifient, et ce qu'ils rapportent. */
@@ -489,10 +532,32 @@ function fight(turn: Turn): void {
   } else if (sailor.cargo.length > 0) giveCheapest(turn);
 }
 
-function sell(turn: Turn): void {
-  if (turn.sailor.cargo.length === 0) throw new ArchipelagoRefused('EMPTY_CARGO');
-  earnDoubloons(turn, turn.sailor.cargo.reduce((sum, item) => sum + CARGO_VALUE[item], 0));
-  turn.sailor.cargo = [];
+function unload({ sailor }: Turn): CargoItem[] {
+  if (sailor.cargo.length === 0) throw new ArchipelagoRefused('EMPTY_CARGO');
+  return sailor.cargo.splice(0);
+}
+
+function sell(turn: Turn, village: Island): void {
+  earnDoubloons(turn, cargoWorth(turn.sea, turn.progress, village, unload(turn)));
+}
+
+function give(turn: Turn, village: Island): void {
+  const { sea, progress, outcome } = turn;
+  if (!townGrows(sea, progress, village)) throw new ArchipelagoRefused('NOTHING_HERE');
+  outcome.gifts = unload(turn).length;
+  earnRenown(turn, outcome.gifts * RENOWN.gift);
+  const reached = townStage(sea, { townGifts: progress.townGifts + outcome.gifts });
+  if (reached > townStage(sea, progress)) outcome.townStage = reached;
+}
+
+/** Une photo de la baleine blanche, gratuite, une fois par jour. */
+function photograph(turn: Turn): void {
+  const { sea, progress, sailor, context, outcome } = turn;
+  if (!whaleInReach(sea, progress, sailor.position, context.dayKey)) throw new ArchipelagoRefused('NOTHING_HERE');
+  if (sailor.photoDay === context.dayKey) throw new ArchipelagoRefused('ALREADY_PHOTO');
+  sailor.photoDay = context.dayKey;
+  outcome.photo = { day: context.dayKey, first: progress.whalePhotoDay !== context.dayKey };
+  earnRenown(turn, RENOWN.photo);
 }
 
 function light(turn: Turn, island: Island): void {
@@ -528,9 +593,10 @@ function dig(turn: Turn, island: Island): void {
   earnRenown(turn, RENOWN.treasure);
 }
 
-type IslandActionKind = Exclude<ArchipelagoAction['kind'], 'MOVE' | 'LOOT' | 'FIGHT' | 'MEET' | 'UPGRADE' | 'SAIL' | 'PET' | 'DECOR' | 'SOS' | 'RESCUE' | 'DIVE'>;
+type IslandActionKind = Exclude<ArchipelagoAction['kind'], 'MOVE' | 'LOOT' | 'FIGHT' | 'MEET' | 'UPGRADE' | 'SAIL' | 'PET' | 'DECOR' | 'SOS' | 'RESCUE' | 'DIVE' | 'PHOTO'>;
 const ISLAND_ACTION: Record<IslandActionKind, Island['type']> = {
   SELL: 'VILLAGE',
+  GIVE: 'VILLAGE',
   LIGHT: 'LIGHTHOUSE',
   GATHER: 'FOREST',
   SEARCH: 'RUINS',
@@ -554,10 +620,12 @@ function perform(turn: Turn, action: ArchipelagoAction): void {
   if (action.kind === 'SOS') return callForHelp(turn);
   if (action.kind === 'RESCUE') return rescue(turn);
   if (action.kind === 'DIVE') return dive(turn);
+  if (action.kind === 'PHOTO') return photograph(turn);
   const island = islandAt(turn.sea, turn.sailor.position);
   if (island?.type !== ISLAND_ACTION[action.kind]) throw new ArchipelagoRefused('NOTHING_HERE');
   switch (action.kind) {
-    case 'SELL': return sell(turn);
+    case 'SELL': return sell(turn, island);
+    case 'GIVE': return give(turn, island);
     case 'LIGHT': return light(turn, island);
     case 'GATHER': return harvest(turn, island, 'forest');
     case 'SEARCH': return action.daring ? gamble(turn, island, 'daring', DARING_CHANCE) : harvest(turn, island, 'ruins');
@@ -579,7 +647,7 @@ export function resolveAction(
     progress,
     context,
     sailor: { ...rested, cargo: [...rested.cargo], visits: { ...rested.visits }, ship: { ...rested.ship } },
-    outcome: { doubloons: 0, gained: [], lost: [], fragments: 0, supplies: 0, renown: 0, revealed: [], foundIslands: [], litIsland: null, lootedCell: null, meeting: null, sightedKraken: false, strike: null, rescued: null, dive: null },
+    outcome: { doubloons: 0, gained: [], lost: [], fragments: 0, supplies: 0, renown: 0, revealed: [], foundIslands: [], litIsland: null, lootedCell: null, meeting: null, sightedKraken: false, strike: null, rescued: null, dive: null, gifts: 0, townStage: null, photo: null },
   };
   perform(turn, action);
   return { sailor: turn.sailor, outcome: turn.outcome };
@@ -590,9 +658,11 @@ const ALL_ACTIONS: readonly ArchipelagoAction[] = [
   ...Array.from({ length: DIRECTION_COUNT }, (_, direction) => ({ kind: 'MOVE' as const, direction })),
   { kind: 'LOOT' },
   { kind: 'FIGHT' },
+  { kind: 'PHOTO' },
   { kind: 'RESCUE' },
   { kind: 'SOS' },
   { kind: 'SELL' },
+  { kind: 'GIVE' },
   { kind: 'LIGHT' },
   { kind: 'GATHER' },
   { kind: 'SEARCH', daring: false },
@@ -622,6 +692,8 @@ export function availableActions(sea: Sea, progress: SeaProgress, sailor: Sailor
 }
 
 /** Ce qu'offre une île, possible ou non : l'écran dit alors pourquoi. */
-export function islandActions(island: Island): ArchipelagoAction[] {
-  return ALL_ACTIONS.filter((action) => action.kind in ISLAND_ACTION && ISLAND_ACTION[action.kind as IslandActionKind] === island.type);
+export function islandActions(sea: Sea, progress: SeaProgress, island: Island): ArchipelagoAction[] {
+  return ALL_ACTIONS.filter((action) => (
+    action.kind in ISLAND_ACTION && ISLAND_ACTION[action.kind as IslandActionKind] === island.type && (action.kind !== 'GIVE' || townGrows(sea, progress, island))
+  ));
 }

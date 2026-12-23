@@ -715,6 +715,8 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "discovered": [],
     "lit": [],
     "looted": [],
+    "townGifts": 0,
+    "whalePhotoDay": null,
     "milestone": 0,
     "startedAt": "__NOW__",
     "completedAt": null
@@ -735,6 +737,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "encounter": null,
     "sosAt": null,
     "sosOpen": false,
+    "photoDay": null,
     "riddleFound": false,
     "bonusPaid": 0,
     "version": 0,

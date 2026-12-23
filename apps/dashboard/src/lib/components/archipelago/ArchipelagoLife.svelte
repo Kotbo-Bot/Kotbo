@@ -1,10 +1,11 @@
 <!--
-  Ce qui vit sur la carte : bateaux, krakens, orages, phares et noms. Tout est placé en fractions
+  Ce qui vit sur la carte : bateaux, krakens, baleine blanche, orages, phares et noms. Tout est placé en fractions
   du calque, qui grandit avec le zoom : rien ne devient flou.
 -->
 <script lang="ts">
   import type { ArchipelagoLife } from '@kotbo/shared';
-  import { BOAT_ANCHOR, KRAKEN_ANCHOR, boatImage, krakenImage } from './spriteImages';
+  import { m } from '../../i18n';
+  import { BOAT_ANCHOR, KRAKEN_ANCHOR, WHALE_ANCHOR, boatImage, krakenImage, whaleImage } from './spriteImages';
 
   const { life }: { life: ArchipelagoLife } = $props();
 
@@ -26,6 +27,12 @@
       <span class="label label--kraken">Kraken {kraken.left}/{kraken.total}</span>
     </span>
   {/each}
+  {#if life.whale}
+    <span class="spot" style={at(life.whale)}>
+      <span class="anchor" style:transform={WHALE_ANCHOR}><img class="whale" src={whaleImage()} alt="" draggable="false" /></span>
+      <span class="label label--whale">{m.arcp_whale()}</span>
+    </span>
+  {/if}
   {#each life.islands as island (`${island.x}:${island.y}`)}
     <span class="spot" style={at(island)}><span class="label label--island">{island.name}</span></span>
   {/each}
@@ -74,6 +81,11 @@
     transform-origin: 50% 80%;
     animation: sway 3.6s ease-in-out infinite;
   }
+  .whale {
+    width: max(2.6rem, calc(var(--cell) * 1.55));
+    transform-origin: 55% 80%;
+    animation: bob 4.8s ease-in-out infinite;
+  }
   .label {
     position: absolute;
     transform: translateX(-50%);
@@ -100,6 +112,10 @@
     height: 0.55em;
     margin-right: 0.35em;
     border-radius: 50%;
+  }
+  .label--whale {
+    top: max(0.5rem, calc(var(--cell) * 0.16));
+    font-size: clamp(0.56rem, calc(var(--cell) * 0.17), 0.8rem);
   }
   .label--kraken {
     top: max(0.5rem, calc(var(--cell) * 0.2));
@@ -143,7 +159,7 @@
     96% { opacity: 0.75; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .boat, .kraken, .beacon, .flash { animation: none; }
+    .boat, .kraken, .whale, .beacon, .flash { animation: none; }
     .beacon { opacity: 0.5; }
     .sailing { transition: none; }
   }

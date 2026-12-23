@@ -19,6 +19,8 @@ import { checkSharedRateLimit, getGuildName, pushAudit } from '../../shared.js';
 import { announceSea } from '../../../services/features/archipelago/archipelagoAnnounce.js';
 import { chartLife, renderChartImage } from '../../../services/features/archipelago/archipelagoChart.js';
 import { krakens } from '../../../services/features/archipelago/archipelagoEngine.js';
+import { whaleCell } from '../../../services/features/archipelago/archipelagoMap.js';
+import { sceneOf } from '../../../services/features/archipelago/archipelagoTown.js';
 import { getArchipelagoSettings, updateArchipelagoSettings } from '../../../services/features/archipelago/archipelagoSettings.js';
 import { archipelagoLeaderboard, closeSea, getDoubloons, getSeaChart, getSeaOverview, grantDoubloons, sailorNames } from '../../../services/features/archipelago/archipelagoService.js';
 import { getMemberIdentities } from '../../../services/moderation/memberIdentityService.js';
@@ -95,12 +97,13 @@ export function createArchipelagoRouter(client: Client) {
 
   // Toute la carte d'un coup gâche le jeu : lever le brouillard est réservé à qui règle le module.
   const wantsReveal = (c: Context) => c.req.query('fog') === 'off';
-  const chartInput = ({ sea, progress }: NonNullable<Awaited<ReturnType<typeof getSeaChart>>>, revealed: boolean) => ({
+  const chartInput = ({ sea, progress, dayKey }: NonNullable<Awaited<ReturnType<typeof getSeaChart>>>, revealed: boolean) => ({
     sea,
     discovered: revealed ? new Set(sea.cells.keys()) : progress.discovered,
     lit: progress.lit,
     looted: progress.looted,
     krakens: krakens(sea, progress),
+    scene: sceneOf(sea, progress, dayKey),
   });
 
   router.get(`${base}/chart`, ...gate, async (c) => {
@@ -111,7 +114,7 @@ export function createArchipelagoRouter(client: Client) {
       const chart = await getSeaChart(guildId);
       if (!chart) return send(c, NO_SEA, 404);
       const names = await sailorNames(guildId, chart.crew.map((mate) => mate.userId));
-      return send(c, chartLife(chartInput(chart, revealed), chart.crew.map((mate) => ({ ...mate, name: names.get(mate.userId) || mate.userId }))));
+      return send(c, chartLife(chartInput(chart, revealed), chart.crew.map((mate) => ({ ...mate, name: names.get(mate.userId) || mate.userId })), whaleCell(chart.sea, chart.dayKey)));
     } catch (err) {
       logger.error('ArchipelagoAPI', 'Error reading archipelago chart:', err);
       return fail(c, err, 'Erreur lors du dessin de la carte', 'ArchipelagoAPI');

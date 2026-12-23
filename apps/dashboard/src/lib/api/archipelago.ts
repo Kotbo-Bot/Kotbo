@@ -19,6 +19,8 @@ export interface ArchipelagoSea {
   lighthouses: { lit: number; total: number };
   sailors: number;
   krakens: { beaten: number; total: number };
+  /** Étape de la ville, de 0 à 3. `next` : dons à réunir pour la suivante, `null` au grand port. */
+  town: { stage: number; gifts: number; next: number | null };
 }
 
 export interface ArchipelagoData {

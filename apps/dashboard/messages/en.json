@@ -24944,5 +24944,12 @@
   "arcp_theme_ice": "ice",
   "arcp_theme_mist": "misty",
   "arcp_theme_coral": "coral",
-  "arcp_theme_fire": "fire"
+  "arcp_theme_fire": "fire",
+  "arcp_whale": "White whale",
+  "arcp_stat_town": "Town, {gifts} / {next} donations",
+  "arcp_stat_town_done": "Town, fully grown",
+  "arcp_town_0": "Camp",
+  "arcp_town_1": "Hamlet",
+  "arcp_town_2": "Town",
+  "arcp_town_3": "Great harbour"
 }

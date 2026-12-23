@@ -25,7 +25,6 @@ import { replyPanelError, respond, type Locale, type PanelRow, type PanelView } 
 import { announceSea, type SeaNews } from './archipelagoAnnounce.js';
 import {
   ArchipelagoRefused,
-  CARGO_VALUE,
   CLUE_PERCENTS,
   KRAKEN_DOUBLOONS,
   FRAGMENTS_FOR_TREASURE,
@@ -33,23 +32,30 @@ import {
   RIDDLE_DOUBLOONS,
   SOS_SUPPLIES,
   SUPPLY_INTERVAL_MS,
+  TOWN_BONUS,
   actionRefusal,
   availableActions,
+  cargoWorth,
   castawayInReach,
   islandActions,
   islandAt,
+  isTown,
   krakenInReach,
   knownClues,
   krakens,
+  nextTownStep,
   refillSupplies,
+  townStage,
+  whaleInReach,
   type ArchipelagoAction,
   type ArchipelagoOutcome,
   type CargoItem,
   type Encounter,
   type RefusalCode,
 } from './archipelagoEngine.js';
-import type { Island, IslandType, RiddleClues, SeaTheme } from './archipelagoMap.js';
-import { ARCHIPELAGO_IMAGE_FILENAME, renderEncounterImage, renderIslandImage, renderRiddleImage, renderSeaImage, renderShipImage } from './archipelagoRender.js';
+import { whaleCell, type Island, type IslandType, type RiddleClues, type SeaTheme } from './archipelagoMap.js';
+import { feastOn, type Feast } from './archipelagoPalette.js';
+import { ARCHIPELAGO_IMAGE_FILENAME, renderEncounterImage, renderIslandImage, renderPhotoImage, renderRiddleImage, renderSeaImage, renderShipImage } from './archipelagoRender.js';
 import { CARGO_MAX, DECORS, DECORS_BY_SLOT, DECOR_PRICES, DECOR_SLOTS, LEVEL_GAIN, PETS, PET_PRICES, SHIP_LEVEL_MAX, SHIP_PARTS, SUPPLIES_MAX, cargoMax, decorSlot, nextLevelPrice, suppliesMax, type Decor, type DecorSlot, type Pet, type Ship, type ShipPart } from './archipelagoShip.js';
 import {
   ArchipelagoStale,
@@ -61,6 +67,7 @@ import {
   type ArchipelagoActResult,
   type ArchipelagoGame,
 } from './archipelagoService.js';
+import { sceneOf } from './archipelagoTown.js';
 
 export const ARCHIPELAGO_PREFIX = 'arc:';
 const COLOR = 0x1c9fc9;
@@ -74,6 +81,8 @@ const ACTION_CODES: Record<string, ArchipelagoAction> = {
   loot: { kind: 'LOOT' },
   fight: { kind: 'FIGHT' },
   sell: { kind: 'SELL' },
+  give: { kind: 'GIVE' },
+  photo: { kind: 'PHOTO' },
   light: { kind: 'LIGHT' },
   gather: { kind: 'GATHER' },
   safe: { kind: 'SEARCH', daring: false },
@@ -174,6 +183,7 @@ const REFUSAL_LABELS: Record<RefusalCode, (typeof m)['arc_no_supplies']> = {
   TOO_POOR: m.arc_too_poor,
   MAXED: m.arc_maxed,
   NO_SOS: m.arc_no_sos,
+  ALREADY_PHOTO: m.arc_already_photo,
 };
 
 type Text = (typeof m)['arc_self'];
@@ -211,6 +221,9 @@ const DECOR_LABELS: Record<Decor, Text> = {
 const SLOT_LABELS: Record<DecorSlot, Text> = { figurehead: m.arc_slot_figurehead, flag: m.arc_slot_flag, lantern: m.arc_slot_lantern, wake: m.arc_slot_wake };
 /** Rappel de la règle qui change. Une mer ensoleillée n'en change aucune. */
 const THEME_HINTS: Record<SeaTheme, Text | null> = { SUNNY: null, ICE: m.arc_theme_ice, MIST: m.arc_theme_mist, CORAL: m.arc_theme_coral, FIRE: m.arc_theme_fire };
+const FEAST_HINTS: Record<Feast, Text> = { SUMMER: m.arc_feast_summer, HALLOWEEN: m.arc_feast_halloween, CHRISTMAS: m.arc_feast_christmas };
+/** La ville, à chacune de ses étapes. */
+const TOWN_LABELS = [m.arc_town_0, m.arc_town_1, m.arc_town_2, m.arc_town_3] as const;
 const DIVE_RESULTS = { FOUND: m.arc_out_riddle_found, WARM: m.arc_out_dive_warm, COLD: m.arc_out_dive_cold } as const;
 const PART_LABELS: Record<ShipPart, Text> = { hold: m.arc_part_hold, pantry: m.arc_part_pantry, hull: m.arc_part_hull };
 const PART_EFFECTS: Record<ShipPart, (locale: Locale) => string> = {
@@ -223,6 +236,8 @@ const ACTION_LABELS: Record<string, (typeof m)['arc_do_sell']> = {
   loot: m.arc_do_loot,
   fight: m.arc_do_fight,
   sell: m.arc_do_sell,
+  give: m.arc_do_give,
+  photo: m.arc_do_photo,
   light: m.arc_do_light,
   gather: m.arc_do_gather,
   safe: m.arc_do_safe,
@@ -276,6 +291,9 @@ export function outcomeLines(action: ArchipelagoAction, outcome: ArchipelagoOutc
   if ((action.kind === 'MEET' || outcome.rescued) && outcome.renown > 0) lines.push(m.arc_out_renown({ amount: outcome.renown }, { locale }));
   if (outcome.fragments > 0) lines.push(m.arc_out_fragment({}, { locale }));
   if (action.kind === 'SELL') lines.push(m.arc_out_sold({ reward: doubloonsText(outcome.doubloons, locale) }, { locale }));
+  if (outcome.gifts > 0) lines.push(m.arc_out_given({ count: outcome.gifts, renown: outcome.renown }, { locale }));
+  if (outcome.townStage !== null) lines.push(m.arc_out_town_grown({ stage: TOWN_LABELS[outcome.townStage]({}, { locale }) }, { locale }));
+  if (outcome.photo) lines.push((outcome.photo.first ? m.arc_out_photo_first : m.arc_out_photo)({ renown: outcome.renown }, { locale }));
   if (action.kind === 'DIG') lines.push(m.arc_out_treasure({ reward: doubloonsText(outcome.doubloons, locale) }, { locale }));
   if (outcome.litIsland !== null) lines.push(m.arc_out_lit({ count: outcome.revealed.length }, { locale }));
   if (outcome.sightedKraken) lines.push(m.arc_out_kraken_sighted({}, { locale }));
@@ -336,6 +354,9 @@ function footerRow(ownerId: string, locale: Locale, extra: ButtonBuilder[] = [])
   return row(...extra, screenButton(ownerId, 'ship', m.arc_nav_ship({}, { locale })), screenButton(ownerId, 'top', m.arc_nav_top({}, { locale })), screenButton(ownerId, 'rules', m.arc_nav_rules({}, { locale })));
 }
 
+/** Boutons que Discord accepte sur une rangée. */
+const ROW_MAX = 5;
+
 /** Boutons de la mer : les six directions, disposées comme sur l'image, puis ce qu'offre la case. */
 export function seaComponents(game: ArchipelagoGame, ownerId: string, locale: Locale): PanelRow[] {
   const offered = availableActions(game.sea, game.progress, game.sailor, game.context);
@@ -348,20 +369,19 @@ export function seaComponents(game: ArchipelagoGame, ownerId: string, locale: Lo
   )));
 
   const here: ButtonBuilder[] = [];
-  const island = islandAt(game.sea, game.sailor.position);
+  /** Une action à portée reste visible, éteinte quand elle est refusée. */
+  const show = (kind: 'LOOT' | 'FIGHT' | 'RESCUE' | 'SOS' | 'PHOTO', style: ButtonStyle) => here.push(
+    button(actionId(ownerId, game, { kind }), actionLabel({ kind }, locale), style, !offered.some((action) => action.kind === kind)),
+  );
+  const { sea, progress, sailor: { position } } = game;
+  const island = islandAt(sea, position);
   if (island) here.push(screenButton(ownerId, 'isle', m.arc_nav_land({ name: island.name }, { locale }), ButtonStyle.Success));
-  const wreckLeft = game.sea.cells.get(game.sailor.position)?.kind === 'WRECK' && !game.progress.looted.has(game.sailor.position);
-  if (wreckLeft) {
-    here.push(button(actionId(ownerId, game, { kind: 'LOOT' }), actionLabel({ kind: 'LOOT' }, locale), ButtonStyle.Success, !offered.some((action) => action.kind === 'LOOT')));
-  }
-  if (krakenInReach(game.sea, game.progress, game.sailor.position)) {
-    here.push(button(actionId(ownerId, game, { kind: 'FIGHT' }), actionLabel({ kind: 'FIGHT' }, locale), ButtonStyle.Danger, !offered.some((action) => action.kind === 'FIGHT')));
-  }
-  if (castawayInReach(game.progress, game.sailor.position)) {
-    here.push(button(actionId(ownerId, game, { kind: 'RESCUE' }), actionLabel({ kind: 'RESCUE' }, locale), ButtonStyle.Success, !offered.some((action) => action.kind === 'RESCUE')));
-  }
-  if (offered.some((action) => action.kind === 'SOS')) here.push(button(actionId(ownerId, game, { kind: 'SOS' }), actionLabel({ kind: 'SOS' }, locale), ButtonStyle.Danger));
-  return [compass([0, 1, 2]), compass([5, 4, 3]), ...(here.length > 0 ? [row(...here)] : []), footerRow(ownerId, locale, [
+  if (sea.cells.get(position)?.kind === 'WRECK' && !progress.looted.has(position)) show('LOOT', ButtonStyle.Success);
+  if (krakenInReach(sea, progress, position)) show('FIGHT', ButtonStyle.Danger);
+  if (castawayInReach(progress, position)) show('RESCUE', ButtonStyle.Success);
+  if (offered.some((action) => action.kind === 'SOS')) show('SOS', ButtonStyle.Danger);
+  if (whaleInReach(sea, progress, position, game.context.dayKey)) show('PHOTO', ButtonStyle.Success);
+  return [compass([0, 1, 2]), compass([5, 4, 3]), ...(here.length > 0 ? [row(...here.slice(0, ROW_MAX))] : []), footerRow(ownerId, locale, [
     screenButton(ownerId, 'sea', m.arc_nav_refresh({}, { locale })),
     screenButton(ownerId, 'riddle', m.arc_nav_riddle({}, { locale })),
   ])];
@@ -378,6 +398,8 @@ export async function buildSeaView(guildId: string, ownerId: string, locale: Loc
     lit: game.progress.lit,
     looted: game.progress.looted,
     krakens: krakens(game.sea, game.progress),
+    scene: sceneOf(game.sea, game.progress, game.context.dayKey),
+    whale: { position: whaleCell(game.sea, game.context.dayKey), label: m.arc_white_whale({}, { locale }) },
     position: game.sailor.position,
     ship: game.sailor.ship,
     moves: availableActions(game.sea, game.progress, game.sailor, game.context).flatMap((action) => (action.kind === 'MOVE' ? [action.direction] : [])),
@@ -391,13 +413,28 @@ export async function buildSeaView(guildId: string, ownerId: string, locale: Loc
   const castaway = castawayInReach(game.progress, game.sailor.position);
   if (castaway) hint.push(m.arc_rescue_hint({ name: names.get(castaway) || m.arc_unknown_sailor({}, { locale }), count: SOS_SUPPLIES }, { locale }));
   const theme = THEME_HINTS[game.sea.theme]?.({}, { locale });
+  const feast = feastOn(game.context.dayKey);
+  if (feast) hint.unshift(FEAST_HINTS[feast]({}, { locale }));
   text(container, [...(theme ? [theme] : []), ...statusLines(game, locale), ...hint].join('\n'));
   return { embeds: [], container, components: seaComponents(game, ownerId, locale), files };
 }
 
+const islandLabel = ({ sea, progress }: Pick<ArchipelagoGame, 'sea' | 'progress'>, island: Island, locale: Locale): string =>
+  (isTown(sea, island) ? TOWN_LABELS[townStage(sea, progress)] : ISLAND_LABELS[island.type])({}, { locale });
+
+/** Ce que la ville rapporte déjà, et ce qu'il lui manque pour grandir. */
+export function townLines({ sea, progress }: Pick<ArchipelagoGame, 'sea' | 'progress'>, locale: Locale): string[] {
+  const stage = townStage(sea, progress);
+  const needed = nextTownStep(sea, progress);
+  return [
+    ...(stage > 0 ? [m.arc_town_bonus({ percent: Math.round(stage * TOWN_BONUS * 100) }, { locale })] : []),
+    ...(needed === null ? [] : [m.arc_town_next({ stage: TOWN_LABELS[stage + 1]({}, { locale }), count: progress.townGifts, needed }, { locale })]),
+  ];
+}
+
 /** Boutons d'une île. Une action refusée reste visible, éteinte, avec sa raison au-dessus. */
 export function islandComponents(game: ArchipelagoGame, island: Island, ownerId: string, locale: Locale): { rows: PanelRow[]; refusals: string[] } {
-  const actions = islandActions(island).map((action) => ({
+  const actions = islandActions(game.sea, game.progress, island).map((action) => ({
     action,
     refusal: actionRefusal(game.sea, game.progress, game.sailor, action, game.context),
   }));
@@ -421,19 +458,21 @@ async function buildIslandView(guildId: string, ownerId: string, locale: Locale,
   const names = await sailorNames(guildId, founderId ? [founderId] : []);
   const founder = founderId ? names.get(founderId) || m.arc_unknown_sailor({}, { locale }) : null;
   const { rows, refusals } = islandComponents(game, island, ownerId, locale);
-  const container = screen(`${island.name} · ${ISLAND_LABELS[island.type]({}, { locale })}`, notes);
+  const label = islandLabel(game, island, locale);
+  const container = screen(`${island.name} · ${label}`, notes);
   const files = withImage(container, renderIslandImage({
     sea: game.sea,
+    scene: sceneOf(game.sea, game.progress, game.context.dayKey),
     island,
     ship: game.sailor.ship,
     lit: game.progress.lit.has(island.id),
-    actions: islandActions(island).map((action) => actionLabel(action, locale)),
-    card: { title: island.name, subtitle: founder ? m.arc_found_by({ name: founder }, { locale }) : ISLAND_LABELS[island.type]({}, { locale }) },
+    actions: islandActions(game.sea, game.progress, island).map((action) => actionLabel(action, locale)),
+    card: { title: island.name, subtitle: founder ? m.arc_found_by({ name: founder }, { locale }) : label },
   }));
   const hint = island.type === 'VILLAGE' && game.sailor.cargo.length > 0
-    ? [m.arc_sell_hint({ reward: doubloonsText(game.sailor.cargo.reduce((sum, item) => sum + CARGO_VALUE[item], 0), locale) }, { locale })]
+    ? [m.arc_sell_hint({ reward: doubloonsText(cargoWorth(game.sea, game.progress, island, game.sailor.cargo), locale) }, { locale })]
     : [];
-  text(container, [...statusLines(game, locale), ...hint, ...refusals.map((reason) => `-# ${reason}`)].join('\n'));
+  text(container, [...statusLines(game, locale), ...(isTown(game.sea, island) ? townLines(game, locale) : []), ...hint, ...refusals.map((reason) => `-# ${reason}`)].join('\n'));
   return { embeds: [], container, components: rows, files };
 }
 
@@ -600,7 +639,7 @@ async function buildLeaderboardView(guildId: string, ownerId: string, locale: Lo
   return { embeds: [], container, components: [footerRow(ownerId, locale, [screenButton(ownerId, 'sea', m.arc_nav_sea({}, { locale }), ButtonStyle.Primary)])], files: [] };
 }
 
-function buildRulesView(ownerId: string, locale: Locale, notes: readonly string[]): PanelView {
+export function buildRulesView(ownerId: string, locale: Locale, notes: readonly string[]): PanelView {
   const container = screen(m.arc_rules_title({}, { locale }), notes);
   const bonus = (milestone: keyof typeof MILESTONE_DOUBLOONS) => doubloonsText(MILESTONE_DOUBLOONS[milestone], locale);
   const sections = [
@@ -612,6 +651,8 @@ function buildRulesView(ownerId: string, locale: Locale, notes: readonly string[
     m.arc_rules_encounters({}, { locale }),
     m.arc_rules_islands({ fragments: FRAGMENTS_FOR_TREASURE }, { locale }),
     m.arc_rules_together({ count: SOS_SUPPLIES, reward: doubloonsText(RIDDLE_DOUBLOONS, locale) }, { locale }),
+    m.arc_rules_town({ percent: Math.round(TOWN_BONUS * 100) }, { locale }),
+    m.arc_rules_whale({}, { locale }),
     m.arc_rules_rewards({ half: bonus(50), full: bonus(100) }, { locale }),
   ];
   sections.forEach((section, index) => {
@@ -645,6 +686,8 @@ export function buildArchipelagoHome(guildId: string, ownerId: string, locale: L
 // Clics
 // ─────────────────────────────────────────────────────────────
 
+const TOWN_NEWS: Record<number, SeaNews> = { 1: 'TOWN_1', 2: 'TOWN_2', 3: 'TOWN_3' };
+
 /** Ce qui concerne tout le serveur s'annonce dans le salon réglé, sinon là où cela vient d'arriver. */
 async function announceNews(interaction: ButtonInteraction, seaNumber: number, { milestones, outcome, sea }: ArchipelagoActResult, locale: Locale): Promise<void> {
   const reached = milestones.at(-1);
@@ -652,6 +695,7 @@ async function announceNews(interaction: ButtonInteraction, seaNumber: number, {
     ...(outcome.sightedKraken ? ['KRAKEN' as const] : []),
     ...(outcome.strike?.beaten ? ['BEATEN' as const] : []),
     ...(outcome.dive === 'FOUND' ? ['RIDDLE' as const] : []),
+    ...(outcome.townStage === null ? [] : [TOWN_NEWS[outcome.townStage]]),
     ...(reached === undefined ? [] : [reached === 100 ? 'DONE' as const : 'HALF' as const]),
   ];
   for (const news of all) {
@@ -672,8 +716,26 @@ async function publishRescue(interaction: ButtonInteraction, action: Archipelago
   if (message) await interaction.followUp(message).catch(() => null);
 }
 
+const PHOTO_FILENAME = 'archipel-baleine.png';
+/** La première photo du jour se montre à tout le salon, sans dire où nage la baleine. */
+async function publishPhoto(interaction: ButtonInteraction, { outcome, sea }: ArchipelagoActResult, locale: Locale): Promise<void> {
+  if (!outcome.photo?.first) return;
+  const { id } = interaction.user;
+  const name = (await sailorNames(interaction.guildId!, [id])).get(id) || interaction.user.displayName;
+  const image = renderPhotoImage({
+    theme: sea.theme,
+    caption: m.arc_photo_by({ name }, { locale }),
+    card: { title: m.arc_white_whale({}, { locale }), subtitle: m.arc_sea_title({ name: sea.name }, { locale }) },
+  });
+  await interaction.followUp({
+    content: m.arc_photo_news({ sailor: `<@${id}>` }, { locale }),
+    files: image ? [{ attachment: image, name: PHOTO_FILENAME }] : [],
+    allowedMentions: { parse: [] },
+  }).catch(() => null);
+}
+
 /** Écran qui suit chaque action ; une action d'île reste sur l'île. */
-const SCREEN_AFTER: Partial<Record<ArchipelagoAction['kind'], Screen>> = { MOVE: 'sea', LOOT: 'sea', FIGHT: 'sea', MEET: 'sea', UPGRADE: 'ship', SAIL: 'ship', PET: 'ship', DECOR: 'decor', SOS: 'sea', RESCUE: 'sea', DIVE: 'riddle' };
+const SCREEN_AFTER: Partial<Record<ArchipelagoAction['kind'], Screen>> = { MOVE: 'sea', LOOT: 'sea', FIGHT: 'sea', MEET: 'sea', UPGRADE: 'ship', SAIL: 'ship', PET: 'ship', DECOR: 'decor', SOS: 'sea', RESCUE: 'sea', PHOTO: 'sea', DIVE: 'riddle' };
 
 export async function handleArchipelagoButton(interaction: ButtonInteraction): Promise<void> {
   const route = parseArchipelagoRoute(interaction.customId);
@@ -699,6 +761,7 @@ export async function handleArchipelagoButton(interaction: ButtonInteraction): P
       await respond(interaction, await buildScreen(guildId, ownerId, locale, after, outcomeLines(route.action, result.outcome, result, locale)));
       await announceNews(interaction, route.seaNumber, result, locale);
       await publishRescue(interaction, route.action, result, locale);
+      await publishPhoto(interaction, result, locale);
     } catch (error) {
       const note = error instanceof ArchipelagoRefused ? REFUSAL_LABELS[error.code]({}, { locale })
         : error instanceof ArchipelagoStale ? m.arc_stale({}, { locale }) : null;

@@ -4,9 +4,9 @@ import type { APIButtonComponentWithCustomId } from 'discord.js';
 mock.module('../../utils/db.js', () => ({ default: {}, prisma: {}, prismaRead: {} }));
 
 const { ENCOUNTER_KINDS, SUPPLY_INTERVAL_MS, createProgress, createSailor, explorationPercent, islandAt } = await import('../../services/features/archipelago/archipelagoEngine');
-const { cellsWithin, generateSea, hexDistance, neighbors } = await import('../../services/features/archipelago/archipelagoMap');
+const { cellsWithin, generateSea, hexDistance, neighbors, townOf, whaleCell } = await import('../../services/features/archipelago/archipelagoMap');
 const { CARGO_MAX, DECORS, DECOR_SLOTS, NEW_SHIP, SHIP_LEVEL_MAX } = await import('../../services/features/archipelago/archipelagoShip');
-const { actionId, clueTexts, decorComponents, encounterComponents, islandComponents, outcomeLines, parseArchipelagoRoute, riddleComponents, seaComponents, shipComponents, statusLines } = await import('../../services/features/archipelago/archipelagoPanel');
+const { actionId, buildRulesView, clueTexts, decorComponents, encounterComponents, islandComponents, outcomeLines, parseArchipelagoRoute, riddleComponents, seaComponents, shipComponents, statusLines, townLines } = await import('../../services/features/archipelago/archipelagoPanel');
 const { SeededRng } = await import('../../utils/seededRng');
 type Island = ReturnType<typeof generateSea>['islands'][number];
 
@@ -38,8 +38,32 @@ function shoreOf(type: Island['type']): { island: Island; position: string } {
 
 describe('boutons de L Archipel', () => {
   test('un bouton d action se relit tel qu il a été écrit', () => {
-    for (const action of [{ kind: 'MOVE', direction: 5 }, { kind: 'SEARCH', daring: true }, { kind: 'SELL' }, { kind: 'MEET', choice: 1 }, { kind: 'UPGRADE', part: 'hull' }, { kind: 'SAIL' }, { kind: 'PET', pet: 'PARROT' }, { kind: 'FIGHT' }, { kind: 'SOS' }, { kind: 'RESCUE' }, { kind: 'DIVE' }, ...DECORS.map((decor) => ({ kind: 'DECOR', decor }) as const)] as const) {
+    for (const action of [{ kind: 'MOVE', direction: 5 }, { kind: 'SEARCH', daring: true }, { kind: 'SELL' }, { kind: 'GIVE' }, { kind: 'PHOTO' }, { kind: 'MEET', choice: 1 }, { kind: 'UPGRADE', part: 'hull' }, { kind: 'SAIL' }, { kind: 'PET', pet: 'PARROT' }, { kind: 'FIGHT' }, { kind: 'SOS' }, { kind: 'RESCUE' }, { kind: 'DIVE' }, ...DECORS.map((decor) => ({ kind: 'DECOR', decor }) as const)] as const) {
       expect(parseArchipelagoRoute(actionId('u1', game(), action))).toEqual({ kind: 'act', ownerId: 'u1', seaNumber: 3, version: 7, action });
+    }
+  });
+
+  test('près de la baleine blanche, un bouton photo apparaît, éteint une fois la photo prise', () => {
+    const whale = whaleCell(sea, '2026-12-22');
+    const known = { ...progress, discovered: new Set(sea.cells.keys()) };
+    const read = (over = {}, seen = known) => buttons(seaComponents({ ...game({ position: whale, supplies: 0, ...over }), progress: seen }, 'u1', 'fr')).find((entry) => entry.custom_id.endsWith(':photo'));
+    expect(read()?.disabled).toBe(false);
+    expect(read({ photoDay: '2026-12-22' })?.disabled).toBe(true);
+    expect(read({}, progress)).toBeUndefined();
+  });
+
+  test('la ville propose de donner tant qu elle peut grandir, et dit ce qu il lui manque', () => {
+    const at = (townGifts: number) => ({ ...game({ cargo: ['GEM'] }), progress: { ...progress, townGifts } });
+    const labels = (townGifts: number) => buttons(islandComponents(at(townGifts), townOf(sea), 'u1', 'fr').rows).map((entry) => entry.custom_id.split(':').at(-1));
+    expect(labels(0)).toContain('give');
+    expect(labels(9999)).not.toContain('give');
+    expect([townLines(at(0), 'fr').length, townLines(at(4), 'fr').length, townLines(at(9999), 'fr').length]).toEqual([1, 2, 1]);
+  });
+
+  test('les règles tiennent dans un message, dans les deux langues', () => {
+    for (const locale of ['fr', 'en'] as const) {
+      const texts = JSON.stringify(buildRulesView('u1', locale, []).container!.toJSON()).length;
+      expect(texts).toBeLessThan(4000);
     }
   });
 
@@ -151,7 +175,7 @@ describe('état du marin', () => {
 });
 
 describe('récit de l action', () => {
-  const quiet = { doubloons: 0, gained: [], lost: [], fragments: 0, supplies: 0, renown: 0, revealed: [], foundIslands: [], litIsland: null, lootedCell: null, meeting: null, sightedKraken: false, strike: null, rescued: null, dive: null };
+  const quiet = { doubloons: 0, gained: [], lost: [], fragments: 0, supplies: 0, renown: 0, revealed: [], foundIslands: [], litIsland: null, lootedCell: null, meeting: null, sightedKraken: false, strike: null, rescued: null, dive: null, gifts: 0, townStage: null, photo: null };
 
   test('une traversée calme ne raconte rien', () => {
     expect(outcomeLines({ kind: 'MOVE', direction: 0 }, quiet, { sea }, 'fr')).toEqual([]);
@@ -159,6 +183,14 @@ describe('récit de l action', () => {
 
   test('un volcan raté sans rien perdre se dit quand même', () => {
     expect(outcomeLines({ kind: 'CLIMB' }, quiet, { sea }, 'fr').length).toBe(1);
+  });
+
+  test('un don, une ville qui grandit et une photo se racontent', () => {
+    const given = outcomeLines({ kind: 'GIVE' }, { ...quiet, gifts: 5, renown: 20, townStage: 2 }, { sea }, 'fr');
+    expect(given.length).toBe(2);
+    expect(given.join()).toContain('Bourg');
+    const photo = (first: boolean) => outcomeLines({ kind: 'PHOTO' }, { ...quiet, renown: 10, photo: { day: '2026-12-22', first } }, { sea }, 'fr').join();
+    expect(photo(true)).not.toBe(photo(false));
   });
 
   test('une vente annonce la somme, et une île son nom', () => {

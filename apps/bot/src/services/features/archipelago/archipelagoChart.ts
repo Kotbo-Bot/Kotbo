@@ -19,10 +19,11 @@ import {
   HEX, INK, INK_SOFT, TILT,
   beaconPoint, cellPoint, drawClouds, drawEvents, drawIslandNames, drawKrakenNames, drawKrakenWaters, drawKrakens, drawSeabed,
   islandExtent, islandNamePoint, knownLayers, krakenPoint, moorCrew, paintIslandCanvas, shorten, shownKrakens, write,
+  whalePoint,
   type Point, type SeaImageInput, type SeaLayers,
 } from './archipelagoRender.js';
 
-export type ChartInput = Pick<SeaImageInput, 'sea' | 'discovered' | 'lit' | 'looted' | 'krakens'>;
+export type ChartInput = Pick<SeaImageInput, 'sea' | 'discovered' | 'lit' | 'looted' | 'krakens' | 'scene'>;
 
 const CHART_WIDTH = 2200;
 const DETAIL_WIDTH = 1600;
@@ -59,7 +60,7 @@ type ChartPainter = (ctx: ReturnType<Canvas['getContext']>, layers: SeaLayers, s
 
 /** Dessine une part de la carte. `paint` ajoute ce qui se pose sur l'eau, `label` ce qui se lit par-dessus les nuages. */
 async function drawChart(input: ChartInput, maxWidth: number, area: ArchipelagoChartArea, paint: ChartPainter, label?: ChartPainter): Promise<Canvas> {
-  const { sea, discovered, lit, looted } = input;
+  const { sea, discovered, lit, looted, scene } = input;
   const whole = chartSize(sea);
   const [width, height] = [whole.width / area.zoom, whole.height / area.zoom];
   const left = whole.width * (area.x - 0.5);
@@ -77,7 +78,7 @@ async function drawChart(input: ChartInput, maxWidth: number, area: ArchipelagoC
   const layers = { water: known.water, islands: known.islands.filter((island) => inView(island.center, islandExtent(island))) };
   const images = new Map<number, Canvas>();
   for (const island of layers.islands) {
-    images.set(island.id, paintIslandCanvas(sea, island, lit.has(island.id), scale));
+    images.set(island.id, paintIslandCanvas(sea, island, lit.has(island.id), scene, scale));
     await nextTick();
   }
 
@@ -88,7 +89,7 @@ async function drawChart(input: ChartInput, maxWidth: number, area: ArchipelagoC
   ctx.scale(scale, scale);
   ctx.translate(-left, -top);
 
-  drawSeabed(ctx, sea, layers, (island) => images.get(island.id)!, scale);
+  drawSeabed(ctx, sea, layers, scene, (island) => images.get(island.id)!, scale);
   drawEvents(ctx, sea, layers, looted);
   paint(ctx, layers, scale);
   await nextTick();
@@ -103,19 +104,19 @@ export function renderChartImage(input: ChartInput, area: ArchipelagoChartArea =
   return gate(async () => encodeCanvas(await drawChart(input, width, area, (ctx) => drawKrakenWaters(ctx, input)), 'webp', 88));
 }
 
-/** Ce qui bouge ou s'écrit sur la carte, et rien que l'équipage n'ait découvert. */
-export function chartLife(input: ChartInput, crew: readonly (SeaImageInput['others'][number] & { userId: string })[]): ArchipelagoLife {
-  const { sea, discovered, lit, looted } = input;
+/** Ce qui bouge ou s'écrit sur la carte, et rien que l'équipage n'ait découvert. `whale` : la case de la baleine blanche. */
+export function chartLife(input: ChartInput, crew: readonly (SeaImageInput['others'][number] & { userId: string })[], whale: string): ArchipelagoLife {
+  const { sea, discovered, lit, looted, scene } = input;
   const { width, height } = chartSize(sea);
   const place = ({ x, y }: Point): Point => ({ x: x / width + 0.5, y: y / height + 0.5 });
   const { water, islands } = knownLayers(sea, discovered, [...sea.cells.keys()]);
   const { mates, moored } = moorCrew(crew.filter((mate) => discovered.has(mate.position)), null);
   const alive = shownKrakens(input);
   return {
-    revision: [sea.name, sea.size, discovered.size, lit.size, looted.size, alive.length].join('-'),
+    revision: [sea.name, sea.size, discovered.size, lit.size, looted.size, alive.length, scene.stage, scene.feast].join('-'),
     ratio: width / height,
     cell: (HEX * Math.sqrt(3)) / width,
-    islands: islands.map((island) => ({ name: island.name, ...place(islandNamePoint(island)) })),
+    islands: islands.map((island) => ({ name: island.name, ...place(islandNamePoint(sea, island, scene)) })),
     boats: mates.map((mate) => ({
       userId: mate.userId,
       name: shorten(mate.name),
@@ -126,6 +127,7 @@ export function chartLife(input: ChartInput, crew: readonly (SeaImageInput['othe
       ...place(mate),
     })),
     krakens: alive.map(({ lair, left, total }) => ({ left, total, ...place(krakenPoint(lair)) })),
+    whale: discovered.has(whale) ? place(whalePoint(whale)) : null,
     storms: water.filter((key) => sea.cells.get(key)!.kind === 'STORM').map((key) => place(cellPoint(key))),
     beacons: islands.filter((island) => lit.has(island.id)).map((island) => place(beaconPoint(island))),
   };
@@ -148,7 +150,7 @@ export function renderSouvenirImage({ title, facts, rankingTitle, ranking, ...ch
     const mapWidth = SOUVENIR.width - SOUVENIR.panel;
     ensureFonts();
     const map = await drawChart(chart, mapWidth, WHOLE, (ctx) => drawKrakens(ctx, chart), (ctx, layers, scale) => {
-      if (scale >= NAMES_FROM) drawIslandNames(ctx, layers, 1 / scale);
+      if (scale >= NAMES_FROM) drawIslandNames(ctx, chart.sea, layers, chart.scene, 1 / scale);
       drawKrakenNames(ctx, chart, 1 / scale);
     });
     const canvas = createCanvas(SOUVENIR.width, SOUVENIR.height);

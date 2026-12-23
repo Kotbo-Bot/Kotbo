@@ -89,6 +89,8 @@ export interface ArchipelagoLife {
   /** `more` : bateaux de plus sur la même case, `null` pour ceux que l'étiquette du premier compte déjà. */
   boats: (ChartPoint & { userId: string; name: string; colors: readonly [string, string]; pet: Pet | null; decor: WornDecors; more: number | null })[];
   krakens: (ChartPoint & { left: number; total: number })[];
+  /** La baleine blanche du jour, `null` tant que sa case est cachée. */
+  whale: ChartPoint | null;
   storms: ChartPoint[];
   /** Lanternes des phares allumés. */
   beacons: ChartPoint[];

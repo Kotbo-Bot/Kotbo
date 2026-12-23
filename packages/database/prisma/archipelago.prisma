@@ -54,6 +54,10 @@ model ArchipelagoSea {
   looted     String[] @default([])
   /// Un numéro de kraken par coup au but, tout le serveur confondu.
   krakenHits Int[]    @default([])
+  /// Marchandises données à la ville voisine du départ.
+  townGifts  Int      @default(0)
+  /// Dernier jour où la baleine blanche a été photographiée, « 2026-12-22 ».
+  whalePhotoDay String?
   /// Dernier palier d'exploration franchi : 0, 50 ou 100.
   milestone  Int      @default(0)
 
@@ -93,6 +97,8 @@ model ArchipelagoSailor {
   sosAt      DateTime?
   /// L'appel attend encore une réponse.
   sosOpen    Boolean  @default(false)
+  /// Jour de sa dernière photo de la baleine blanche.
+  photoDay   String?
   /// A trouvé le trésor englouti de cette mer. Un seul marin par mer.
   riddleFound Boolean @default(false)
   /// Dernier palier de la mer dont le bonus commun a été versé.

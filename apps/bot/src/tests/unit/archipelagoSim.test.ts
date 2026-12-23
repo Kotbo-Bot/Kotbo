@@ -11,6 +11,7 @@ describe('équilibrage', () => {
       expect(report.days).toBeLessThanOrEqual(24);
       expect(report.doubloonsPerDay).toBeGreaterThan(20);
       expect(report.doubloonsPerDay).toBeLessThan(120);
+      expect(report.town).toBeGreaterThanOrEqual(1);
     }
   });
 

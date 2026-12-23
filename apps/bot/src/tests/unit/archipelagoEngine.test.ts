@@ -178,9 +178,9 @@ describe('îles', () => {
 
   test('chaque île dit ce qu elle offre, même quand c est refusé', () => {
     const ruins = sea.islands.find((entry) => entry.type === 'RUINS')!;
-    expect(islandActions(ruins)).toEqual([{ kind: 'SEARCH', daring: false }, { kind: 'SEARCH', daring: true }]);
+    expect(islandActions(sea, createProgress(sea), ruins)).toEqual([{ kind: 'SEARCH', daring: false }, { kind: 'SEARCH', daring: true }]);
     const tired = sailor({ position: shore('RUINS'), supplies: 0 });
-    expect(actionRefusal(sea, createProgress(sea), tired, islandActions(ruins)[0], context())).toBe('NO_SUPPLIES');
+    expect(actionRefusal(sea, createProgress(sea), tired, islandActions(sea, createProgress(sea), ruins)[0], context())).toBe('NO_SUPPLIES');
   });
 
   test('le phare ne s allume qu une fois et dégage les alentours pour tous', () => {
@@ -254,7 +254,7 @@ describe('écran', () => {
     expect(offered).toContainEqual({ kind: 'SEARCH', daring: true });
     expect(offered).not.toContainEqual({ kind: 'SELL' });
     for (const action of offered) expect(refusal(() => act(from, action, context(), progress))).toBe('NONE');
-    expect(availableActions(sea, progress, sailor({ supplies: 0 }), context()).every((action) => action.kind === 'MOVE' || action.kind === 'SOS')).toBe(true);
+    expect(availableActions(sea, progress, sailor({ supplies: 0 }), context()).every((action) => ['MOVE', 'SOS', 'PHOTO'].includes(action.kind))).toBe(true);
   });
 
   test('résoudre une action ne modifie ni le marin ni la mer reçus', () => {

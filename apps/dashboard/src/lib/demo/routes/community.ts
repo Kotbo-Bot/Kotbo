@@ -587,6 +587,7 @@ export function registerCommunityRoutes(): void {
     lighthouses: { lit: 1, total: 3 },
     sailors: 11,
     krakens: { beaten: 0, total: 1 },
+    town: { stage: 1, gifts: 7, next: 10 as number | null },
   };
   const archipelagoPurses = new Map<string, number>();
   const purseOf = (userId: string) => archipelagoPurses.get(userId) ?? 340;

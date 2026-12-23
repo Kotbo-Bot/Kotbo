@@ -62,9 +62,9 @@ export const SAIL_COLORS: readonly TwoTone[] = [CORAL, AMBER, AZURE, VIOLET, MIN
 /** Voiles des marins qui n'ont rien choisi. */
 export const CREW_COLORS: readonly TwoTone[] = [AZURE, AMBER, VIOLET, MINT];
 
-const GROUND_SHADOW = 'rgba(20, 70, 70, 0.2)';
-const WOOD = '#8a5a3c';
-const CREAM = '#fffaf0';
+export const GROUND_SHADOW = 'rgba(20, 70, 70, 0.2)';
+export const WOOD = '#8a5a3c';
+export const CREAM = '#fffaf0';
 
 export function polygon(ctx: SpriteContext, points: readonly Point[], color: unknown): void {
   ctx.fillStyle = color;
@@ -88,7 +88,7 @@ export function box(ctx: SpriteContext, x: number, y: number, w: number, h: numb
   ctx.fill();
 }
 
-function stroke(ctx: SpriteContext, color: string, width: number, trace: () => void): void {
+export function stroke(ctx: SpriteContext, color: string, width: number, trace: () => void): void {
   ctx.strokeStyle = color;
   ctx.lineWidth = width;
   ctx.lineCap = 'round';
@@ -199,14 +199,24 @@ export const palm: Sprite = (ctx) => {
   oval(ctx, 4, -19, 2, 2, '#7a4a2b');
 };
 
-export const house = ([roof, roofShade]: TwoTone): Sprite => (ctx) => {
+/** Ce que l'ambiance change à un bâtiment : ses murs, la neige sur son toit, la lumière à ses fenêtres. */
+export type BuildingFinish = { walls: TwoTone; snow?: boolean; glow?: boolean };
+export const PLAIN_FINISH: BuildingFinish = { walls: [CREAM, '#e6dcc9'] };
+export const SNOW: TwoTone = ['#ffffff', '#dce9f2'];
+export const windowColor = ({ glow }: BuildingFinish): string => (glow ? '#ffd76a' : '#6fc3dc');
+
+export const house = ([roof, roofShade]: TwoTone, finish: BuildingFinish = PLAIN_FINISH): Sprite => (ctx) => {
   oval(ctx, 5, 2, 16, 5, GROUND_SHADOW);
-  polygon(ctx, [[-11, -3], [2, 1], [2, -11], [-11, -14]], CREAM);
-  polygon(ctx, [[2, 1], [12, -3], [12, -14], [2, -11]], '#e6dcc9');
+  polygon(ctx, [[-11, -3], [2, 1], [2, -11], [-11, -14]], finish.walls[0]);
+  polygon(ctx, [[2, 1], [12, -3], [12, -14], [2, -11]], finish.walls[1]);
   polygon(ctx, [[-13, -13], [1, -9], [7, -21], [-6, -24]], roof);
   polygon(ctx, [[1, -9], [14, -13], [7, -21]], roofShade);
+  if (finish.snow) {
+    polygon(ctx, [[-13, -14], [-9.5, -16.5], [4, -13], [7, -21], [-6, -24]], SNOW[0]);
+    polygon(ctx, [[7, -21], [4, -13], [12, -15]], SNOW[1]);
+  }
   polygon(ctx, [[-6, -2], [-2, -0.8], [-2, -7.5], [-6, -8.7]], WOOD);
-  polygon(ctx, [[5, -4.5], [9, -6], [9, -10], [5, -8.7]], '#6fc3dc');
+  polygon(ctx, [[5, -4.5], [9, -6], [9, -10], [5, -8.7]], windowColor(finish));
 };
 
 /** Hauteur de la lanterne du phare. */
@@ -741,6 +751,69 @@ export const kraken: Sprite = (ctx) => {
   });
   // L'écume cache le bas du corps.
   for (const [x, y, rx] of [[-40, 7, 11], [40, 7, 11], [-23, 9, 12], [23, 9, 12], [0, 10, 21]] as const) oval(ctx, x, y, rx, 4, 'rgba(255, 255, 255, 0.85)');
+};
+
+/** La baleine blanche, la seule de la mer : plus grande et plus claire que celles des rencontres. */
+export const whiteWhale: Sprite = (ctx) => {
+  const [light, shade] = ['#ffffff', '#d3e4f0'];
+  oval(ctx, 0, 5, 44, 8, 'rgba(10, 80, 110, 0.28)');
+  ctx.fillStyle = shade;
+  ctx.beginPath();
+  ctx.moveTo(-30, 0);
+  ctx.quadraticCurveTo(-46, -6, -44, -24);
+  ctx.lineTo(-37, -24);
+  ctx.quadraticCurveTo(-36, -12, -20, -12);
+  ctx.fill();
+  ctx.fillStyle = '#f4fafd';
+  ctx.beginPath();
+  ctx.moveTo(-40, -22);
+  ctx.quadraticCurveTo(-58, -24, -60, -38);
+  ctx.quadraticCurveTo(-46, -38, -40, -29);
+  ctx.quadraticCurveTo(-36, -38, -23, -40);
+  ctx.quadraticCurveTo(-24, -25, -40, -22);
+  ctx.fill();
+  const traceBody = () => {
+    ctx.beginPath();
+    ctx.moveTo(-36, -2);
+    ctx.bezierCurveTo(-26, -30, 22, -42, 38, -12);
+    ctx.quadraticCurveTo(43, 4, 28, 5);
+    ctx.lineTo(-24, 5);
+    ctx.quadraticCurveTo(-34, 4, -36, -2);
+  };
+  ctx.fillStyle = light;
+  traceBody();
+  ctx.fill();
+  ctx.save();
+  traceBody();
+  ctx.clip();
+  oval(ctx, 8, 9, 46, 13, shade);
+  for (const y of [-1, 2.4]) {
+    stroke(ctx, '#b4cfe0', 1.1, () => {
+      ctx.moveTo(8, y);
+      ctx.quadraticCurveTo(22, y + 1, 38, y - 5);
+    });
+  }
+  ctx.restore();
+  polygon(ctx, [[4, -3], [-10, 8], [1, 7], [13, -2]], '#e2eef6');
+  stroke(ctx, '#5b8296', 1.5, () => {
+    ctx.moveTo(29, -5);
+    ctx.quadraticCurveTo(34, -4, 38, -8);
+  });
+  oval(ctx, 25, -12, 2.1, 2.4, '#17303f');
+  oval(ctx, 25.8, -12.9, 0.7, 0.7, '#ffffff');
+  oval(ctx, 21, -7, 2.6, 1.6, 'rgba(242, 112, 93, 0.35)');
+  stroke(ctx, '#8fd8ea', 2.6, () => {
+    ctx.moveTo(10, -32);
+    ctx.quadraticCurveTo(10, -46, 1, -47);
+    ctx.moveTo(10, -32);
+    ctx.quadraticCurveTo(10, -48, 20, -48);
+  });
+  stroke(ctx, 'rgba(255, 255, 255, 0.9)', 2.2, () => {
+    ctx.moveTo(-46, 5);
+    ctx.quadraticCurveTo(-41, 0, -36, 5);
+    ctx.moveTo(34, 6);
+    ctx.quadraticCurveTo(40, 1, 47, 6);
+  });
 };
 
 /** Bouée rayée qui marque le départ de la mer. */

@@ -1,6 +1,6 @@
 /**
  * Ce que tout le serveur doit savoir d'une mer : kraken aperçu ou repoussé, trésor englouti
- * trouvé, moitié explorée, entièrement explorée, ou refermée par le staff. Une mer qui se termine laisse un souvenir en image.
+ * trouvé, ville qui grandit, moitié explorée, entièrement explorée, ou refermée par le staff. Une mer qui se termine laisse un souvenir en image.
  */
 
 import type { Client, MessageCreateOptions } from 'discord.js';
@@ -11,12 +11,13 @@ import { renderSouvenirImage } from './archipelagoChart.js';
 import { krakens } from './archipelagoEngine.js';
 import { archipelagoLeaderboard, getEndedSea, sailorNames } from './archipelagoService.js';
 import { getArchipelagoSettings } from './archipelagoSettings.js';
+import { sceneOf } from './archipelagoTown.js';
 
-export type SeaNews = 'HALF' | 'DONE' | 'CLOSED' | 'KRAKEN' | 'BEATEN' | 'RIDDLE';
+export type SeaNews = 'HALF' | 'DONE' | 'CLOSED' | 'KRAKEN' | 'BEATEN' | 'RIDDLE' | 'TOWN_1' | 'TOWN_2' | 'TOWN_3';
 /** La mer se termine : elle laisse un souvenir. */
 const ENDINGS: readonly SeaNews[] = ['DONE', 'CLOSED'];
 
-const TEXTS = { HALF: m.arc_announce_half, DONE: m.arc_announce_done, CLOSED: m.arc_announce_closed, KRAKEN: m.arc_announce_kraken, BEATEN: m.arc_announce_beaten, RIDDLE: m.arc_announce_riddle } as const;
+const TEXTS = { HALF: m.arc_announce_half, DONE: m.arc_announce_done, CLOSED: m.arc_announce_closed, KRAKEN: m.arc_announce_kraken, BEATEN: m.arc_announce_beaten, RIDDLE: m.arc_announce_riddle, TOWN_1: m.arc_announce_town_1, TOWN_2: m.arc_announce_town_2, TOWN_3: m.arc_announce_town_3 } as const;
 const SOUVENIR_FILENAME = 'archipel-souvenir.jpg';
 const SOUVENIR_RANKS = 5;
 const DAY_MS = 86_400_000;
@@ -26,13 +27,14 @@ async function drawSouvenir(guildId: string, seaNumber: number, locale: BotLocal
   try {
     const ended = await getEndedSea(guildId, seaNumber);
     if (!ended) return null;
-    const { sea, progress, percent, startedAt, completedAt, sailors } = ended;
+    const { sea, progress, percent, startedAt, completedAt, dayKey, sailors } = ended;
     const ranking = (await archipelagoLeaderboard(guildId, seaNumber)).slice(0, SOUVENIR_RANKS);
     const names = await sailorNames(guildId, ranking.map((entry) => entry.userId));
     return await renderSouvenirImage({
       sea,
       ...progress,
       krakens: krakens(sea, progress),
+      scene: sceneOf(sea, progress, dayKey),
       title: m.arc_sea_title({ name: sea.name }, { locale }),
       facts: [
         m.arc_explored({ percent }, { locale }),
