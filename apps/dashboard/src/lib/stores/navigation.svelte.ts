@@ -1,7 +1,6 @@
 import { canonicalModuleKey, getModuleDefinition, getModuleForPath } from '@kotbo/contracts';
 import { fetchSetupJourney, updateSidebarFavorites } from '../api';
 import {
-  allPages,
   generalItems,
   moderationItems,
   securityItems,
@@ -417,31 +416,5 @@ export const navigationStore = new NavigationStore();
 
 onNavigationStorageCleared(() => navigationStore.reset());
 
-/**
- * Adresses du menu, sans leur eventuelle requete. Fixes : calculees une fois.
- * Sans les pages `hidden` : absentes du menu, elles eteignaient leur parente
- * (Filtres sur /security/filters/nicknames) sans rien allumer a sa place.
- */
-const NAV_BASE_PATHS = allPages.filter((page) => !page.hidden).map((page) => page.href.split('?')[0]);
-
-/**
- * Shared active-route test so sidebar and sheet always agree on highlighting.
- *
- * L'entree la plus precise gagne : sans cela `/security` restait allume sur
- * `/security/anti-raid` et deux entrees du meme groupe s'eclairaient ensemble.
- * Une entree sans voisine plus longue garde son prefixe, et les sous-pages
- * absentes du menu - `/admin/servers`, un onglet - continuent d'allumer leur
- * entree parente.
- */
-export function isActiveNavItem(href: string, path: string, url: string): boolean {
-  if (href === '/') return path === '/';
-  const [base, query] = href.split('?');
-  if (query) return path === base && url.includes(query);
-  if (path === base) return true;
-  if (!path.startsWith(`${base}/`)) return false;
-
-  return !NAV_BASE_PATHS.some(
-    (candidate) => candidate.length > base.length
-      && (path === candidate || path.startsWith(`${candidate}/`)),
-  );
-}
+// Avec la table des pages, pour rester testable sans les stores.
+export { isActiveNavItem } from '../config/pages';

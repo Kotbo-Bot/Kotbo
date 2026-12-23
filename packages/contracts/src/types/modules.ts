@@ -702,7 +702,7 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     icon: 'DoorOpen',
     defaultEnabled: true,
     apiSegments: ['welcome', 'announcement', 'welcome-thread', 'welcome-experiments'],
-    paths: ['/welcome'],
+    paths: ['/announcement', '/welcome'],
     interactionPrefixes: ['wpage:'],
   },
   {

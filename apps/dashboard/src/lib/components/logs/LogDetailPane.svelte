@@ -58,7 +58,7 @@
     return rtf.format(Math.round(minutes / 1440), 'day');
   });
   const place = $derived(channelLabel(entry.channelId));
-  const href = $derived(logModuleHref(entry.module));
+  const href = $derived(logModuleHref(entry.module, entry.verb));
   const roles = $derived((entry.roleIds ?? []).flatMap((id) => dashboardStore.state.discordRoles.find((r) => r.id === id) ?? []));
   const actorIdentity = $derived(memberIdentities.get(entry.actor.userId));
   const targetIdentity = $derived(entry.target?.kind === 'member' ? memberIdentities.get(entry.target.id) : undefined);

@@ -72,7 +72,7 @@
     </h3>
     <ul>
       {#each g.entries.slice(0, cap) as e (e.id)}
-        {@const href = logModuleHref(e.module)}
+        {@const href = logModuleHref(e.module, e.verb)}
         {@const on = selectedId === e.id}
         {@const place = channelLabel(e.channelId)}
         <li class="lgj-row flex items-center gap-3 px-4" data-selected={on} style={e.undone ? 'opacity:.6' : ''} transition:slide={{ duration: $prefersReducedMotion ? 0 : 220 }}>
