@@ -102,10 +102,16 @@ import {
   type SlottedProfile,
 } from './rpg/rpgEquipment.js';
 import {
-  CHARACTER_CARD_FILENAME,
-  renderCharacterCard,
-  type CardSlot,
-} from './rpg/rpgCharacterCard.js';
+  GRIMOIRE_FILENAME,
+  renderBeastPage,
+  renderFightPage,
+  renderHeroPage,
+  renderMapPage,
+  renderQuestsPage,
+  type FightPageInput,
+  type FightTurn,
+  type HeroSlot,
+} from './rpg/grimoire/pages.js';
 import { formatEnchant, type EnchantStack } from './rpg/rpgEnchantments.js';
 import { listItemInstances, type ItemProgression } from './rpg/rpgItemInstanceService.js';
 import { getSkillNode } from './rpg/rpgSkillTree.js';
@@ -272,6 +278,8 @@ export type PanelView = {
    * dit pas le contraire, et la carte d'un écran resterait collée au suivant.
    */
   files?: { attachment: Buffer; name: string }[];
+  /** Page du livre posée en tête d'écran. `null` si elle n'a pas pu se dessiner : le texte suffit. */
+  illustration?: Buffer | null;
 };
 
 /** Charge utile prête à envoyer : un ou plusieurs conteneurs, et leurs pièces jointes. */
@@ -399,6 +407,31 @@ export function countComponents(node: unknown): number {
 /** Plafond de composants d'un message, imposé par Discord. */
 export const MAX_MESSAGE_COMPONENTS = 40;
 
+/** Pose une page du livre en tête d'un conteneur, au-dessus de son texte. */
+function placeIllustration(container: ContainerBuilder): ContainerBuilder {
+  return container.spliceComponents(0, 0, new MediaGalleryBuilder().addItems(
+    new MediaGalleryItemBuilder({ media: { url: `attachment://${GRIMOIRE_FILENAME}` } }),
+  ));
+}
+
+const illustrationFile = (image: Buffer) => ({ attachment: image, name: GRIMOIRE_FILENAME });
+
+/**
+ * Écran de combat : la page du livre, le texte, puis les boutons à leur place habituelle.
+ *
+ * Sans image, c'est l'embed d'origine qui part, tel quel. `files` est toujours énuméré : une
+ * mise à jour qui l'omet garderait affichée la page du tour précédent.
+ */
+export function fightScreen(embed: EmbedBuilder, rows: ActionRowBuilder<ButtonBuilder>[], image: Buffer | null) {
+  if (!image) return { embeds: [embed], components: rows, files: [] };
+  return {
+    components: [placeIllustration(embedToV2(embed)), ...rows],
+    flags: MessageFlags.IsComponentsV2 as const,
+    allowedMentions: { parse: [] },
+    files: [illustrationFile(image)],
+  };
+}
+
 export function renderPanelView(view: PanelView): PanelPayload {
   const containers = view.container
     ? [view.container]
@@ -407,6 +440,7 @@ export function renderPanelView(view: PanelView): PanelPayload {
   if (containers.length === 0) {
     containers.push(new ContainerBuilder().setAccentColor(RPG_COLORS.hub));
   }
+  if (view.illustration) placeIllustration(containers[0]);
 
   const host = containers[containers.length - 1];
   if (view.components.length > 0) {
@@ -432,7 +466,7 @@ export function renderPanelView(view: PanelView): PanelPayload {
     // Toujours transmis, même vide : une mise à jour de message qui n'énumère pas ses
     // pièces jointes garde celles d'avant, et la carte d'un écran resterait affichée
     // sur le suivant.
-    files: view.files ?? [],
+    files: [...(view.files ?? []), ...(view.illustration ? [illustrationFile(view.illustration)] : [])],
   };
 }
 
@@ -556,25 +590,26 @@ function accessoryLines(
 }
 
 /**
- * Emplacements d'équipement tels que la carte les dessine.
+ * Emplacements d'équipement tels que la page du personnage les dessine.
  *
  * Les emplacements verrouillés y figurent avec leur niveau requis : voir qu'un troisième
  * anneau s'ouvre au niveau 24 est précisément ce qui donne envie d'y arriver.
  */
-function cardSlots(
+function heroSlots(
   profile: SlottedProfile & { level: number },
   itemById: Map<string, { name: string; rarity: string }>,
   equipment: Equipment,
   locale: Locale,
-): CardSlot[] {
+): HeroSlot[] {
   const pieceFor = (slot: EquipmentSlot, accessoryIndex: number | null) =>
     accessoryIndex === null
       ? (slot === 'weapon' ? equipment.weapon : equipment.armor)
       : equipment.accessories[accessoryIndex] ?? null;
 
-  const build = (slot: EquipmentSlot, label: string, accessoryIndex: number | null, lockedAtLevel: number | null): CardSlot => {
+  const build = (slot: EquipmentSlot, label: string, accessoryIndex: number | null, lockedAtLevel: number | null): HeroSlot => {
+    const kind: HeroSlot['kind'] = accessoryIndex !== null ? 'accessory' : slot === 'weapon' ? 'weapon' : 'armor';
     if (lockedAtLevel !== null) {
-      return { label, itemName: null, rarity: null, upgrade: 0, lockedAtLevel };
+      return { kind, label, itemName: null, rarity: null, upgrade: 0, lockedAtLevel };
     }
 
     const itemId = itemIdInSlot(profile, slot);
@@ -582,6 +617,7 @@ function cardSlots(
     const piece = pieceFor(slot, accessoryIndex);
 
     return {
+      kind,
       label,
       itemName: item?.name ?? null,
       rarity: item?.rarity ?? null,
@@ -603,7 +639,7 @@ function cardSlots(
 }
 
 /**
- * La fiche : une carte rendue en image, et le peu de texte qu'elle ne porte pas.
+ * La fiche : la page du livre, et le peu de texte qu'elle ne porte pas.
  *
  * L'écran est un conteneur V2 et non un embed, pour une raison précise : `embedToV2`
  * transforme chaque champ d'embed en son propre bloc de texte et perd `inline`. Bourse,
@@ -617,7 +653,7 @@ async function buildHubContainer(
   guildId: string,
   target: User,
   locale: Locale,
-): Promise<{ container: ContainerBuilder; files: { attachment: Buffer; name: string }[] }> {
+): Promise<{ container: ContainerBuilder; illustration: Buffer | null }> {
   const profile = await getOrCreateRpgProfile(guildId, target.id);
   const config = await getOrCreateEconomyConfig(guildId);
 
@@ -644,38 +680,32 @@ async function buildHubContainer(
   // donnait des PV ne doit pas laisser un « 180/140 » incohérent à l'écran.
   const shownHp = Math.min(profile.health, stats.maxHealth);
 
-  const card = await renderCharacterCard({
-    displayName: target.displayName,
+  const illustration = await renderHeroPage({
+    name: target.displayName,
     avatarUrl: target.displayAvatarURL({ extension: 'png', size: 256 }),
     level: profile.level,
+    classId: rpgClass?.id ?? null,
     className: rpgClass?.name ?? null,
+    title: activeTitle,
     stats,
     hp: { current: shownHp, max: stats.maxHealth },
     xp: { current: profile.xp, max: xpNeeded },
     energy: { current: profile.energy, max: playerMaxEnergy(config, profile) },
-    slots: cardSlots(profile, itemById, equipment, locale),
-    guildName: profile.rpgGuild ? `${profile.rpgGuild.emoji} ${profile.rpgGuild.name}` : null,
-    title: activeTitle,
+    slots: heroSlots(profile, itemById, equipment, locale),
   }, locale);
 
   const container = new ContainerBuilder().setAccentColor(RPG_COLORS.hub);
 
   container.addTextDisplayComponents(new TextDisplayBuilder().setContent(
     `## ${icon('rpgCharacter')} ${m.rpg_profile_title({ name: target.displayName }, { locale })}\n`
-    + (activeTitle && !card ? `*${activeTitle.name}*\n` : '')
+    + (activeTitle ? `*${activeTitle.name}*\n` : '')
     + (profile.isTraveling
       ? `${icon('rpgTravel')} ${m.rpg_profile_traveling({ dest: profile.travelDestination ?? '' }, { locale })}`
       : `${icon('rpgRest')} ${m.rpg_profile_resting({}, { locale })}`),
   ));
 
-  if (card) {
-    container.addMediaGalleryComponents(
-      new MediaGalleryBuilder().addItems(
-        new MediaGalleryItemBuilder({ media: { url: `attachment://${CHARACTER_CARD_FILENAME}` } }),
-      ),
-    );
-  } else {
-    // Repli sans image : la carte porte l'essentiel de la fiche, il faut bien le redire.
+  if (!illustration) {
+    // Repli sans image : la page porte l'essentiel de la fiche, il faut bien le redire.
     container.addTextDisplayComponents(new TextDisplayBuilder().setContent(
       `${icon('rpgHp')} ${shownHp} / ${stats.maxHealth} ${gaugeBar(shownHp, stats.maxHealth, 'hp')}\n`
       + `${icon('rpgXp')} ${profile.xp} / ${xpNeeded} ${gaugeBar(profile.xp, xpNeeded, 'xp')}\n`
@@ -696,7 +726,7 @@ async function buildHubContainer(
 
   container.addSeparatorComponents(new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small));
 
-  // Une seule ligne : ce que la carte ne porte pas, et que le joueur regarde le plus
+  // Une seule ligne : ce que la page ne porte pas, et que le joueur regarde le plus
   // souvent avant d'agir. En champs d'embed, ces trois-là s'empilaient.
   const summary = [
     `${config.currencyEmoji} **${profile.balance}** ${config.currencyName}`,
@@ -724,10 +754,7 @@ async function buildHubContainer(
     container.addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# ${notes.join('  ·  ')}`));
   }
 
-  return {
-    container,
-    files: card ? [{ attachment: card, name: CHARACTER_CARD_FILENAME }] : [],
-  };
+  return { container, illustration };
 }
 
 /**
@@ -886,10 +913,10 @@ export async function buildHubView(
   locale: Locale,
   viewerIsAdmin = false,
 ): Promise<PanelView> {
-  const { container, files } = await buildHubContainer(guildId, target, locale);
+  const { container, illustration } = await buildHubContainer(guildId, target, locale);
   // Consulter la fiche d'un autre membre est en lecture seule : aucun bouton d'action.
   if (viewer.id !== target.id) {
-    return { embeds: [], components: [], container, files };
+    return { embeds: [], components: [], container, illustration };
   }
   const [blackMarket, raid, potions, hunter, rules] = await Promise.all([
     getBlackMarketState(guildId),
@@ -911,7 +938,7 @@ export async function buildHubView(
       ...(potions ? [potions] : []),
     ],
     container,
-    files,
+    illustration,
   };
 }
 
@@ -3731,8 +3758,13 @@ async function buildTravelView(guildId: string, ownerId: string, locale: Locale)
     const status = await resolveTravel(guildId, ownerId);
 
     if (!status.complete) {
+      const illustration = await renderMapPage({
+        destinations: getTravelDestinations(locale),
+        classId: profile.className,
+        travellingTo: getTravelDestinations(locale).findIndex((dest) => dest.name === profile.travelDestination),
+      }, locale);
       const embed = errorEmbed(m.rpg_travel_in_progress_title({}, { locale }), m.rpg_travel_in_progress_desc({ dest: profile.travelDestination ?? '', minutes: status.remainingMinutes ?? 0 }, { locale }));
-      return { embeds: [embed], components: [backRow(ownerId, locale)] };
+      return { embeds: [embed], components: [backRow(ownerId, locale)], illustration };
     }
 
     if (status.noEvent) {
@@ -3780,7 +3812,8 @@ async function buildTravelView(guildId: string, ownerId: string, locale: Locale)
   const drinkRow = profile.energy < ADVENTURE_ENERGY_COST
     ? await quickDrinkRow(guildId, ownerId, locale, 'travel', 'energy')
     : null;
-  return { embeds: [embed], components: drinkRow ? [row, drinkRow, backRow(ownerId, locale)] : [row, backRow(ownerId, locale)] };
+  const illustration = await renderMapPage({ destinations, classId: profile.className, travellingTo: null }, locale);
+  return { embeds: [embed], components: drinkRow ? [row, drinkRow, backRow(ownerId, locale)] : [row, backRow(ownerId, locale)], illustration };
 }
 
 async function handleTravelDestinationChoice(interaction: ButtonInteraction, guildId: string, ownerId: string, locale: Locale, idxRaw: string): Promise<void> {
@@ -4637,14 +4670,17 @@ async function handleItemBookFilter(
 }
 
 /** Butin d'une créature, tel que le bestiaire l'annonce. */
-function monsterDropLines(monster: { drops: unknown }, locale: Locale): string {
+function monsterDrops(monster: { drops: unknown }): { name: string; emoji: string; percent: number }[] {
   const drops = (Array.isArray(monster.drops)
     ? monster.drops
     : []) as { itemName?: string; emoji?: string; chance?: number }[];
 
-  const lines = drops
-    .filter((drop) => typeof drop.itemName === 'string')
-    .map((drop) => `${drop.emoji || '📦'} **${drop.itemName}** — ${Math.round((drop.chance ?? 0) * 100)} %`);
+  return drops.flatMap(({ itemName, emoji, chance }) =>
+    typeof itemName === 'string' ? [{ name: itemName, emoji: emoji || '📦', percent: Math.round((chance ?? 0) * 100) }] : []);
+}
+
+function monsterDropLines(monster: { drops: unknown }, locale: Locale): string {
+  const lines = monsterDrops(monster).map((drop) => `${drop.emoji} **${drop.name}** — ${drop.percent} %`);
 
   return lines.length > 0 ? lines.join('\n') : m.rpg_bestiary_no_drop({}, { locale });
 }
@@ -4766,7 +4802,16 @@ async function buildBestiaryEntryView(
       .setStyle(ButtonStyle.Secondary),
   );
 
-  return { embeds: [embed], components: [row] };
+  const illustration = await renderBeastPage({
+    name: monster.name,
+    isBoss: monster.isBoss,
+    level: monster.level,
+    stats: { health: monster.health, attack: monster.attack, defense: monster.defense, speed: monster.speed },
+    drops: monsterDrops(monster),
+    kills: record.kills,
+  }, locale);
+
+  return { embeds: [embed], components: [row], illustration };
 }
 
 async function handleBestiaryFilter(
@@ -4948,7 +4993,7 @@ async function handleSellLoot(
     summary = m.rpg_fight_sell_loot_none({}, { locale });
   }
 
-  await interaction.editReply({ components: [fightBackRow(ownerId, locale, fightKind === 'b')] }).catch(() => null);
+  await interaction.editReply({ components: [fightBackRow(ownerId, locale, fightKind === 'b')], files: [] }).catch(() => null);
   await interaction.followUp({
     embeds: [sold
       ? successEmbed(m.rpg_fight_sell_loot_title({}, { locale }), summary)
@@ -5178,17 +5223,32 @@ async function startFightSession(
     orderBy: { item: { hpRestore: 'asc' } },
   });
 
-  const getEmbed = (turnsLog: string[]) => {
+  // Page du livre. Elle LIT l'état du combat et n'y touche jamais : sans elle, tout se joue pareil.
+  let turn: FightTurn | null = null;
+  const drawFight = (outcome?: FightPageInput['outcome']) => renderFightPage({
+    hero: { name: interaction.user.displayName, className: profile.className, hp: { current: playerHp, max: playerMaxHp } },
+    monster: { name: monster.name, isBoss: monster.isBoss, hp: { current: monsterHp, max: monsterMaxHp } },
+    turn,
+    outcome,
+  }, locale);
+
+  const getEmbed = (turnsLog: string[], illustrated: boolean) => {
     const logs = turnsLog.slice(-5).join('\n') || m.rpg_fight_combat_start_log({}, { locale });
-    return new EmbedBuilder()
+    const embed = new EmbedBuilder()
       .setTitle(m.rpg_fight_title({ emoji: monster.emoji, name: monster.name }, { locale }))
-      .setDescription(
-        `${monster.description}\n\n` +
-        `${m.rpg_fight_you_label_block({}, { locale })}\n${buildHpBar(playerHp, playerMaxHp)}\n\n` +
-        `${m.rpg_fight_enemy_label_block({ emoji: monster.emoji, name: monster.name, level: monster.level }, { locale })}\n${buildHpBar(monsterHp, monsterMaxHp)}\n\n` +
-        `${m.rpg_fight_combat_log_label({}, { locale })}\n${logs}`,
-      )
       .setColor('#5865F2');
+    // La page montre déjà la créature et les jauges : le texte garde les chiffres et le journal,
+    // pour que les boutons restent à l'écran sur un téléphone.
+    if (illustrated) {
+      const vitals = m.rpg_book_vitals({ hp: `${playerHp}/${playerMaxHp}`, name: monster.name, enemyHp: `${monsterHp}/${monsterMaxHp}` }, { locale });
+      return embed.setDescription(`${vitals}\n\n${logs}`);
+    }
+    return embed.setDescription(
+      `${monster.description}\n\n` +
+      `${m.rpg_fight_you_label_block({}, { locale })}\n${buildHpBar(playerHp, playerMaxHp)}\n\n` +
+      `${m.rpg_fight_enemy_label_block({ emoji: monster.emoji, name: monster.name, level: monster.level }, { locale })}\n${buildHpBar(monsterHp, monsterMaxHp)}\n\n` +
+      `${m.rpg_fight_combat_log_label({}, { locale })}\n${logs}`,
+    );
   };
 
   // Tours restants avant que chaque compétence redevienne disponible.
@@ -5224,7 +5284,8 @@ async function startFightSession(
     return [mainRow, skillRow];
   };
 
-  const message = await interaction.editReply({ embeds: [getEmbed([])], components: await getActionRows() });
+  const openingPage = await drawFight();
+  const message = await interaction.editReply(fightScreen(getEmbed([], openingPage !== null), await getActionRows(), openingPage));
 
   const collector = message.createMessageComponentCollector({
     componentType: ComponentType.Button,
@@ -5237,6 +5298,8 @@ async function startFightSession(
   let evadeNextAttack = false;
   let totalDamageDealt = 0;
   let totalDamageTaken = 0;
+  /** Numéro du dernier tour joué : une page finie en retard ne doit pas recouvrir la suivante. */
+  let latestTurn = 0;
 
   /** Applique une attaque du joueur, éventuellement portée par une compétence. */
   const strike = (skill: RpgSkill | null): string => {
@@ -5254,6 +5317,7 @@ async function startFightSession(
 
     monsterHp = Math.max(0, monsterHp - damage);
     totalDamageDealt += damage;
+    if (turn) turn = { ...turn, dealt: damage, critical };
 
     if (healed > 0) playerHp = Math.min(playerMaxHp, playerHp + healed);
 
@@ -5270,6 +5334,7 @@ async function startFightSession(
 
       // Les postures ne durent qu'un tour : elles se réinitialisent à chaque action.
       defenseMultiplier = 1;
+      turn = { dealt: 0, critical: false, taken: 0, evaded: false };
       let actionTaken = '';
       let usedSkillId: string | null = null;
       const action = btnInt.customId.split(':')[1];
@@ -5328,6 +5393,7 @@ async function startFightSession(
       }
 
       turnsLog.push(actionTaken);
+      const turnNumber = ++latestTurn;
 
       advanceSkillCooldowns(skillCooldowns, usedSkillId);
 
@@ -5338,6 +5404,7 @@ async function startFightSession(
 
       if (evadeNextAttack) {
         evadeNextAttack = false;
+        turn = { ...turn, evaded: true };
         turnsLog.push(m.rpg_fight_monster_evaded({ emoji: monster.emoji, name: monster.name }, { locale }));
       } else {
         const { damage: monsterDamage, critical: monsterCrit, reflected } = computeAttack({
@@ -5352,6 +5419,7 @@ async function startFightSession(
 
         playerHp = Math.max(0, playerHp - monsterDamage);
         totalDamageTaken += monsterDamage;
+        turn = { ...turn, taken: monsterDamage };
         turnsLog.push(m.rpg_fight_monster_turn_log({ emoji: monster.emoji, name: monster.name, dmg: monsterDamage, crit: monsterCrit ? m.rpg_fight_critical_suffix({}, { locale }) : '' }, { locale }));
 
         // Les épines répliquent même sur un coup mortel : l'armure réagit à l'impact.
@@ -5372,7 +5440,10 @@ async function startFightSession(
         }
       }
 
-      await interaction.editReply({ embeds: [getEmbed(turnsLog)], components: await getActionRows() });
+      const image = await drawFight();
+      const rows = await getActionRows();
+      if (turnNumber !== latestTurn || collector.ended) return;
+      await interaction.editReply(fightScreen(getEmbed(turnsLog, image !== null), rows, image));
     } catch (err) {
       console.error(err);
     }
@@ -5400,7 +5471,7 @@ async function startFightSession(
             .setDescription(m.rpg_fight_timeout_desc({}, { locale }))
             .setColor('#808080');
 
-        await interaction.editReply({ embeds: [embed], components: finalComponents });
+        await interaction.editReply(fightScreen(embed, finalComponents, await drawFight('fled')));
         return;
       }
 
@@ -5504,10 +5575,11 @@ async function startFightSession(
         const campaignNote = campaignAdvanceNote(campaign, locale);
         if (campaignNote) victoryEmbed.setFooter({ text: campaignNote });
 
-        await interaction.editReply({
-          embeds: [victoryEmbed],
-          components: sellRow ? [...rows, sellRow, back] : finalComponents,
-        });
+        await interaction.editReply(fightScreen(
+          victoryEmbed,
+          sellRow ? [...rows, sellRow, back] : finalComponents,
+          await drawFight('victory'),
+        ));
         return;
       }
 
@@ -5527,7 +5599,7 @@ async function startFightSession(
             { name: m.rpg_fight_field_xp_earned({}, { locale }), value: `+${xpEarned}`, inline: true },
           );
 
-        await interaction.editReply({ embeds: [defeatEmbed], components: finalComponents });
+        await interaction.editReply(fightScreen(defeatEmbed, finalComponents, await drawFight('defeat')));
       }
     } catch (err) {
       console.error(err);
@@ -5865,7 +5937,15 @@ async function runBossFight(
 
   // Un boss se choisit dans leur liste : c'est là que le retour ramène, pas au hub.
   const back = fightBackRow(ownerId, locale, true);
-  await interaction.editReply({ embeds: [embed], components: sellRow ? [sellRow, back] : [back] });
+  const lastBlow = result.turns.filter((t) => t.attacker === 'player').at(-1);
+  const { maxHealth } = await loadEffectiveStats(profile);
+  const illustration = await renderFightPage({
+    hero: { name: interaction.user.displayName, className: profile.className, hp: { current: result.playerHpRemaining, max: maxHealth } },
+    monster: { name: boss.name, isBoss: true, hp: { current: result.monsterHpRemaining, max: boss.health } },
+    turn: lastBlow ? { dealt: lastBlow.damage, critical: lastBlow.critical, taken: 0, evaded: false } : null,
+    outcome: result.won ? 'victory' : 'defeat',
+  }, locale);
+  await interaction.editReply(fightScreen(embed, sellRow ? [sellRow, back] : [back], illustration));
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -6467,7 +6547,13 @@ async function buildQuestsView(client: Client, guildId: string, ownerId: string,
       inline: false,
     });
 
-  return { embeds: [embed], components: [backRow(ownerId, locale)] };
+  const illustration = await renderQuestsPage(sorted.map((quest) => ({
+    name: quest.name,
+    objective: questObjectiveLabel(quest.objective, locale),
+    progress: { current: Math.min(quest.current, quest.target), max: quest.target },
+  })), locale);
+
+  return { embeds: [embed], components: [backRow(ownerId, locale)], illustration };
 }
 
 // ─────────────────────────────────────────────────────────────
