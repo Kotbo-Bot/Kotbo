@@ -570,9 +570,11 @@
 
   async function saveLayout() {
     // Save to DB
+    let saved = true;
     try {
       await updateUserSettings({ bentoLayout: userLayout });
     } catch (e) {
+      saved = false;
       console.error("Failed to save layout to DB", e);
     }
 
@@ -582,7 +584,8 @@
 
     layoutBeforeEdit = null;
     isEditing = false;
-    toast.success(m.home_layout_saved());
+    if (saved) toast.success(m.home_layout_saved());
+    else toast.error(m.home_layout_save_failed());
   }
 
   async function resetLayout() {
