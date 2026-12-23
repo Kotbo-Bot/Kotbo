@@ -686,6 +686,7 @@ async function buildHubContainer(
     level: profile.level,
     classId: rpgClass?.id ?? null,
     className: rpgClass?.name ?? null,
+    title: activeTitle,
     stats,
     hp: { current: shownHp, max: stats.maxHealth },
     xp: { current: profile.xp, max: xpNeeded },

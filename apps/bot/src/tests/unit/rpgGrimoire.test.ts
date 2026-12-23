@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { creatureFigure, heroClass } from '../../services/features/rpg/grimoire/creatures.js';
+import { readableInk } from '../../services/features/rpg/grimoire/inks.js';
 import { canLetter, legibleName, plainText } from '../../services/features/rpg/grimoire/lettering.js';
 import { RPG_MONSTERS } from '../../services/features/rpg/rpgContent.js';
 
@@ -34,6 +35,29 @@ describe('figurines du livre', () => {
     for (const name of ['WARRIOR', 'RANGER', 'MAGE', null, 'INCONNUE']) {
       for (const pose of ['fight', 'stand']) expect(existsSync(`${ASSETS}${heroClass(name)}-${pose}.webp`)).toBe(true);
     }
+  });
+});
+
+describe('encre des titres', () => {
+  test('garde une couleur déjà lisible', () => {
+    expect(readableInk('#7a3a90', '#000000')).toBe('#7a3a90');
+  });
+
+  test('fonce une couleur trop claire pour le parchemin', () => {
+    for (const color of ['#ffffff', '#ffff00', '#FFD700']) {
+      const ink = readableInk(color, '#000000');
+      expect(ink).not.toBe(color.toLowerCase());
+      expect(parseInt(ink.slice(3, 5), 16)).toBeLessThan(120);
+    }
+  });
+
+  test('l’or par défaut des titres devient bronze, pas olive', () => {
+    const [red, green] = [1, 3].map((at) => parseInt(readableInk('#fbbf24', '#000000').slice(at, at + 2), 16));
+    expect(red).toBeGreaterThan(green * 1.6);
+  });
+
+  test('une couleur invalide prend l’encre de secours', () => {
+    for (const color of ['', 'gold', '#fff']) expect(readableInk(color, '#7a5238')).toBe('#7a5238');
   });
 });
 

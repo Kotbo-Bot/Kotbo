@@ -31,6 +31,7 @@ import {
 } from './art.js';
 import { loadAvatar } from './avatar.js';
 import { creatureFigure, heroClass } from './creatures.js';
+import { readableInk } from './inks.js';
 import { legibleName } from './lettering.js';
 
 export const GRIMOIRE_FILENAME = 'grimoire.webp';
@@ -163,6 +164,8 @@ export type HeroPageInput = {
   level: number;
   classId: string | null;
   className: string | null;
+  /** Titre porté, dans la couleur que le serveur lui a donnée. */
+  title: { name: string; color: string } | null;
   /** Statistiques EFFECTIVES, telles que le combat les utilisera. */
   stats: { attack: number; defense: number; speed: number; critChance: number };
   hp: Gauge;
@@ -202,13 +205,17 @@ export function renderHeroPage(input: HeroPageInput, locale: BotLocale): Promise
     writeTitle(ctx, levelText(input.level, locale), 320, 690, 6, { align: 'center', color: RED });
     await drawAvatar(ctx, input.avatarUrl, 474, 612, 44);
 
-    writeTitle(ctx, input.className ?? m.rpg_book_no_class({}, { locale }), 858, 112, 6.4, { align: 'center', color: RED, maxWidth: 420 });
+    writeTitle(ctx, input.className ?? m.rpg_book_no_class({}, { locale }), 858, input.title ? 98 : 112, 6.4, { align: 'center', color: RED, maxWidth: 420 });
+    if (input.title) writeHand(ctx, input.title.name, 858, 142, 38, { align: 'center', color: readableInk(input.title.color, BROWN), maxWidth: 420 });
+
+    // Le titre prend sa ligne sur la hauteur des jauges : le reste de la page ne bouge pas.
+    const [top, step, height] = input.title ? [162, 50, 38] : [140, 56, 42];
 
     const gauges: [IconName, Gauge, string][] = [['heart', input.hp, lifeColor(input.hp)], ['star', input.xp, BLUE], ['bolt', input.energy, AMBER]];
     for (const [i, [icon, gauge, color]] of gauges.entries()) {
-      const y = 140 + i * 56;
-      await drawIcon(ctx, icon, 668, y + 21);
-      drawGauge(ctx, 706, y, 370, 42, gauge, color, { label: count(gauge) });
+      const y = top + i * step;
+      await drawIcon(ctx, icon, 668, y + height / 2);
+      drawGauge(ctx, 706, y, 370, height, gauge, color, { label: count(gauge) });
     }
 
     const stats: [IconName, string][] = [
