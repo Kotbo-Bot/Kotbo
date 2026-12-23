@@ -20,6 +20,8 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
   'Le bot ne peut pas écrire dans ce salon': 'The bot can\'t write in this channel',
   'Ce lien a expiré': 'This link has expired',
   'Connectez-vous avec Discord pour voir cette transcription': 'Sign in with Discord to view this transcript',
+  'Connectez-vous avec Discord pour voir cette preuve.': 'Sign in with Discord to view this evidence.',
+  'Vous n\'avez pas accès à cette preuve.': 'You don\'t have access to this evidence.',
   '30 vues au plus par personne': '30 views per person at most',
   'Absence introuvable': 'Absence not found',
   'Accès administrateur ou permission de configuration requise': 'Administrator access or the configuration permission is required',
