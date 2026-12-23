@@ -684,7 +684,7 @@ export function createPublicCommunityRouter(client: Client): Hono {
     if (!auth) return send(c, { error: 'Connectez-vous avec Discord pour voir cette preuve.' }, 401);
 
     try {
-      const file = await prisma.sanctionEvidenceFile.findUnique({ where: { id: fileId }, select: { guildId: true } });
+      const file = await prisma.sanctionEvidenceFile.findUnique({ where: { id: fileId }, select: { guildId: true, fileName: true, mimeType: true, size: true } });
       if (!file) return send(c, { error: 'Fichier de preuve introuvable.' }, 404);
 
       const parts = ['api', 'dashboard', 'guilds', file.guildId, 'sanctions', 'evidence-files', fileId, 'signed-url'];
@@ -693,7 +693,13 @@ export function createPublicCommunityRouter(client: Client): Hono {
 
       const { generateEvidenceFileSignature } = await import('@kotbo/core');
       const { expires, signature } = generateEvidenceFileSignature(fileId, 3600);
-      return send(c, { signedUrl: `/api/public/sanction-evidence/${fileId}?expires=${expires}&sig=${signature}` });
+      // Les métadonnées partent d'ici : le navigateur ne lit pas `Content-Disposition` d'une autre origine.
+      return send(c, {
+        signedUrl: `/api/public/sanction-evidence/${fileId}?expires=${expires}&sig=${signature}`,
+        fileName: file.fileName,
+        mimeType: file.mimeType,
+        size: file.size,
+      });
     } catch (err: unknown) {
       logger.error('PublicAPI', `Error issuing evidence access for ${fileId}: ${err instanceof Error ? err.message : String(err)}`);
       return send(c, { error: 'Erreur interne du serveur' }, 500);

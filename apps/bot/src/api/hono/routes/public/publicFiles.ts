@@ -143,8 +143,10 @@ export function createPublicFilesRouter(): Hono {
 
       allowDashboardFraming(c);
       c.header('Content-Type', file.mimeType);
-      const safeFilename = file.fileName.replace(/[^\x20-\x7E]/g, '_');
-      c.header('Content-Disposition', `inline; filename="${safeFilename}"`);
+      const safeFilename = file.fileName.replace(/[^\x20-\x7E]|["\\]/g, '_');
+      // `download` sur un lien est ignoré d'une origine à l'autre : seul cet en-tête force l'enregistrement.
+      const disposition = c.req.query('download') ? 'attachment' : 'inline';
+      c.header('Content-Disposition', `${disposition}; filename="${safeFilename}"`);
       return c.body(new Uint8Array(file.data), 200);
     } catch (err: unknown) {
       logger.error('PublicAPI', `Error fetching public evidence file ${fileId}: ${err instanceof Error ? err.message : String(err)}`);
