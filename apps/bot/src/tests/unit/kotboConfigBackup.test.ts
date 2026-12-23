@@ -17,6 +17,7 @@ mock.module('../../utils/db.js', () => ({
 }));
 
 const { KOTBO_LIST_MODELS, KOTBO_SINGLETON_MODELS, restoreKotboConfig } = await import('../../services/system/kotboConfigBackup');
+const { GENERAL_MODULE, mappedModels, moduleOfModel } = await import('../../services/system/kotboConfigModules');
 
 const schemaDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../../packages/database/prisma');
 const schema = readdirSync(schemaDir).filter((f) => f.endsWith('.prisma'))
@@ -37,6 +38,16 @@ describe('kotboConfigBackup', () => {
       expect({ model, ok: fields.includes('id') && fields.includes('guildId') }).toEqual({ model, ok: true });
       expect({ model, ok: /^\s+id\s+String\s+@id/m.test(modelBlock(model)) }).toEqual({ model, ok: true });
     }
+  });
+
+  test('chaque table est rattachée à son module dans l’aperçu, ou aux réglages généraux', () => {
+    const models: string[] = [...KOTBO_SINGLETON_MODELS, ...KOTBO_LIST_MODELS];
+    expect(mappedModels().filter((model) => !models.includes(model))).toEqual([]);
+    expect(models.filter((model) => moduleOfModel(model) === GENERAL_MODULE)).toEqual([
+      'DashboardSettings', 'CallPermissionConfig', 'ScheduledTask',
+      'DashboardFeatureConfig', 'DashboardFeatureRoleAccess', 'DashboardRoleAccess', 'NotificationTarget', 'DashboardLayoutPreset',
+      'WidgetSubscription',
+    ]);
   });
 
   test('la restauration remappe les ids Discord et force le serveur', async () => {

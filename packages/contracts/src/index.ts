@@ -214,6 +214,13 @@ export type {
   HomeTodoPrefs,
 } from './types/homeTasks.js';
 
+export type {
+  RestoreChangeKey,
+  RestoreItemUpdate,
+  RestoreItemsPreview,
+  RestoreModulePreview,
+  RestorePreview,
+} from './types/backups.js';
 
 export type { RpgItemType, RpgItemRarity, RpgItemPayload } from './types/economy.js';
 export {

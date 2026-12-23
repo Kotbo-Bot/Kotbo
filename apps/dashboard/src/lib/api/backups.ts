@@ -1,4 +1,5 @@
 /** Sauvegardes de configuration. */
+import type { RestorePreview } from '@kotbo/contracts';
 import { authStore } from '../stores/auth.svelte';
 import { BASE_URL, authorizedFetch, getGuildId, dashboardMutation, dashboardRequest } from './client';
 
@@ -59,5 +60,14 @@ export async function restoreBackup(backupId: string, guildId = authStore.select
     successMessage: m.api_ok_restore_backup(),
     guildId,
     errorContext: 'API Error (Restore Backup):'
+  });
+}
+
+/** Ce que la restauration changerait, sans rien appliquer. */
+export async function fetchRestorePreview(backupId: string, guildId = authStore.selectedGuildId) {
+  return dashboardRequest<RestorePreview>(`/backups/${backupId}/restore-preview`, {
+    method: 'GET',
+    guildId,
+    errorContext: 'API Error (Restore Preview):'
   });
 }
