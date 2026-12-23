@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { API_BASE_URL } from '../lib/api';
-  import { m } from '../lib/i18n';
+  import { dateLocale, m } from '../lib/i18n';
+  import Papicon from '../lib/components/Papicon.svelte';
+  import ImageStage from '../lib/components/sanctions/ImageStage.svelte';
 
   const { fileId } = $props<{ fileId: string }>();
 
@@ -11,6 +13,7 @@
   let needsLogin = $state(false);
   let mimeType = $state('');
   let fileName = $state('');
+  let size = $state(0);
 
   onMount(async () => {
     try {
@@ -18,18 +21,11 @@
       if (access.status === 401) {
         needsLogin = true;
       } else if (access.ok) {
-        const url = `${API_BASE_URL}${((await access.json()) as { signedUrl: string }).signedUrl}`;
-        signedUrl = url;
-        // Effectue un fetch GET léger pour lire uniquement les en-têtes de réponse (MIME et nom de fichier)
-        const res = await fetch(url);
-        if (res.ok) {
-          mimeType = res.headers.get('content-type') || '';
-          const disposition = res.headers.get('content-disposition') || '';
-          const match = disposition.match(/filename="([^"]+)"/);
-          fileName = match ? match[1] : m.sef_default_name();
-        } else {
-          error = m.sef_err_details();
-        }
+        const file = (await access.json()) as { signedUrl: string; fileName: string; mimeType: string; size: number };
+        signedUrl = `${API_BASE_URL}${file.signedUrl}`;
+        fileName = file.fileName || m.sef_default_name();
+        mimeType = file.mimeType;
+        size = file.size;
       } else {
         error = m.sef_err_load();
       }
@@ -47,37 +43,42 @@
   const isImage = $derived(mimeType.startsWith('image/'));
   const isVideo = $derived(mimeType.startsWith('video/'));
   const isPdf = $derived(mimeType === 'application/pdf');
+  const downloadUrl = $derived(`${signedUrl}&download=1`);
+  const details = $derived(
+    [mimeType, size && new Intl.NumberFormat(dateLocale(), { style: 'unit', unit: size < 1e6 ? 'kilobyte' : 'megabyte', maximumFractionDigits: 1 }).format(size / (size < 1e6 ? 1e3 : 1e6))]
+      .filter(Boolean)
+      .join(' · '),
+  );
 </script>
 
 <div class="fixed inset-0 w-full h-full bg-[#1e1f22] overflow-hidden flex flex-col font-sans text-white">
   <!-- Header -->
-  <header class="flex items-center justify-between px-6 py-4 bg-[#2b2d31] border-b border-[#1f2023]/60 shadow-md">
-    <div class="flex items-center gap-3">
-      <div class="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary border border-primary/20">
-        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>
+  <header class="flex items-center justify-between gap-3 px-4 sm:px-6 py-3 bg-[#2b2d31] border-b border-[#1f2023]/60 shadow-md">
+    <div class="flex min-w-0 items-center gap-3">
+      <div class="w-10 h-10 shrink-0 rounded-xl bg-primary/10 flex items-center justify-center text-primary border border-primary/20">
+        <Papicon icon={isImage ? 'image' : 'file-text'} size={20} />
       </div>
       <div class="min-w-0">
         <h1 class="text-sm font-semibold truncate max-w-md" title={fileName}>{fileName || m.sef_loading()}</h1>
-        <p class="text-xs text-white/40 truncate">{mimeType || m.sef_detecting()}</p>
+        <p class="text-xs text-white/40 truncate">{details || m.sef_detecting()}</p>
       </div>
     </div>
 
     {#if signedUrl}
-      <a
-        href={signedUrl}
-        download={fileName}
-        target="_blank"
-        rel="noopener noreferrer"
-        class="btn btn-primary"
-      >
-        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        {m.sef_download()}
-      </a>
+      <div class="flex shrink-0 items-center gap-2">
+        <a href={signedUrl} target="_blank" rel="noopener noreferrer" class="btn btn-ghost" title={m.sef_open_original()} aria-label={m.sef_open_original()}>
+          <Papicon icon="external-link" size={16} />
+        </a>
+        <a href={downloadUrl} class="btn btn-primary" title={m.sef_download()} aria-label={m.sef_download()}>
+          <Papicon icon="download" size={14} />
+          <span class="hidden sm:inline">{m.sef_download()}</span>
+        </a>
+      </div>
     {/if}
   </header>
 
   <!-- Content / Preview Area -->
-  <main class="flex-1 flex items-center justify-center p-6 bg-[#1a1b1e] overflow-auto">
+  <main class="relative flex-1 min-h-0 flex items-center justify-center p-4 bg-[#1a1b1e] overflow-auto">
     {#if loading}
       <div class="flex flex-col items-center gap-3">
         <div class="w-10 h-10 rounded-full border-4 border-primary border-t-transparent animate-spin"></div>
@@ -99,45 +100,18 @@
           {m.sef_close_tab()}
         </button>
       </div>
+    {:else if signedUrl && isImage}
+      <ImageStage src={signedUrl} alt={fileName} />
+    {:else if signedUrl && isVideo}
+      <!-- svelte-ignore a11y_media_has_caption -->
+      <video src={signedUrl} controls autoplay playsinline class="max-w-full max-h-full rounded-xl shadow-2xl"></video>
+    {:else if signedUrl && isPdf}
+      <iframe src={signedUrl} title={fileName} class="w-full h-full border-none rounded-xl bg-white"></iframe>
     {:else if signedUrl}
-      <div class="max-w-5xl w-full h-full flex items-center justify-center p-2 animate-in fade-in duration-300">
-        {#if isImage}
-          <img
-            src={signedUrl}
-            alt={fileName}
-            class="max-w-full max-h-[80vh] object-contain rounded-xl border border-white/5 shadow-2xl"
-          />
-        {:else if isVideo}
-          <!-- svelte-ignore a11y_media_has_caption -->
-          <video
-            src={signedUrl}
-            controls
-            autoplay
-            class="max-w-full max-h-[80vh] rounded-xl border border-white/5 shadow-2xl focus:outline-none"
-          ></video>
-        {:else if isPdf}
-          <iframe
-            src={signedUrl}
-            title={fileName}
-            class="w-full h-[80vh] border-none rounded-xl shadow-2xl bg-white"
-          ></iframe>
-        {:else}
-          <!-- Fallback file representation -->
-          <div class="max-w-sm w-full bg-[#2b2d31] border border-white/5 rounded-2xl p-8 text-center shadow-2xl">
-            <div class="w-16 h-16 bg-primary/10 text-primary rounded-full flex items-center justify-center mx-auto mb-5 border border-primary/20">
-              <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-            </div>
-            <h2 class="text-base font-bold text-white mb-2">{fileName}</h2>
-            <p class="text-xs text-white/50 mb-6">{m.sef_no_preview()}</p>
-            <a
-              href={signedUrl}
-              download={fileName}
-              class="btn btn-primary"
-            >
-              {m.sef_download_file()}
-            </a>
-          </div>
-        {/if}
+      <div class="max-w-sm w-full bg-[#2b2d31] border border-white/5 rounded-2xl p-8 text-center shadow-2xl">
+        <h2 class="text-base font-bold text-white mb-2 break-words">{fileName}</h2>
+        <p class="text-xs text-white/50 mb-6">{m.sef_no_preview()}</p>
+        <a href={downloadUrl} class="btn btn-primary">{m.sef_download_file()}</a>
       </div>
     {/if}
   </main>
