@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { DEFAULT_MEMBERS_FILTERS, membersFiltersFromQuery, membersFiltersToQuery } from './membersFilters';
+import { DEFAULT_MEMBERS_FILTERS, membersFiltersFromQuery, membersFiltersToQuery, relaxedMembersSearches } from './membersFilters';
 
 const ROLE_ID = '123456789012345678';
 
@@ -37,6 +37,17 @@ describe('filtres de la liste des membres dans l\'adresse', () => {
   test('une valeur inconnue revient au réglage par défaut', () => {
     const filters = membersFiltersFromQuery(new URLSearchParams('sort=x&order=up&type=robots&status=ici&role=abc&joined=5&inactive=-1&limit=1000&page=0'));
     expect(filters).toEqual(DEFAULT_MEMBERS_FILTERS);
+  });
+
+  test('liste vide : chaque filtre actif est levé seul, puis tous ensemble', () => {
+    const searches = relaxedMembersSearches({ ...DEFAULT_MEMBERS_FILTERS, q: 'bob', role: ROLE_ID, page: 3 });
+    expect(searches.map((s) => s.key)).toEqual(['botFilter', 'serverStatus', 'role', 'all']);
+    expect(searches[2].filters).toEqual({ ...DEFAULT_MEMBERS_FILTERS, q: 'bob' });
+    expect(searches[3].filters).toEqual({ ...DEFAULT_MEMBERS_FILTERS, q: 'bob', botFilter: 'all', serverStatus: 'all' });
+  });
+
+  test('rien à proposer sans recherche ni filtre choisi', () => {
+    expect(relaxedMembersSearches(DEFAULT_MEMBERS_FILTERS)).toEqual([]);
   });
 
   test('les autres paramètres de l\'adresse sont gardés', () => {

@@ -25,7 +25,9 @@
     MEMBERS_PAGE_SIZES,
     membersFiltersFromQuery,
     membersFiltersToQuery,
+    relaxedMembersSearches,
     type MembersListFilters,
+    type MembersRelaxation,
   } from '../lib/membersFilters';
 
   let exportingProgression = $state(false);
@@ -207,6 +209,8 @@
   let joinedWithinDays = $state<MembersListFilters['joinedWithinDays']>(initial.joinedWithinDays);
   let inactiveDays = $state<MembersListFilters['inactiveDays']>(initial.inactiveDays);
   let searchRequestId = 0;
+  /** Liste vide : les filtres à lever qui donneraient des résultats. */
+  let suggestions = $state<{ key: MembersRelaxation; filters: MembersListFilters; total: number }[]>([]);
   let filtersOpen = $state(false);
 
   /** Roles du serveur, du plus haut au plus bas, sans @everyone. */
@@ -298,6 +302,57 @@
 
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
 
+  async function fetchMembers(filters: MembersListFilters): Promise<MembersSearchResponse> {
+    const params = new URLSearchParams({
+      q: filters.q,
+      limit: String(filters.limit),
+      page: String(filters.page),
+      sortBy: filters.sortBy,
+      sortOrder: filters.sortOrder,
+      botFilter: filters.botFilter,
+      serverStatus: filters.serverStatus,
+    });
+    if (filters.role) params.set('role', filters.role);
+    if (filters.joinedWithinDays) params.set('joinedWithinDays', filters.joinedWithinDays);
+    if (filters.inactiveDays) params.set('inactiveDays', filters.inactiveDays);
+
+    const response = await dashboardFetch(`/members/search?${params.toString()}`);
+    if (!response.ok) throw new Error(m.mb_error_load());
+    return (await response.json()) as MembersSearchResponse;
+  }
+
+  async function findSuggestions(filters: MembersListFilters, requestId: number) {
+    // Une suggestion en échec est simplement absente : la liste vide reste juste.
+    const found = await Promise.all(
+      relaxedMembersSearches(filters).map(async (candidate) => ({
+        ...candidate,
+        total: await fetchMembers(candidate.filters).then((data) => data.totalFound, () => 0),
+      })),
+    );
+    if (requestId !== searchRequestId) return;
+    const hits = found.filter((hit) => hit.total > 0);
+    // « Tout lever » ne sert que si aucun filtre seul ne suffit.
+    suggestions = hits.length > 1 ? hits.filter((hit) => hit.key !== 'all') : hits;
+  }
+
+  function applySuggestion(filters: MembersListFilters) {
+    botFilter = filters.botFilter;
+    serverStatus = filters.serverStatus;
+    roleFilter = filters.role;
+    joinedWithinDays = filters.joinedWithinDays;
+    inactiveDays = filters.inactiveDays;
+    void search(true);
+  }
+
+  const suggestionLabels: Record<MembersRelaxation, () => string> = {
+    botFilter: m.mb_suggest_type,
+    serverStatus: m.mb_suggest_presence,
+    role: m.mb_suggest_role,
+    joinedWithinDays: m.mb_suggest_joined,
+    inactiveDays: m.mb_suggest_inactive,
+    all: m.mb_suggest_all,
+  };
+
   async function search(resetPage = false) {
     if (!authStore.selectedGuildId) return;
 
@@ -305,29 +360,13 @@
     if (resetPage) page = 1;
     loadingSearch = true;
     searchError = '';
+    suggestions = [];
 
     try {
-      const params = new URLSearchParams({
-        q: searchQuery.trim(),
-        limit: String(limit),
-        page: String(page),
-        sortBy,
-        sortOrder,
-        botFilter,
-        serverStatus,
-      });
-      if (roleFilter) params.set('role', roleFilter);
-      if (joinedWithinDays) params.set('joinedWithinDays', joinedWithinDays);
-      if (inactiveDays) params.set('inactiveDays', inactiveDays);
       if (!userIdFromUrl) syncAddress();
 
-      const response = await dashboardFetch(`/members/search?${params.toString()}`);
-
-      if (!response.ok) {
-        throw new Error(m.mb_error_load());
-      }
-
-      const data = (await response.json()) as MembersSearchResponse;
+      const filters = currentFilters();
+      const data = await fetchMembers(filters);
 
       if (requestId !== searchRequestId) return;
 
@@ -337,6 +376,7 @@
       leftCount = data.leftCount ?? 0;
       botCount = data.botCount ?? 0;
       totalPages = data.totalPages ?? 1;
+      if (members.length === 0) void findSuggestions(filters, requestId);
     } catch (error) {
       if (requestId !== searchRequestId) return;
       console.error('Erreur de recherche des membres:', error);
@@ -693,6 +733,19 @@
         <p class="mt-2 text-sm text-on-surface-variant max-w-xs">
           {m.mb_no_result_desc()}
         </p>
+        {#if suggestions.length > 0}
+          <div class="mt-6 flex flex-col items-center gap-2" aria-live="polite">
+            <p class="text-sm font-medium text-on-surface">{m.mb_suggest_title()}</p>
+            <div class="flex flex-wrap justify-center gap-2">
+              {#each suggestions as suggestion (suggestion.key)}
+                <Button size="sm" variant="secondary" onclick={() => applySuggestion(suggestion.filters)}>
+                  {suggestionLabels[suggestion.key]()}
+                  <span class="tabular-nums">({suggestion.total.toLocaleString(dateLocale())})</span>
+                </Button>
+              {/each}
+            </div>
+          </div>
+        {/if}
         <button onclick={resetSearch} class="mt-6 text-body-sm font-medium text-primary hover:underline">
           {m.mb_reset_all()}
         </button>

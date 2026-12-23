@@ -86,3 +86,21 @@ export function membersFiltersToQuery(current: URLSearchParams, filters: Members
   }
   return query;
 }
+
+/** Filtres qui écartent des membres, avec leur valeur la plus large. Le tri n'en écarte aucun. */
+const WIDEST = { botFilter: 'all', serverStatus: 'all', role: '', joinedWithinDays: '', inactiveDays: '' } as const;
+
+export type MembersRelaxation = keyof typeof WIDEST | 'all';
+
+/**
+ * Recherches à essayer quand la liste est vide : chaque filtre actif levé seul,
+ * puis tous à la fois. Rien sans recherche ni filtre choisi.
+ */
+export function relaxedMembersSearches(filters: MembersListFilters): { key: MembersRelaxation; filters: MembersListFilters }[] {
+  const keys = Object.keys(WIDEST) as (keyof typeof WIDEST)[];
+  if (!filters.q && keys.every((key) => filters[key] === DEFAULT_MEMBERS_FILTERS[key])) return [];
+  const active = keys.filter((key) => filters[key] !== WIDEST[key]);
+  const searches = active.map((key) => ({ key: key as MembersRelaxation, filters: { ...filters, [key]: WIDEST[key], page: 1 } }));
+  if (active.length > 1) searches.push({ key: 'all', filters: { ...filters, ...WIDEST, page: 1 } });
+  return searches;
+}
