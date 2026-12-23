@@ -1104,9 +1104,21 @@ export function createGuildGeneralRouter(client: Client) {
         return send(c, { error: 'Preset introuvable ou accès refusé.' }, 404);
       }
       // Apply by updating user settings
+      // La ligne la plus récente fait foi pour l'apparence : une ligne neuve la reprend au lieu des défauts.
+      const previous = await prisma.dashboardUserSettings.findFirst({
+        where: { userId: user.userId },
+        orderBy: { updatedAt: 'desc' },
+        select: { themeId: true, customTheme: true, accentColor: true, sidebarBehavior: true, compactMode: true, timezone: true },
+      });
       await prisma.dashboardUserSettings.upsert({
         where: { guildId_userId: { guildId, userId: user.userId } },
-        create: { guildId, userId: user.userId, bentoLayout: preset.layout as Prisma.InputJsonValue },
+        create: {
+          ...previous,
+          customTheme: previous?.customTheme ?? Prisma.DbNull,
+          guildId,
+          userId: user.userId,
+          bentoLayout: preset.layout as Prisma.InputJsonValue,
+        },
         update: { bentoLayout: preset.layout as Prisma.InputJsonValue }
       });
       return send(c, { ok: true, layout: preset.layout });
