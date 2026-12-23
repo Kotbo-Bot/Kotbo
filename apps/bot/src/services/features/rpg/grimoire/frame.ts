@@ -5,7 +5,7 @@ import { encodeCanvas } from '../../../../utils/canvasEncode.js';
 import type { BotLocale } from '../../../../utils/i18n.js';
 import { logger } from '../../../../utils/logger.js';
 import { gaugeNumber } from '../rpgIcons.js';
-import { type Gauge, openPage, type PageName } from './art.js';
+import { BROWN, type Gauge, openPage, type PageName, RED, writeHand, writeTitle } from './art.js';
 import { legibleName } from './lettering.js';
 
 const WEBP_QUALITY = 84;
@@ -34,6 +34,12 @@ export async function page(name: PageName, draw: (ctx: SKRSContext2D) => Promise
     logger.warn('RpgGrimoire', `Page « ${name} » non dessinée :`, err);
     return null;
   }
+}
+
+/** En-tête commun : le titre à gauche du pli, le compte à droite. */
+export function writeHeader(ctx: SKRSContext2D, title: string, side: string): void {
+  writeTitle(ctx, title, 320, 128, 7, { align: 'center', color: RED, maxWidth: 430 });
+  writeHand(ctx, side, 864, 128, 44, { align: 'center', color: BROWN, maxWidth: 430 });
 }
 
 export const levelText = (level: number, locale: BotLocale): string => m.y1_card_level({ level }, { locale });

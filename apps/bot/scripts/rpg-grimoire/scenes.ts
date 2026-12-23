@@ -55,6 +55,8 @@ function trunk(s: Sheet, x: number, w: number, tone: string[]): void {
   lines(s, [`M${x - w * .2} 200 C${x - w * .1} 320 ${x - w * .3} 440 ${x - w * .2} 570`, `M${x + w * .14} 200 C${x + w * .24} 300 ${x + w * .04} 420 ${x + w * .2} 570`]);
   line(s, el(x, 380, w * .14, w * .22), 1.8);
 }
+const twinkle = (s: Sheet, x: number, y: number, q: number) =>
+  wash(s, P(`M${x} ${y - q} L${x + q * .3} ${y - q * .3} L${x + q} ${y} L${x + q * .3} ${y + q * .3} L${x} ${y + q} L${x - q * .3} ${y + q * .3} L${x - q} ${y} L${x - q * .3} ${y - q * .3}Z`), '#fff2b0');
 const tomb = (s: Sheet, x: number, y: number, k: number, cross: boolean) => {
   s.save();
   s.translate(x, y);
@@ -266,3 +268,52 @@ export const storm = () =>
       lines(s, [`M${x - w * .2} ${600 - h} l10 26 l-8 20`, `M${x - 8} ${650 - h} l16 0 M${x} ${640 - h} l0 26`]);
     }
   }, false);
+
+/** Grande salle de la Compagnie : piliers, bannières et torches. */
+export const greatHall = () =>
+  framed((s) => {
+    const r = rng(61);
+    for (let j = 0; j < 10; j++) {
+      for (let i = 0; i < 16; i++) sh(s, rr(X0 - 30 + i * 70 + (j % 2) * 35, Y0 + j * 36, 68, 34, 4), STONE.map((c) => mix(c, '#5a4a58', .25 + r() * .22)), 4);
+    }
+    // baies ouvertes sur la nuit
+    for (const x of [340, 840]) {
+      const bay = P(`M${x - 62} 470 L${x - 62} 300 C${x - 62} 196 ${x + 62} 196 ${x + 62} 300 L${x + 62} 470Z`);
+      sh(s, P(`M${x - 78} 486 L${x - 78} 296 C${x - 78} 174 ${x + 78} 174 ${x + 78} 296 L${x + 78} 486Z`), STONE, 7);
+      cut(s, bay);
+      wash(s, bay, '#46608c');
+      s.save();
+      s.clip(bay);
+      if (x < 590) moon(s, x + 8, 292, 30, '#f8efc0');
+      else for (const [u, v] of [[-30, 290], [14, 262], [34, 320], [-10, 350], [-38, 400], [26, 410]]) twinkle(s, x + u, v, 8);
+      mountain(s, x - 20, 480, 60, 76, '#6f80a0');
+      mountain(s, x + 34, 480, 54, 56, '#8492aa');
+      s.restore();
+      line(s, bay, 2.4);
+      line(s, P(`M${x} 222 L${x} 470 M${x - 62} 372 L${x + 62} 372`), 4);
+    }
+    // bannière, au centre
+    sh(s, P('M520 178 L660 178 L660 400 L590 360 L520 400Z'), ['#d8524e', '#9c2230', '#4f0d1c'], 10);
+    gold(s, rr(520, 178, 140, 16, 2), 590, 186, 70);
+    gold(s, P('M560 332 L560 262 L570 262 L570 272 L582 272 L582 262 L598 262 L598 272 L610 272 L610 262 L620 262 L620 332Z'), 590, 296, 40);
+    for (const x of [450, 730]) torch(s, x, 330);
+    // piliers
+    for (const x of [150, 1034]) {
+      sh(s, rr(x - 34, 178, 68, 380, 4), STONE, 14);
+      for (const u of [-14, 10]) line(s, P(`M${x + u} 210 L${x + u} 520`), 1.5);
+      sh(s, rr(x - 46, 190, 92, 22, 4), STONE, 5);
+      sh(s, rr(x - 48, 528, 96, 30, 4), STONE, 6);
+    }
+    // dalles en perspective
+    const slab = P(`M${X0} 534 L${X1} 534 L${X1} ${Y1} L${X0} ${Y1}Z`);
+    cut(s, slab);
+    wash(s, slab, '#c0b098');
+    line(s, slab, 2.4);
+    for (let i = -9; i <= 9; i++) line(s, P(`M${590 + i * 56} 534 L${590 + i * 92} ${Y1}`), 1.5, '#7a6654');
+    for (const y of [554, 582]) line(s, P(`M${X0} ${y} L${X1} ${y}`), 1.5, '#7a6654');
+    const rug = P(`M440 534 L740 534 L826 ${Y1} L354 ${Y1}Z`);
+    cut(s, rug);
+    wash(s, rug, '#a84440');
+    line(s, rug, 2.2);
+    line(s, P(`M456 534 L382 ${Y1} M724 534 L798 ${Y1}`), 2.4, '#e2b24a');
+  });

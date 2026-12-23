@@ -13,6 +13,7 @@ import * as heroes from './heroes.ts';
 import { Sheet } from './ink.ts';
 import { chest, FISH, ITEMS } from './items.ts';
 import * as menagerie from './menagerie.ts';
+import * as workshops from './workshops.ts';
 import * as pages from './pages.ts';
 import * as scenes from './scenes.ts';
 import { printSprite } from './printSprite.ts';
@@ -47,6 +48,10 @@ const PAGES: Record<string, { sheet: () => Sheet; mark: Icon }> = {
   level: { sheet: pages.levelPage, mark: 'star' },
   loot: { sheet: pages.lootPage, mark: 'coin' },
   wanted: { sheet: pages.wantedPage, mark: 'beast' },
+  forge: { sheet: workshops.forgePage, mark: 'shield' },
+  craft: { sheet: workshops.benchPage, mark: 'ring' },
+  chapter: { sheet: workshops.chapterPage, mark: 'scroll' },
+  'fight-hall': { sheet: scenes.greatHall, mark: 'sword' },
 };
 
 const TIERS: readonly heroes.Tier[] = [1, 2, 3];

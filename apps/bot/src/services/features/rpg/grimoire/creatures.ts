@@ -20,7 +20,7 @@ const tierOf = (rarity: string | null): 1 | 2 | 3 => TIERS[rarity ?? ''] ?? 1;
 export const heroFigure = ({ classId, weapon, armor }: HeroLook, pose: 'fight' | 'stand'): string =>
   `${heroClass(classId)}-${pose}-${tierOf(armor)}${tierOf(weapon)}`;
 
-export type FightScene = 'fight' | `fight-${'forest' | 'cave' | 'swamp' | 'graveyard' | 'volcano' | 'snow'}`;
+export type FightScene = 'fight' | `fight-${'forest' | 'cave' | 'swamp' | 'graveyard' | 'volcano' | 'snow' | 'hall'}`;
 
 /** Ce qui n'est pas cité se bat devant le château. */
 const HABITATS: readonly (readonly [FightScene, readonly RpgArtwork[]])[] = [

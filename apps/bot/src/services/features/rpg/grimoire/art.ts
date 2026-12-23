@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { createCanvas, GlobalFonts, loadImage, type Canvas, type Image, type SKRSContext2D } from '@napi-rs/canvas';
 import { ensureCanvasFonts } from '../../../../utils/canvasFonts.js';
 import type { FightScene } from './creatures.js';
-import { canLetter, letterPath, plainText, splitName } from './lettering.js';
+import { canLetter, letterPath, plainText, splitName, wrapText } from './lettering.js';
 
 const ART_DIR = fileURLToPath(new URL('../../../../../assets/rpg-grimoire/', import.meta.url));
 const SERIF_FILE = fileURLToPath(new URL('../../../../../assets/rank-fonts/ptserif.ttf', import.meta.url));
@@ -29,7 +29,7 @@ const SLANT = -0.16;
 export type PageName =
   | FightScene
   | 'hero' | 'beast' | 'quests' | 'map' | 'arena' | 'raid' | 'shelf' | 'dungeon' | 'fish-book' | 'valley' | 'bestiary'
-  | 'level' | 'loot' | 'wanted';
+  | 'level' | 'loot' | 'wanted' | 'forge' | 'craft' | 'chapter';
 export type IconName = 'heart' | 'star' | 'bolt' | 'sword' | 'shield' | 'boot' | 'ring' | 'lock' | 'skull';
 export type Gauge = { current: number; max: number };
 /** Décalage entre l'ancre (les pieds) et le coin de l'image, et portrait `[x, y, rayon]`. */
@@ -84,6 +84,12 @@ export async function openPage(name: PageName): Promise<{ canvas: Canvas; ctx: S
 /** `mirrored` : la figurine regarde de l'autre côté. `shadow` : seule sa forme, dans cette couleur. */
 type SpriteOptions = { scale?: number; alpha?: number; mirrored?: boolean; shadow?: string };
 
+/** Morceau d'un décor de combat, repris comme miniature. Pris loin du pli, qui le barrerait d'une ombre. */
+export async function drawVignette(ctx: SKRSContext2D, scene: FightScene, x: number, y: number, width: number, height: number): Promise<void> {
+  const image = await art(`page-${scene}`);
+  ctx.drawImage(image, 634, 606 - height, width, height, x, y, width, height);
+}
+
 /** Forme pleine d'une figurine, pour ce que le joueur n'a pas encore découvert. */
 function silhouette(image: Image, color: string): Canvas {
   const canvas = createCanvas(image.width, image.height);
@@ -134,15 +140,16 @@ type TextOptions = { color?: string; align?: 'left' | 'center' | 'right'; maxWid
 const startOf = (x: number, width: number, align: TextOptions['align']): number =>
   align === 'center' ? x - width / 2 : align === 'right' ? x - width : x;
 
+const serif = (px: number): string => `${px}px "${SERIF}", "Kotbo Canvas", "DejaVu Sans", sans-serif`;
+
 /** Réduit la taille pour tenir dans la largeur, puis coupe le texte s'il est vraiment trop long. */
 function fitSerif(ctx: SKRSContext2D, text: string, size: number, maxWidth: number, whole: boolean): { text: string; size: number; width: number } {
-  const font = (px: number) => `${px}px "${SERIF}", "Kotbo Canvas", "DejaVu Sans", sans-serif`;
-  ctx.font = font(size);
+  ctx.font = serif(size);
   let width = ctx.measureText(text).width;
   if (width <= maxWidth) return { text, size, width };
 
   const reduced = Math.max(whole ? 0 : size * 0.6, (size * maxWidth) / width);
-  ctx.font = font(reduced);
+  ctx.font = serif(reduced);
   width = ctx.measureText(text).width;
   let shown = text;
   const chars = [...text];
@@ -166,6 +173,23 @@ export function writeHand(ctx: SKRSContext2D, raw: string, x: number, y: number,
   ctx.fillText(text, 0, 0);
   ctx.restore();
   return width;
+}
+
+/** Paragraphe écrit à la main, ligne sous ligne. `indent` : place laissée à une lettrine sur les deux premières. */
+export function writeParagraph(
+  ctx: SKRSContext2D,
+  raw: string,
+  x: number,
+  y: number,
+  size: number,
+  { maxWidth, step, maxLines, indent = 0, color }: { maxWidth: number; step: number; maxLines: number; indent?: number; color?: string },
+): void {
+  ctx.font = serif(size);
+  const start = (line: number) => (line < 2 ? indent : 0);
+  const lines = wrapText(plainText(raw), (line) => maxWidth - start(line), (text) => ctx.measureText(text).width);
+  // Ce qui dépasse finit sur la dernière ligne, que la plume réduit puis coupe.
+  const shown = lines.length > maxLines ? [...lines.slice(0, maxLines - 1), lines.slice(maxLines - 1).join(' ')] : lines;
+  for (const [i, line] of shown.entries()) writeHand(ctx, line, x + start(i), y + i * step, size, { color, maxWidth: maxWidth - start(i) });
 }
 
 /** `halo` : épaisseur du papier laissé autour des lettres, pour les textes posés sur un dessin. */

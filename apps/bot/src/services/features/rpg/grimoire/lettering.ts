@@ -200,3 +200,17 @@ export function splitName(name: string): string[] {
   const cut = spaces.reduce((best, at) => (Math.abs(at - middle) < Math.abs(best - middle) ? at : best));
   return [name.slice(0, cut), name.slice(cut + 1)];
 }
+
+/** Coupe un texte entre les mots, sans isoler une ponctuation française. `maxWidth` dépend de la ligne : une lettrine rétrécit les premières. */
+export function wrapText(text: string, maxWidth: (line: number) => number, measure: (text: string) => number): string[] {
+  const lines: string[] = [];
+  let current = '';
+  for (const word of text.split(/(?<!«)\s+(?![»:;!?])/).filter(Boolean)) {
+    const longer = current ? `${current} ${word}` : word;
+    if (current && measure(longer) > maxWidth(lines.length)) {
+      lines.push(current);
+      current = word;
+    } else current = longer;
+  }
+  return current ? [...lines, current] : lines;
+}

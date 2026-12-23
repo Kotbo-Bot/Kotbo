@@ -10679,5 +10679,19 @@
   "rpg_book_rank": "Rank {rank}",
   "rpg_book_record": "{wins} W  ·  {losses} L",
   "rpg_book_bestiary": "Bestiary",
-  "rpg_book_floor": "Floor {floor} of {total}"
+  "rpg_book_floor": "Floor {floor} of {total}",
+  "rpg_book_craft": "Crafting",
+  "rpg_book_craft_ready": "{count} ready to make",
+  "rpg_book_craft_needs": "Level {level}  ·  {cost} coins",
+  "rpg_book_crafted": "Work completed",
+  "rpg_book_forge_quote": "{cost} coins  ·  {chance}%",
+  "rpg_book_forge_max": "Maximum level",
+  "rpg_book_forge_more": "+ {count} in the list",
+  "rpg_book_forge_empty": "Nothing equipped to forge",
+  "rpg_book_forge_success": "Success! Level {level}",
+  "rpg_book_forge_failure": "The metal did not take...",
+  "rpg_book_chapter": "Chapter {number} of {total}",
+  "rpg_book_reward": "Chapter reward",
+  "rpg_book_reward_line": "{coins} coins  ·  {xp} XP",
+  "rpg_book_story_end": "The end"
 }

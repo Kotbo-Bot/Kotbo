@@ -10679,5 +10679,19 @@
   "rpg_book_rank": "Rang {rank}",
   "rpg_book_record": "{wins} V  ·  {losses} D",
   "rpg_book_bestiary": "Bestiaire",
-  "rpg_book_floor": "Étage {floor} sur {total}"
+  "rpg_book_floor": "Étage {floor} sur {total}",
+  "rpg_book_craft": "Artisanat",
+  "rpg_book_craft_ready": "{count} à portée",
+  "rpg_book_craft_needs": "Niveau {level}  ·  {cost} pièces",
+  "rpg_book_crafted": "Ouvrage achevé",
+  "rpg_book_forge_quote": "{cost} pièces  ·  {chance} %",
+  "rpg_book_forge_max": "Niveau maximum",
+  "rpg_book_forge_more": "+ {count} dans la liste",
+  "rpg_book_forge_empty": "Rien d’équipé à forger",
+  "rpg_book_forge_success": "Réussi ! Niveau {level}",
+  "rpg_book_forge_failure": "Le métal n’a pas pris...",
+  "rpg_book_chapter": "Chapitre {number} sur {total}",
+  "rpg_book_reward": "Récompense du chapitre",
+  "rpg_book_reward_line": "{coins} pièces  ·  {xp} XP",
+  "rpg_book_story_end": "Fin de l’histoire"
 }

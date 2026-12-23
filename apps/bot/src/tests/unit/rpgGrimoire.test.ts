@@ -4,9 +4,11 @@ import { fileURLToPath } from 'node:url';
 import { creatureArtwork, guessCreatureArtwork, parseCreatureArtwork, RPG_ARTWORKS } from '@kotbo/shared';
 import { fightScene, heroFigure } from '../../services/features/rpg/grimoire/creatures.js';
 import { readableInk } from '../../services/features/rpg/grimoire/inks.js';
-import { canLetter, legibleName, plainText, splitName } from '../../services/features/rpg/grimoire/lettering.js';
+import { canLetter, legibleName, plainText, splitName, wrapText } from '../../services/features/rpg/grimoire/lettering.js';
 import { fishFigure, itemFigure } from '../../services/features/rpg/grimoire/objects.js';
 import { dungeonWindow, fishOnPlate } from '../../services/features/rpg/grimoire/places.js';
+import { chapterScene, ingredientsOnCard, quotesOnPage } from '../../services/features/rpg/grimoire/workshops.js';
+import { RPG_CAMPAIGN } from '../../services/features/rpg/rpgCampaign.js';
 import { RPG_ITEMS, RPG_MONSTERS } from '../../services/features/rpg/rpgContent.js';
 import { DEFAULT_FISH } from '../../services/features/rpg/rpgFishCatalog.js';
 import { RPG_GUILD_BUILDINGS } from '../../services/features/rpg/rpgGuildBuildings.js';
@@ -168,5 +170,41 @@ describe('mise en page du livre', () => {
   test('un nom long passe sur deux lignes, coupé près du milieu', () => {
     expect(splitName('Parchemin d’Embrasement III')).toEqual(['Parchemin', 'd’Embrasement III']);
     expect(splitName('Excalibur')).toEqual(['Excalibur']);
+  });
+
+  test('un récit se coupe entre les mots, avec des premières lignes plus étroites', () => {
+    const measure = (text: string) => text.length;
+    expect(wrapText('un deux trois quatre', () => 9, measure)).toEqual(['un deux', 'trois', 'quatre']);
+    expect(wrapText('un deux trois', (line) => (line === 0 ? 3 : 20), measure)).toEqual(['un', 'deux trois']);
+    expect(wrapText('anticonstitutionnellement vrai', () => 6, measure)).toEqual(['anticonstitutionnellement', 'vrai']);
+    expect(wrapText('il dit : « oui »', () => 8, measure)).toEqual(['il dit :', '« oui »']);
+    expect(wrapText('', () => 6, measure)).toEqual([]);
+  });
+
+  test('chaque chapitre de la campagne a son paysage', () => {
+    for (const { id } of RPG_CAMPAIGN) expect(present(`page-${chapterScene(id)}`)).toBe(true);
+    expect(new Set(RPG_CAMPAIGN.map(({ id }) => chapterScene(id))).size).toBe(RPG_CAMPAIGN.length);
+    expect(chapterScene('chapitre-inconnu')).toBe('fight');
+  });
+
+  test('l’objet qui vient d’être forgé reste visible, même au-delà des trois fiches', () => {
+    const quotes = ['WEAPON', 'ARMOR', 'ACCESSORY', 'ACCESSORY_2', 'ACCESSORY_3'].map((slot) => ({ slot }));
+    const slots = (tried?: string) => quotesOnPage(quotes, tried).map(({ slot }) => slot);
+    expect(slots()).toEqual(['WEAPON', 'ARMOR', 'ACCESSORY']);
+    expect(slots('ARMOR')).toEqual(['WEAPON', 'ARMOR', 'ACCESSORY']);
+    expect(slots('ACCESSORY_3')).toEqual(['WEAPON', 'ARMOR', 'ACCESSORY_3']);
+  });
+
+  test('une fiche de recette montre d’abord ce qui manque, et dit combien elle en tait', () => {
+    const ingredient = (figure: string, owned: number) => ({ figure, owned, quantity: 2 });
+    const all = [ingredient('a', 5), ingredient('b', 0), ingredient('c', 2), ingredient('d', 1)];
+    const { shown, hidden } = ingredientsOnCard(all);
+    expect(shown.map(({ figure }) => figure)).toEqual(['b', 'd', 'a']);
+    expect(hidden).toBe(1);
+    expect(ingredientsOnCard(all.slice(0, 2)).hidden).toBe(0);
+  });
+
+  test('la forge, l’établi et la campagne ont leurs pages', () => {
+    for (const page of ['forge', 'craft', 'chapter']) expect([page, present(`page-${page}`)]).toEqual([page, true]);
   });
 });

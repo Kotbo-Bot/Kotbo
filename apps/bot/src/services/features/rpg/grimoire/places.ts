@@ -5,18 +5,12 @@ import * as m from '../../../../lib/paraglide/messages.js';
 import type { BotLocale } from '../../../../utils/i18n.js';
 import { BROWN, drawHead, drawIcon, drawLabel, drawRing, drawSprite, INK, RED, writeHand, writeName, writeTitle } from './art.js';
 import { heroFigure, type HeroLook } from './creatures.js';
-import { levelText, page, RARITY_INK } from './frame.js';
+import { levelText, page, RARITY_INK, writeHeader } from './frame.js';
 import { fishFigure, type ItemFace, itemFigure } from './objects.js';
 
 /** Ce que le joueur n'a pas encore rencontré. */
 const UNKNOWN = '???';
 const SHADOW = '#8d7350';
-
-/** En-tête commun : le titre à gauche du pli, le compte à droite. */
-function writeHeader(ctx: SKRSContext2D, title: string, side: string): void {
-  writeTitle(ctx, title, 320, 128, 7, { align: 'center', color: RED, maxWidth: 430 });
-  writeHand(ctx, side, 864, 128, 44, { align: 'center', color: BROWN, maxWidth: 430 });
-}
 
 /** Coin de la case `i`, en remplissant la page de gauche avant celle de droite. */
 const cell = (i: number, rows: number, top: number, step: number): [number, number] => [

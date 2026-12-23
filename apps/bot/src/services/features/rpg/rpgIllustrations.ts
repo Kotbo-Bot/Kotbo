@@ -15,7 +15,11 @@ import { renderLevelPage, renderTrophyPage, renderWantedPage } from './grimoire/
 import { itemFigure } from './grimoire/objects.js';
 import { type DungeonNode, renderDungeonHallPage, renderDungeonPage } from './grimoire/places.js';
 import { renderFightPage } from './grimoire/pages.js';
+import { quotesOnPage, RECIPES_ON_PAGE, renderChapterPage, renderCraftPage, renderForgePage } from './grimoire/workshops.js';
+import type { CampaignState } from './rpgCampaignService.js';
 import { fishRarityLabel } from './rpgFishCatalog.js';
+import type { CraftableRecipe, UpgradeQuote } from './rpgProgressionService.js';
+import { MAX_UPGRADE_LEVEL } from './rpgStats.js';
 import type { DungeonFloor, DungeonFloorResult, DungeonHallEntry, DungeonRunState, DungeonSettlement } from './rpgDungeonService.js';
 
 /** Lecture de décor : un échec se journalise et laisse la page se dessiner sans. */
@@ -56,10 +60,13 @@ export async function raidBossArtwork(raid: { bossId: string | null; bossName: s
   return creatureArtwork({ name: raid.bossName, artwork: boss?.artwork });
 }
 
-const itemByName = (guildId: string, name: string) => decor(prisma.rpgItem.findFirst({
-  where: { OR: [{ guildId: null }, { guildId }], name },
+const itemsByName = (guildId: string, names: string[]) => decor(prisma.rpgItem.findMany({
+  where: { OR: [{ guildId: null }, { guildId }], name: { in: [...new Set(names)] } },
   select: { name: true, type: true, rarity: true, hpRestore: true, energyRestore: true },
-}), null);
+  // Un objet du serveur passe avant celui de base du même nom : Postgres range les `null` en dernier.
+  orderBy: { guildId: 'asc' },
+}), []);
+const itemByName = async (guildId: string, name: string) => (await itemsByName(guildId, [name]))[0] ?? null;
 
 /** Raretés dont la trouvaille mérite sa page. */
 const PRECIOUS = ['EPIC', 'LEGENDARY'];
@@ -148,4 +155,74 @@ export async function dungeonEndPage(
     note: m.rpg_book_floor({ floor: settlement.floorsCleared, total: settlement.totalFloors }, { locale }),
     chest: true,
   });
+}
+
+// ─────────────────────────────────────────────────────────────
+// Forge, établi, campagne
+// ─────────────────────────────────────────────────────────────
+
+export type ForgeAttempt = { slot: string; success: boolean; newLevel: number };
+
+export async function forgePage(guildId: string, quotes: UpgradeQuote[], purse: string, attempt: ForgeAttempt | undefined, locale: BotLocale): Promise<Buffer | null> {
+  const shown = quotesOnPage(quotes, attempt?.slot);
+  const faces = shown.length > 0 ? await itemsByName(guildId, shown.map(({ itemName }) => itemName)) : [];
+  return renderForgePage({
+    items: shown.map(({ itemName, currentLevel, maxed, cost, successChance }) => {
+      const item = faces.find(({ name }) => name === itemName) ?? { name: itemName, type: 'MATERIAL', rarity: 'COMMON' };
+      return { figure: itemFigure(item), name: itemName, rarity: item.rarity, level: currentLevel, maxed, cost, chance: Math.round(successChance * 100) };
+    }),
+    hidden: quotes.length - shown.length,
+    maxLevel: MAX_UPGRADE_LEVEL,
+    purse,
+    outcome: attempt && { success: attempt.success, level: attempt.newLevel },
+  }, locale);
+}
+
+/** `recipes` : toutes celles du joueur, dans l'ordre de l'écran. */
+export async function craftPage(guildId: string, recipes: CraftableRecipe[], locale: BotLocale): Promise<Buffer | null> {
+  const shown = recipes.slice(0, RECIPES_ON_PAGE);
+  const faces = await itemsByName(guildId, shown.flatMap(({ resultName, ingredients }) => [resultName, ...ingredients.map(({ itemName }) => itemName)]));
+  const figure = (name: string, type: string) => itemFigure(faces.find((face) => face.name === name) ?? { name, type });
+  return renderCraftPage(
+    shown.map((recipe) => ({
+      figure: figure(recipe.resultName, recipe.resultType),
+      name: recipe.resultName,
+      rarity: recipe.resultRarity,
+      level: recipe.levelRequired,
+      cost: recipe.coinCost,
+      craftable: recipe.craftable,
+      ingredients: recipe.ingredients.map(({ itemName, owned, quantity }) => ({ figure: figure(itemName, 'MATERIAL'), owned, quantity })),
+    })),
+    recipes.filter(({ craftable }) => craftable).length,
+    locale,
+  );
+}
+
+/** Page de l'objet qui sort de l'établi. */
+export async function craftedPage(guildId: string, itemName: string, locale: BotLocale): Promise<Buffer | null> {
+  const item = await itemByName(guildId, itemName);
+  if (!item) return null;
+  return renderTrophyPage({
+    heading: m.rpg_book_crafted({}, { locale }),
+    figure: itemFigure(item),
+    name: item.name,
+    rarity: item.rarity,
+    note: fishRarityLabel(item.rarity, locale),
+  });
+}
+
+export function campaignPage({ chapter, steps, current, chapterNumber, totalChapters }: CampaignState, look: HeroLook, locale: BotLocale): Promise<Buffer | null> {
+  return renderChapterPage(chapter && {
+    id: chapter.id,
+    number: chapterNumber,
+    total: totalChapters,
+    title: chapter.title,
+    intro: chapter.intro,
+    steps: steps.map(({ step, index, counter, target, done }) => ({
+      title: step.title,
+      state: done ? 'done' : index === current?.index ? 'current' : 'next',
+      progress: { current: Math.min(counter, target), max: target },
+    })),
+    reward: chapter.reward,
+  }, look, locale);
 }

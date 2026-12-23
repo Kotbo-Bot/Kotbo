@@ -118,9 +118,14 @@ import { renderLevelPage, renderRaidPage, renderTrophyPage } from './rpg/grimoir
 import { fishFigure, itemFigure } from './rpg/grimoire/objects.js';
 import { renderBestiaryPage, renderFishBookPage, renderShelfPage, renderVillagePage } from './rpg/grimoire/places.js';
 import {
+  campaignPage,
+  craftedPage,
+  craftPage,
   dungeonEndPage,
   dungeonHallPage,
   dungeonRunPage,
+  type ForgeAttempt,
+  forgePage,
   heroLook,
   memberLook,
   raidBossArtwork,
@@ -2929,6 +2934,8 @@ async function buildCampaignView(guildId: string, ownerId: string, locale: Local
   const caught = await openCampaign(guildId, ownerId);
   const state = await getCampaignState(guildId, ownerId);
 
+  const illustration = await campaignPage(state, await memberLook(guildId, ownerId), locale);
+
   const embed = new EmbedBuilder()
     .setTitle(`${icon('rpgKey')} ${m.rpg_campaign_title({}, { locale })}`)
     .setColor(RPG_COLORS.hub);
@@ -2941,7 +2948,7 @@ async function buildCampaignView(guildId: string, ownerId: string, locale: Local
         value: `${gaugeBar(state.stepsTotal, state.stepsTotal, 'xp')} ${state.stepsTotal}/${state.stepsTotal}`,
         inline: false,
       });
-    return { embeds: [embed], components: [backRow(ownerId, locale)] };
+    return { embeds: [embed], components: [backRow(ownerId, locale)], illustration };
   }
 
   const { chapter } = state;
@@ -2986,7 +2993,7 @@ async function buildCampaignView(guildId: string, ownerId: string, locale: Local
     embed.setFooter({ text: m.rpg_campaign_caught_up({ count: caughtUp }, { locale }) });
   }
 
-  return { embeds: [embed], components: [backRow(ownerId, locale)] };
+  return { embeds: [embed], components: [backRow(ownerId, locale)], illustration };
 }
 
 /**
@@ -7480,7 +7487,8 @@ function materialSourceLine(source: MaterialSource | undefined, locale: Locale):
   return truncate(m.rpg_craft_source({ sources: parts.join(', ') }, { locale }), 120);
 }
 
-async function buildCraftView(guildId: string, ownerId: string, locale: Locale): Promise<PanelView> {
+/** `madeItem` : objet qui vient d'être fabriqué, montré à la place du livre de recettes. */
+async function buildCraftView(guildId: string, ownerId: string, locale: Locale, madeItem?: string): Promise<PanelView> {
   const recipes = await listRecipesFor(guildId, ownerId);
 
   const embed = new EmbedBuilder()
@@ -7547,7 +7555,8 @@ async function buildCraftView(guildId: string, ownerId: string, locale: Locale):
   }
 
   components.push(backRow(ownerId, locale));
-  return { embeds: [embed], components };
+  const illustration = await (madeItem ? craftedPage(guildId, madeItem, locale) : craftPage(guildId, sorted, locale));
+  return { embeds: [embed], components, illustration };
 }
 
 async function handleCraft(interaction: StringSelectMenuInteraction, guildId: string, ownerId: string, locale: Locale): Promise<void> {
@@ -7555,7 +7564,7 @@ async function handleCraft(interaction: StringSelectMenuInteraction, guildId: st
   await trackQuest(interaction.client, guildId, ownerId, 'ITEMS_CRAFTED');
   await trackQuest(interaction.client, guildId, ownerId, 'COINS_SPENT', result.coinCost);
 
-  const view = await buildCraftView(guildId, ownerId, locale);
+  const view = await buildCraftView(guildId, ownerId, locale, result.itemName);
   view.embeds[0]?.setFooter({
     text: m.rpg_craft_success({ emoji: result.itemEmoji, item: result.itemName, cost: result.coinCost }, { locale }),
   });
@@ -7566,9 +7575,10 @@ async function handleCraft(interaction: StringSelectMenuInteraction, guildId: st
 // Forge - amélioration de l'équipement porté
 // ─────────────────────────────────────────────────────────────
 
-async function buildForgeView(guildId: string, ownerId: string, locale: Locale): Promise<PanelView> {
-  const profile = await getOrCreateRpgProfile(guildId, ownerId);
+async function buildForgeView(guildId: string, ownerId: string, locale: Locale, attempt?: ForgeAttempt): Promise<PanelView> {
+  const [profile, config] = await Promise.all([getOrCreateRpgProfile(guildId, ownerId), getOrCreateEconomyConfig(guildId)]);
   const quotes = await getUpgradeQuotes(guildId, ownerId);
+  const illustration = await forgePage(guildId, quotes, `${gaugeNumber(profile.balance)} ${config.currencyName}`, attempt, locale);
 
   const embed = new EmbedBuilder()
     .setTitle(m.rpg_forge_title({}, { locale }))
@@ -7577,7 +7587,7 @@ async function buildForgeView(guildId: string, ownerId: string, locale: Locale):
 
   if (quotes.length === 0) {
     embed.setDescription(m.rpg_forge_nothing_equipped({}, { locale }));
-    return { embeds: [embed], components: [backRow(ownerId, locale)] };
+    return { embeds: [embed], components: [backRow(ownerId, locale)], illustration };
   }
 
   for (const quote of quotes) {
@@ -7601,7 +7611,7 @@ async function buildForgeView(guildId: string, ownerId: string, locale: Locale):
     ),
   );
 
-  return { embeds: [embed], components: [row, backRow(ownerId, locale)] };
+  return { embeds: [embed], components: [row, backRow(ownerId, locale)], illustration };
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -7791,7 +7801,7 @@ async function handleUpgrade(interaction: ButtonInteraction, guildId: string, ow
   await trackQuest(interaction.client, guildId, ownerId, 'COINS_SPENT', result.cost);
   if (result.success) await trackQuest(interaction.client, guildId, ownerId, 'UPGRADES_SUCCEEDED');
 
-  const view = await buildForgeView(guildId, ownerId, locale);
+  const view = await buildForgeView(guildId, ownerId, locale, { ...result, slot: slotRaw });
   view.embeds[0]?.setFooter({
     text: result.success
       ? m.rpg_forge_success({ emoji: result.itemEmoji, item: result.itemName, level: result.newLevel }, { locale })
