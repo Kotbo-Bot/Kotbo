@@ -5,7 +5,7 @@ import { ARCHIPELAGO_SEA_SIZES, ARCHIPELAGO_SEA_THEMES } from '@kotbo/shared';
 import { SeededRng } from '../../utils/seededRng.js';
 
 const sea = generateSea(11, 'SMALL');
-const context = () => ({ now: 0, dayKey: '2026-12-23', rng: new SeededRng(1) });
+const context = () => ({ now: 0, dayKey: '2026-12-23', rng: new SeededRng(1), sailorId: 'me' });
 const at = (position: string, over: Partial<Sailor> = {}): Sailor => ({ ...createSailor(sea, 0), position, ...over });
 const dive = (position: string, progress = createProgress(sea)) => resolveAction(sea, progress, at(position), { kind: 'DIVE' }, context());
 

@@ -26,7 +26,11 @@ import { announceSea, type SeaNews } from './archipelagoAnnounce.js';
 import {
   ArchipelagoRefused,
   CLUE_PERCENTS,
+  CONTRACTS,
+  FOE_RULES,
+  KRAKEN_BOUNTY,
   KRAKEN_DOUBLOONS,
+  KRAKEN_SLAYER_DOUBLOONS,
   FRAGMENTS_FOR_TREASURE,
   MILESTONE_DOUBLOONS,
   RIDDLE_DOUBLOONS,
@@ -37,6 +41,9 @@ import {
   availableActions,
   cargoWorth,
   castawayInReach,
+  contractCounts,
+  dailyContracts,
+  foeInReach,
   islandActions,
   islandAt,
   isTown,
@@ -50,9 +57,11 @@ import {
   type ArchipelagoAction,
   type ArchipelagoOutcome,
   type CargoItem,
+  type Contract,
   type Encounter,
   type RefusalCode,
 } from './archipelagoEngine.js';
+import { THEME_FOE, foeSeen, foesOf, type FoeKind } from './archipelagoFoes.js';
 import { whaleCell, type Island, type IslandType, type RiddleClues, type SeaTheme } from './archipelagoMap.js';
 import { feastOn, type Feast } from './archipelagoPalette.js';
 import { ARCHIPELAGO_IMAGE_FILENAME, renderEncounterImage, renderIslandImage, renderPhotoImage, renderRiddleImage, renderSeaImage, renderShipImage } from './archipelagoRender.js';
@@ -94,6 +103,7 @@ const ACTION_CODES: Record<string, ArchipelagoAction> = {
   hold: { kind: 'UPGRADE', part: 'hold' },
   pantry: { kind: 'UPGRADE', part: 'pantry' },
   hull: { kind: 'UPGRADE', part: 'hull' },
+  cannon: { kind: 'UPGRADE', part: 'cannon' },
   sail: { kind: 'SAIL' },
   crab: { kind: 'PET', pet: 'CRAB' },
   parrot: { kind: 'PET', pet: 'PARROT' },
@@ -101,6 +111,7 @@ const ACTION_CODES: Record<string, ArchipelagoAction> = {
   sos: { kind: 'SOS' },
   rescue: { kind: 'RESCUE' },
   dive: { kind: 'DIVE' },
+  hunt: { kind: 'HUNT' },
   ...Object.fromEntries(DECORS.map((decor) => [decor.toLowerCase(), { kind: 'DECOR', decor }] as const)),
 };
 
@@ -184,6 +195,7 @@ const REFUSAL_LABELS: Record<RefusalCode, (typeof m)['arc_no_supplies']> = {
   MAXED: m.arc_maxed,
   NO_SOS: m.arc_no_sos,
   ALREADY_PHOTO: m.arc_already_photo,
+  ALREADY_HUNTED: m.arc_already_hunted,
 };
 
 type Text = (typeof m)['arc_self'];
@@ -225,11 +237,23 @@ const FEAST_HINTS: Record<Feast, Text> = { SUMMER: m.arc_feast_summer, HALLOWEEN
 /** La ville, à chacune de ses étapes. */
 const TOWN_LABELS = [m.arc_town_0, m.arc_town_1, m.arc_town_2, m.arc_town_3] as const;
 const DIVE_RESULTS = { FOUND: m.arc_out_riddle_found, WARM: m.arc_out_dive_warm, COLD: m.arc_out_dive_cold } as const;
-const PART_LABELS: Record<ShipPart, Text> = { hold: m.arc_part_hold, pantry: m.arc_part_pantry, hull: m.arc_part_hull };
+const PART_LABELS: Record<ShipPart, Text> = { hold: m.arc_part_hold, pantry: m.arc_part_pantry, hull: m.arc_part_hull, cannon: m.arc_part_cannon };
 const PART_EFFECTS: Record<ShipPart, (locale: Locale) => string> = {
   hold: (locale) => m.arc_part_hold_effect({ count: LEVEL_GAIN.hold }, { locale }),
   pantry: (locale) => m.arc_part_pantry_effect({ count: LEVEL_GAIN.pantry }, { locale }),
   hull: (locale) => m.arc_part_hull_effect({ percent: Math.round(LEVEL_GAIN.hull * 100) }, { locale }),
+  cannon: (locale) => m.arc_part_cannon_effect({ percent: Math.round(LEVEL_GAIN.cannon * 100) }, { locale }),
+};
+/** Le nom sur la carte, puis dans une phrase. */
+const FOE_NAMES: Record<FoeKind, Text> = {
+  CORSAIR: m.arc_foe_corsair, GHOST_SHIP: m.arc_foe_ghost_ship, LAVA_SERPENT: m.arc_foe_lava_serpent, ICE_GIANT: m.arc_foe_ice_giant, GIANT_CRAB: m.arc_foe_giant_crab,
+};
+const FOES_NAMED: Record<FoeKind, Text> = {
+  CORSAIR: m.arc_foe_the_corsair, GHOST_SHIP: m.arc_foe_the_ghost_ship, LAVA_SERPENT: m.arc_foe_the_lava_serpent, ICE_GIANT: m.arc_foe_the_ice_giant, GIANT_CRAB: m.arc_foe_the_giant_crab,
+};
+/** La règle propre à chacun, rappelée quand il est à portée. */
+const HUNT_HINTS: Record<FoeKind, (typeof m)['arc_hunt_hint_corsair']> = {
+  CORSAIR: m.arc_hunt_hint_corsair, GHOST_SHIP: m.arc_hunt_hint_ghost_ship, LAVA_SERPENT: m.arc_hunt_hint_lava_serpent, ICE_GIANT: m.arc_hunt_hint_ice_giant, GIANT_CRAB: m.arc_hunt_hint_giant_crab,
 };
 
 const ACTION_LABELS: Record<string, (typeof m)['arc_do_sell']> = {
@@ -253,6 +277,8 @@ function actionLabel(action: ArchipelagoAction, locale: Locale): string {
   return ACTION_LABELS[actionCode(action)]({}, { locale });
 }
 
+const huntLabel = (foe: FoeKind, locale: Locale): string => m.arc_do_hunt({ foe: FOES_NAMED[foe]({}, { locale }) }, { locale });
+
 function cargoText(items: readonly CargoItem[], locale: Locale): string {
   const counts = new Map<CargoItem, number>();
   for (const item of items) counts.set(item, (counts.get(item) ?? 0) + 1);
@@ -260,6 +286,15 @@ function cargoText(items: readonly CargoItem[], locale: Locale): string {
 }
 
 const doubloonsText = (count: number, locale: Locale): string => m.arc_doubloons({ count }, { locale });
+
+const CONTRACT_NAMES: Record<Contract['kind'], (target: number, theme: SeaTheme, locale: Locale) => string> = {
+  KRAKEN: (target, _, locale) => m.arc_contract_kraken({ target }, { locale }),
+  CORSAIR: (target, _, locale) => m.arc_contract_corsair({ target }, { locale }),
+  // Une prime de monstre ne s'affiche que sur une mer qui en a un.
+  MONSTER: (_, theme, locale) => m.arc_contract_monster({ foe: FOES_NAMED[THEME_FOE[theme] ?? 'CORSAIR']({}, { locale }) }, { locale }),
+};
+
+const contractName = ({ kind, target }: Contract, theme: SeaTheme, locale: Locale): string => CONTRACT_NAMES[kind](target, theme, locale);
 
 /** Ce qui vient de se passer, en une phrase par effet. */
 export function outcomeLines(action: ArchipelagoAction, outcome: ArchipelagoOutcome, game: Pick<ArchipelagoGame, 'sea'>, locale: Locale): string[] {
@@ -270,9 +305,20 @@ export function outcomeLines(action: ArchipelagoAction, outcome: ArchipelagoOutc
     if (encounter === 'PIRATES' && choice === 0 && won && outcome.gained.length === 0) lines.push(m.arc_cargo_full({}, { locale }));
   }
   if (outcome.strike) {
-    const { hit, beaten } = outcome.strike;
+    const { hit, broadside, beaten } = outcome.strike;
     lines.push(beaten ? m.arc_out_kraken_beaten({}, { locale }) : hit ? m.arc_out_kraken_hit({}, { locale }) : m.arc_out_kraken_missed({}, { locale }));
+    if (broadside) lines.push(m.arc_out_kraken_broadside({}, { locale }));
     if (hit) lines.push(m.arc_out_kraken_reward({ reward: doubloonsText(outcome.doubloons, locale), renown: outcome.renown }, { locale }));
+    if (outcome.bounty) {
+      const reward = doubloonsText(KRAKEN_BOUNTY[game.sea.size], locale);
+      lines.push(m.arc_out_kraken_bounty({ reward, count: outcome.bounty.size, bonus: doubloonsText(KRAKEN_SLAYER_DOUBLOONS, locale) }, { locale }));
+    }
+  }
+  if (outcome.hunt) {
+    const { foe, won, burned } = outcome.hunt;
+    const named = FOES_NAMED[foe]({}, { locale });
+    lines.push(won ? m.arc_out_hunt_won({ foe: named, reward: doubloonsText(outcome.doubloons, locale), renown: outcome.renown }, { locale }) : m.arc_out_hunt_lost({ foe: named }, { locale }));
+    if (burned > 0) lines.push(m.arc_out_hunt_burned({ count: burned }, { locale }));
   }
   if (action.kind === 'UPGRADE') lines.push(m.arc_out_upgraded({ part: PART_LABELS[action.part]({}, { locale }) }, { locale }));
   if (action.kind === 'PET' && outcome.doubloons < 0) lines.push(m.arc_out_adopted({ pet: PET_LABELS[action.pet]({}, { locale }) }, { locale }));
@@ -281,7 +327,8 @@ export function outcomeLines(action: ArchipelagoAction, outcome: ArchipelagoOutc
   if (outcome.rescued) lines.push(m.arc_out_rescued({ count: SOS_SUPPLIES }, { locale }));
   if (outcome.dive) lines.push(DIVE_RESULTS[outcome.dive]({ reward: doubloonsText(outcome.doubloons, locale) }, { locale }));
   if (outcome.lost.length > 0) {
-    const text = action.kind === 'MOVE' ? m.arc_out_storm : action.kind === 'MEET' ? m.arc_out_left : action.kind === 'FIGHT' ? m.arc_out_kraken_grabbed : m.arc_out_failed_lost;
+    const text = action.kind === 'MOVE' ? m.arc_out_storm : action.kind === 'MEET' ? m.arc_out_left : action.kind === 'FIGHT' ? m.arc_out_kraken_grabbed
+      : action.kind === 'HUNT' ? m.arc_out_hunt_grabbed : m.arc_out_failed_lost;
     lines.push(text({ items: cargoText(outcome.lost, locale) }, { locale }));
   } else if ((action.kind === 'CLIMB' || action.kind === 'SEARCH') && outcome.gained.length === 0) {
     lines.push(m.arc_out_failed({}, { locale }));
@@ -298,7 +345,35 @@ export function outcomeLines(action: ArchipelagoAction, outcome: ArchipelagoOutc
   if (outcome.litIsland !== null) lines.push(m.arc_out_lit({ count: outcome.revealed.length }, { locale }));
   if (outcome.sightedKraken) lines.push(m.arc_out_kraken_sighted({}, { locale }));
   for (const id of outcome.foundIslands) lines.push(m.arc_out_found({ name: game.sea.islands[id].name }, { locale }));
+  for (const kind of outcome.contracts) {
+    const contract = { kind, ...CONTRACTS[kind] };
+    lines.push(m.arc_out_contract({ name: contractName(contract, game.sea.theme, locale), reward: doubloonsText(contract.reward, locale) }, { locale }));
+  }
   return lines;
+}
+
+type Board = Pick<ArchipelagoGame, 'sea' | 'progress' | 'sailor' | 'context'>;
+
+/** Le tableau de la ville : chaque prime du jour et où en est le marin. */
+export function contractLines({ sea, progress, sailor, context }: Board, locale: Locale): string[] {
+  const contracts = dailyContracts(sea, progress, context.dayKey);
+  if (contracts.length === 0) return [m.arc_contracts_closed({}, { locale })];
+  const { counts, paid } = contractCounts(sailor, context.dayKey);
+  return [m.arc_contracts_title({}, { locale }), ...contracts.map((contract) => {
+    const name = contractName(contract, sea.theme, locale);
+    if (paid.includes(contract.kind)) return `- ${m.arc_contract_paid({ name }, { locale })}`;
+    const count = Math.min(counts[contract.kind] ?? 0, contract.target);
+    return `- ${m.arc_contract_progress({ name, count, target: contract.target, reward: doubloonsText(contract.reward, locale) }, { locale })}`;
+  })];
+}
+
+/** En mer, juste le compte des primes remplies. */
+function contractStatus({ sea, progress, sailor, context }: Board, locale: Locale): string[] {
+  const contracts = dailyContracts(sea, progress, context.dayKey);
+  if (contracts.length === 0) return [];
+  const { paid } = contractCounts(sailor, context.dayKey);
+  const done = contracts.filter(({ kind }) => paid.includes(kind)).length;
+  return [m.arc_status_contracts({ done, total: contracts.length }, { locale })];
 }
 
 /** La base ne note les vivres qu'à chaque action : ceux regagnés depuis se comptent ici. */
@@ -378,6 +453,8 @@ export function seaComponents(game: ArchipelagoGame, ownerId: string, locale: Lo
   if (island) here.push(screenButton(ownerId, 'isle', m.arc_nav_land({ name: island.name }, { locale }), ButtonStyle.Success));
   if (sea.cells.get(position)?.kind === 'WRECK' && !progress.looted.has(position)) show('LOOT', ButtonStyle.Success);
   if (krakenInReach(sea, progress, position)) show('FIGHT', ButtonStyle.Danger);
+  const foe = foeInReach(sea, progress, game.sailor, game.context);
+  if (foe) here.push(button(actionId(ownerId, game, { kind: 'HUNT' }), huntLabel(foe.kind, locale), ButtonStyle.Danger, !offered.some((action) => action.kind === 'HUNT')));
   if (castawayInReach(progress, position)) show('RESCUE', ButtonStyle.Success);
   if (offered.some((action) => action.kind === 'SOS')) show('SOS', ButtonStyle.Danger);
   if (whaleInReach(sea, progress, position, game.context.dayKey)) show('PHOTO', ButtonStyle.Success);
@@ -400,6 +477,9 @@ export async function buildSeaView(guildId: string, ownerId: string, locale: Loc
     krakens: krakens(game.sea, game.progress),
     scene: sceneOf(game.sea, game.progress, game.context.dayKey),
     whale: { position: whaleCell(game.sea, game.context.dayKey), label: m.arc_white_whale({}, { locale }) },
+    foes: foesOf(game.sea, game.context.dayKey, game.context.now)
+      .filter((foe) => foeSeen(foe, game.progress.discovered, game.sailor.position))
+      .map((foe) => ({ position: foe.cell, kind: foe.kind, label: FOE_NAMES[foe.kind]({}, { locale }) })),
     position: game.sailor.position,
     ship: game.sailor.ship,
     moves: availableActions(game.sea, game.progress, game.sailor, game.context).flatMap((action) => (action.kind === 'MOVE' ? [action.direction] : [])),
@@ -409,13 +489,15 @@ export async function buildSeaView(guildId: string, ownerId: string, locale: Loc
     card: { title, subtitle: m.arc_explored({ percent: game.percent }, { locale }), progress: game.percent / 100 },
   }));
   const kraken = krakenInReach(game.sea, game.progress, game.sailor.position);
-  const hint = kraken ? [m.arc_kraken_hint({ left: kraken.left, total: kraken.total }, { locale })] : [];
+  const hint = kraken ? [m.arc_kraken_hint({ left: kraken.left, total: kraken.total, reward: doubloonsText(KRAKEN_BOUNTY[game.sea.size], locale) }, { locale })] : [];
+  const prey = foeInReach(game.sea, game.progress, game.sailor, game.context);
+  if (prey) hint.push(HUNT_HINTS[prey.kind]({ reward: doubloonsText(FOE_RULES[prey.kind].doubloons, locale) }, { locale }));
   const castaway = castawayInReach(game.progress, game.sailor.position);
   if (castaway) hint.push(m.arc_rescue_hint({ name: names.get(castaway) || m.arc_unknown_sailor({}, { locale }), count: SOS_SUPPLIES }, { locale }));
   const theme = THEME_HINTS[game.sea.theme]?.({}, { locale });
   const feast = feastOn(game.context.dayKey);
   if (feast) hint.unshift(FEAST_HINTS[feast]({}, { locale }));
-  text(container, [...(theme ? [theme] : []), ...statusLines(game, locale), ...hint].join('\n'));
+  text(container, [...(theme ? [theme] : []), ...statusLines(game, locale), ...contractStatus(game, locale), ...hint].join('\n'));
   return { embeds: [], container, components: seaComponents(game, ownerId, locale), files };
 }
 
@@ -472,7 +554,8 @@ async function buildIslandView(guildId: string, ownerId: string, locale: Locale,
   const hint = island.type === 'VILLAGE' && game.sailor.cargo.length > 0
     ? [m.arc_sell_hint({ reward: doubloonsText(cargoWorth(game.sea, game.progress, island, game.sailor.cargo), locale) }, { locale })]
     : [];
-  text(container, [...statusLines(game, locale), ...(isTown(game.sea, island) ? townLines(game, locale) : []), ...hint, ...refusals.map((reason) => `-# ${reason}`)].join('\n'));
+  const town = isTown(game.sea, island) ? [...townLines(game, locale), ...contractLines(game, locale)] : [];
+  text(container, [...statusLines(game, locale), ...town, ...hint, ...refusals.map((reason) => `-# ${reason}`)].join('\n'));
   return { embeds: [], container, components: rows, files };
 }
 
@@ -648,6 +731,7 @@ export function buildRulesView(ownerId: string, locale: Locale, notes: readonly 
     m.arc_rules_cargo({ max: CARGO_MAX }, { locale }),
     m.arc_rules_sea({}, { locale }),
     m.arc_rules_kraken({ reward: doubloonsText(KRAKEN_DOUBLOONS, locale) }, { locale }),
+    m.arc_rules_foes({}, { locale }),
     m.arc_rules_encounters({}, { locale }),
     m.arc_rules_islands({ fragments: FRAGMENTS_FOR_TREASURE }, { locale }),
     m.arc_rules_together({ count: SOS_SUPPLIES, reward: doubloonsText(RIDDLE_DOUBLOONS, locale) }, { locale }),
@@ -698,10 +782,16 @@ async function announceNews(interaction: ButtonInteraction, seaNumber: number, {
     ...(outcome.townStage === null ? [] : [TOWN_NEWS[outcome.townStage]]),
     ...(reached === undefined ? [] : [reached === 100 ? 'DONE' as const : 'HALF' as const]),
   ];
+  // Le coup de grâce et le partage de la prime accompagnent la nouvelle du kraken repoussé.
+  const bounty = outcome.bounty ? m.arc_announce_bounty({
+    slayer: `<@${interaction.user.id}>`,
+    reward: doubloonsText(KRAKEN_BOUNTY[sea.size], locale),
+    count: outcome.bounty.size,
+  }, { locale }) : undefined;
   for (const news of all) {
     await announceSea(
       interaction.client,
-      { guildId: interaction.guildId!, seaNumber, seaName: sea.name, news, locale },
+      { guildId: interaction.guildId!, seaNumber, seaName: sea.name, news, locale, details: news === 'BEATEN' ? bounty : undefined },
       ({ content, files, allowedMentions }) => interaction.followUp({ content, files, allowedMentions }),
     );
   }
@@ -735,7 +825,7 @@ async function publishPhoto(interaction: ButtonInteraction, { outcome, sea }: Ar
 }
 
 /** Écran qui suit chaque action ; une action d'île reste sur l'île. */
-const SCREEN_AFTER: Partial<Record<ArchipelagoAction['kind'], Screen>> = { MOVE: 'sea', LOOT: 'sea', FIGHT: 'sea', MEET: 'sea', UPGRADE: 'ship', SAIL: 'ship', PET: 'ship', DECOR: 'decor', SOS: 'sea', RESCUE: 'sea', PHOTO: 'sea', DIVE: 'riddle' };
+const SCREEN_AFTER: Partial<Record<ArchipelagoAction['kind'], Screen>> = { MOVE: 'sea', LOOT: 'sea', FIGHT: 'sea', HUNT: 'sea', MEET: 'sea', UPGRADE: 'ship', SAIL: 'ship', PET: 'ship', DECOR: 'decor', SOS: 'sea', RESCUE: 'sea', PHOTO: 'sea', DIVE: 'riddle' };
 
 export async function handleArchipelagoButton(interaction: ButtonInteraction): Promise<void> {
   const route = parseArchipelagoRoute(interaction.customId);

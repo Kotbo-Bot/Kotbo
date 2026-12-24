@@ -4,7 +4,7 @@ import { cellsWithin, generateSea, townOf } from '../../services/features/archip
 import { ENCOUNTER_KINDS } from '../../services/features/archipelago/archipelagoEngine.js';
 import { DECORS, NEW_SHIP, PETS, SAIL_COUNT, decorSlot } from '../../services/features/archipelago/archipelagoShip.js';
 import type { SeaScene } from '../../services/features/archipelago/archipelagoTown.js';
-import { ARCHIPELAGO_SEA_THEMES } from '@kotbo/shared';
+import { ARCHIPELAGO_FOE_KINDS, ARCHIPELAGO_SEA_THEMES } from '@kotbo/shared';
 import { SAIL_COLORS } from '@kotbo/shared/archipelago/sprites';
 import { renderEncounterImage, renderIslandImage, renderPhotoImage, renderRiddleImage, renderSeaImage, renderShipImage, type SeaImageInput } from '../../services/features/archipelago/archipelagoRender.js';
 
@@ -34,6 +34,12 @@ describe('rendu de la mer', () => {
     const draw = async (over: Partial<SeaImageInput>) => (await renderSeaImage(view({ ...near, ...over })))!;
     expect((await draw({})).equals(await draw({ krakens: [] }))).toBe(false);
     expect((await draw({ discovered: hidden })).equals(await draw({ discovered: hidden, krakens: [] }))).toBe(true);
+  });
+
+  test('chaque rôdeur a son dessin sur la carte', async () => {
+    const position = cellsWithin(sea.start, 2).find((key) => key !== sea.start && sea.cells.get(key)?.islandId === null)!;
+    const images = await Promise.all([[], ...ARCHIPELAGO_FOE_KINDS.map((kind) => [{ position, kind, label: kind }])].map(async (foes) => (await renderSeaImage(view({ foes })))!.toString('base64')));
+    expect(new Set(images).size).toBe(images.length);
   });
 
   test('rend une image PNG de 1200 par 750', async () => {
@@ -100,7 +106,7 @@ describe('rendu des rencontres et du bateau', () => {
 
   test('chaque amélioration et chaque couleur se voient sur le bateau', async () => {
     const draw = async (over: object) => (await renderShipImage({ theme: 'SUNNY', ship: { ...NEW_SHIP, ...over }, parts: [], card: { title: 'Bateau', subtitle: '' } }))!.toString('base64');
-    const images = await Promise.all([{}, { hold: 1 }, { pantry: 1 }, { hull: 1 }, { sail: 2 }, ...PETS.map((pet) => ({ pet })), ...DECORS.map((decor) => ({ decor: { [decorSlot(decor)]: decor } }))].map(draw));
+    const images = await Promise.all([{}, { hold: 1 }, { pantry: 1 }, { hull: 1 }, { cannon: 1 }, { sail: 2 }, ...PETS.map((pet) => ({ pet })), ...DECORS.map((decor) => ({ decor: { [decorSlot(decor)]: decor } }))].map(draw));
     expect(new Set(images).size).toBe(images.length);
     expect(SAIL_COLORS.length).toBe(SAIL_COUNT);
   });

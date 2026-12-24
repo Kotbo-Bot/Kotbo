@@ -10,7 +10,7 @@ import { SeededRng } from '../../utils/seededRng.js';
 
 const sea = generateSea(11, 'SMALL');
 const town = townOf(sea);
-const context = () => ({ now: 0, dayKey: '2026-12-23', rng: new SeededRng(1) });
+const context = () => ({ now: 0, dayKey: '2026-12-23', rng: new SeededRng(1), sailorId: 'me' });
 const shore = (island: Island) => island.cells.flatMap((cell) => neighbors(cell)).find((key) => islandAt(sea, key)?.id === island.id && sea.cells.get(key)?.islandId === null)!;
 const at = (island: Island, over: Partial<Sailor> = {}): Sailor => ({ ...createSailor(sea, 0), position: shore(island), cargo: ['FRUIT', 'GEM'], ...over });
 const given = (townGifts: number): SeaProgress => ({ ...createProgress(sea), townGifts });

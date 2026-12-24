@@ -5,8 +5,9 @@ mock.module('../../utils/db.js', () => ({ default: {}, prisma: {}, prismaRead: {
 
 const { ENCOUNTER_KINDS, SUPPLY_INTERVAL_MS, createProgress, createSailor, explorationPercent, islandAt } = await import('../../services/features/archipelago/archipelagoEngine');
 const { cellsWithin, generateSea, hexDistance, neighbors, townOf, whaleCell } = await import('../../services/features/archipelago/archipelagoMap');
+const { foesOf } = await import('../../services/features/archipelago/archipelagoFoes');
 const { CARGO_MAX, DECORS, DECOR_SLOTS, NEW_SHIP, SHIP_LEVEL_MAX } = await import('../../services/features/archipelago/archipelagoShip');
-const { actionId, buildRulesView, clueTexts, decorComponents, encounterComponents, islandComponents, outcomeLines, parseArchipelagoRoute, riddleComponents, seaComponents, shipComponents, statusLines, townLines } = await import('../../services/features/archipelago/archipelagoPanel');
+const { actionId, buildRulesView, clueTexts, contractLines, decorComponents, encounterComponents, islandComponents, outcomeLines, parseArchipelagoRoute, riddleComponents, seaComponents, shipComponents, statusLines, townLines } = await import('../../services/features/archipelago/archipelagoPanel');
 const { SeededRng } = await import('../../utils/seededRng');
 type Island = ReturnType<typeof generateSea>['islands'][number];
 
@@ -22,7 +23,7 @@ function game(over: Partial<ReturnType<typeof createSailor>> = {}) {
     progress,
     percent: explorationPercent(sea, progress),
     sailor: { ...createSailor(sea, NOW), ...over },
-    context: { now: NOW, dayKey: '2026-12-22', rng: new SeededRng(1) },
+    context: { now: NOW, dayKey: '2026-12-22', rng: new SeededRng(1), sailorId: 'me' },
     bonus: 0,
   };
 }
@@ -38,7 +39,7 @@ function shoreOf(type: Island['type']): { island: Island; position: string } {
 
 describe('boutons de L Archipel', () => {
   test('un bouton d action se relit tel qu il a été écrit', () => {
-    for (const action of [{ kind: 'MOVE', direction: 5 }, { kind: 'SEARCH', daring: true }, { kind: 'SELL' }, { kind: 'GIVE' }, { kind: 'PHOTO' }, { kind: 'MEET', choice: 1 }, { kind: 'UPGRADE', part: 'hull' }, { kind: 'SAIL' }, { kind: 'PET', pet: 'PARROT' }, { kind: 'FIGHT' }, { kind: 'SOS' }, { kind: 'RESCUE' }, { kind: 'DIVE' }, ...DECORS.map((decor) => ({ kind: 'DECOR', decor }) as const)] as const) {
+    for (const action of [{ kind: 'MOVE', direction: 5 }, { kind: 'SEARCH', daring: true }, { kind: 'SELL' }, { kind: 'GIVE' }, { kind: 'PHOTO' }, { kind: 'MEET', choice: 1 }, { kind: 'UPGRADE', part: 'hull' }, { kind: 'UPGRADE', part: 'cannon' }, { kind: 'HUNT' }, { kind: 'SAIL' }, { kind: 'PET', pet: 'PARROT' }, { kind: 'FIGHT' }, { kind: 'SOS' }, { kind: 'RESCUE' }, { kind: 'DIVE' }, ...DECORS.map((decor) => ({ kind: 'DECOR', decor }) as const)] as const) {
       expect(parseArchipelagoRoute(actionId('u1', game(), action))).toEqual({ kind: 'act', ownerId: 'u1', seaNumber: 3, version: 7, action });
     }
   });
@@ -58,6 +59,25 @@ describe('boutons de L Archipel', () => {
     expect(labels(0)).toContain('give');
     expect(labels(9999)).not.toContain('give');
     expect([townLines(at(0), 'fr').length, townLines(at(4), 'fr').length, townLines(at(9999), 'fr').length]).toEqual([1, 2, 1]);
+  });
+
+  test('près d un corsaire, un bouton d attaque apparaît, éteint une fois vaincu ce jour-là', () => {
+    const corsair = foesOf(sea, '2026-12-22', NOW)[0]!;
+    const known = { ...progress, discovered: new Set(sea.cells.keys()) };
+    const read = (over = {}) => buttons(seaComponents({ ...game({ position: corsair.cell, ...over }), progress: known }, 'u1', 'fr')).find((entry) => entry.custom_id.endsWith(':hunt'));
+    expect(read()?.disabled).toBe(false);
+    expect(read()?.label).toContain('corsaires');
+    expect(read({ hunts: { [corsair.id]: '2026-12-22' } })?.disabled).toBe(true);
+    expect(buttons(seaComponents(game(), 'u1', 'fr')).some((entry) => entry.custom_id.endsWith(':hunt'))).toBe(false);
+  });
+
+  test('le tableau des primes s ouvre avec la ville et suit ce que le marin a fait', () => {
+    const at = (townGifts: number, over = {}) => ({ ...game(over), progress: { ...progress, townGifts } });
+    expect(contractLines(at(0), 'fr').length).toBe(1);
+    const lines = contractLines(at(9999, { contracts: { day: '2026-12-22', counts: { CORSAIR: 2 }, paid: ['CORSAIR'] } }), 'fr');
+    expect(lines.length).toBe(2);
+    expect(lines.join()).toContain('remplie');
+    expect(contractLines(at(9999), 'fr').join()).toContain('0/2');
   });
 
   test('les règles tiennent dans un message, dans les deux langues', () => {
@@ -135,8 +155,8 @@ describe('rencontres et bateau', () => {
 
   test('une amélioration trop chère ou au maximum est éteinte, les voiles restent libres', () => {
     const states = (over: object, doubloons: number) => buttons(shipComponents(game({ doubloons, ship: { ...NEW_SHIP, ...over } }), 'u1', 'fr').slice(0, 1)).map((entry) => Boolean(entry.disabled));
-    expect(states({}, 0)).toEqual([true, true, true, false]);
-    expect(states({ hold: SHIP_LEVEL_MAX, hull: 1 }, 399)).toEqual([true, false, true, false]);
+    expect(states({}, 0)).toEqual([true, true, true, true, false]);
+    expect(states({ hold: SHIP_LEVEL_MAX, hull: 1 }, 399)).toEqual([true, false, true, false, false]);
   });
 });
 
@@ -178,7 +198,10 @@ describe('état du marin', () => {
 });
 
 describe('récit de l action', () => {
-  const quiet = { doubloons: 0, gained: [], lost: [], fragments: 0, supplies: 0, renown: 0, revealed: [], foundIslands: [], litIsland: null, lootedCell: null, meeting: null, sightedKraken: false, strike: null, rescued: null, dive: null, gifts: 0, townStage: null, photo: null };
+  const quiet = {
+    doubloons: 0, gained: [], lost: [], fragments: 0, supplies: 0, renown: 0, revealed: [], foundIslands: [], litIsland: null, lootedCell: null, meeting: null, sightedKraken: false,
+    strike: null, krakenHits: [], bounty: null, hunt: null, contracts: [], rescued: null, dive: null, gifts: 0, townStage: null, photo: null,
+  };
 
   test('une traversée calme ne raconte rien', () => {
     expect(outcomeLines({ kind: 'MOVE', direction: 0 }, quiet, { sea }, 'fr')).toEqual([]);
@@ -199,6 +222,26 @@ describe('récit de l action', () => {
   test('une vente annonce la somme, et une île son nom', () => {
     expect(outcomeLines({ kind: 'SELL' }, { ...quiet, doubloons: 84 }, { sea }, 'fr').join()).toContain('84** doublons');
     expect(outcomeLines({ kind: 'MOVE', direction: 0 }, { ...quiet, foundIslands: [0] }, { sea }, 'fr').join()).toContain(sea.islands[0].name);
+  });
+
+  test('une bordée, la prime d un kraken repoussé et une prime du jour se racontent', () => {
+    const strike = { kraken: 0, hit: true, broadside: true, beaten: true };
+    const told = outcomeLines({ kind: 'FIGHT' }, { ...quiet, doubloons: 230, renown: 45, strike, bounty: new Map([['me', 20], ['ana', 200]]), contracts: ['KRAKEN'] }, { sea }, 'fr').join('\n');
+    expect(told).toContain('Bordée');
+    expect(told).toContain('récompensés : 2');
+    expect(told).toContain('Prime du jour');
+    const plain = outcomeLines({ kind: 'FIGHT' }, { ...quiet, doubloons: 20, renown: 5, strike: { ...strike, broadside: false, beaten: false } }, { sea }, 'fr').join('\n');
+    expect(plain).not.toContain('Bordée');
+    expect(plain).not.toContain('récompensés');
+  });
+
+  test('une chasse gagnée ou manquée se raconte, avec le vivre brûlé', () => {
+    const won = outcomeLines({ kind: 'HUNT' }, { ...quiet, doubloons: 40, renown: 10, hunt: { foe: 'CORSAIR', won: true, burned: 0 } }, { sea }, 'fr').join('\n');
+    expect(won).toContain('corsaires');
+    expect(won).toContain('40');
+    const burned = outcomeLines({ kind: 'HUNT' }, { ...quiet, hunt: { foe: 'LAVA_SERPENT', won: false, burned: 1 } }, { sea }, 'fr');
+    expect(burned.length).toBe(2);
+    expect(burned.join()).not.toBe(won);
   });
 
   test('un butin de pirates qui ne tient pas en cale s explique', () => {

@@ -8,7 +8,7 @@ import * as m from '../../../lib/paraglide/messages.js';
 import type { BotLocale } from '../../../utils/i18n.js';
 import { logger } from '../../../utils/logger.js';
 import { renderSouvenirImage } from './archipelagoChart.js';
-import { krakens } from './archipelagoEngine.js';
+import { krakenSlayers, krakens } from './archipelagoEngine.js';
 import { archipelagoLeaderboard, getEndedSea, sailorNames } from './archipelagoService.js';
 import { getArchipelagoSettings } from './archipelagoSettings.js';
 import { sceneOf } from './archipelagoTown.js';
@@ -29,7 +29,9 @@ async function drawSouvenir(guildId: string, seaNumber: number, locale: BotLocal
     if (!ended) return null;
     const { sea, progress, percent, startedAt, completedAt, dayKey, sailors } = ended;
     const ranking = (await archipelagoLeaderboard(guildId, seaNumber)).slice(0, SOUVENIR_RANKS);
-    const names = await sailorNames(guildId, ranking.map((entry) => entry.userId));
+    const slayers = [...new Set(krakenSlayers(sea, progress).values())];
+    const names = await sailorNames(guildId, [...ranking.map((entry) => entry.userId), ...slayers]);
+    const nameOf = (userId: string) => names.get(userId) || m.arc_unknown_sailor({}, { locale });
     return await renderSouvenirImage({
       sea,
       ...progress,
@@ -40,10 +42,11 @@ async function drawSouvenir(guildId: string, seaNumber: number, locale: BotLocal
         m.arc_explored({ percent }, { locale }),
         m.arc_souvenir_days({ count: Math.max(1, Math.ceil((completedAt.getTime() - startedAt.getTime()) / DAY_MS)) }, { locale }),
         m.arc_souvenir_crew({ count: sailors }, { locale }),
+        ...slayers.map((userId) => m.arc_souvenir_slayer({ name: nameOf(userId) }, { locale })),
       ],
       rankingTitle: m.arc_souvenir_top({}, { locale }),
       ranking: ranking.map((entry) => ({
-        name: names.get(entry.userId) || m.arc_unknown_sailor({}, { locale }),
+        name: nameOf(entry.userId),
         score: m.arc_souvenir_renown({ amount: entry.renown }, { locale }),
       })),
     });
@@ -53,14 +56,16 @@ async function drawSouvenir(guildId: string, seaNumber: number, locale: BotLocal
   }
 }
 
-type News = { guildId: string; seaNumber: number; seaName: string; news: SeaNews; locale: BotLocale };
+/** `details` : une ligne de plus sous la nouvelle. */
+type News = { guildId: string; seaNumber: number; seaName: string; news: SeaNews; locale: BotLocale; details?: string };
 
 /** Publie la nouvelle dans le salon réglé. Sans salon utilisable, `fallback` la reçoit. */
-export async function announceSea(client: Client, { guildId, seaNumber, seaName, news, locale }: News, fallback?: (message: MessageCreateOptions) => Promise<unknown>): Promise<void> {
+export async function announceSea(client: Client, { guildId, seaNumber, seaName, news, locale, details }: News, fallback?: (message: MessageCreateOptions) => Promise<unknown>): Promise<void> {
   const { announceChannelId } = await getArchipelagoSettings(guildId);
   if (!announceChannelId && !fallback) return;
   const souvenir = ENDINGS.includes(news) ? await drawSouvenir(guildId, seaNumber, locale) : null;
-  const text: MessageCreateOptions = { content: TEXTS[news]({ name: seaName }, { locale }), allowedMentions: { parse: [] } };
+  const content = [TEXTS[news]({ name: seaName }, { locale }), ...(details ? [details] : [])].join('\n');
+  const text: MessageCreateOptions = { content, allowedMentions: { parse: [] } };
   const message = souvenir ? { ...text, files: [{ attachment: souvenir, name: SOUVENIR_FILENAME }] } : text;
   const channel = announceChannelId ? await client.channels.fetch(announceChannelId).catch(() => null) : null;
   if (channel?.isSendable()) {

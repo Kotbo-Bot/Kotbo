@@ -13,11 +13,12 @@ import { SeededRng } from '../../../utils/seededRng.js';
 import { ensureFonts, font } from '../../system/ogImageService.js';
 import { cellKey, lairCells, neighbors, parseCell, type Island, type IslandType, type Sea, type SeaTheme } from './archipelagoMap.js';
 import { isTown, type Encounter, type Kraken } from './archipelagoEngine.js';
+import type { FoeKind } from './archipelagoFoes.js';
 import { SEA_PALETTES, paletteOf, type LandColors, type SeaPalette } from './archipelagoPalette.js';
 import type { Pet, Ship, WornDecors } from './archipelagoShip.js';
 import { villageLandmarks, type Landmark, type SeaScene, type Shoreline } from './archipelagoTown.js';
 import {
-  CORAL, CREW_COLORS, LANTERN_Y, SAIL_COLORS,
+  CORAL, CREW_COLORS, FOE_SPRITES, LANTERN_Y, SAIL_COLORS,
   boat, bottle, box, buoy, campfire, castaway, chest, current, flare, kraken, lighthouse, merchant, oval, padlock, palm, parchment, pine, pirates, ruins, storm, tree, volcano, whale, whiteWhale, wreck,
   type Sprite,
 } from '@kotbo/shared/archipelago/sprites';
@@ -57,6 +58,8 @@ export type SeaImageInput = {
   /** Le joueur appelle à l'aide. */
   sos?: boolean;
   selfLabel: string;
+  /** Corsaires et monstre que le marin voit d'ici. */
+  foes?: readonly { position: string; kind: FoeKind; label: string }[];
   /** La baleine blanche, cachée tant que sa case l'est. */
   whale?: { position: string; label: string };
   card: ImageCard;
@@ -565,6 +568,9 @@ export function drawKrakenWaters(ctx: SKRSContext2D, input: KrakensInput): void 
   }
 }
 
+/** Fond des étiquettes de ce qui rôde : sombre comme un pavillon pirate. */
+const FOE_LABEL = '#4d3a35';
+
 export function krakenPoint(lair: string): Point {
   const { x, y } = cellPoint(lair);
   return { x, y: y + 16 };
@@ -576,7 +582,8 @@ export function drawKrakens(ctx: SKRSContext2D, input: KrakensInput): void {
   for (const { lair } of shownKrakens(input)) drawSprite(ctx, { ...krakenPoint(lair), sprite: kraken, scale: 1.25 });
 }
 
-export function whalePoint(position: string): Point {
+/** Ce qui nage ou flotte sur une case : baleine, corsaires, monstres. */
+export function afloatPoint(position: string): Point {
   const { x, y } = cellPoint(position);
   return { x, y: y + 10 };
 }
@@ -680,7 +687,9 @@ async function drawSeaImage(input: SeaImageInput): Promise<Buffer> {
   drawEvents(ctx, sea, layers, input.looted);
   drawKrakens(ctx, input);
   const whale = input.whale && discovered.has(input.whale.position) ? input.whale : null;
-  if (whale) drawSprite(ctx, { ...whalePoint(whale.position), sprite: whiteWhale, scale: 1.05 });
+  if (whale) drawSprite(ctx, { ...afloatPoint(whale.position), sprite: whiteWhale, scale: 1.05 });
+  const foes = input.foes ?? [];
+  for (const foe of foes) drawSprite(ctx, { ...afloatPoint(foe.position), sprite: FOE_SPRITES[foe.kind], scale: 0.95 });
   const crew = moorCrew(input.others.filter((other) => inView.has(other.position) && discovered.has(other.position)), input.position);
   drawBoats(ctx, crew);
   drawSprite(ctx, { x: home.x, y: home.y + 12, sprite: ownBoat(input.ship), scale: 1.02 });
@@ -698,14 +707,19 @@ async function drawSeaImage(input: SeaImageInput): Promise<Buffer> {
   // Après les nuages : un repère ne doit jamais être recouvert.
   for (const direction of input.moves) {
     const target = cellPoint(around[direction]);
-    const busy = sea.cells.get(around[direction])?.kind !== 'CALM' || crew.moored.has(around[direction]) || whale?.position === around[direction];
+    const busy = sea.cells.get(around[direction])?.kind !== 'CALM' || crew.moored.has(around[direction]) || whale?.position === around[direction]
+      || foes.some((foe) => foe.position === around[direction]);
     drawBadge(ctx, String(direction + 1), busy ? { x: target.x + 24, y: target.y - 16 } : target, 12);
   }
   drawIslandNames(ctx, sea, layers, input.scene);
   drawKrakenNames(ctx, input);
   if (whale) {
-    const { x, y } = whalePoint(whale.position);
+    const { x, y } = afloatPoint(whale.position);
     drawLabel(ctx, whale.label, { x, y: y + 24 }, 13);
+  }
+  for (const foe of foes) {
+    const { x, y } = afloatPoint(foe.position);
+    drawLabel(ctx, foe.label, { x, y: y + 24 }, 13, { fill: FOE_LABEL, color: '#ffffff' });
   }
   drawCrewNames(ctx, crew);
   drawLabel(ctx, input.selfLabel, { x: home.x, y: home.y + 34 }, 13, { fill: CORAL[0], color: '#ffffff' });
@@ -772,8 +786,8 @@ async function drawEncounterImage({ theme, encounter, ship, choices, card }: Enc
   return encodeCanvas(canvas, 'png');
 }
 
-/** Où pointent les étiquettes du bateau : cale, réserve, coque. */
-const SHIP_PINS: readonly Point[] = [{ x: 850, y: 430 }, { x: 350, y: 430 }, { x: 600, y: 665 }];
+/** Où pointent les étiquettes du bateau : cale, réserve, coque, canons. */
+const SHIP_PINS: readonly Point[] = [{ x: 850, y: 430 }, { x: 350, y: 430 }, { x: 600, y: 665 }, { x: 330, y: 600 }];
 
 async function drawShipImage({ theme, ship, parts, card }: ShipImageInput): Promise<Buffer> {
   const canvas = createCanvas(WIDTH, HEIGHT);

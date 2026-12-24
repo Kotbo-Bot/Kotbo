@@ -16,7 +16,7 @@ describe('équilibrage', () => {
   });
 
   test('un bateau au maximum accélère l exploration sans la vider de son sens', () => {
-    const ship = { ...NEW_SHIP, hold: 3, pantry: 3, hull: 3 };
+    const ship = { ...NEW_SHIP, hold: 3, pantry: 3, hull: 3, cannon: 3 };
     const report = simulateArchipelago({ size: 'SMALL', sailors: 5, seed: 1, attendance: 0.6, style: 'EXPLORER', ship });
     expect(report.days).toBeGreaterThanOrEqual(8);
     expect(report.doubloonsPerDay).toBeLessThan(160);

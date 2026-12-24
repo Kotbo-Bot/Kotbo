@@ -36,6 +36,7 @@ import {
   PET_PRICES,
   SAIL_COUNT,
   SHIP_LEVEL_MAX,
+  SHIP_PARTS,
   SUPPLIES_MAX,
   cargoMax,
   suppliesMax,
@@ -50,6 +51,7 @@ const context = (seed = 1, over: Partial<ArchipelagoContext> = {}): ArchipelagoC
   now: NOW,
   dayKey: '2026-12-22',
   rng: new SeededRng(seed),
+  sailorId: 'me',
   ...over,
 });
 const sailor = (over: Partial<Sailor> = {}): Sailor => ({ ...createSailor(sea, NOW), ...over });
@@ -268,7 +270,7 @@ describe('écran', () => {
 
 describe('exploration commune', () => {
   test('le pourcentage n atteint cent que mer finie', () => {
-    const progress = { ...createProgress(sea), krakenHits: Array<number>(KRAKEN_LIVES.SMALL).fill(0) };
+    const progress = { ...createProgress(sea), krakenHits: Array.from({ length: KRAKEN_LIVES.SMALL }, () => ({ kraken: 0, by: '', at: 0 })) };
     for (const key of sea.cells.keys()) progress.discovered.add(key);
     expect(explorationPercent(sea, progress)).toBe(100);
     progress.discovered.delete(sea.start);
@@ -394,6 +396,14 @@ describe('bateau', () => {
     expect(first.sailor.supplies).toBe(SUPPLIES_MAX);
     expect(refusal(() => act(sailor({ doubloons: 149 }), { kind: 'UPGRADE', part: 'hold' }))).toBe('TOO_POOR');
     expect(refusal(() => act(sailor({ doubloons: 5000, ship: ship({ hull: SHIP_LEVEL_MAX }) }), { kind: 'UPGRADE', part: 'hull' }))).toBe('MAXED');
+  });
+
+  test('les canons s achètent comme le reste, et un vieux bateau en est dépourvu', () => {
+    expect(SHIP_PARTS).toContain('cannon');
+    expect(NEW_SHIP.cannon).toBe(0);
+    const armed = act(sailor({ doubloons: 150 }), { kind: 'UPGRADE', part: 'cannon' });
+    expect(armed.sailor.ship.cannon).toBe(1);
+    expect(armed.outcome.doubloons).toBe(-150);
   });
 
   test('un compagnon s adopte une fois, puis monte à bord ou reste au port sans rien coûter', () => {

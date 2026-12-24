@@ -4,6 +4,8 @@
  * Partagé : le bot en compose ses images, la carte du dashboard les anime.
  */
 
+import type { ArchipelagoFoeKind } from './config.js';
+
 /** Compagnons de bord, purement décoratifs. */
 export const PETS = ['CRAB', 'PARROT', 'CAT'] as const;
 export type Pet = (typeof PETS)[number];
@@ -356,26 +358,30 @@ export const current: Sprite = (ctx) => {
 };
 
 /** Ce que montre le bateau : une caisse par niveau de cale, un tonneau par niveau de vivres, une bande de fer par niveau de coque. */
-export type BoatGear = { hold?: number; pantry?: number; hull?: number; pet?: Pet | null; decor?: WornDecors };
+export type BoatGear = { hold?: number; pantry?: number; hull?: number; cannon?: number; pet?: Pet | null; decor?: WornDecors };
 
-const crab: Sprite = (ctx) => {
-  stroke(ctx, CORAL[1], 0.8, () => {
+/** Le crabe, `size` fois plus grand que celui qui monte à bord. */
+function drawCrab(ctx: SpriteContext, size: number): void {
+  const at = (value: number) => value * size;
+  stroke(ctx, CORAL[1], at(0.8), () => {
     for (const side of [-1, 1]) for (const reach of [3.4, 4.6]) {
-      ctx.moveTo(side * 2, -1.6);
-      ctx.lineTo(side * reach, 0);
+      ctx.moveTo(at(side * 2), at(-1.6));
+      ctx.lineTo(at(side * reach), 0);
     }
     for (const side of [-1, 1]) {
-      ctx.moveTo(side * 2.6, -2.6);
-      ctx.lineTo(side * 4.6, -4.6);
+      ctx.moveTo(at(side * 2.6), at(-2.6));
+      ctx.lineTo(at(side * 4.6), at(-4.6));
     }
   });
-  for (const side of [-1, 1]) oval(ctx, side * 4.8, -5.6, 1.5, 1.3, CORAL[0]);
-  oval(ctx, 0, -2.4, 3.6, 2.3, CORAL[0]);
+  for (const side of [-1, 1]) oval(ctx, at(side * 4.8), at(-5.6), at(1.5), at(1.3), CORAL[0]);
+  oval(ctx, 0, at(-2.4), at(3.6), at(2.3), CORAL[0]);
   for (const x of [-1.2, 1.2]) {
-    oval(ctx, x, -4.6, 0.95, 1.05, CREAM);
-    oval(ctx, x + 0.2, -4.5, 0.45, 0.55, '#2b2140');
+    oval(ctx, at(x), at(-4.6), at(0.95), at(1.05), CREAM);
+    oval(ctx, at(x + 0.2), at(-4.5), at(0.45), at(0.55), '#2b2140');
   }
-};
+}
+
+const crab: Sprite = (ctx) => drawCrab(ctx, 1);
 
 const parrot: Sprite = (ctx) => {
   polygon(ctx, [[-1.6, -2], [-4.4, 4.6], [-2, 4], [0.4, -0.6]], AZURE[1]);
@@ -549,6 +555,11 @@ export const boat = ([sail, sailShade]: TwoTone, gear?: BoatGear): Sprite => (ct
   ctx.quadraticCurveTo(-18, 6, -20, -5);
   ctx.fill();
   for (let index = 0; index < (gear?.hull ?? 0); index++) polygon(ctx, [[-12 + index * 9, -2], [-9 + index * 9, -2], [-9 + index * 9, 7], [-12 + index * 9, 6]], '#5d6b7a');
+  // Les sabords tombent entre les plaques de la coque.
+  for (let index = 0; index < (gear?.cannon ?? 0); index++) {
+    box(ctx, -8 + index * 9, -1, 5, 4, 1, '#2b211f');
+    oval(ctx, -5.5 + index * 9, 1, 1.4, 1.4, '#8693a0');
+  }
   polygon(ctx, [[-20, -5], [22, -6], [20, -2.5], [-19, -1.5]], CREAM);
   adorn('figurehead');
   adorn('lantern');
@@ -669,9 +680,11 @@ export const merchant: Sprite = (ctx) => {
   }
 };
 
-export const pirates: Sprite = (ctx) => {
-  oval(ctx, 0, 8, 32, 6, 'rgba(10, 80, 110, 0.32)');
-  ctx.fillStyle = '#4d3a35';
+type PirateLook = { shadow: string; hull: string; deck: string; ports: string; guns: string; masts: string; sails: string; skull: string; pennant: string };
+
+const pirateShip = (look: PirateLook): Sprite => (ctx) => {
+  oval(ctx, 0, 8, 32, 6, look.shadow);
+  ctx.fillStyle = look.hull;
   ctx.beginPath();
   ctx.moveTo(-28, -14);
   ctx.lineTo(-14, -8);
@@ -681,14 +694,14 @@ export const pirates: Sprite = (ctx) => {
   ctx.lineTo(-14, 9);
   ctx.quadraticCurveTo(-25, 8, -28, -14);
   ctx.fill();
-  polygon(ctx, [[-28, -14], [-14, -8], [16, -8], [28, -15], [27, -10], [16, -4], [-14, -4], [-27, -10]], '#6d5148');
+  polygon(ctx, [[-28, -14], [-14, -8], [16, -8], [28, -15], [27, -10], [16, -4], [-14, -4], [-27, -10]], look.deck);
   for (const x of [-12, -1, 10]) {
-    box(ctx, x, -1, 6, 5, 1, '#2b211f');
-    oval(ctx, x + 3, 1.5, 1.7, 1.7, '#8693a0');
+    box(ctx, x, -1, 6, 5, 1, look.ports);
+    oval(ctx, x + 3, 1.5, 1.7, 1.7, look.guns);
   }
-  for (const x of [-11, 9]) box(ctx, x, x < 0 ? -48 : -42, 2.2, x < 0 ? 40 : 34, 1, '#3a2a26');
+  for (const x of [-11, 9]) box(ctx, x, x < 0 ? -48 : -42, 2.2, x < 0 ? 40 : 34, 1, look.masts);
   const sheet = (left: number, top: number, width: number, height: number) => {
-    ctx.fillStyle = '#39414f';
+    ctx.fillStyle = look.sails;
     ctx.beginPath();
     ctx.moveTo(left, top);
     ctx.lineTo(left + width, top);
@@ -700,17 +713,93 @@ export const pirates: Sprite = (ctx) => {
   sheet(-21, -45, 21, 28);
   sheet(2, -39, 17, 23);
   // Tête de mort de la grand-voile.
-  oval(ctx, -8, -33, 5, 4.6, CREAM);
-  box(ctx, -10.6, -31, 5.2, 4.4, 1, CREAM);
-  oval(ctx, -9.9, -33, 1.3, 1.5, '#39414f');
-  oval(ctx, -6.1, -33, 1.3, 1.5, '#39414f');
-  stroke(ctx, CREAM, 1.5, () => {
+  oval(ctx, -8, -33, 5, 4.6, look.skull);
+  box(ctx, -10.6, -31, 5.2, 4.4, 1, look.skull);
+  oval(ctx, -9.9, -33, 1.3, 1.5, look.sails);
+  oval(ctx, -6.1, -33, 1.3, 1.5, look.sails);
+  stroke(ctx, look.skull, 1.5, () => {
     ctx.moveTo(-14, -25);
     ctx.lineTo(-2, -20.5);
     ctx.moveTo(-2, -25);
     ctx.lineTo(-14, -20.5);
   });
-  polygon(ctx, [[-10, -48], [4, -51.5], [-10, -55]], CORAL[1]);
+  polygon(ctx, [[-10, -48], [4, -51.5], [-10, -55]], look.pennant);
+};
+
+export const pirates = pirateShip({
+  shadow: 'rgba(10, 80, 110, 0.32)', hull: '#4d3a35', deck: '#6d5148', ports: '#2b211f', guns: '#8693a0', masts: '#3a2a26', sails: '#39414f', skull: CREAM, pennant: CORAL[1],
+});
+
+/** Les corsaires d'autrefois, pâles et translucides : on voit la mer à travers. */
+export const ghostShip = pirateShip({
+  shadow: 'rgba(120, 220, 200, 0.25)', hull: 'rgba(170, 225, 215, 0.78)', deck: 'rgba(205, 245, 235, 0.8)', ports: 'rgba(60, 110, 110, 0.7)', guns: 'rgba(230, 255, 250, 0.8)',
+  masts: 'rgba(120, 175, 170, 0.8)', sails: 'rgba(225, 250, 245, 0.72)', skull: '#5fa597', pennant: 'rgba(140, 230, 210, 0.85)',
+});
+
+/** Trois anneaux de lave qui sortent de l'eau, une tête cornue et des braises. */
+export const lavaSerpent: Sprite = (ctx) => {
+  oval(ctx, 0, 6, 46, 9, 'rgba(10, 80, 110, 0.3)');
+  const scales = (trace: () => void) => {
+    stroke(ctx, '#b3361f', 9, trace);
+    stroke(ctx, '#f2703a', 4, trace);
+  };
+  for (const [x, width, height] of [[-30, 8, 18], [-8, 9, 24]] as const) {
+    scales(() => {
+      ctx.moveTo(x - width, 6);
+      ctx.bezierCurveTo(x - width, -height, x + width, -height, x + width, 6);
+    });
+  }
+  scales(() => {
+    ctx.moveTo(14, 6);
+    ctx.bezierCurveTo(14, -30, 30, -40, 30, -36);
+  });
+  oval(ctx, 32, -38, 10, 7, '#c9432a');
+  polygon(ctx, [[26, -43], [22, -54], [31, -45]], AMBER[0]);
+  polygon(ctx, [[34, -44], [37, -55], [39, -43]], AMBER[0]);
+  oval(ctx, 35, -40, 2.2, 2.2, '#ffe07a');
+  oval(ctx, 35.4, -40, 1, 1.4, '#2b1a14');
+  stroke(ctx, '#2b1a14', 1.4, () => {
+    ctx.moveTo(36, -35);
+    ctx.lineTo(42, -35);
+  });
+  for (const [x, y, radius] of [[-38, -4, 2], [4, -32, 1.6], [46, -50, 1.8], [-18, -28, 1.4]] as const) oval(ctx, x, y, radius, radius, '#ffb347');
+  for (const [x, rx] of [[-30, 11], [-8, 12], [14, 8]] as const) oval(ctx, x, 7, rx, 3.5, 'rgba(255, 255, 255, 0.85)');
+};
+
+/** Un iceberg qui a ouvert les yeux, les bras levés. */
+export const iceGiant: Sprite = (ctx) => {
+  oval(ctx, 0, 6, 44, 9, 'rgba(10, 80, 110, 0.3)');
+  polygon(ctx, [[-36, -6], [-50, -18], [-46, -2]], '#cfeaf7');
+  polygon(ctx, [[37, -8], [52, -22], [48, -4]], '#a9d4ea');
+  polygon(ctx, [[-38, 6], [-30, -22], [-14, -44], [4, -52], [22, -38], [34, -16], [40, 6]], '#e8f6fd');
+  polygon(ctx, [[4, -52], [22, -38], [34, -16], [40, 6], [12, 6], [8, -30]], '#bfe1f2');
+  polygon(ctx, [[-14, -44], [4, -52], [-2, -40]], '#ffffff');
+  for (const side of [-1, 1]) {
+    oval(ctx, side * 10, -24, 4.6, 5, '#2b5c7a');
+    oval(ctx, side * 10 + 1.2, -25.4, 1.4, 1.4, '#ffffff');
+    polygon(ctx, [[side * 17, -33], [side * 3, -29], [side * 3, -31], [side * 16, -36]], '#8fc2dd');
+  }
+  stroke(ctx, '#2b5c7a', 2, () => {
+    ctx.moveTo(-7, -11);
+    ctx.lineTo(0, -14);
+    ctx.lineTo(7, -11);
+  });
+  for (const [x, rx] of [[-30, 12], [0, 18], [32, 11]] as const) oval(ctx, x, 7, rx, 3.5, 'rgba(255, 255, 255, 0.85)');
+};
+
+/** Le compagnon de bord, en géant, les pinces hors de l'eau. */
+export const giantCrab: Sprite = (ctx) => {
+  oval(ctx, 0, 3, 40, 8, 'rgba(10, 80, 110, 0.3)');
+  drawCrab(ctx, 7);
+  for (const [x, rx] of [[-26, 10], [0, 14], [26, 10]] as const) oval(ctx, x, 4, rx, 3, 'rgba(255, 255, 255, 0.85)');
+};
+
+export const FOE_SPRITES: Record<ArchipelagoFoeKind, Sprite> = {
+  CORSAIR: pirates,
+  GHOST_SHIP: ghostShip,
+  LAVA_SERPENT: lavaSerpent,
+  ICE_GIANT: iceGiant,
+  GIANT_CRAB: giantCrab,
 };
 
 /** Kraken dressé hors de l'eau : quatre tentacules, une tête ronde et deux yeux fâchés. */
