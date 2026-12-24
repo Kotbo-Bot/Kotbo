@@ -150,6 +150,7 @@ const STATIC_SOURCES: GdprSource[] = [
   { category: 'identity', key: 'contentItemDailyStat', label: 'Statistiques des contenus partagés', model: 'contentItemDailyStat', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'commandUsageDailyStat', label: 'Usage des commandes', model: 'commandUsageDailyStat', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'analyticsSavedView', label: 'Vues Analytics enregistrées', model: 'analyticsSavedView', where: ({ discordId }) => ({ userId: discordId }) },
+  { category: 'identity', key: 'logSavedView', label: 'Vues Journaux enregistrées', model: 'logSavedView', where: ({ discordId }) => ({ ownerId: discordId }) },
   { category: 'identity', key: 'notificationPreference', label: 'Préférences de notification', model: 'notificationPreference', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'notificationDm', label: 'Notifications reçues en message privé', model: 'notificationDm', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'siteMemberSettings', label: 'Préférences sur le site communautaire', model: 'siteMemberSettings', where: ({ discordId }) => ({ userId: discordId }) },
