@@ -1428,7 +1428,7 @@
     const mm = String(now.getMonth() + 1).padStart(2, "0");
     const dd = String(now.getDate()).padStart(2, "0");
     const dateKey = `${yyyy}-${mm}-${dd}`;
-    const cacheKey = `kotbo_daily_landscape_${dateKey}`;
+    const cacheKey = `kotbo_daily_landscape_v2_${dateKey}`;
 
     try {
       const cached = localStorage.getItem(cacheKey);
@@ -1445,7 +1445,7 @@
 
     try {
       const endpoint =
-        "https://commons.wikimedia.org/w/api.php?action=query&generator=categorymembers&gcmtitle=Category:Featured_pictures_of_landscapes&gcmtype=file&gcmlimit=50&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=1280&format=json&origin=*";
+        "https://commons.wikimedia.org/w/api.php?action=query&generator=categorymembers&gcmtitle=Category:Featured_pictures_of_landscapes&gcmtype=file&gcmlimit=50&prop=imageinfo&iiprop=url|user|extmetadata&iiurlwidth=1280&format=json&origin=*";
       const res = await fetch(endpoint);
       if (!res.ok) return;
       const data = (await res.json()) as {
@@ -1458,6 +1458,7 @@
                 thumburl?: string;
                 url?: string;
                 descriptionurl?: string;
+                user?: string;
                 extmetadata?: {
                   Artist?: { value?: string };
                   Categories?: { value?: string };
@@ -1488,7 +1489,10 @@
       const src = (info.thumburl || info.url)!;
 
       const rawArtist = info.extmetadata?.Artist?.value ?? "";
-      const author = stripHtmlTags(rawArtist) || "Wikimedia Commons";
+      const artist = stripHtmlTags(rawArtist);
+      // Certains auteurs mettent tout un message dans "Artist" : on garde alors leur pseudo.
+      const isName = artist.length <= 50 && !artist.includes("@");
+      const author = (isName && artist) || info.user || "Wikimedia Commons";
       const photo: GreetingPhoto = {
         src,
         author: `${author} (Wikimedia Commons)`,
