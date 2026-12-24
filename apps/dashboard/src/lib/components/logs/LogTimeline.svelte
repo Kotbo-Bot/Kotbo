@@ -25,6 +25,7 @@
     groups,
     selectedId,
     expanded,
+    expandAll = false,
     channelLabel,
     unitSource,
     onselect,
@@ -33,6 +34,7 @@
     groups: LogDayGroup[];
     selectedId: string | null;
     expanded: ReadonlySet<string>;
+    expandAll?: boolean;
     channelLabel: (channelId: string | null) => string | null;
     unitSource: LogFeedSource;
     onselect: (id: string) => void;
@@ -64,7 +66,7 @@
 </script>
 
 {#each groups as g (g.key)}
-  {@const cap = expanded.has(g.key) ? g.entries.length : PER_DAY}
+  {@const cap = expandAll || expanded.has(g.key) ? g.entries.length : PER_DAY}
   <div class="border-t-[3px] border-outline-variant first:border-t-0">
     <h3 class="flex items-baseline gap-2.5 px-4 pb-2 pt-3.5">
       <b class="text-sm text-on-surface">{dayLabel(g)}</b>
@@ -75,7 +77,7 @@
         {@const href = logModuleHref(e.module, e.verb)}
         {@const on = selectedId === e.id}
         {@const place = channelLabel(e.channelId)}
-        <li class="lgj-row flex items-center gap-3 px-4" data-selected={on} style={e.undone ? 'opacity:.6' : ''} transition:slide={{ duration: $prefersReducedMotion ? 0 : 220 }}>
+        <li class="lgj-row flex items-center gap-3 px-4" data-selected={on} style={e.undone ? 'opacity:.6' : ''} transition:slide={{ duration: expandAll || $prefersReducedMotion ? 0 : 220 }}>
           <button type="button" class="lgj-row__main flex min-h-[3.4rem] min-w-0 flex-1 items-center gap-3 py-2 text-left outline-none" aria-pressed={on} onclick={() => onselect(e.id)}>
             <span class="w-11 flex-none text-xs tabular-nums text-on-surface-variant max-md:hidden">{time(e)}</span>
             <LogAvatar userId={e.actor.userId} name={e.actor.name} />

@@ -10,7 +10,8 @@
   import { isPhone } from '../../stores/media.svelte';
   import { m } from '../../i18n';
   import Papicon from '../Papicon.svelte';
-  import { Button, Callout, EmptyState } from '../ui';
+  import { Button, Callout, EmptyState, Modal, ToggleSwitch } from '../ui';
+  import { userPrefs } from '../../stores/userPreferences.svelte';
   import { fetchAuditConfig } from '../../api/auditEvents';
   import { clearRecords } from '../../logs/logsRecords';
   import LogPopover from './LogPopover.svelte';
@@ -49,6 +50,7 @@
     dayKey,
     groupByDay,
     hasActiveFilters,
+    isExpandBurst,
     periodRange,
     sameView,
     teamRows,
@@ -116,6 +118,11 @@
   let loading = $state<'period' | 'more' | null>('period');
   let revealDays = $state(3);
   let expanded = $state<Set<string>>(new Set());
+  let showAll = $state(false);
+  let restFailed = $state(false);
+  let hurryOpen = $state(false);
+  let hurryAsked = false;
+  let moreClicks: number[] = [];
   let selectedId = $state<string | null>(untrack(() => initialEntry));
   let teamEntries = $state<LogEntry[] | null>(null);
   let teamLoading = $state(false);
@@ -150,8 +157,9 @@
 
   const viewTotal = $derived(filters.bucket ? (activity?.buckets.find((b) => b.key === filters.bucket)?.count ?? entries.length) : (activity?.total ?? entries.length));
   const groups = $derived(groupByDay(entries));
-  const shownGroups = $derived(groups.slice(0, revealDays));
-  const hiddenDays = $derived(Math.max(0, groups.length - revealDays));
+  const allShown = $derived(showAll || userPrefs.prefs.logsExpandAll);
+  const shownGroups = $derived(allShown ? groups : groups.slice(0, revealDays));
+  const hiddenDays = $derived(groups.length - shownGroups.length);
   const canLoadMore = $derived(hiddenDays > 0 || !!nextCursor);
   const atEnd = $derived(!canLoadMore && groups.length > 0 && loading !== 'period');
 
@@ -211,6 +219,7 @@
     loading = 'period';
     revealDays = 3;
     expanded = new Set();
+    restFailed = false;
     teamEntries = null;
     try {
       const wantsBucket = filters.bucket;
@@ -241,6 +250,7 @@
     loading = 'period';
     revealDays = 3;
     expanded = new Set();
+    restFailed = false;
     try {
       const page = await fetchLogEntries(entryQuery);
       if (my !== seq) return;
@@ -268,6 +278,36 @@
       nextCursor = page.nextCursor;
       revealDays += 2;
     } catch {
+      toast.error(m.lgj_load_failed());
+    } finally {
+      if (my === seq) loading = null;
+    }
+  }
+
+  function noteMore() {
+    if (allShown || hurryAsked) return;
+    const now = Date.now();
+    moreClicks.push(now);
+    if (isExpandBurst(moreClicks, now)) hurryOpen = hurryAsked = true;
+  }
+
+  // Tout déployer : les pages restantes s'enchaînent, une par passage.
+  // shortcut: arrêt à 3000 entrées (au-delà le bouton reste), virtualiser la liste si ça ne suffit plus.
+  $effect(() => {
+    if (!allShown || mode !== 'time' || loading || restFailed || !nextCursor || entries.length >= 3000) return;
+    untrack(() => void loadRest());
+  });
+
+  async function loadRest() {
+    const my = seq;
+    loading = 'more';
+    try {
+      const page = await fetchLogEntries(entryQuery, nextCursor);
+      if (my !== seq) return;
+      entries = [...entries, ...page.entries];
+      nextCursor = page.nextCursor;
+    } catch {
+      restFailed = true;
       toast.error(m.lgj_load_failed());
     } finally {
       if (my === seq) loading = null;
@@ -650,10 +690,11 @@
             groups={shownGroups}
             selectedId={selectedId}
             {expanded}
+            expandAll={allShown}
             {channelLabel}
             unitSource={source}
             onselect={(id) => (selectedId = selectedId === id ? null : id)}
-            onexpand={(key) => (expanded = new Set([...expanded, key]))}
+            onexpand={(key) => { expanded = new Set([...expanded, key]); noteMore(); }}
           />
           {#if entries.length === 0}
             <div class="flex flex-col items-center gap-3 px-4 py-12">
@@ -666,7 +707,7 @@
         {#if loading === 'more'}<LogSkeleton />{/if}
 
         {#if canLoadMore}
-          <Button variant="primary" class="my-1.5 self-center" disabled={!!loading} aria-busy={loading === 'more'} onclick={moreDays}>
+          <Button variant="primary" class="my-1.5 self-center" disabled={!!loading} aria-busy={loading === 'more'} onclick={() => { noteMore(); void moreDays(); }}>
             {#if loading === 'more'}<span class="lgj-spin" aria-hidden="true"></span>{m.common_loading()}{:else}<Papicon icon="chevron-down" size={16} />{hiddenDays > 0 ? m.lgj_more_days({ n: hiddenDays }) : m.lgj_more_days_unknown()}{/if}
           </Button>
         {/if}
@@ -715,6 +756,20 @@
     {#if selected}{@render detail(selected, true)}{/if}
   </BottomSheet>
 {/if}
+
+<Modal bind:open={hurryOpen} title={m.lgj_hurry_title()} size="sm">
+  <p class="text-sm text-on-surface-variant">{m.lgj_hurry_text()}</p>
+  <div class="mt-3 flex items-center justify-between gap-3">
+    <span class="text-sm font-semibold text-on-surface">{m.lgj_expand_always()}</span>
+    <ToggleSwitch checked={userPrefs.prefs.logsExpandAll} onToggle={(v: boolean) => userPrefs.set('logsExpandAll', v)} ariaLabel={m.lgj_expand_always()} />
+  </div>
+  {#snippet footer()}
+    <div class="flex justify-end gap-2">
+      <Button onclick={() => (hurryOpen = false)}>{m.common_close()}</Button>
+      <Button variant="primary" onclick={() => { showAll = true; hurryOpen = false; }}>{m.lgj_hurry_all()}</Button>
+    </div>
+  {/snippet}
+</Modal>
 
 <LogSaveViewModal bind:open={saveOpen} context={saveContext} dayLabel={dayLabelForSave} {sharing} busy={saveBusy} onsave={saveView} />
 <LogExportModal bind:open={exportOpen} query={entryQuery} viewCount={viewTotal} loaded={entries} {channelLabel} initialFormat={exportFormat} autoRun={exportAuto} />

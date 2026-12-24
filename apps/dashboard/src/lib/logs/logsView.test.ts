@@ -12,6 +12,7 @@ import {
   summarize,
   teamRows,
   viewToParams,
+  isExpandBurst,
 } from './logsView';
 import { EMPTY_FILTERS, type LogEntry } from './types';
 
@@ -141,5 +142,13 @@ describe('lien de vue', () => {
     expect(v.period.key).toBe('7');
     expect(v.filters.preset).toBe('all');
     expect(v.filters.bucket).toBeNull();
+  });
+});
+
+describe('isExpandBurst', () => {
+  test('ne se déclenche qu’à trois clics rapprochés', () => {
+    expect(isExpandBurst([1000, 2000], 2000)).toBe(false);
+    expect(isExpandBurst([1000, 2000, 3000], 3000)).toBe(true);
+    expect(isExpandBurst([1000, 2000, 30_000], 30_000)).toBe(false);
   });
 });

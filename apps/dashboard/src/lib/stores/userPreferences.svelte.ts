@@ -32,6 +32,8 @@ interface UserPrefs {
   showPlanCrowns: boolean;
   /** Décorations de saison (neige en décembre, œufs à Pâques...). */
   seasonalSkin: boolean;
+  /** Journaux : tous les jours et toutes les lignes dépliés d'office. */
+  logsExpandAll: boolean;
   /**
    * Fuseau de lecture des statistiques. Les agregats sont stockes en UTC :
    * sans ce reglage, un lecteur parisien voyait son pic de 14h annonce a midi.
@@ -52,6 +54,7 @@ const DEFAULT_PREFS: UserPrefs = {
   showOnlineStatus: true,
   showPlanCrowns: true,
   seasonalSkin: true,
+  logsExpandAll: false,
   timezone: 'auto',
 };
 

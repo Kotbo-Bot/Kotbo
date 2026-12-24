@@ -340,3 +340,6 @@ export function paramsToView(p: URLSearchParams): LogViewState {
 export function sameView(a: LogViewState, b: LogViewState): boolean {
   return viewToParams(a).toString() === viewToParams(b).toString();
 }
+
+/** Trois « afficher plus » en dix secondes : le lecteur cherche à tout voir. */
+export const isExpandBurst = (clicks: number[], now: number) => clicks.filter((t) => now - t < 10_000).length >= 3;

@@ -512,6 +512,13 @@
             onchange={(id) => handleToggle('sidebarBehavior', id)}
           />
         </ListRow>
+        <ListRow icon="list" label={m.lgj_expand_always()} description={m.us_logs_expand_desc()}>
+          <ToggleSwitch
+            checked={userPrefs.prefs.logsExpandAll}
+            onToggle={(v: boolean) => handleToggle('logsExpandAll', v)}
+            ariaLabel={m.lgj_expand_always()}
+          />
+        </ListRow>
         <ListRow
           icon="Keyboard"
           label={m.us_keyboard_shortcuts()}
