@@ -294,7 +294,8 @@ model Feedback {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  messages FeedbackMessage[]
+  messages    FeedbackMessage[]
+  attachments FeedbackAttachment[]
 
   @@index([userId, createdAt])
   @@index([status, createdAt])
@@ -314,4 +315,18 @@ model FeedbackMessage {
 
   @@index([feedbackId, createdAt])
   @@map("feedback_messages")
+}
+
+model FeedbackAttachment {
+  id         String   @id @default(cuid())
+  feedbackId String
+  fileName   String
+  sizeBytes  Int
+  data       Bytes
+  createdAt  DateTime @default(now())
+
+  feedback Feedback @relation(fields: [feedbackId], references: [id], onDelete: Cascade)
+
+  @@index([feedbackId])
+  @@map("feedback_attachments")
 }
