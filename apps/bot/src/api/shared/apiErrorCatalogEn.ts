@@ -16,6 +16,7 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
   'Ce clan a des paris ouverts : tranchez-les ou annulez-les avant de le supprimer': 'This clan has open bets: settle or void them before deleting it',
   'La dette vient de changer, réessayez': 'The debt just changed, please try again',
   'Port invalide': 'Invalid port',
+  'Les noms des votants sont réservés aux administrateurs sur ce serveur': 'Voter names are restricted to administrators on this server',
   'Nombre de serveurs invalide': 'Invalid number of servers',
   'Permissions invalides': 'Invalid permissions',
   'Une campagne déjà partie ne peut pas revenir en brouillon': 'A campaign that has already started can\'t go back to draft',

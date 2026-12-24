@@ -122,7 +122,7 @@ export function parseSuggestionConfigPatch(
     patch.channelId = value === null ? null : value.trim();
   }
 
-  for (const key of ['requireComment', 'voteWhileApproved', 'notifyAuthor', 'createThread', 'pinAtThreshold', 'showVoters'] as const) {
+  for (const key of ['requireComment', 'voteWhileApproved', 'notifyAuthor', 'createThread', 'pinAtThreshold', 'showVoters', 'votersForModerators'] as const) {
     if (!has(body, key)) continue;
     const value = (body as Record<string, unknown>)[key];
     if (typeof value !== 'boolean') return { error: `Le champ ${key} doit être un booléen` };
@@ -255,11 +255,14 @@ export function createSuggestionsRouter(client: Client) {
 
     try {
       // Réglage du serveur d'abord : sans lui, les votes restent anonymes pour tous.
-      if (!(await getSuggestionSettings(guildId)).showVoters) {
+      const settings = await getSuggestionSettings(guildId);
+      if (!settings.showVoters) {
         return send(c, { error: 'Les votants ne sont pas visibles sur ce serveur' }, 403);
       }
-      if (!(await canDecide(client, guildId, access, user.userId))) {
-        return send(c, { error: 'Accès modérateur requis pour voir les votants' }, 403);
+      const allowed = access.canManageSettings
+        || (settings.votersForModerators && (await canDecide(client, guildId, access, user.userId)));
+      if (!allowed) {
+        return send(c, { error: 'Les noms des votants sont réservés aux administrateurs sur ce serveur' }, 403);
       }
       const voters = await getSuggestionVoters(guildId, suggestionId);
       if (!voters) {
@@ -309,7 +312,7 @@ export function createSuggestionsRouter(client: Client) {
         context: getGuildName(client, guildId),
         module: 'Suggestions',
         eventType: 'Manuel',
-        details: `Salon : ${config.channelId ? `<#${config.channelId}>` : 'aucun'}, commentaire ${config.requireComment ? 'obligatoire' : 'facultatif'}, votes ${config.voteWhileApproved ? 'ouverts' : 'fermés'} après approbation, ${config.allowedRoleIds.length > 0 ? `${config.allowedRoleIds.length} rôle(s) autorisé(s) à proposer` : 'tout le monde peut proposer'}, auteur ${config.notifyAuthor ? 'prévenu' : 'non prévenu'}, fil ${config.createThread ? 'ouvert' : 'non'}, seuil ${config.voteThreshold ?? 'aucun'}${config.voteThreshold && config.pinAtThreshold ? ' (épinglé)' : ''}, garde-fous : délai ${config.cooldownMinutes} min, compte ${config.minAccountAgeDays} j, ancienneté ${config.minMemberDays} j, récompense ${config.rewardXp} XP / ${config.rewardCoins} pièce(s), ${config.categories.length} catégorie(s), votants ${config.showVoters ? 'visibles' : 'anonymes'}.`,
+        details: `Salon : ${config.channelId ? `<#${config.channelId}>` : 'aucun'}, commentaire ${config.requireComment ? 'obligatoire' : 'facultatif'}, votes ${config.voteWhileApproved ? 'ouverts' : 'fermés'} après approbation, ${config.allowedRoleIds.length > 0 ? `${config.allowedRoleIds.length} rôle(s) autorisé(s) à proposer` : 'tout le monde peut proposer'}, auteur ${config.notifyAuthor ? 'prévenu' : 'non prévenu'}, fil ${config.createThread ? 'ouvert' : 'non'}, seuil ${config.voteThreshold ?? 'aucun'}${config.voteThreshold && config.pinAtThreshold ? ' (épinglé)' : ''}, garde-fous : délai ${config.cooldownMinutes} min, compte ${config.minAccountAgeDays} j, ancienneté ${config.minMemberDays} j, récompense ${config.rewardXp} XP / ${config.rewardCoins} pièce(s), ${config.categories.length} catégorie(s), votants ${config.showVoters ? (config.votersForModerators ? 'visibles des modérateurs' : 'visibles des admins') : 'anonymes'}.`,
         channelId: config.channelId,
       });
       return send(c, { config });

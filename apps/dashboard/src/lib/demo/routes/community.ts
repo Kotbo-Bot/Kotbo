@@ -274,6 +274,7 @@ export function registerCommunityRoutes(): void {
     rewardCoins: 500,
     categories: ['Événements', 'Salons', 'Bot'],
     showVoters: true,
+    votersForModerators: true,
   };
   const suggestionSeed: Array<[string | null, string | null, string, string, number, number, string, string | null]> = [
     ['Soirée film mensuelle', 'Événements', 'Une soirée film par mois dans le salon vocal.', 'PENDING', 14, 2, ago(3 * 60), null],
@@ -361,7 +362,7 @@ export function registerCommunityRoutes(): void {
 
   route('PATCH', '/api/dashboard/guilds/:guildId/suggestions/config', ({ body }) => {
     if (body && 'channelId' in body) suggestionConfig.channelId = body.channelId;
-    for (const key of ['requireComment', 'voteWhileApproved', 'notifyAuthor', 'createThread', 'pinAtThreshold', 'showVoters'] as const) {
+    for (const key of ['requireComment', 'voteWhileApproved', 'notifyAuthor', 'createThread', 'pinAtThreshold', 'showVoters', 'votersForModerators'] as const) {
       if (typeof body?.[key] === 'boolean') suggestionConfig[key] = body[key];
     }
     if (Array.isArray(body?.categories)) suggestionConfig.categories = [...body.categories];

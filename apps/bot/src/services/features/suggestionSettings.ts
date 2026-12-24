@@ -34,6 +34,8 @@ export interface SuggestionSettings {
   categories: string[];
   /** Le staff voit qui a voté sur le dashboard. */
   showVoters: boolean;
+  /** Les modérateurs voient aussi les noms ; sinon les admins seuls. */
+  votersForModerators: boolean;
 }
 
 export const DEFAULT_SUGGESTION_SETTINGS: SuggestionSettings = {
@@ -52,6 +54,7 @@ export const DEFAULT_SUGGESTION_SETTINGS: SuggestionSettings = {
   rewardCoins: 0,
   categories: [],
   showVoters: false,
+  votersForModerators: false,
 };
 
 /** Motif temps réel : la page Suggestions se recharge dès qu'une suggestion ou un réglage bouge. */
@@ -79,6 +82,7 @@ export async function getSuggestionSettings(guildId: string): Promise<Suggestion
     rewardCoins: row.rewardCoins,
     categories: row.categories,
     showVoters: row.showVoters,
+    votersForModerators: row.votersForModerators,
   };
 }
 

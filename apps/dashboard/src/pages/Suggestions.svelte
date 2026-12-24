@@ -120,6 +120,11 @@
       || (!!dashboardStore.state.access?.canModerateContent && dashboardStore.state.featureAccess?.suggestions?.canModerate !== false)
   );
 
+  const canSeeVoters = $derived(
+    !!data?.config.showVoters
+      && (!!dashboardStore.state.access?.canManageSettings || (data.config.votersForModerators && canModerate)),
+  );
+
   const canConfigure = $derived(
     !!dashboardStore.state.featureAccess?.suggestions?.canConfigure
       || !!dashboardStore.state.access?.canManageSettings
@@ -546,7 +551,7 @@
           aria-label={m.suggestions_member_history({ name: suggestion.username || suggestion.userId })}
           onclick={() => showMemberHistory(suggestion)}
         />
-        {#if data?.config.showVoters && canModerate}
+        {#if canSeeVoters}
           <Button
             variant="ghost"
             size="sm"
@@ -845,6 +850,21 @@
                 ariaLabel={m.suggestions_show_voters_label()}
               />
             </div>
+
+            {#if config.showVoters}
+              <div class="flex items-start justify-between gap-4">
+                <div>
+                  <p class="text-sm font-semibold">{m.suggestions_voters_moderators_label()}</p>
+                  <p class="text-xs text-on-surface-variant">{m.suggestions_voters_moderators_hint()}</p>
+                </div>
+                <ToggleSwitch
+                  checked={config.votersForModerators}
+                  onToggle={(value) => config.votersForModerators = value}
+                  disabled={!canConfigure}
+                  ariaLabel={m.suggestions_voters_moderators_label()}
+                />
+              </div>
+            {/if}
           </section>
 
           <section class="bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-5">
@@ -1068,7 +1088,7 @@
     {/if}
   </div>
 
-  {#if canModerate && data?.config.showVoters}
+  {#if canSeeVoters}
     <SuggestionVotersModal bind:open={votersOpen} suggestion={votersTarget} />
   {/if}
 
