@@ -32,7 +32,7 @@ import { getCrossServerLinkSummary, type CrossServerLinkSummary } from '../../se
 import { extractPrimaryGuildTag, guildTagBadgeUrl, resolveExternalGuild } from '../../services/core/serverTagService.js';
 import { getMemberBoostStats } from '../../services/analytics/boostService.js';
 import { getMemberIdentityHistory } from '../../services/moderation/memberHistoryService.js';
-import { extractMessageId, extractMessagePreview, fetchMemberConnections, mapGuildRolePermissions, parseInviteFromDetails, safeIsoDate } from './core.js';
+import { fetchMemberConnections, mapGuildRolePermissions, parseInviteFromDetails, safeIsoDate } from './core.js';
 import type { AuthClaims } from './core.js';
 import { formatChannelName, renderMentionsAsText } from './markdown.js';
 import { pronounsFromRoles } from './pronouns.js';
@@ -122,7 +122,7 @@ async function buildVerificationsPayload(
   }
 }
 
-export async function buildMemberCaseData(client: Client, guildId: string, userId: string, auth: AuthClaims): Promise<MemberCaseResponse | null> {
+export async function buildMemberCaseData(client: Client, guildId: string, userId: string, auth: AuthClaims, canReadMessages: boolean): Promise<MemberCaseResponse | null> {
   const discordGuild = client.guilds.cache.get(guildId);
   if (!discordGuild) return null;
 
@@ -352,24 +352,22 @@ export async function buildMemberCaseData(client: Client, guildId: string, userI
     };
   });
 
-    const messages = (auditLogs || [])
-      .filter((entry) => {
-        if (entry.module !== 'Messages' || entry.action !== 'Message envoyé') return false;
-        if (!entry.user) return false;
-        return entry.user === actualUserId || entry.user.endsWith(`(${actualUserId})`);
-      })
-      .slice(0, 250)
-      .map((entry) => {
-        const msgId = extractMessageId(entry.details);
-        return {
-          id: entry.id,
-          channelId: entry.channelId ?? 'unknown',
-          channelName: formatChannelName(discordGuild, entry.channelId),
-          content: renderMentionsAsText(discordGuild, extractMessagePreview(entry.details) ?? entry.details),
-          dateIso: safeIsoDate(entry.dateIso) || new Date().toISOString(),
-          discordUrl: msgId ? `https://discord.com/channels/${guildId}/${entry.channelId}/${msgId}` : null,
-        };
-      });
+  // Même archive (et même réservation au staff) que l'onglet Messages.
+  const messageRows = canReadMessages
+    ? await prisma.messageLog.findMany({
+        where: { guildId, authorId: actualUserId, deletedAt: null },
+        orderBy: { createdAt: 'desc' },
+        take: 250,
+      }).catch(() => [])
+    : [];
+  const messages = messageRows.map((row) => ({
+    id: row.id,
+    channelId: row.channelId,
+    channelName: formatChannelName(discordGuild, row.channelId),
+    content: renderMentionsAsText(discordGuild, row.content),
+    dateIso: row.createdAt.toISOString(),
+    discordUrl: `https://discord.com/channels/${guildId}/${row.channelId}/${row.messageId}`,
+  }));
 
   const messagesByChannelMap = new Map<string, MemberCaseChannelSummary>();
   for (const message of messages) {
@@ -382,7 +380,7 @@ export async function buildMemberCaseData(client: Client, guildId: string, userI
     };
 
     current.count += 1;
-    current.lastMessageAt = message.dateIso;
+    current.lastMessageAt ??= message.dateIso;
     if (current.recentMessages.length < 5) {
       current.recentMessages.push(message);
     }

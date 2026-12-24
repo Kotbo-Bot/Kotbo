@@ -754,7 +754,7 @@ export function createMembersRouter(client: Client) {
       return send(c, { error: 'Accès refusé. La section Membres ne vous est pas ouverte.', code: 'feature_denied', featureKey: 'members' }, 403);
     }
     try {
-      const memberCase = await buildMemberCaseData(client, guildId, userId, user);
+      const memberCase = await buildMemberCaseData(client, guildId, userId, user, ['admin', 'moderator'].includes(c.var.effectiveAccess.level));
       if (!memberCase) {
         return send(c, { error: 'Membre introuvable ou identifiant invalide.' }, 404);
       }

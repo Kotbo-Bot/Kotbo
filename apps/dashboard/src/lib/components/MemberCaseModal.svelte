@@ -1613,7 +1613,7 @@
                   {#snippet actions()}
                     <Button size="sm" variant="ghost" iconRight="arrow-right" onclick={() => (activeTab = 'messages')}>{m.mcm_tab_messages()}</Button>
                   {/snippet}
-                  {@const recent = caseData?.messagesByChannel.slice(0, 3).flatMap((c) => c.recentMessages.slice(0, 1)) ?? []}
+                  {@const recent = caseData?.messagesByChannel.flatMap((c) => c.recentMessages).sort((a, b) => b.dateIso.localeCompare(a.dateIso)).slice(0, 3) ?? []}
                   {#if recent.length}
                     <ul class="divide-y divide-outline-variant">
                       {#each recent as msg, i (i)}
