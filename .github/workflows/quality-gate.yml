@@ -118,11 +118,11 @@ jobs:
       - name: Run dashboard tests
         run: bun run --filter @kotbo/dashboard test
 
-  # Tests decoupes en 4 tranches paralleles (--shard) : c'est ce qui bloque une PR.
-  # La couverture, qui exige la suite entiere en un seul run, ne tourne que sur
-  # push main/recette (job bot-coverage).
+  # Tests decoupes en 4 tranches paralleles (--shard), sur PR et lancement manuel.
+  # Sur push, bot-coverage joue deja toute la suite.
   bot-tests:
     name: Bot / Tests (${{ matrix.shard }}/4)
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -220,6 +220,7 @@ jobs:
           test "$BOT_TYPECHECK_RESULT" = "success"
           test "$DASHBOARD_TYPECHECK_RESULT" = "success"
           test "$DASHBOARD_TESTS_RESULT" = "success"
-          test "$BOT_TESTS_RESULT" = "success"
+          # Sautes sur push : la couverture joue la suite.
+          test "$BOT_TESTS_RESULT" = "success" -o "$BOT_TESTS_RESULT" = "skipped"
           # Saute sur les PR : la couverture ne tourne que sur push.
           test "$BOT_COVERAGE_RESULT" = "success" -o "$BOT_COVERAGE_RESULT" = "skipped"
