@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { createEvidenceShare, evidenceShareQuery } from '../../services/moderation/evidenceShare.js';
 
+// La CI n'a aucun secret de signature dans son environnement.
+process.env.TRANSCRIPT_SIGNING_SECRET ||= 'test-signing-secret';
+
 describe('lien de partage d’une preuve', () => {
   test('n’ouvre que le fichier pour lequel il a été signé, tant qu’il n’a pas expiré', () => {
     const share = createEvidenceShare('fichier-a');

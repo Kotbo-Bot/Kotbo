@@ -157,6 +157,9 @@ describe('resolveOgMetadata - pages du dashboard', () => {
   });
 });
 
+// La CI n'a aucun secret de signature dans son environnement.
+process.env.TRANSCRIPT_SIGNING_SECRET ||= 'test-signing-secret';
+
 describe('resolveOgMetadata - accueil', () => {
   test('présente Kotbo en français, indexable', async () => {
     const meta = await resolveOgMetadata(emptyClient, '/');
