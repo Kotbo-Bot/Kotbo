@@ -21,7 +21,7 @@ describe('Studio côté serveur', () => {
   });
 
   test('l’aperçu est un PNG', async () => {
-    const png = previewStrip(await renderStudioTiles({ style: 'tag', text: 'JAAJ' }));
+    const png = await previewStrip(await renderStudioTiles({ style: 'tag', text: 'JAAJ' }));
     expect(png.subarray(1, 4).toString()).toBe('PNG');
   });
 });

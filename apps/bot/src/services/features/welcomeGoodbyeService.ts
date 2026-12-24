@@ -19,6 +19,7 @@ import { sniffImage } from '../site/siteUploads.js';
 import type { ExperimentVariant } from './welcomeExperimentMath.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { resolveGuildLocale } from '../../utils/i18n.js';
+import { encodeCanvas } from '../../utils/canvasEncode.js';
 
 type DepartedMember = PlaceholderMember & Pick<GuildMember, 'guild'>;
 
@@ -414,7 +415,7 @@ export async function generateWelcomeCard(
   ctx.fillText(m.x6_welcome_card_member_count({ count: humanCount(member.guild), guild: member.guild.name.toUpperCase() }, { locale }), W / 2, 265);
   ctx.textAlign = 'left';
 
-  return canvas.toBuffer('image/png');
+  return encodeCanvas(canvas, 'png');
 }
 
 // Helper rectangle arrondi

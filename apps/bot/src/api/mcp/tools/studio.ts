@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { filterIcons, mentionBlock, tileNames } from '@kotbo/shared/studio';
 import { previewStrip, renderStudioTiles, studioIcons, STUDIO_FONTS, type StudioOptions } from '../../../services/studio/studioRender.js';
 import { type McpToolContext, err, ok, toolError } from '../toolkit.js';
+import { encodeCanvas } from '../../../utils/canvasEncode.js';
 
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 // Emplacements d'emojis statiques selon le niveau de boost.
@@ -52,7 +53,7 @@ export function registerStudioTools({ server, guildId, client, shouldRegister, g
         if (preview !== false) {
           return {
             content: [
-              { type: 'image' as const, data: previewStrip(tiles).toString('base64'), mimeType: 'image/png' },
+              { type: 'image' as const, data: (await previewStrip(tiles)).toString('base64'), mimeType: 'image/png' },
               { type: 'text' as const, text: `${tiles.length} emoji(s) : ${names.join(', ')}. Rien n'est créé : rappelle avec preview=false après accord.` },
             ],
           };
@@ -73,7 +74,7 @@ export function registerStudioTools({ server, guildId, client, shouldRegister, g
           // Une par une : en parallèle, Discord limite le débit et refuse la moitié.
           for (const [i, tile] of tiles.entries()) {
             const emoji = await guild.emojis.create({
-              attachment: tile.toBuffer('image/png'),
+              attachment: await encodeCanvas(tile, 'png'),
               name: names[i]!,
               reason: 'Studio via MCP',
             });

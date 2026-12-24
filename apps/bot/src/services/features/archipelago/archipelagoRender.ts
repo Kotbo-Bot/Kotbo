@@ -21,6 +21,7 @@ import {
   boat, bottle, box, buoy, campfire, castaway, chest, current, flare, kraken, lighthouse, merchant, oval, padlock, palm, parchment, pine, pirates, ruins, storm, tree, volcano, whale, whiteWhale, wreck,
   type Sprite,
 } from '@kotbo/shared/archipelago/sprites';
+import { encodeCanvas } from '../../../utils/canvasEncode.js';
 
 export const ARCHIPELAGO_IMAGE_FILENAME = 'archipel.png';
 
@@ -650,7 +651,7 @@ function drawCrewNames(ctx: SKRSContext2D, { mates, moored }: Crew): void {
   }
 }
 
-function drawSeaImage(input: SeaImageInput): Buffer {
+async function drawSeaImage(input: SeaImageInput): Promise<Buffer> {
   const { sea, discovered } = input;
   const canvas = createCanvas(WIDTH, HEIGHT);
   const ctx = canvas.getContext('2d');
@@ -711,7 +712,7 @@ function drawSeaImage(input: SeaImageInput): Buffer {
   ctx.restore();
 
   drawCard(ctx, input.card);
-  return canvas.toBuffer('image/png');
+  return encodeCanvas(canvas, 'png');
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -720,7 +721,7 @@ function drawSeaImage(input: SeaImageInput): Buffer {
 
 const ISLAND_ZOOM_MAX = 4;
 
-function drawIslandImage({ sea, scene, island, ship, lit, actions, card }: IslandImageInput): Buffer {
+async function drawIslandImage({ sea, scene, island, ship, lit, actions, card }: IslandImageInput): Promise<Buffer> {
   const canvas = createCanvas(WIDTH, HEIGHT);
   const ctx = canvas.getContext('2d');
   const reach = islandReach(island);
@@ -745,7 +746,7 @@ function drawIslandImage({ sea, scene, island, ship, lit, actions, card }: Islan
     drawAction(ctx, action, index + 1, { x: center.x + pins[index].x * zoom, y: center.y + pins[index].y * zoom });
   });
   drawCard(ctx, card);
-  return canvas.toBuffer('image/png');
+  return encodeCanvas(canvas, 'png');
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -760,7 +761,7 @@ const ENCOUNTER_SPRITES: Record<Encounter, { sprite: Sprite; scale: number }> = 
   PIRATES: { sprite: pirates, scale: 6.6 },
 };
 
-function drawEncounterImage({ theme, encounter, ship, choices, card }: EncounterImageInput): Buffer {
+async function drawEncounterImage({ theme, encounter, ship, choices, card }: EncounterImageInput): Promise<Buffer> {
   const canvas = createCanvas(WIDTH, HEIGHT);
   const ctx = canvas.getContext('2d');
   fillOpenSea(ctx, theme, 5);
@@ -768,20 +769,20 @@ function drawEncounterImage({ theme, encounter, ship, choices, card }: Encounter
   drawSprite(ctx, { x: 290, y: 500, sprite: ownBoat(ship), scale: 5 });
   choices.forEach((choice, index) => drawAction(ctx, choice, index + 1, { x: 400 + index * 400, y: 650 }));
   drawCard(ctx, card);
-  return canvas.toBuffer('image/png');
+  return encodeCanvas(canvas, 'png');
 }
 
 /** Où pointent les étiquettes du bateau : cale, réserve, coque. */
 const SHIP_PINS: readonly Point[] = [{ x: 850, y: 430 }, { x: 350, y: 430 }, { x: 600, y: 665 }];
 
-function drawShipImage({ theme, ship, parts, card }: ShipImageInput): Buffer {
+async function drawShipImage({ theme, ship, parts, card }: ShipImageInput): Promise<Buffer> {
   const canvas = createCanvas(WIDTH, HEIGHT);
   const ctx = canvas.getContext('2d');
   fillOpenSea(ctx, theme, 9);
   drawSprite(ctx, { x: WIDTH / 2, y: 560, sprite: ownBoat(ship), scale: 8 });
   parts.forEach((part, index) => drawAction(ctx, part, index + 1, SHIP_PINS[index]));
   drawCard(ctx, card);
-  return canvas.toBuffer('image/png');
+  return encodeCanvas(canvas, 'png');
 }
 
 /** Coupe un texte en lignes qui tiennent dans `width`, avec la police courante. */
@@ -796,7 +797,7 @@ function wrap(ctx: SKRSContext2D, value: string, width: number): string[] {
 }
 
 const CLUE_LINE = 34;
-function drawRiddleImage({ theme, clues, found, card }: RiddleImageInput): Buffer {
+async function drawRiddleImage({ theme, clues, found, card }: RiddleImageInput): Promise<Buffer> {
   const canvas = createCanvas(WIDTH, HEIGHT);
   const ctx = canvas.getContext('2d');
   fillOpenSea(ctx, theme, 13);
@@ -814,11 +815,11 @@ function drawRiddleImage({ theme, clues, found, card }: RiddleImageInput): Buffe
   });
   if (found) drawSprite(ctx, { x: 880, y: 470, sprite: chest, scale: 8 });
   drawCard(ctx, card);
-  return canvas.toBuffer('image/png');
+  return encodeCanvas(canvas, 'png');
 }
 
 const PHOTO = { width: 720, height: 590, margin: 30, picture: 440 };
-function drawPhotoImage({ theme, caption, card }: PhotoImageInput): Buffer {
+async function drawPhotoImage({ theme, caption, card }: PhotoImageInput): Promise<Buffer> {
   const canvas = createCanvas(WIDTH, HEIGHT);
   const ctx = canvas.getContext('2d');
   fillOpenSea(ctx, theme, 17);
@@ -847,45 +848,42 @@ function drawPhotoImage({ theme, caption, card }: PhotoImageInput): Buffer {
   write(ctx, caption, 0, top + PHOTO.margin + PHOTO.picture + 60, 'center', INK, PHOTO.width - PHOTO.margin * 2);
   ctx.resetTransform();
   drawCard(ctx, card);
-  return canvas.toBuffer('image/png');
+  return encodeCanvas(canvas, 'png');
 }
 
 /**
  * Rend `null` sur incident : l'écran s'affiche alors sans image plutôt que d'échouer.
- *
- * L'encodage reste sur le fil principal : `canvas.encode`, qui en sort, fait planter tout le
- * processus par moments (erreur de segmentation avec @napi-rs/canvas 0.1.100).
  */
-function guarded(draw: () => Buffer): Buffer | null {
+async function guarded(draw: () => Promise<Buffer>): Promise<Buffer | null> {
   try {
     ensureFonts();
-    return draw();
+    return await draw();
   } catch (error) {
     logger.error('Archipelago', "Rendu de L'Archipel en échec :", error);
     return null;
   }
 }
 
-export function renderSeaImage(input: SeaImageInput): Buffer | null {
+export function renderSeaImage(input: SeaImageInput): Promise<Buffer | null> {
   return guarded(() => drawSeaImage(input));
 }
 
-export function renderIslandImage(input: IslandImageInput): Buffer | null {
+export function renderIslandImage(input: IslandImageInput): Promise<Buffer | null> {
   return guarded(() => drawIslandImage(input));
 }
 
-export function renderEncounterImage(input: EncounterImageInput): Buffer | null {
+export function renderEncounterImage(input: EncounterImageInput): Promise<Buffer | null> {
   return guarded(() => drawEncounterImage(input));
 }
 
-export function renderShipImage(input: ShipImageInput): Buffer | null {
+export function renderShipImage(input: ShipImageInput): Promise<Buffer | null> {
   return guarded(() => drawShipImage(input));
 }
 
-export function renderRiddleImage(input: RiddleImageInput): Buffer | null {
+export function renderRiddleImage(input: RiddleImageInput): Promise<Buffer | null> {
   return guarded(() => drawRiddleImage(input));
 }
 
-export function renderPhotoImage(input: PhotoImageInput): Buffer | null {
+export function renderPhotoImage(input: PhotoImageInput): Promise<Buffer | null> {
   return guarded(() => drawPhotoImage(input));
 }

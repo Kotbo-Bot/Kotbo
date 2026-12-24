@@ -16,6 +16,7 @@ import {
   type IconPosition,
   type IconSet,
 } from '@kotbo/shared/studio';
+import { encodeCanvas } from '../../utils/canvasEncode.js';
 
 // Polices embarquées : l'image Docker n'a ni Arial ni Impact.
 export const STUDIO_FONTS = ['poppins', 'kanit', 'lato', 'barlow', 'arvo', 'ptserif', 'spacemono'] as const;
@@ -109,11 +110,11 @@ export async function renderStudioTiles(o: StudioOptions): Promise<Canvas[]> {
 }
 
 /** La rangée collée, telle que Discord l'affichera : sert d'aperçu. */
-export function previewStrip(tiles: Canvas[]): Buffer {
+export async function previewStrip(tiles: Canvas[]): Promise<Buffer> {
   const strip = createCanvas(tiles.length * TILE, TILE);
   const ctx = strip.getContext('2d');
   ctx.fillStyle = '#313338';
   ctx.fillRect(0, 0, strip.width, TILE);
   tiles.forEach((tile, i) => ctx.drawImage(tile, i * TILE, 0));
-  return strip.toBuffer('image/png');
+  return encodeCanvas(strip, 'png');
 }

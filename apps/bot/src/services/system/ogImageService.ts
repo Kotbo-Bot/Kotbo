@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { createCanvas, GlobalFonts, loadImage, Path2D, type SKRSContext2D } from '@napi-rs/canvas';
 import { logger } from '../../utils/logger.js';
+import { encodeCanvas } from '../../utils/canvasEncode.js';
 
 // ============================================================================
 // CARTES D'APERÇU OPEN GRAPH
@@ -456,7 +457,7 @@ export async function renderOgCard(spec: OgCardSpec): Promise<Buffer> {
     }
   }
 
-  const buffer = canvas.toBuffer('image/png');
+  const buffer = await encodeCanvas(canvas, 'png');
   writeCache(spec.cacheKey, buffer);
   return buffer;
 }

@@ -19,6 +19,7 @@ import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { createWorker, type Worker } from 'tesseract.js';
 import pLimit from 'p-limit';
 import { logger } from '../../utils/logger.js';
+import { encodeCanvas } from '../../utils/canvasEncode.js';
 
 const require = createRequire(import.meta.url);
 
@@ -120,7 +121,7 @@ export async function prepareForOcr(buffer: Buffer): Promise<Buffer | null> {
     }
     ctx.putImageData(imageData, 0, 0);
 
-    return canvas.toBuffer('image/png');
+    return await encodeCanvas(canvas, 'png');
   } catch (err) {
     logger.debug('OCR', `Préparation impossible: ${String(err)}`);
     return null;

@@ -392,7 +392,7 @@ export async function buildSeaView(guildId: string, ownerId: string, locale: Loc
   const names = await sailorNames(guildId, crew.map((mate) => mate.userId));
   const title = m.arc_sea_title({ name: game.sea.name }, { locale });
   const container = screen(title, notes);
-  const files = withImage(container, renderSeaImage({
+  const files = withImage(container, await renderSeaImage({
     sea: game.sea,
     discovered: game.progress.discovered,
     lit: game.progress.lit,
@@ -460,7 +460,7 @@ async function buildIslandView(guildId: string, ownerId: string, locale: Locale,
   const { rows, refusals } = islandComponents(game, island, ownerId, locale);
   const label = islandLabel(game, island, locale);
   const container = screen(`${island.name} · ${label}`, notes);
-  const files = withImage(container, renderIslandImage({
+  const files = withImage(container, await renderIslandImage({
     sea: game.sea,
     scene: sceneOf(game.sea, game.progress, game.context.dayKey),
     island,
@@ -488,12 +488,12 @@ export function encounterComponents(game: ArchipelagoGame, encounter: Encounter,
   };
 }
 
-function buildEncounterView(ownerId: string, locale: Locale, game: ArchipelagoGame, encounter: Encounter, notes: readonly string[]): PanelView {
+async function buildEncounterView(ownerId: string, locale: Locale, game: ArchipelagoGame, encounter: Encounter, notes: readonly string[]): Promise<PanelView> {
   const texts = ENCOUNTER_TEXTS[encounter];
   const title = texts.title({}, { locale });
   const { rows, refusals } = encounterComponents(game, encounter, ownerId, locale);
   const container = screen(title, notes);
-  const files = withImage(container, renderEncounterImage({
+  const files = withImage(container, await renderEncounterImage({
     theme: game.sea.theme,
     encounter,
     ship: game.sailor.ship,
@@ -526,12 +526,12 @@ export function shipComponents(game: ArchipelagoGame, ownerId: string, locale: L
   ];
 }
 
-function buildShipView(ownerId: string, locale: Locale, game: ArchipelagoGame, notes: readonly string[]): PanelView {
+async function buildShipView(ownerId: string, locale: Locale, game: ArchipelagoGame, notes: readonly string[]): Promise<PanelView> {
   const { ship, doubloons } = game.sailor;
   const title = m.arc_ship_title({}, { locale });
   const level = (part: ShipPart) => `${PART_LABELS[part]({}, { locale })} ${ship[part]}/${SHIP_LEVEL_MAX}`;
   const container = screen(title, notes);
-  const files = withImage(container, renderShipImage({
+  const files = withImage(container, await renderShipImage({
     theme: game.sea.theme,
     ship,
     parts: SHIP_PARTS.map(level),
@@ -565,11 +565,11 @@ export function decorComponents(game: ArchipelagoGame, ownerId: string, locale: 
   ];
 }
 
-function buildDecorView(ownerId: string, locale: Locale, game: ArchipelagoGame, notes: readonly string[]): PanelView {
+async function buildDecorView(ownerId: string, locale: Locale, game: ArchipelagoGame, notes: readonly string[]): Promise<PanelView> {
   const { ship, doubloons } = game.sailor;
   const title = m.arc_decor_title({}, { locale });
   const container = screen(title, notes);
-  const files = withImage(container, renderShipImage({
+  const files = withImage(container, await renderShipImage({
     theme: game.sea.theme,
     ship,
     parts: [],
@@ -616,7 +616,7 @@ async function buildRiddleView(guildId: string, ownerId: string, locale: Locale,
     const known = index < unlocked;
     return { known, text: known ? clue : m.arc_clue_locked({ percent: CLUE_PERCENTS[index] }, { locale }) };
   });
-  const files = withImage(container, renderRiddleImage({ theme, clues, found: riddleBy !== null, card: { title, subtitle: m.arc_sea_title({ name }, { locale }) } }));
+  const files = withImage(container, await renderRiddleImage({ theme, clues, found: riddleBy !== null, card: { title, subtitle: m.arc_sea_title({ name }, { locale }) } }));
   const finder = riddleBy === null ? null : (await sailorNames(guildId, [riddleBy])).get(riddleBy) || m.arc_unknown_sailor({}, { locale });
   text(container, [
     ...clues.map((clue, index) => `${index + 1}. ${clue.text}`),
@@ -668,9 +668,9 @@ async function buildScreen(guildId: string, ownerId: string, locale: Locale, wan
   const notes = [...bonusNotes(game, locale), ...news];
   if (wanted === 'top') return buildLeaderboardView(guildId, ownerId, locale, game, notes);
   if (wanted === 'rules') return buildRulesView(ownerId, locale, notes);
-  if (game.sailor.encounter) return buildEncounterView(ownerId, locale, game, game.sailor.encounter, notes);
-  if (wanted === 'ship') return buildShipView(ownerId, locale, game, notes);
-  if (wanted === 'decor') return buildDecorView(ownerId, locale, game, notes);
+  if (game.sailor.encounter) return await buildEncounterView(ownerId, locale, game, game.sailor.encounter, notes);
+  if (wanted === 'ship') return await buildShipView(ownerId, locale, game, notes);
+  if (wanted === 'decor') return await buildDecorView(ownerId, locale, game, notes);
   if (wanted === 'riddle') return buildRiddleView(guildId, ownerId, locale, game, notes);
   const island = wanted === 'isle' ? islandAt(game.sea, game.sailor.position) : null;
   return island
@@ -722,7 +722,7 @@ async function publishPhoto(interaction: ButtonInteraction, { outcome, sea }: Ar
   if (!outcome.photo?.first) return;
   const { id } = interaction.user;
   const name = (await sailorNames(interaction.guildId!, [id])).get(id) || interaction.user.displayName;
-  const image = renderPhotoImage({
+  const image = await renderPhotoImage({
     theme: sea.theme,
     caption: m.arc_photo_by({ name }, { locale }),
     card: { title: m.arc_white_whale({}, { locale }), subtitle: m.arc_sea_title({ name: sea.name }, { locale }) },

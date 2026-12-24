@@ -49,6 +49,7 @@ import { type BotLocale, resolveGuildLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { trackMemberGain } from '../analytics/analyticsService.js';
 import { withoutCoinGain } from '../analytics/coinGainTracking.js';
+import { encodeCanvas } from '../../utils/canvasEncode.js';
 
 // Cooldown map: key is "guildId:userId", value is timestamp when cooldown expires
 const xpCooldowns = new Map<string, number>();
@@ -1532,7 +1533,7 @@ export async function renderRankCard(
     );
   }
 
-  return canvas.toBuffer('image/png');
+  return encodeCanvas(canvas, 'png');
 }
 
 // L URL porte deja le hash d avatar : un changement de photo produit une autre

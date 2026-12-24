@@ -5,6 +5,7 @@ import {
   createStatCanvas, drawAreaChart, drawAvatar, drawSectionTitle, drawStatFooter, drawStatHeader, drawStatRow, drawStatTile,
   fitText, font, hexToRgba, roundRect, type StatRow,
 } from './statCard.js';
+import { encodeCanvas } from '../../utils/canvasEncode.js';
 
 export type StatImageLocale = 'fr' | 'en';
 
@@ -72,7 +73,7 @@ export async function generateMemberStatsImage(
   drawAreaChart(ctx, [{ label: `${l.voice} (min)`, color: VOICE_COLOR, values: dailyData.map((d) => d.voice) }], dates, STAT_PAD + chartW + 12, 228, chartW, 280, l.empty);
 
   drawStatFooter(ctx, W, H, l.lastDays(periodDays));
-  return canvas.toBuffer('image/png');
+  return encodeCanvas(canvas, 'png');
 }
 
 export async function generateLeaderboardImage(
@@ -123,7 +124,7 @@ export async function generateLeaderboardImage(
   }
 
   drawStatFooter(ctx, W, H, l.ranked(topMembers.length));
-  return canvas.toBuffer('image/png');
+  return encodeCanvas(canvas, 'png');
 }
 
 export interface ServerTops {
@@ -301,7 +302,7 @@ export async function generateServerStatsImage(
   }
 
   drawStatFooter(ctx, W, H, 'UTC');
-  return canvas.toBuffer('image/png');
+  return encodeCanvas(canvas, 'png');
 }
 
 export async function generateProfileCard(options: {
@@ -411,5 +412,5 @@ export async function generateProfileCard(options: {
   }
 
   drawStatFooter(ctx, W, H, options.joinedAt ? l.joined(options.joinedAt) : '');
-  return canvas.toBuffer('image/png');
+  return encodeCanvas(canvas, 'png');
 }

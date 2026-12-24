@@ -25,6 +25,7 @@ import {
   type TowerResolvedTheme,
   type TowerRoomType,
 } from './rpgTowerMap.js';
+import { encodeCanvas } from '../../../utils/canvasEncode.js';
 
 export const TOWER_IMAGE_FILENAME = 'tour.png';
 
@@ -1402,7 +1403,7 @@ function drawRoomProp(ctx: SKRSContext2D, scene: Scene, id: string, x: number, y
 
 const LADDER_WIDTH = 250;
 
-function renderMap(input: TowerMapImage): Buffer {
+async function renderMap(input: TowerMapImage): Promise<Buffer> {
   const { layout } = input;
   const tile = Math.max(30, Math.min(56, Math.floor(460 / Math.max(layout.width, layout.height))));
   const wall = 22;
@@ -1582,7 +1583,7 @@ function renderMap(input: TowerMapImage): Buffer {
   }
 
   drawLadder(ctx, bodyX + bodyW + margin, top, LADDER_WIDTH, H - top - 24, input.ladder, input.recordLabel ?? null);
-  return canvas.toBuffer('image/png');
+  return encodeCanvas(canvas, 'png');
 }
 
 /** Échelle des étages : ceux à venir au-dessus, l'étage en cours éclairé, ceux franchis dessous. */
@@ -1818,7 +1819,7 @@ function drawPanel(ctx: SKRSContext2D, x: number, y: number, w: number, h: numbe
   });
 }
 
-function renderShaft(input: TowerShaftImage): Buffer {
+async function renderShaft(input: TowerShaftImage): Promise<Buffer> {
   const palette = PALETTES[resolveTowerTheme('AUTO', input.floor)];
   const bandH = 58;
   const bodyW = 340;
@@ -1875,7 +1876,7 @@ function renderShaft(input: TowerShaftImage): Buffer {
   drawBricks(ctx, bodyX - 16, bodyY + rows * bandH, bodyW + 32, 22, palette.stoneDark, 11);
   drawPlaque(ctx, towerW / 2, bodyY + rows * bandH + 54, input.title, palette.stoneDark);
   if (input.panel) drawPanel(ctx, towerW, top, PANEL_WIDTH, rows * bandH, input.panel);
-  return canvas.toBuffer('image/png');
+  return encodeCanvas(canvas, 'png');
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -1891,7 +1892,7 @@ const LEGEND_COLUMN_W = 330;
  * Légende du guide : chaque salle dessinée comme sur la carte, avec les mêmes couleurs et les
  * mêmes pictogrammes, pour que le joueur y reconnaisse ce qu'il voit en jeu.
  */
-function renderLegend(input: TowerLegendImage): Buffer {
+async function renderLegend(input: TowerLegendImage): Promise<Buffer> {
   const rows = Math.max(1, Math.ceil(input.entries.length / LEGEND_COLUMNS));
   const margin = 28;
   const top = 76;
@@ -1919,7 +1920,7 @@ function renderLegend(input: TowerLegendImage): Buffer {
     text(ctx, label, x + LEGEND_TILE + 14, y + LEGEND_TILE / 2, 17, locked ? C.textDim : C.text);
   });
 
-  return canvas.toBuffer('image/png');
+  return encodeCanvas(canvas, 'png');
 }
 
 function drawLegendTile(ctx: SKRSContext2D, entry: TowerLegendEntry, x: number, y: number, size: number): void {
@@ -2005,8 +2006,8 @@ function drawLegendTile(ctx: SKRSContext2D, entry: TowerLegendEntry, x: number, 
 export async function renderTowerImage(input: TowerImageInput): Promise<Buffer | null> {
   try {
     ensureCanvasFonts();
-    if (input.kind === 'legend') return renderLegend(input);
-    return input.kind === 'map' ? renderMap(input) : renderShaft(input);
+    if (input.kind === 'legend') return await renderLegend(input);
+    return input.kind === 'map' ? await renderMap(input) : await renderShaft(input);
   } catch (error) {
     logger.error('RpgTower', 'Rendu de la tour en échec :', error);
     return null;

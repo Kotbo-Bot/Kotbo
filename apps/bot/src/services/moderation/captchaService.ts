@@ -29,6 +29,7 @@ import {
   normalizeVoiceLocale,
 } from './voiceCaptchaService.js';
 import { resolveEventLogChannel } from '../../utils/logDispatch.js';
+import { encodeCanvas } from '../../utils/canvasEncode.js';
 function captchaLocale(guild: Guild): Promise<BotLocale> {
   return resolveGuildLocale(guild.id, guild.preferredLocale);
 }
@@ -51,7 +52,7 @@ export type CaptchaBrand = { icon: Image; accent: [number, number, number] };
 
 const BRAND_BAND = 120;
 
-export function renderCaptchaImage(code: string, brand: CaptchaBrand | null = null): Buffer {
+export async function renderCaptchaImage(code: string, brand: CaptchaBrand | null = null): Promise<Buffer> {
   const codeWidth = 360;
   const width = codeWidth + (brand ? BRAND_BAND : 0);
   const height = 140;
@@ -124,7 +125,7 @@ export function renderCaptchaImage(code: string, brand: CaptchaBrand | null = nu
     ctx.fillRect(crypto.randomInt(codeWidth), crypto.randomInt(height), 2, 2);
   }
 
-  return canvas.toBuffer('image/png');
+  return encodeCanvas(canvas, 'png');
 }
 
 const brandCache = new Map<string, CaptchaBrand | null>();
@@ -431,7 +432,7 @@ async function sendKeypadChallenge(member: GuildMember, config: RaidProtectionCo
 
   const locale = await resolveGuildLocale(member.guild.id, member.guild.preferredLocale);
   const brand = config.captchaUseServerIcon ? await loadCaptchaBrand(member) : null;
-  const attachment = new AttachmentBuilder(renderCaptchaImage(session.code, brand), { name: 'captcha.png' });
+  const attachment = new AttachmentBuilder(await renderCaptchaImage(session.code, brand), { name: 'captcha.png' });
   const sent = await (channel as TextChannel)
     .send({ content: `${member}`, ...keypadView(member, config, session, locale), files: [attachment] })
     .catch(() => null);
@@ -545,7 +546,7 @@ async function sendImageChallenge(member: GuildMember, config: RaidProtectionCon
   if (!channel?.isTextBased()) return;
 
   const brand = config.captchaUseServerIcon ? await loadCaptchaBrand(member) : null;
-  const attachment = new AttachmentBuilder(renderCaptchaImage(session.code, brand), { name: 'captcha.png' });
+  const attachment = new AttachmentBuilder(await renderCaptchaImage(session.code, brand), { name: 'captcha.png' });
   const o = { locale: await captchaLocale(member.guild) };
   const embed = new EmbedBuilder()
     .setColor(COLORS.primary)

@@ -28,39 +28,39 @@ const view = (over: Partial<SeaImageInput> = {}): SeaImageInput => ({
 });
 
 describe('rendu de la mer', () => {
-  test('montre le kraken aperçu, le cache sous les nuages, et l efface une fois repoussé', () => {
+  test('montre le kraken aperçu, le cache sous les nuages, et l efface une fois repoussé', async () => {
     const near = { position: sea.lairs[0]!, discovered: new Set(cellsWithin(sea.lairs[0]!, 4)) };
     const hidden = new Set([...near.discovered].filter((key) => !cellsWithin(sea.lairs[0]!, 1).includes(key)));
-    const draw = (over: Partial<SeaImageInput>) => renderSeaImage(view({ ...near, ...over }))!;
-    expect(draw({}).equals(draw({ krakens: [] }))).toBe(false);
-    expect(draw({ discovered: hidden }).equals(draw({ discovered: hidden, krakens: [] }))).toBe(true);
+    const draw = async (over: Partial<SeaImageInput>) => (await renderSeaImage(view({ ...near, ...over })))!;
+    expect((await draw({})).equals(await draw({ krakens: [] }))).toBe(false);
+    expect((await draw({ discovered: hidden })).equals(await draw({ discovered: hidden, krakens: [] }))).toBe(true);
   });
 
   test('rend une image PNG de 1200 par 750', async () => {
-    const image = await loadImage(renderSeaImage(view())!);
+    const image = await loadImage((await renderSeaImage(view()))!);
     expect([image.width, image.height]).toEqual([1200, 750]);
   });
 
-  test('le même écran donne la même image, un nuage écarté en donne une autre', () => {
-    const first = renderSeaImage(view())!;
-    expect(first.equals(renderSeaImage(view())!)).toBe(true);
-    expect(first.equals((renderSeaImage(view({ discovered: new Set(cellsWithin(sea.start, 5)) })))!)).toBe(false);
+  test('le même écran donne la même image, un nuage écarté en donne une autre', async () => {
+    const first = (await renderSeaImage(view()))!;
+    expect(first.equals((await renderSeaImage(view()))!)).toBe(true);
+    expect(first.equals((await renderSeaImage(view({ discovered: new Set(cellsWithin(sea.start, 5)) })))!)).toBe(false);
   });
 
-  test('rien de ce que cachent les nuages ne transparaît', () => {
+  test('rien de ce que cachent les nuages ne transparaît', async () => {
     const blank = { ...sea, islands: sea.islands.map((island) => ({ ...island, name: '???' })) };
     const discovered = new Set([sea.start]);
-    const hidden = (renderSeaImage(view({ discovered })))!;
-    expect(hidden.equals((renderSeaImage(view({ sea: blank, discovered })))!)).toBe(true);
+    const hidden = (await renderSeaImage(view({ discovered })))!;
+    expect(hidden.equals((await renderSeaImage(view({ sea: blank, discovered })))!)).toBe(true);
   });
 });
 
 describe('rendu d une île', () => {
-  test('chaque sorte d île a son image, avec ses actions', () => {
+  test('chaque sorte d île a son image, avec ses actions', async () => {
     const images = new Set<string>();
     for (const type of ['VILLAGE', 'LIGHTHOUSE', 'FOREST', 'RUINS', 'VOLCANO', 'TREASURE'] as const) {
       const island = sea.islands.find((entry) => entry.type === type)!;
-      const buffer = renderIslandImage({ sea, scene: PLAIN, island, ship: NEW_SHIP, lit: false, actions: ['Fouiller', 'Risquer'], card: { title: island.name, subtitle: 'Découverte par Léa' } });
+      const buffer = (await renderIslandImage({ sea, scene: PLAIN, island, ship: NEW_SHIP, lit: false, actions: ['Fouiller', 'Risquer'], card: { title: island.name, subtitle: 'Découverte par Léa' } }))!;
       images.add(buffer!.toString('base64'));
     }
     expect(images.size).toBe(6);
@@ -68,39 +68,39 @@ describe('rendu d une île', () => {
 });
 
 describe('rendu des ambiances, de la détresse et de l énigme', () => {
-  test('chaque thème a ses couleurs', () => {
-    const images = ARCHIPELAGO_SEA_THEMES.map((theme) => renderSeaImage(view({ sea: { ...sea, theme } }))!.toString('base64'));
+  test('chaque thème a ses couleurs', async () => {
+    const images = await Promise.all(ARCHIPELAGO_SEA_THEMES.map(async (theme) => (await renderSeaImage(view({ sea: { ...sea, theme } })))!.toString('base64')));
     expect(new Set(images).size).toBe(ARCHIPELAGO_SEA_THEMES.length);
   });
 
-  test('une bouée marque le départ, d où partent les indices de l énigme', () => {
+  test('une bouée marque le départ, d où partent les indices de l énigme', async () => {
     const position = cellsWithin(sea.start, 1).find((key) => key !== sea.start)!;
     const elsewhere = { ...sea, start: sea.lairs[0]! };
-    expect(renderSeaImage(view({ position }))!.equals(renderSeaImage(view({ position, sea: elsewhere }))!)).toBe(false);
+    expect((await renderSeaImage(view({ position })))!.equals((await renderSeaImage(view({ position, sea: elsewhere })))!)).toBe(false);
   });
 
-  test('un appel à l aide se voit sur la carte', () => {
+  test('un appel à l aide se voit sur la carte', async () => {
     const others = (sos: boolean) => [{ position: sea.start, name: 'Léa', sail: null, pet: null, sos }];
-    expect(renderSeaImage(view({ others: others(true) }))!.equals(renderSeaImage(view({ others: others(false) }))!)).toBe(false);
-    expect(renderSeaImage(view({ sos: true }))!.equals(renderSeaImage(view())!)).toBe(false);
+    expect((await renderSeaImage(view({ others: others(true) })))!.equals((await renderSeaImage(view({ others: others(false) })))!)).toBe(false);
+    expect((await renderSeaImage(view({ sos: true })))!.equals((await renderSeaImage(view()))!)).toBe(false);
   });
 
-  test('l énigme change quand un indice se dévoile, puis quand le trésor est trouvé', () => {
-    const draw = (known: boolean, found: boolean) => renderRiddleImage({ theme: 'SUNNY', clues: [{ text: 'Cap nord-est', known }], found, card })!.toString('base64');
-    expect(new Set([draw(false, false), draw(true, false), draw(true, true)]).size).toBe(3);
+  test('l énigme change quand un indice se dévoile, puis quand le trésor est trouvé', async () => {
+    const draw = async (known: boolean, found: boolean) => (await renderRiddleImage({ theme: 'SUNNY', clues: [{ text: 'Cap nord-est', known }], found, card }))!.toString('base64');
+    expect(new Set([await draw(false, false), await draw(true, false), await draw(true, true)]).size).toBe(3);
   });
 });
 
 describe('rendu des rencontres et du bateau', () => {
-  test('chaque rencontre a son image', () => {
-    const images = ENCOUNTER_KINDS.map((encounter) =>
-      renderEncounterImage({ theme: 'SUNNY', encounter, ship: NEW_SHIP, choices: ['Ouvrir', 'Boire'], card: { title: 'Rencontre', subtitle: 'En mer' } }));
+  test('chaque rencontre a son image', async () => {
+    const images = await Promise.all(ENCOUNTER_KINDS.map(async (encounter) =>
+      (await renderEncounterImage({ theme: 'SUNNY', encounter, ship: NEW_SHIP, choices: ['Ouvrir', 'Boire'], card: { title: 'Rencontre', subtitle: 'En mer' } }))!));
     expect(new Set(images.map((image) => image!.toString('base64'))).size).toBe(ENCOUNTER_KINDS.length);
   });
 
-  test('chaque amélioration et chaque couleur se voient sur le bateau', () => {
-    const draw = (over: object) => (renderShipImage({ theme: 'SUNNY', ship: { ...NEW_SHIP, ...over }, parts: [], card: { title: 'Bateau', subtitle: '' } }))!.toString('base64');
-    const images = [{}, { hold: 1 }, { pantry: 1 }, { hull: 1 }, { sail: 2 }, ...PETS.map((pet) => ({ pet })), ...DECORS.map((decor) => ({ decor: { [decorSlot(decor)]: decor } }))].map(draw);
+  test('chaque amélioration et chaque couleur se voient sur le bateau', async () => {
+    const draw = async (over: object) => (await renderShipImage({ theme: 'SUNNY', ship: { ...NEW_SHIP, ...over }, parts: [], card: { title: 'Bateau', subtitle: '' } }))!.toString('base64');
+    const images = await Promise.all([{}, { hold: 1 }, { pantry: 1 }, { hull: 1 }, { sail: 2 }, ...PETS.map((pet) => ({ pet })), ...DECORS.map((decor) => ({ decor: { [decorSlot(decor)]: decor } }))].map(draw));
     expect(new Set(images).size).toBe(images.length);
     expect(SAIL_COLORS.length).toBe(SAIL_COUNT);
   });
@@ -108,34 +108,34 @@ describe('rendu des rencontres et du bateau', () => {
 
 describe('rendu de la ville, des fêtes et de la baleine blanche', () => {
   const FEASTS = [null, 'SUMMER', 'HALLOWEEN', 'CHRISTMAS'] as const;
-  const drawTown = (theme: (typeof ARCHIPELAGO_SEA_THEMES)[number], scene: SeaScene, island = townOf(sea)) =>
-    renderIslandImage({ sea: { ...sea, theme }, scene, island, ship: NEW_SHIP, lit: false, actions: [], card })!.toString('base64');
+  const drawTown = async (theme: (typeof ARCHIPELAGO_SEA_THEMES)[number], scene: SeaScene, island = townOf(sea)) =>
+    (await renderIslandImage({ sea: { ...sea, theme }, scene, island, ship: NEW_SHIP, lit: false, actions: [], card }))!.toString('base64');
 
-  test('chaque étape de la ville a son allure dans chaque ambiance', () => {
-    const images = ARCHIPELAGO_SEA_THEMES.flatMap((theme) => [0, 1, 2, 3].map((stage) => drawTown(theme, { stage, feast: null })));
+  test('chaque étape de la ville a son allure dans chaque ambiance', async () => {
+    const images = await Promise.all(ARCHIPELAGO_SEA_THEMES.flatMap((theme) => [0, 1, 2, 3].map((stage) => drawTown(theme, { stage, feast: null }))));
     expect(new Set(images).size).toBe(ARCHIPELAGO_SEA_THEMES.length * 4);
   });
 
-  test('chaque fête habille chaque étape', () => {
-    const images = FEASTS.flatMap((feast) => [0, 1, 2, 3].map((stage) => drawTown('SUNNY', { stage, feast })));
+  test('chaque fête habille chaque étape', async () => {
+    const images = await Promise.all(FEASTS.flatMap((feast) => [0, 1, 2, 3].map((stage) => drawTown('SUNNY', { stage, feast }))));
     expect(new Set(images).size).toBe(FEASTS.length * 4);
   });
 
-  test('un autre village ne grandit pas avec la ville', () => {
+  test('un autre village ne grandit pas avec la ville', async () => {
     const village = sea.islands.find((island) => island.type === 'VILLAGE' && island.id !== townOf(sea).id)!;
-    expect(drawTown('SUNNY', { stage: 3, feast: null }, village)).toBe(drawTown('SUNNY', PLAIN, village));
+    expect(await drawTown('SUNNY', { stage: 3, feast: null }, village)).toBe(await drawTown('SUNNY', PLAIN, village));
   });
 
-  test('la baleine blanche ne transparaît pas sous les nuages', () => {
+  test('la baleine blanche ne transparaît pas sous les nuages', async () => {
     const near = cellsWithin(sea.start, 1).find((key) => key !== sea.start)!;
     const whale = { position: near, label: 'Baleine blanche' };
     const hidden = new Set(cellsWithin(sea.start, 4).filter((key) => key !== near));
-    expect(renderSeaImage(view({ whale }))!.equals(renderSeaImage(view())!)).toBe(false);
-    expect(renderSeaImage(view({ discovered: hidden, whale }))!.equals(renderSeaImage(view({ discovered: hidden }))!)).toBe(true);
+    expect((await renderSeaImage(view({ whale })))!.equals((await renderSeaImage(view()))!)).toBe(false);
+    expect((await renderSeaImage(view({ discovered: hidden, whale })))!.equals((await renderSeaImage(view({ discovered: hidden })))!)).toBe(true);
   });
 
-  test('la photo porte le nom de son auteur', () => {
-    const photo = (caption: string) => renderPhotoImage({ theme: 'SUNNY', caption, card })!;
-    expect(photo('Photo de Léa').equals(photo('Photo de Noé'))).toBe(false);
+  test('la photo porte le nom de son auteur', async () => {
+    const photo = async (caption: string) => (await renderPhotoImage({ theme: 'SUNNY', caption, card }))!;
+    expect((await photo('Photo de Léa')).equals(await photo('Photo de Noé'))).toBe(false);
   });
 });

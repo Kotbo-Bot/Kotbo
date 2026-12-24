@@ -9,6 +9,7 @@ import { createCanvas, loadImage, type Image, type SKRSContext2D } from '@napi-r
 import { canvasFont, ensureCanvasFonts } from '../../utils/canvasFonts.js';
 import { monthGrid, weekStartFor, type GridCell } from './birthdayCalendarGrid.js';
 import type { CalendarDate } from './birthdayCalendar.js';
+import { encodeCanvas } from '../../utils/canvasEncode.js';
 
 export interface CalendarMember {
   displayName: string;
@@ -201,5 +202,5 @@ export async function renderBirthdayCalendar(input: CalendarImageInput): Promise
     });
   });
 
-  return canvas.toBuffer('image/png');
+  return encodeCanvas(canvas, 'png');
 }

@@ -19,6 +19,7 @@ import { canvasFont, ensureCanvasFonts } from '../../../utils/canvasFonts.js';
 import { gaugeNumber } from './rpgIcons.js';
 import { FALLBACK_LOCALE, type BotLocale } from '../../../utils/i18n.js';
 import * as m from '../../../lib/paraglide/messages.js';
+import { encodeCanvas } from '../../../utils/canvasEncode.js';
 
 const W = 900;
 const H = 470;
@@ -437,7 +438,7 @@ export async function renderCharacterCard(input: CharacterCardInput, locale?: Bo
     draw(ctx, input, locale ?? FALLBACK_LOCALE);
     await drawPortrait(ctx, input.avatarUrl, 170, 160, 96, input.displayName);
 
-    return canvas.toBuffer('image/png');
+    return await encodeCanvas(canvas, 'png');
   } catch (error) {
     logger.error('RpgCard', 'Rendu de la carte de personnage en échec :', error);
     return null;
