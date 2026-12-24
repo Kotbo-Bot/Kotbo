@@ -142,18 +142,18 @@ model StaffReminder {
 }
 
 
-/// Sondage de date : le staff répond « dispo », « si besoin » ou rien à chaque créneau proposé.
+/// Sondage de date : le staff rÃ©pond Â« dispo Â», Â« si besoin Â» ou rien Ã  chaque crÃ©neau proposÃ©.
 model DatePoll {
   id          String   @id @default(cuid())
   guildId     String
   title       String
   description String?
-  /// "MEETING" ou "CALL" : ce que la clôture crée dans le Planning.
+  /// "MEETING" ou "CALL" : ce que la clÃ´ture crÃ©e dans le Planning.
   kind        String
   durationMin Int      @default(60)
   slots       DateTime[]
-  creatorId   String   // ID Discord du créateur
-  inviteeIds  String[] @default([]) // IDs Discord invités à voter
+  creatorId   String   // ID Discord du crÃ©ateur
+  inviteeIds  String[] @default([]) // IDs Discord invitÃ©s Ã  voter
   status      String   @default("OPEN") // "OPEN" | "CLOSED"
   chosenSlot  DateTime?
 
