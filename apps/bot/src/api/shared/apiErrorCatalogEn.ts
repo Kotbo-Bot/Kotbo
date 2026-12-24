@@ -417,6 +417,8 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
   'Fenêtre de harcèlement': 'Harassment window',
   'Fenêtre du harcèlement sur la durée': 'Long-term harassment window',
   'Fiche introuvable': 'Profile not found',
+  'Pièces jointes trop lourdes': 'Attachments are too large',
+  'Pièces jointes refusées : 3 fichiers et 10 Mo au maximum, formats image, vidéo, texte, PDF ou HTML': 'Attachments rejected: up to 3 files and 10 MB, image, video, text, PDF or HTML formats',
   'Fichier introuvable': 'File not found',
   'Fichier requis': 'A file is required',
   'Fichier vide ou illisible': 'The file is empty or unreadable',
