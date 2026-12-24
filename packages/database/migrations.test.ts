@@ -14,3 +14,14 @@ test('aucune migration ne vise la table "Guild"', () => {
   });
   expect(fautives).toEqual([]);
 });
+
+// Le rattrapage au lancement s'arrête à la première migration sans ce marqueur :
+// une seule oubliée laisse toutes les suivantes non appliquées en production.
+test('toute migration depuis le rattrapage au lancement est marquée rejouable', () => {
+  const fautives = readdirSync(dir).filter((name) => {
+    const file = path.join(dir, name, 'migration.sql');
+    if (name < '20270216' || !existsSync(file)) return false;
+    return !readFileSync(file, 'utf8').trimStart().startsWith('-- Rejouable.');
+  });
+  expect(fautives).toEqual([]);
+});

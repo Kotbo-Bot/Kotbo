@@ -1,3 +1,4 @@
+-- Rejouable.
 -- Réglages globaux des logs : format, salon par famille, recopie des pièces
 -- jointes, mémoire des messages. Les défauts reproduisent le comportement
 -- d'avant : aucune config existante ne change.
