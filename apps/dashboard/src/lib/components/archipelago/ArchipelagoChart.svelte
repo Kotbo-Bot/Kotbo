@@ -178,7 +178,8 @@
   {:else if !url || !life}
     <Skeleton height="min(60vw, 520px)" />
   {:else}
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div
       bind:this={frame}
       class="relative overflow-hidden rounded-xl border border-outline-variant/30 select-none focus-visible:outline-2 focus-visible:outline-primary {view.zoom > ZOOM_MIN ? 'cursor-grab active:cursor-grabbing' : ''}"
