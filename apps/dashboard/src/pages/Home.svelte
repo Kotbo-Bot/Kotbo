@@ -1645,11 +1645,11 @@
               <Button
                 variant="secondary"
                 size="sm"
-                icon="discord"
                 href={SUPPORT_SERVER_URL}
                 target="_blank"
                 title={m.navbar_support_server()}
               >
+                <Papicon icon="discord" size={14} />
                 {$isMobile ? m.home_support_short() : m.navbar_support_server()}
               </Button>
               <Button

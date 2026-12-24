@@ -2,6 +2,7 @@
   import type { Snippet } from 'svelte';
   import { Papicon as KotboPapicon } from '@kotbo/ui/icons';
   import Sailboat from 'lucide-svelte/icons/sailboat';
+  import DiscordIcon from './DiscordIcon.svelte';
 
   const {
     icon = '',
@@ -24,7 +25,7 @@
   } = $props();
 
   /** Icônes absentes de @kotbo/ui, dessinées avec les mêmes réglages. */
-  const EXTRA_ICONS: Record<string, typeof Sailboat> = { sailboat: Sailboat };
+  const EXTRA_ICONS: Record<string, typeof Sailboat> = { sailboat: Sailboat, discord: DiscordIcon as unknown as typeof Sailboat };
   const Extra = $derived(EXTRA_ICONS[icon || name]);
 </script>
 
