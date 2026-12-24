@@ -125,7 +125,7 @@ function warningsSeed() {
 
 function pollsSeed() {
   const author = (name: string) => ({ username: personByName(name).username, displayName: personByName(name).displayName });
-  const vote = (name: string, optionId: string, weight = 1) => ({ id: `${optionId}-${name}`, userId: personByName(name).id, optionId, weight });
+  const vote = (name: string, optionId: string) => ({ id: `${optionId}-${name}`, userId: personByName(name).id, optionId });
   return [
     {
       id: 'poll-1',
@@ -140,7 +140,7 @@ function pollsSeed() {
         { id: 'p1-o2', text: 'Après le tournoi' },
         { id: 'p1-o3', text: 'Non, on attend' },
       ],
-      votes: [vote('Arka', 'p1-o1', 2), vote('Lena', 'p1-o1', 2), vote('Zenox', 'p1-o2'), vote('Aiden', 'p1-o1')],
+      votes: [vote('Arka', 'p1-o1'), vote('Lena', 'p1-o1'), vote('Zenox', 'p1-o2'), vote('Aiden', 'p1-o1')],
     },
     {
       id: 'poll-2',
@@ -154,7 +154,7 @@ function pollsSeed() {
         { id: 'p2-o1', text: 'Dimanche 20h' },
         { id: 'p2-o2', text: 'Samedi 18h' },
       ],
-      votes: [vote('Arka', 'p2-o1', 2), vote('Lena', 'p2-o1', 2), vote('Zenox', 'p2-o1'), vote('Aiden', 'p2-o2'), vote('Kylian', 'p2-o1')],
+      votes: [vote('Arka', 'p2-o1'), vote('Lena', 'p2-o1'), vote('Zenox', 'p2-o1'), vote('Aiden', 'p2-o2'), vote('Kylian', 'p2-o1')],
     },
   ];
 }
@@ -340,7 +340,7 @@ export function registerStaffRoutes(): void {
       createdAt: new Date().toISOString(),
       author: { username: ME.username, displayName: ME.displayName },
       options: options.map((option, i) => ({ id: `${id}-o${i}`, text: typeof option === 'string' ? option : option.text })),
-      votes: [] as Array<{ id: string; userId: string; optionId: string; weight: number }>,
+      votes: [] as Array<{ id: string; userId: string; optionId: string }>,
     };
     demoDb.update(POLLS_KEY, pollsSeed, (list) => [created, ...list]);
     return { success: true, poll: created };
@@ -349,7 +349,7 @@ export function registerStaffRoutes(): void {
     demoDb.update(POLLS_KEY, pollsSeed, (list) =>
       list.map((p) =>
         p.id === body?.pollId
-          ? { ...p, votes: [...p.votes.filter((v) => v.userId !== ME.id), { id: `${body.optionId}-me`, userId: ME.id, optionId: body.optionId, weight: 2 }] }
+          ? { ...p, votes: [...p.votes.filter((v) => v.userId !== ME.id), { id: `${body.optionId}-me`, userId: ME.id, optionId: body.optionId }] }
           : p,
       ),
     );

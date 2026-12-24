@@ -21,21 +21,16 @@
 
   const visible = $derived(staff.polls.filter((poll) => (filter === 'open' ? !isPollClosed(poll) : isPollClosed(poll))));
 
-  function voteWeight(v: { weight?: number }) {
-    return v.weight || 1;
-  }
-
   function results(poll: StaffPoll) {
     const votes = poll.votes ?? [];
-    const total = votes.reduce((s, v) => s + voteWeight(v), 0);
+    const total = votes.length;
     const options = poll.options.map((option) => {
-      const optionVotes = votes.filter((v) => v.optionId === option.id);
-      const weight = optionVotes.reduce((s, v) => s + voteWeight(v), 0);
-      return { ...option, weight, voters: optionVotes.length, percent: total > 0 ? (weight / total) * 100 : 0 };
+      const voters = votes.filter((v) => v.optionId === option.id).length;
+      return { ...option, voters, percent: total > 0 ? (voters / total) * 100 : 0 };
     });
-    const top = Math.max(0, ...options.map((o) => o.weight));
+    const top = Math.max(0, ...options.map((o) => o.voters));
     const mine = votes.find((v) => (v.staffMember?.userId ?? v.userId) === authStore.user?.id);
-    return { total, options, top, mine, voters: votes.length };
+    return { options, top, mine, voters: total };
   }
 
   // ── Creation ──
@@ -127,7 +122,7 @@
           <div class="mt-4 space-y-2" role="group" aria-label={poll.title}>
             {#each r.options as option (option.id)}
               {@const isMine = r.mine?.optionId === option.id}
-              {@const isTop = reveal && option.weight > 0 && option.weight === r.top}
+              {@const isTop = reveal && option.voters > 0 && option.voters === r.top}
               <button
                 type="button"
                 class="poll-option"
@@ -149,7 +144,7 @@
           </div>
 
           <footer class="mt-4 flex items-center justify-between gap-3 border-t border-outline-variant pt-3 text-xs text-on-surface-variant">
-            <span>{m.sx_poll_voters({ n: r.voters, weight: r.total.toFixed(1).replace(/\.0$/, '') })}</span>
+            <span>{m.sx_poll_voters({ n: r.voters })}</span>
             {#if !closed && poll.closesAt}
               <span class="inline-flex items-center gap-1" title={formatDate(poll.closesAt)}><Papicon icon="clock" size={12} />{m.sx_poll_ends({ when: formatRelative(poll.closesAt) })}</span>
             {:else if !closed && !r.mine}

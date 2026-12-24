@@ -188,7 +188,6 @@ model StaffPollVote {
   pollId String
   optionId String
   staffUserId String
-  weight Float @default(1.0)
 
   poll StaffPoll @relation(fields: [pollId], references: [id], onDelete: Cascade)
   option StaffPollOption @relation(fields: [optionId], references: [id], onDelete: Cascade)

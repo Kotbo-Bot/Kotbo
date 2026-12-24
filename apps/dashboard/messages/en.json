@@ -17231,7 +17231,7 @@
   "sx_poll_closes_hint": "Without a date, the poll stays open until you close it.",
   "sx_poll_ends": "ends {when}",
   "sx_poll_vote_to_see": "Vote to see the results",
-  "sx_poll_voters": "Voters: {n} · total weight {weight}",
+  "sx_poll_voters": "Voters: {n}",
   "sx_polls_closed": "Closed",
   "sx_polls_empty_action": "Start a poll",
   "sx_polls_empty_desc": "A poll asks the staff a question. Each vote weighs according to grade.",

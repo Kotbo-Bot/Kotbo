@@ -17231,7 +17231,7 @@
   "sx_poll_closes_hint": "Sans date, le sondage reste ouvert jusqu'à ce que tu le clôtures.",
   "sx_poll_ends": "se termine {when}",
   "sx_poll_vote_to_see": "Vote pour voir les résultats",
-  "sx_poll_voters": "Votants : {n} · poids total {weight}",
+  "sx_poll_voters": "Votants : {n}",
   "sx_polls_closed": "Terminés",
   "sx_polls_empty_action": "Lancer un sondage",
   "sx_polls_empty_desc": "Un sondage pose une question au staff. Le vote de chacun pèse selon son grade.",
