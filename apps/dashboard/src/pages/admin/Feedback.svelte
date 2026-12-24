@@ -25,6 +25,8 @@
   import AdminBadge from '../../lib/components/admin/AdminBadge.svelte';
   import AdminDrawer from '../../lib/components/admin/AdminDrawer.svelte';
   import FormTextarea from '../../lib/components/FormTextarea.svelte';
+  import FeedbackContent from '../../lib/components/FeedbackContent.svelte';
+  import FeedbackAttachments from '../../lib/components/FeedbackAttachments.svelte';
   import { Button, EmptyState, FilterPills } from '../../lib/components/ui';
   import type { AdminTone } from '../../lib/components/admin/types';
 
@@ -232,7 +234,8 @@
   {#if detail}
     <div class="space-y-4">
       <div class="rounded-xl border border-outline-variant/25 bg-surface-container-low/40 p-3.5 space-y-2">
-        <p class="text-body-sm text-on-surface leading-relaxed whitespace-pre-wrap break-words">{detail.message}</p>
+        <p class="text-body-sm text-on-surface leading-relaxed whitespace-pre-wrap break-words"><FeedbackContent text={detail.message} /></p>
+        <FeedbackAttachments feedbackId={detail.id} attachments={detail.attachments} />
         <p class="text-2xs text-on-surface-variant break-all">{detail.url}{detail.guildId ? ` · serveur ${detail.guildId}` : ''} · {formatDate(detail.createdAt)}</p>
       </div>
 
@@ -257,7 +260,7 @@
             <p class="text-2xs font-semibold text-on-surface-variant mb-1">
               {message.fromStaff ? `Équipe · ${message.authorName}` : message.authorName} · {formatDate(message.createdAt)}
             </p>
-            <p class="text-on-surface whitespace-pre-wrap break-words">{message.content}</p>
+            <p class="text-on-surface whitespace-pre-wrap break-words"><FeedbackContent text={message.content} /></p>
           </li>
         {/each}
       </ul>

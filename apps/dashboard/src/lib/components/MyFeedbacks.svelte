@@ -3,6 +3,8 @@
   import { onMount } from 'svelte';
   import Papicon from './Papicon.svelte';
   import Button from './ui/Button.svelte';
+  import FeedbackContent from './FeedbackContent.svelte';
+  import FeedbackAttachments from './FeedbackAttachments.svelte';
   import FormTextarea from './FormTextarea.svelte';
   import { toast } from '../stores/toast.svelte';
   import { errorMessage } from '@kotbo/shared';
@@ -77,13 +79,14 @@
     </button>
     <div class="rounded-xl border border-outline-variant/25 bg-surface-container-low/40 p-3.5 space-y-1.5">
       <span class="inline-flex rounded-full bg-primary/12 px-2 py-0.5 text-2xs font-semibold text-primary">{STATUS_LABEL[detail.status]()}</span>
-      <p class="text-body-sm text-on-surface whitespace-pre-wrap break-words">{detail.message}</p>
+      <p class="text-body-sm text-on-surface whitespace-pre-wrap break-words"><FeedbackContent text={detail.message} /></p>
+      <FeedbackAttachments feedbackId={detail.id} attachments={detail.attachments} />
     </div>
     <ul class="space-y-2 max-h-64 overflow-y-auto">
       {#each detail.messages as message (message.id)}
         <li class="rounded-xl border p-3 text-body-sm {message.fromStaff ? 'border-primary/25 bg-primary/6 mr-6' : 'border-outline-variant/25 bg-surface-container-lowest/70 ml-6'}">
           <p class="text-2xs font-semibold text-on-surface-variant mb-1">{message.fromStaff ? m.d1_fb_team() : message.authorName} · {date(message.createdAt)}</p>
-          <p class="text-on-surface whitespace-pre-wrap break-words">{message.content}</p>
+          <p class="text-on-surface whitespace-pre-wrap break-words"><FeedbackContent text={message.content} /></p>
         </li>
       {/each}
     </ul>
