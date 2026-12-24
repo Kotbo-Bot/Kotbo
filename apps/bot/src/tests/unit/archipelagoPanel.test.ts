@@ -3,17 +3,21 @@ import type { APIButtonComponentWithCustomId } from 'discord.js';
 
 mock.module('../../utils/db.js', () => ({ default: {}, prisma: {}, prismaRead: {} }));
 
-const { ENCOUNTER_KINDS, SUPPLY_INTERVAL_MS, createProgress, createSailor, explorationPercent, islandAt } = await import('../../services/features/archipelago/archipelagoEngine');
+const { ENCOUNTER_KINDS, RAID_LIVES, SUPPLY_INTERVAL_MS, createProgress, createSailor, explorationPercent, islandAt, raidOn } = await import('../../services/features/archipelago/archipelagoEngine');
 const { cellsWithin, generateSea, hexDistance, neighbors, townOf, whaleCell } = await import('../../services/features/archipelago/archipelagoMap');
 const { foesOf } = await import('../../services/features/archipelago/archipelagoFoes');
 const { CARGO_MAX, DECORS, DECOR_SLOTS, NEW_SHIP, SHIP_LEVEL_MAX } = await import('../../services/features/archipelago/archipelagoShip');
-const { actionId, buildRulesView, clueTexts, contractLines, decorComponents, encounterComponents, islandComponents, outcomeLines, parseArchipelagoRoute, riddleComponents, seaComponents, shipComponents, statusLines, townLines } = await import('../../services/features/archipelago/archipelagoPanel');
+const { actionId, bestiaryLines, buildRulesView, clueTexts, contractLines, decorComponents, encounterComponents, islandComponents, outcomeLines, parseArchipelagoRoute, riddleComponents, seaComponents, shipComponents, statusLines, townLines } = await import('../../services/features/archipelago/archipelagoPanel');
 const { SeededRng } = await import('../../utils/seededRng');
 type Island = ReturnType<typeof generateSea>['islands'][number];
 
 const sea = generateSea(42, 'SMALL');
 const progress = createProgress(sea);
 const NOW = Date.UTC(2026, 11, 22, 12);
+const december = Array.from({ length: 31 }, (_, index) => `2026-12-${String(index + 1).padStart(2, '0')}`);
+/** Un jour sans siège, puis un jour de siège, pour une ville qui a grandi. */
+const DAY = december.find((day) => !raidOn(sea, { townGifts: 9999 }, day))!;
+const SIEGE = december.find((day) => raidOn(sea, { townGifts: 9999 }, day))!;
 
 function game(over: Partial<ReturnType<typeof createSailor>> = {}) {
   return {
@@ -23,7 +27,7 @@ function game(over: Partial<ReturnType<typeof createSailor>> = {}) {
     progress,
     percent: explorationPercent(sea, progress),
     sailor: { ...createSailor(sea, NOW), ...over },
-    context: { now: NOW, dayKey: '2026-12-22', rng: new SeededRng(1), sailorId: 'me' },
+    context: { now: NOW, dayKey: DAY, rng: new SeededRng(1), sailorId: 'me' },
     bonus: 0,
   };
 }
@@ -45,11 +49,11 @@ describe('boutons de L Archipel', () => {
   });
 
   test('près de la baleine blanche, un bouton photo apparaît, éteint une fois la photo prise', () => {
-    const whale = whaleCell(sea, '2026-12-22');
+    const whale = whaleCell(sea, DAY);
     const known = { ...progress, discovered: new Set(sea.cells.keys()) };
     const read = (over = {}, seen = known) => buttons(seaComponents({ ...game({ position: whale, supplies: 0, ...over }), progress: seen }, 'u1', 'fr')).find((entry) => entry.custom_id.endsWith(':photo'));
     expect(read()?.disabled).toBe(false);
-    expect(read({ photoDay: '2026-12-22' })?.disabled).toBe(true);
+    expect(read({ photoDay: DAY })?.disabled).toBe(true);
     expect(read({}, progress)).toBeUndefined();
   });
 
@@ -62,19 +66,38 @@ describe('boutons de L Archipel', () => {
   });
 
   test('près d un corsaire, un bouton d attaque apparaît, éteint une fois vaincu ce jour-là', () => {
-    const corsair = foesOf(sea, '2026-12-22', NOW)[0]!;
+    const corsair = foesOf(sea, DAY, NOW)[0]!;
     const known = { ...progress, discovered: new Set(sea.cells.keys()) };
     const read = (over = {}) => buttons(seaComponents({ ...game({ position: corsair.cell, ...over }), progress: known }, 'u1', 'fr')).find((entry) => entry.custom_id.endsWith(':hunt'));
     expect(read()?.disabled).toBe(false);
     expect(read()?.label).toContain('corsaires');
-    expect(read({ hunts: { [corsair.id]: '2026-12-22' } })?.disabled).toBe(true);
+    expect(read({ hunts: { [corsair.id]: DAY } })?.disabled).toBe(true);
     expect(buttons(seaComponents(game(), 'u1', 'fr')).some((entry) => entry.custom_id.endsWith(':hunt'))).toBe(false);
+  });
+
+  test('pendant un siège, la ville appelle à la défense et dit ce qu il reste d assaillants', () => {
+    const besieged = { ...game({ cargo: ['GEM'] }), progress: { ...progress, townGifts: 9999 }, context: { ...game().context, dayKey: SIEGE } };
+    const { rows, refusals } = islandComponents(besieged, townOf(sea), 'u1', 'fr');
+    const codes = buttons(rows).map((entry) => entry.custom_id.split(':').at(-1));
+    expect(codes).toContain('defend');
+    expect(buttons(rows).find((entry) => entry.custom_id.endsWith(':sell'))?.disabled).toBe(true);
+    expect(refusals.join()).toContain('assiégée');
+    expect(townLines(besieged, 'fr').join()).toContain(`${RAID_LIVES.SMALL}/${RAID_LIVES.SMALL}`);
+    expect(townLines({ ...besieged, context: game().context, progress: { ...besieged.progress, pillagedOn: DAY } }, 'fr').join()).toContain('Pillée');
+  });
+
+  test('le bestiaire montre ce qui est vaincu et où chercher le reste', () => {
+    const lines = bestiaryLines({ CORSAIR: 3 }, 'fr');
+    expect(lines.filter((line) => line.startsWith('- ')).length).toBe(6);
+    expect(lines.join()).toContain('Corsaires');
+    expect(lines.join()).toContain('???');
+    expect(parseArchipelagoRoute('arc:beasts:u1')).toEqual({ kind: 'screen', ownerId: 'u1', screen: 'beasts' });
   });
 
   test('le tableau des primes s ouvre avec la ville et suit ce que le marin a fait', () => {
     const at = (townGifts: number, over = {}) => ({ ...game(over), progress: { ...progress, townGifts } });
     expect(contractLines(at(0), 'fr').length).toBe(1);
-    const lines = contractLines(at(9999, { contracts: { day: '2026-12-22', counts: { CORSAIR: 2 }, paid: ['CORSAIR'] } }), 'fr');
+    const lines = contractLines(at(9999, { contracts: { day: DAY, counts: { CORSAIR: 2 }, paid: ['CORSAIR'] } }), 'fr');
     expect(lines.length).toBe(2);
     expect(lines.join()).toContain('remplie');
     expect(contractLines(at(9999), 'fr').join()).toContain('0/2');
@@ -133,7 +156,7 @@ describe('boutons de L Archipel', () => {
 
   test('une île déjà visitée aujourd hui le dit au lieu de disparaître', () => {
     const { island, position } = shoreOf('RUINS');
-    const { rows, refusals } = islandComponents(game({ position, visits: { [island.id]: '2026-12-22' } }), island, 'u1', 'fr');
+    const { rows, refusals } = islandComponents(game({ position, visits: { [island.id]: DAY } }), island, 'u1', 'fr');
     const actions = buttons(rows).filter((entry) => entry.custom_id.includes(':do:'));
     expect(actions.length).toBe(2);
     expect(actions.every((entry) => entry.disabled)).toBe(true);
@@ -200,7 +223,7 @@ describe('état du marin', () => {
 describe('récit de l action', () => {
   const quiet = {
     doubloons: 0, gained: [], lost: [], fragments: 0, supplies: 0, renown: 0, revealed: [], foundIslands: [], litIsland: null, lootedCell: null, meeting: null, sightedKraken: false,
-    strike: null, krakenHits: [], bounty: null, hunt: null, contracts: [], rescued: null, dive: null, gifts: 0, townStage: null, photo: null,
+    strike: null, krakenHits: [], bounty: null, raidHits: [], raid: null, hunt: null, contracts: [], bestiary: null, rescued: null, dive: null, gifts: 0, townStage: null, photo: null,
   };
 
   test('une traversée calme ne raconte rien', () => {
@@ -215,7 +238,7 @@ describe('récit de l action', () => {
     const given = outcomeLines({ kind: 'GIVE' }, { ...quiet, gifts: 5, renown: 20, townStage: 2 }, { sea }, 'fr');
     expect(given.length).toBe(2);
     expect(given.join()).toContain('Bourg');
-    const photo = (first: boolean) => outcomeLines({ kind: 'PHOTO' }, { ...quiet, renown: 10, photo: { day: '2026-12-22', first } }, { sea }, 'fr').join();
+    const photo = (first: boolean) => outcomeLines({ kind: 'PHOTO' }, { ...quiet, renown: 10, photo: { day: DAY, first } }, { sea }, 'fr').join();
     expect(photo(true)).not.toBe(photo(false));
   });
 
@@ -233,6 +256,14 @@ describe('récit de l action', () => {
     const plain = outcomeLines({ kind: 'FIGHT' }, { ...quiet, doubloons: 20, renown: 5, strike: { ...strike, broadside: false, beaten: false } }, { sea }, 'fr').join('\n');
     expect(plain).not.toContain('Bordée');
     expect(plain).not.toContain('récompensés');
+  });
+
+  test('une défense, un siège levé et une page du bestiaire se racontent', () => {
+    const won = outcomeLines({ kind: 'DEFEND' }, { ...quiet, doubloons: 30, renown: 5, raid: { hit: true, repelled: true }, bounty: new Map([['me', 20], ['ana', 180]]) }, { sea }, 'fr').join('\n');
+    expect(won).toContain('sauvée');
+    expect(won).toContain('récompensés : 2');
+    const page = outcomeLines({ kind: 'HUNT' }, { ...quiet, hunt: { foe: 'CORSAIR', won: true, burned: 0 }, bestiary: { pages: ['CORSAIR'], completed: false } }, { sea }, 'fr').join('\n');
+    expect(page).toContain('bestiaire');
   });
 
   test('une chasse gagnée ou manquée se raconte, avec le vivre brûlé', () => {

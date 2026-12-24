@@ -180,9 +180,9 @@ describe('îles', () => {
 
   test('chaque île dit ce qu elle offre, même quand c est refusé', () => {
     const ruins = sea.islands.find((entry) => entry.type === 'RUINS')!;
-    expect(islandActions(sea, createProgress(sea), ruins)).toEqual([{ kind: 'SEARCH', daring: false }, { kind: 'SEARCH', daring: true }]);
+    expect(islandActions(sea, createProgress(sea), ruins, '2026-12-22')).toEqual([{ kind: 'SEARCH', daring: false }, { kind: 'SEARCH', daring: true }]);
     const tired = sailor({ position: shore('RUINS'), supplies: 0 });
-    expect(actionRefusal(sea, createProgress(sea), tired, islandActions(sea, createProgress(sea), ruins)[0], context())).toBe('NO_SUPPLIES');
+    expect(actionRefusal(sea, createProgress(sea), tired, islandActions(sea, createProgress(sea), ruins, '2026-12-22')[0], context())).toBe('NO_SUPPLIES');
   });
 
   test('le phare ne s allume qu une fois et dégage les alentours pour tous', () => {

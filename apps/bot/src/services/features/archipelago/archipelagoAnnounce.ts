@@ -1,6 +1,6 @@
 /**
  * Ce que tout le serveur doit savoir d'une mer : kraken aperçu ou repoussé, trésor englouti
- * trouvé, ville qui grandit, moitié explorée, entièrement explorée, ou refermée par le staff. Une mer qui se termine laisse un souvenir en image.
+ * trouvé, ville qui grandit, assiégée, sauvée ou pillée, moitié explorée, entièrement explorée, ou refermée par le staff. Une mer qui se termine laisse un souvenir en image.
  */
 
 import type { Client, MessageCreateOptions } from 'discord.js';
@@ -13,11 +13,13 @@ import { archipelagoLeaderboard, getEndedSea, sailorNames } from './archipelagoS
 import { getArchipelagoSettings } from './archipelagoSettings.js';
 import { sceneOf } from './archipelagoTown.js';
 
-export type SeaNews = 'HALF' | 'DONE' | 'CLOSED' | 'KRAKEN' | 'BEATEN' | 'RIDDLE' | 'TOWN_1' | 'TOWN_2' | 'TOWN_3';
+export type SeaNews = 'HALF' | 'DONE' | 'CLOSED' | 'KRAKEN' | 'BEATEN' | 'RIDDLE' | 'TOWN_1' | 'TOWN_2' | 'TOWN_3' | 'RAID' | 'RAID_WON' | 'RAID_LOST';
 /** La mer se termine : elle laisse un souvenir. */
 const ENDINGS: readonly SeaNews[] = ['DONE', 'CLOSED'];
 
-const TEXTS = { HALF: m.arc_announce_half, DONE: m.arc_announce_done, CLOSED: m.arc_announce_closed, KRAKEN: m.arc_announce_kraken, BEATEN: m.arc_announce_beaten, RIDDLE: m.arc_announce_riddle, TOWN_1: m.arc_announce_town_1, TOWN_2: m.arc_announce_town_2, TOWN_3: m.arc_announce_town_3 } as const;
+const TEXTS = { HALF: m.arc_announce_half, DONE: m.arc_announce_done, CLOSED: m.arc_announce_closed, KRAKEN: m.arc_announce_kraken, BEATEN: m.arc_announce_beaten, RIDDLE: m.arc_announce_riddle, TOWN_1: m.arc_announce_town_1, TOWN_2: m.arc_announce_town_2, TOWN_3: m.arc_announce_town_3,
+  RAID: m.arc_announce_raid, RAID_WON: m.arc_announce_raid_won, RAID_LOST: m.arc_announce_raid_lost,
+} as const;
 const SOUVENIR_FILENAME = 'archipel-souvenir.jpg';
 const SOUVENIR_RANKS = 5;
 const DAY_MS = 86_400_000;

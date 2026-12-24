@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { ARCHIPELAGO_SEA_SIZES } from '@kotbo/shared';
 import {
-  CARGO_VALUE, TOWN_BONUS, TOWN_STEPS, applyOutcome, cargoWorth, createProgress, createSailor, islandActions, islandAt, resolveAction, townStage,
+  CARGO_VALUE, TOWN_BONUS, TOWN_STEPS, applyOutcome, cargoWorth, createProgress, createSailor, islandActions, islandAt, raidOn, resolveAction, townStage,
   type Sailor, type SeaProgress,
 } from '../../services/features/archipelago/archipelagoEngine.js';
 import { generateSea, neighbors, townOf, type Island } from '../../services/features/archipelago/archipelagoMap.js';
@@ -10,7 +10,9 @@ import { SeededRng } from '../../utils/seededRng.js';
 
 const sea = generateSea(11, 'SMALL');
 const town = townOf(sea);
-const context = () => ({ now: 0, dayKey: '2026-12-23', rng: new SeededRng(1), sailorId: 'me' });
+/** Un jour sans siège : la ville commerce. */
+const DAY = Array.from({ length: 30 }, (_, index) => `2026-12-${String(index + 1).padStart(2, '0')}`).find((day) => !raidOn(sea, { townGifts: 9999 }, day))!;
+const context = () => ({ now: 0, dayKey: DAY, rng: new SeededRng(1), sailorId: 'me' });
 const shore = (island: Island) => island.cells.flatMap((cell) => neighbors(cell)).find((key) => islandAt(sea, key)?.id === island.id && sea.cells.get(key)?.islandId === null)!;
 const at = (island: Island, over: Partial<Sailor> = {}): Sailor => ({ ...createSailor(sea, 0), position: shore(island), cargo: ['FRUIT', 'GEM'], ...over });
 const given = (townGifts: number): SeaProgress => ({ ...createProgress(sea), townGifts });
@@ -45,20 +47,20 @@ describe('la ville du départ', () => {
   });
 
   test('un grand port n accepte plus de don', () => {
-    expect(islandActions(sea, given(0), town).map(({ kind }) => kind)).toEqual(['SELL', 'GIVE']);
-    expect(islandActions(sea, given(steps[2]), town).map(({ kind }) => kind)).toEqual(['SELL']);
+    expect(islandActions(sea, given(0), town, DAY).map(({ kind }) => kind)).toEqual(['SELL', 'GIVE']);
+    expect(islandActions(sea, given(steps[2]), town, DAY).map(({ kind }) => kind)).toEqual(['SELL']);
     expect(() => resolveAction(sea, given(steps[2]), at(town), { kind: 'GIVE' }, context())).toThrow('NOTHING_HERE');
   });
 
   test('les autres villages ne grandissent pas', () => {
     const other = sea.islands.find((island) => island.type === 'VILLAGE' && island.id !== town.id)!;
-    expect(islandActions(sea, given(0), other).map(({ kind }) => kind)).toEqual(['SELL']);
+    expect(islandActions(sea, given(0), other, DAY).map(({ kind }) => kind)).toEqual(['SELL']);
     expect(() => resolveAction(sea, given(0), at(other), { kind: 'GIVE' }, context())).toThrow('NOTHING_HERE');
-    expect(cargoWorth(sea, given(steps[2]), other, ['GEM'])).toBe(CARGO_VALUE.GEM);
+    expect(cargoWorth(sea, given(steps[2]), other, ['GEM'], DAY)).toBe(CARGO_VALUE.GEM);
   });
 
   test('chaque étape y fait mieux vendre, et la vente paie ce qui est annoncé', () => {
-    const worth = [0, ...steps].map((gifts) => cargoWorth(sea, given(gifts), town, ['GEM', 'GEM']));
+    const worth = [0, ...steps].map((gifts) => cargoWorth(sea, given(gifts), town, ['GEM', 'GEM'], DAY));
     expect(worth).toEqual([0, 1, 2, 3].map((stage) => Math.round(CARGO_VALUE.GEM * 2 * (1 + stage * TOWN_BONUS))));
     expect(resolveAction(sea, given(steps[2]), at(town, { cargo: ['GEM', 'GEM'] }), { kind: 'SELL' }, context()).outcome.doubloons).toBe(worth[3]);
   });
