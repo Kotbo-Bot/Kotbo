@@ -738,9 +738,10 @@
             <p class="text-sm font-medium text-on-surface">{m.mb_suggest_title()}</p>
             <div class="flex flex-wrap justify-center gap-2">
               {#each suggestions as suggestion (suggestion.key)}
-                <Button size="sm" variant="secondary" onclick={() => applySuggestion(suggestion.filters)}>
+                <Button size="sm" variant="primary" onclick={() => applySuggestion(suggestion.filters)}>
                   {suggestionLabels[suggestion.key]()}
-                  <span class="tabular-nums">({suggestion.total.toLocaleString(dateLocale())})</span>
+                  <span class="font-normal tabular-nums opacity-80">· {m.mb_suggest_count({ count: suggestion.total.toLocaleString(dateLocale()) })}</span>
+                  <Papicon icon="chevron-right" size={14} />
                 </Button>
               {/each}
             </div>
