@@ -319,6 +319,10 @@
         return fresh;
       })
       .catch(function () {
+        // Sans ce repli, un bloc jamais chargé resterait sur « Chargement… ».
+        section.querySelectorAll('.empty').forEach(function (node) {
+          if (node.textContent === T.loading) node.textContent = T.error;
+        });
         return null;
       });
   }
