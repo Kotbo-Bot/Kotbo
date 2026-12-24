@@ -263,15 +263,6 @@
           <span class="pick-row__label min-w-0 truncate">{section.label}</span>
         </button>
       {/each}
-      <!-- Les préférences s'enregistrent seules : cette ligne le dit et confirme. -->
-      <p class="flex items-center gap-1.5 px-2.5 pt-3 text-xs {savedFeedback ? 'text-success font-medium' : 'text-on-surface-variant'}" aria-live="polite">
-        {#if savedFeedback}
-          <Papicon icon="check" size={14} />
-          {m.us_saved_auto()}
-        {:else}
-          {m.us_autosave()}
-        {/if}
-      </p>
     </nav>
 
     <div class="space-y-6 min-w-0 max-w-2xl">
@@ -593,10 +584,6 @@
           </Button>
         </ListRow>
       </ListGroup>
-
-      <p class="lg:hidden px-1 text-xs text-on-surface-variant" aria-live="polite">
-        {savedFeedback ? m.us_saved_auto() : m.us_autosave()}
-      </p>
     </div>
   </div>
 {/if}
