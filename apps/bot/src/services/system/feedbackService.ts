@@ -16,6 +16,28 @@ export const FEEDBACK_TYPES = ['retour', 'bloquage', 'suggestion', 'autre'] as c
 
 export const FEEDBACK_MESSAGE_MAX = 2000;
 
+export const FEEDBACK_MAX_FILES = 3;
+// 10 Mo au total : la limite d'envoi d'un bot en MP.
+export const FEEDBACK_MAX_FILES_BYTES = 10 * 1024 * 1024;
+const FEEDBACK_FILE_NAME = /\.(png|jpe?g|gif|webp|mp4|webm|txt|log|json|csv|pdf|html?)$/i;
+
+export type FeedbackFile = { fileName: string; sizeBytes: number; data: Uint8Array<ArrayBuffer> };
+
+/** Pièces jointes d'un retour, ou `null` si leur nombre, leur poids ou un format est refusé. */
+export async function readFeedbackFiles(value: unknown): Promise<FeedbackFile[] | null> {
+  const files = [value ?? []].flat();
+  if (files.length > FEEDBACK_MAX_FILES || !files.every((file): file is File => file instanceof File)) return null;
+  if (files.reduce((total, file) => total + file.size, 0) > FEEDBACK_MAX_FILES_BYTES) return null;
+  const read = await Promise.all(
+    files.map(async (file) => ({
+      fileName: file.name.replace(/[^\p{L}\p{N}._ -]/gu, '_').slice(-120),
+      sizeBytes: file.size,
+      data: new Uint8Array(await file.arrayBuffer()),
+    })),
+  );
+  return read.every((file) => FEEDBACK_FILE_NAME.test(file.fileName)) ? read : null;
+}
+
 function statusLabel(status: FeedbackStatus, locale: BotLocale): string {
   const opt = { locale };
   switch (status) {

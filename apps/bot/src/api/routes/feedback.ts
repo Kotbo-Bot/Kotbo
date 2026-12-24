@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { Client, EmbedBuilder } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
@@ -19,6 +20,9 @@ import {
   notifyFeedbackAdmins,
   notifyFeedbackAuthor,
   FEEDBACK_TYPES,
+  FEEDBACK_MAX_FILES_BYTES,
+  readFeedbackFiles,
+  type FeedbackFile,
 } from '../../services/system/feedbackService.js';
 
 const FEEDBACK_ID = /^[a-z0-9]{20,32}$/;
@@ -28,19 +32,34 @@ export function createReportFeedbackRouter(client: Client) {
   const router = new Hono();
 
   // POST /api/report-feedback
-  router.post('/api/report-feedback', dashboardAuth, async (c) => {
+  // Marge de 1 Mo pour le texte et l'enveloppe multipart.
+  const uploadLimit = bodyLimit({ maxSize: FEEDBACK_MAX_FILES_BYTES + 1024 * 1024, onError: (c) => c.json({ error: 'Pièces jointes trop lourdes' }, 413) });
+
+  router.post('/api/report-feedback', dashboardAuth, uploadLimit, async (c) => {
     const ip = requestIp(c) || '127.0.0.1';
     if (!checkRateLimit(feedbackReportRateLimiter, ip, 5, 15 * 60 * 1000)) {
       return send(c, { error: 'Trop de retours envoyés. Veuillez réessayer plus tard.' }, 429);
     }
 
     try {
-      const payload = await readBody<{
+      type Payload = {
         type: 'retour' | 'bloquage' | 'suggestion' | 'autre';
         message: string;
         url: string;
         guildId?: string | null;
-      }>(c);
+      };
+      let payload: Payload | null;
+      let files: FeedbackFile[] = [];
+      // Multipart seulement quand des fichiers sont joints.
+      if (c.req.header('content-type')?.includes('multipart/form-data')) {
+        const form = await c.req.parseBody({ all: true });
+        const read = await readFeedbackFiles(form.files);
+        if (!read) return send(c, { error: 'Pièces jointes refusées : 3 fichiers et 10 Mo au maximum, formats image, vidéo, texte, PDF ou HTML' }, 400);
+        files = read;
+        payload = form as unknown as Payload;
+      } else {
+        payload = await readBody<Payload>(c);
+      }
 
       if (
         !payload ||
@@ -99,6 +118,7 @@ export function createReportFeedbackRouter(client: Client) {
             message: messageStr,
             url: urlStr,
             guildId: payload.guildId ? guildIdStr : null,
+            attachments: { create: files },
           },
           select: { id: true },
         })
@@ -124,7 +144,7 @@ export function createReportFeedbackRouter(client: Client) {
         try {
           const adminUser = await client.users.fetch(adminId).catch(() => null);
           if (adminUser) {
-            await adminUser.send({ embeds: [embed], components: saved ? [feedbackButtons(saved.id)] : [] });
+            await adminUser.send({ embeds: [embed], components: saved ? [feedbackButtons(saved.id)] : [], files: files.map((file) => ({ attachment: Buffer.from(file.data), name: file.fileName })) });
             sentCount++;
           } else {
             logger.warn('ReportFeedback', `Impossible de trouver l'administrateur avec l'ID ${adminId}`);
@@ -166,12 +186,33 @@ export function createReportFeedbackRouter(client: Client) {
     if (!FEEDBACK_ID.test(id)) return send(c, { error: 'Retour introuvable' }, 404);
     const feedback = await prisma.feedback.findUnique({
       where: { id },
-      include: { messages: { orderBy: { createdAt: 'asc' }, take: 200 } },
+      include: {
+        messages: { orderBy: { createdAt: 'asc' }, take: 200 },
+        attachments: { orderBy: { createdAt: 'asc' }, select: { id: true, fileName: true, sizeBytes: true } },
+      },
     });
     const isAdmin = await resolveAdminAccess(client, user.userId);
     // 404 plutôt que 403 : on ne confirme pas l'existence d'un retour d'autrui.
     if (!feedback || !canAccessFeedback(feedback, user.userId, isAdmin)) return send(c, { error: 'Retour introuvable' }, 404);
     return send(c, { feedback });
+  });
+
+  // Toujours en téléchargement, jamais affiché : un HTML joint ne doit pas s'exécuter sur l'origine de l'API.
+  router.get('/api/feedback/:id/attachments/:attachmentId', dashboardAuth, async (c) => {
+    const user = c.var.dashboardUser;
+    const attachment = await prisma.feedbackAttachment.findFirst({
+      where: { id: c.req.param('attachmentId'), feedbackId: c.req.param('id') },
+      include: { feedback: { select: { userId: true } } },
+    });
+    if (!attachment || !canAccessFeedback(attachment.feedback, user.userId, await resolveAdminAccess(client, user.userId))) {
+      return send(c, { error: 'Fichier introuvable' }, 404);
+    }
+    return c.body(new Uint8Array(attachment.data), 200, {
+      'Content-Type': 'application/octet-stream',
+      'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(attachment.fileName)}`,
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, no-store',
+    });
   });
 
   router.post('/api/feedback/:id/messages', dashboardAuth, async (c) => {

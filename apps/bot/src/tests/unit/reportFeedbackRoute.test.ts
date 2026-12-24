@@ -15,6 +15,7 @@ for (const ext of ['ts', 'js']) {
 const { DASHBOARD_ACCESS_ADMIN } = await import('../../api/shared.js');
 mockDashboardGate(DASHBOARD_ACCESS_ADMIN, { userId: '700000000000000002', username: 'Membre' });
 const { createReportFeedbackRouter } = await import('../../api/routes/feedback.js');
+const { readFeedbackFiles } = await import('../../services/system/feedbackService.js');
 
 describe('retour envoyé depuis le dashboard', () => {
   test('un message de plus de 1024 caractères parvient en entier aux administrateurs', async () => {
@@ -32,5 +33,21 @@ describe('retour envoyé depuis le dashboard', () => {
     expect(body).toEqual({ success: true });
     const embed = send.mock.calls[0]![0].embeds[0]!.toJSON();
     expect(embed.description).toContain(message);
+  });
+});
+
+describe('pièces jointes d’un retour', () => {
+  const file = (name: string, size = 10) => new File([new Uint8Array(size)], name);
+
+  test('accepte les preuves usuelles et nettoie le nom', async () => {
+    const read = await readFeedbackFiles([file('capture écran.PNG'), file('../page<1>.html')]);
+    expect(read?.map((f) => f.fileName)).toEqual(['capture écran.PNG', '.._page_1_.html']);
+  });
+
+  test('refuse un exécutable, un quatrième fichier, plus de 10 Mo et un champ texte', async () => {
+    expect(await readFeedbackFiles(file('virus.exe'))).toBeNull();
+    expect(await readFeedbackFiles([file('a.png'), file('b.png'), file('c.png'), file('d.png')])).toBeNull();
+    expect(await readFeedbackFiles(file('gros.log', 10 * 1024 * 1024 + 1))).toBeNull();
+    expect(await readFeedbackFiles('texte')).toBeNull();
   });
 });
