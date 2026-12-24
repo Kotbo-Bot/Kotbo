@@ -1586,6 +1586,8 @@ export function createAnalyticsRouter(client: Client) {
 
       const staffAgg = new Map<string, { messages: number; voiceMinutes: number; name: string; grade: string; avatarUrl: string | null }>();
       for (const a of staffActivities) {
+        // Lignes orphelines (membre staff supprimé) : la relation arrive à null malgré le schéma.
+        if (!a.staffMember) continue;
         const key = a.staffUserId;
         const existing = staffAgg.get(key) ?? { messages: 0, voiceMinutes: 0, name: a.staffMember.displayName ?? a.staffMember.username ?? 'Inconnu', grade: a.staffMember.grade, avatarUrl: a.staffMember.avatarUrl };
         existing.messages += a.messageCount;
