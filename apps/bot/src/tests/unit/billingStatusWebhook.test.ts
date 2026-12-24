@@ -2,9 +2,10 @@
 // résiliation ; `hasLiveSubscription` et le refus d'un second paiement suivent
 // le statut. Le webhook ne traite en doublon qu'une clé en double :
 // une panne de base doit faire rejouer Stripe. Seuls la session, l'accès au
-// serveur, la signature Stripe et les services voisins sont simulés.
+// serveur et les services voisins sont simulés. Le SDK vérifie la signature.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
 import path from 'node:path';
+import { signedWebhook, stripeWebhookClient, webhookSecret } from '../helpers/stripeWebhook.js';
 import { createMiddleware } from 'hono/factory';
 import { Prisma } from '@prisma/client';
 import type { Client } from 'discord.js';
@@ -65,8 +66,7 @@ mockModule('../../api/hono/middleware/guildAccess', {
 mockModule('../../services/billing/stripeService', {
   isBillingEnabled: () => true,
   sellablePlans: () => ['PLUS'],
-  // Signature acceptée : l'événement est le corps reçu.
-  getStripe: () => ({ webhooks: { constructEventAsync: async (rawBody: string) => JSON.parse(rawBody) } }),
+  getStripe: () => stripeWebhookClient,
   ensureCustomer: async () => 'cus_1',
   createCheckoutSession: async () => ({ id: 'cs_1', url: 'https://checkout.stripe.test/cs_1' }),
 });
@@ -173,10 +173,11 @@ describe('ouverture du paiement', () => {
 describe('webhook Stripe : idempotence', () => {
   const previousSecret = process.env.STRIPE_WEBHOOK_SECRET;
   const originalError = logger.error;
+  const originalWarn = logger.warn;
   let loggedErrors: string[] = [];
 
   beforeAll(() => {
-    process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test';
+    process.env.STRIPE_WEBHOOK_SECRET = webhookSecret;
   });
   afterAll(() => {
     if (previousSecret === undefined) delete process.env.STRIPE_WEBHOOK_SECRET;
@@ -192,16 +193,30 @@ describe('webhook Stripe : idempotence', () => {
   });
   afterEach(() => {
     logger.error = originalError;
+    logger.warn = originalWarn;
   });
 
   async function deliver(eventId: string) {
     const res = await router.request('/api/billing/webhook', {
       method: 'POST',
-      headers: { 'stripe-signature': 't=1,v1=signature', 'content-type': 'application/json' },
-      body: JSON.stringify({ id: eventId, type: 'customer.created', data: { object: {} } }),
+      ...await signedWebhook({ id: eventId, type: 'customer.created', data: { object: {} } }),
     });
     return { status: res.status, body: await res.json() };
   }
+
+  test('refuse une signature absente ou invalide avant toute insertion', async () => {
+    const event = { id: 'evt_non_valide', type: 'customer.created', data: { object: {} } };
+    const unsigned = { body: JSON.stringify(event), headers: { 'content-type': 'application/json' } };
+    const warnings: unknown[][] = [];
+    logger.warn = (...args) => { warnings.push(args); };
+    fakePrisma.billingEvent.create.mockClear();
+    for (const payload of [unsigned, await signedWebhook(event, 'whsec_autre')]) {
+      const res = await router.request('/api/billing/webhook', { method: 'POST', ...payload });
+      expect(res.status).toBe(400);
+    }
+    expect(fakePrisma.billingEvent.create).not.toHaveBeenCalled();
+    expect(warnings).toEqual([['Billing', 'Signature de webhook invalide']]);
+  });
 
   test("une panne de la base n'est pas prise pour un doublon : 500, pour que Stripe rejoue l'événement", async () => {
     for (const err of [
