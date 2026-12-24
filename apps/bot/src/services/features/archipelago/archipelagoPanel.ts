@@ -22,6 +22,7 @@ import {
 import { getEffectiveLocale } from '../../../utils/i18n.js';
 import * as m from '../../../lib/paraglide/messages.js';
 import { replyPanelError, respond, type Locale, type PanelRow, type PanelView } from '../rpgPanelService.js';
+import { trackRpgObjective } from '../rpg/rpgObjectiveTracker.js';
 import { announceSea, type SeaNews } from './archipelagoAnnounce.js';
 import {
   ArchipelagoRefused,
@@ -67,6 +68,7 @@ import { BEAST_KINDS, BESTIARY_DOUBLOONS, PAGE_DOUBLOONS, bestiaryPages, type Be
 import { THEME_FOE, foeSeen, foesOf, type FoeKind } from './archipelagoFoes.js';
 import { neighbors, townOf, whaleCell, type Island, type IslandType, type RiddleClues, type SeaTheme } from './archipelagoMap.js';
 import { feastOn, type Feast } from './archipelagoPalette.js';
+import { questProgressOf } from './archipelagoQuests.js';
 import { ARCHIPELAGO_IMAGE_FILENAME, renderEncounterImage, renderIslandImage, renderPhotoImage, renderRiddleImage, renderSeaImage, renderShipImage } from './archipelagoRender.js';
 import { CARGO_MAX, DECORS, DECORS_BY_SLOT, DECOR_PRICES, DECOR_SLOTS, LEVEL_GAIN, PETS, PET_PRICES, SHIP_LEVEL_MAX, SHIP_PARTS, SUPPLIES_MAX, cargoMax, decorSlot, nextLevelPrice, suppliesMax, type Decor, type DecorSlot, type Pet, type Ship, type ShipPart } from './archipelagoShip.js';
 import {
@@ -930,6 +932,8 @@ export async function handleArchipelagoButton(interaction: ButtonInteraction): P
       await announceNews(interaction, route.seaNumber, result, locale);
       await publishRescue(interaction, route.action, result, locale);
       await publishPhoto(interaction, result, locale);
+      // L'entonnoir des objectifs isole ses incidents : une quête en panne ne fait pas échouer le geste.
+      for (const [objective, amount] of questProgressOf(result.outcome)) await trackRpgObjective(interaction.client, guildId, ownerId, objective, amount);
     } catch (error) {
       const note = error instanceof ArchipelagoRefused ? REFUSAL_LABELS[error.code]({}, { locale })
         : error instanceof ArchipelagoStale ? m.arc_stale({}, { locale }) : null;
