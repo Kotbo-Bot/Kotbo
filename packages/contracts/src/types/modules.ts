@@ -564,6 +564,17 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     interactionPrefixes: ['rpg:', 'rpg_', 'twr:'],
   },
   {
+    key: 'archipelago',
+    name: "L'Archipel",
+    description: 'Une mer à explorer ensemble, dessinée au fil des découvertes : îles, tempêtes, épaves et trésors, un déplacement à la fois.',
+    category: 'community',
+    icon: 'Route',
+    defaultEnabled: false,
+    apiSegments: ['archipelago'],
+    paths: ['/archipelago'],
+    interactionPrefixes: ['arc:'],
+  },
+  {
     key: 'marketplace',
     name: 'Marché entre membres',
     description: "Place de marché où les membres s'échangent objets et monnaie.",
@@ -691,7 +702,7 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     icon: 'DoorOpen',
     defaultEnabled: true,
     apiSegments: ['welcome', 'announcement', 'welcome-thread', 'welcome-experiments'],
-    paths: ['/welcome'],
+    paths: ['/announcement', '/welcome'],
     interactionPrefixes: ['wpage:'],
   },
   {
@@ -783,7 +794,7 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     icon: 'Palette',
     defaultEnabled: true,
     apiSegments: ['embeds'],
-    paths: ['/embed-builder'],
+    paths: ['/embed-builder', '/banners'],
   },
   {
     key: 'translation',

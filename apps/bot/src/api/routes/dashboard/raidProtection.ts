@@ -16,6 +16,7 @@ import {
 import { enableInviteEmergency, disableInviteEmergency, approveInviteRequest, rejectInviteRequest } from '../../../services/moderation/inviteGuardService.js';
 import { handleReportDecision, getReportStats } from '../../../services/moderation/reportService.js';
 import { runSecurityAudit, applyAuditFix, applySafeAuditFixes } from '../../../services/moderation/securityAuditService.js';
+import { analyzeRoleHierarchy } from '../../../services/moderation/roleHierarchyService.js';
 import { resolveGuildLocale } from '../../../utils/i18n.js';
 import {
   getSpamConfig,
@@ -23,12 +24,19 @@ import {
   getCalibrationStats,
   recordSpamDecision,
 } from '../../../services/moderation/spam/index.js';
+import { SPAM_PUBLIC_MESSAGE_MAX } from '../../../services/moderation/spam/publicMessage.js';
 import { getLineageReport, quarantineLineage } from '../../../services/moderation/inviteLineageService.js';
 
 import { fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
 import { MAX_OTHER_SERVERS, resolveInvite } from '../../../services/moderation/otherServersFilter.js';
+import { sanitizeCleanupTypes } from '../../../services/moderation/sanctionCleanupService.js';
+import { INVITE_AUTO_LIMITS, MAX_INVITE_AGE_SEC, MAX_INVITE_USES, createAdvancedInvite, parseUserIdList } from '../../../services/moderation/inviteControlService.js';
+import { localizedErrorMessage } from '../../../utils/publicError.js';
 import { FILE_GROUPS, MAX_FILE_RULES, invalidateFileRules, normalizeExtensions } from '../../../services/moderation/fileExtensionFilter.js';
 import { MAX_AUTO_SANCTION_DURATION_MIN, normalizeAutoSanction } from '../../../services/moderation/autoSanction.js';
+import { ABUSE_ACTIONS, GROUPING_MODES, NOTIFY_LEVELS, pickOne } from '../../../services/moderation/reportIncidentPolicy.js';
+import { createReadOnlyChannel, nextRecapRun } from '../../../services/moderation/modTransparencyService.js';
+import { PUBLIC_SANCTION_TYPES, SANCTION_SOURCES } from '../../../services/moderation/modTransparencyPolicy.js';
 import {
   createShieldPanelChannel,
   createShieldStatusChannel,
@@ -41,6 +49,7 @@ const SPAM_PATCHABLE_FIELDS = [
   'enabled', 'shadowMode',
   'logThreshold', 'deleteThreshold', 'timeoutThreshold', 'banThreshold',
   'timeoutMinutes', 'alertChannelId',
+  'publicMessageEnabled', 'publicMessage',
   'bypassRoleIds', 'bypassChannelIds',
   'typingSignalEnabled', 'pasteSignalEnabled', 'crossChannelEnabled', 'duplicateEnabled',
   'cadenceEnabled', 'contentEnabled', 'trustEnabled',
@@ -52,20 +61,23 @@ const PATCHABLE_FIELDS = [
   'captchaEnabled', 'captchaChannelId', 'captchaUnverifiedRoleId', 'captchaVerifiedRoleId', 'captchaTimeoutMinutes',
   'captchaMaxAttempts', 'captchaFailAction', 'captchaLogChannelId',
   'captchaMode', 'captchaVoiceChannelId', 'captchaVoiceQueueLimit', 'captchaVoiceLocale',
-  'captchaTrigger', 'captchaUseServerIcon',
+  'captchaTrigger', 'captchaUseServerIcon', 'captchaReminderDays',
   'antiRaidEnabled', 'antiRaidJoinThreshold', 'antiRaidJoinWindowSec', 'antiRaidAction',
   'antiRaidAlertChannelId', 'antiRaidAutoDisableMinutes',
   'accountAgeGuardEnabled', 'accountAgeMinValue', 'accountAgeMinUnit', 'accountAgeAction',
   'accountAgeAlertChannelId', 'accountAgeMessage', 'accountAgeWhitelist',
   'joinLockKick', 'joinLockMessage',
   'reportsEnabled', 'reportsChannelId', 'reportsCooldownSec', 'reportsAnonymous',
+  'reportsGrouping', 'reportsGroupingWindowH', 'reportsThreads', 'reportsNotifyReporter',
+  'reportsTrustedRoleId', 'reportsModRoleId', 'reportsAbuseAction', 'reportsAbuseThreshold', 'reportsAbuseWindowDays',
   'tagRoleEnabled', 'tagRoleId',
   'rolePersistEnabled', 'rolePersistMode', 'rolePersistRoleIds', 'rolePersistMaxDays', 'rolePersistStaff',
   'scamFilterEnabled', 'scamFilterAction', 'scamFilterTimeoutMin', 'scamFilterCustomDomains',
   'scamFilterWhitelist', 'scamFilterAlertChannelId', 'scamImageFilterEnabled',
   'scamQrFilterEnabled', 'scamQrTrustedMessages', 'scamOcrEnabled',
   'visionEnabled', 'visionSanction', 'visionDurationMin', 'visionReviewChannelId', 'visionNotifyMember', 'visionUncertainDelete',
-  'jailRoleId', 'jailChannelId', 'jailStripRoles', 'discordQuarantineSyncEnabled',
+  'jailRoleId', 'jailChannelId', 'jailStripRoles', 'discordQuarantineSyncEnabled', 'jailNicknameLock',
+  'sanctionCleanupTypes', 'sanctionCleanupMessages', 'sanctionCleanupInvites', 'inviteAutoLimit',
   'otherInvitesMode', 'otherFriendInvites', 'otherForwardsMode', 'otherTagsMode', 'otherServers', 'otherSanction', 'otherDurationMin',
   'fileFilterMode', 'fileGroups', 'fileExtensions', 'fileRejectCorrupted', 'fileSanction', 'fileDurationMin',
   'inviteGuardEnabled', 'inviteRequireUnitary', 'inviteValidationEnabled',
@@ -237,6 +249,11 @@ export function createRaidProtectionRouter(client: Client) {
         const list = Array.isArray(data.accountAgeWhitelist) ? data.accountAgeWhitelist : [];
         data.accountAgeWhitelist = [...new Set(list.map((id) => String(id).trim()).filter((id) => /^\d{17,20}$/.test(id)))];
       }
+      if ('sanctionCleanupTypes' in data) data.sanctionCleanupTypes = sanitizeCleanupTypes((Array.isArray(data.sanctionCleanupTypes) ? data.sanctionCleanupTypes : []).map(String));
+      if ('inviteAutoLimit' in data) {
+        const limit = Number(data.inviteAutoLimit);
+        data.inviteAutoLimit = (INVITE_AUTO_LIMITS as readonly number[]).includes(limit) ? limit : null;
+      }
       if ('rolePersistMode' in data && data.rolePersistMode !== 'LIST') data.rolePersistMode = 'ALL';
       const LIST_MODES = ['OFF', 'BLACKLIST', 'WHITELIST'];
       for (const field of ['otherInvitesMode', 'otherForwardsMode', 'otherTagsMode', 'fileFilterMode']) {
@@ -260,7 +277,17 @@ export function createRaidProtectionRouter(client: Client) {
           data[field] = minutes && minutes > 0 ? Math.min(minutes, MAX_AUTO_SANCTION_DURATION_MIN) : null;
         }
       }
-      if ('captchaTrigger' in data && !['ALWAYS', 'AUTO', 'SMART'].includes(String(data.captchaTrigger))) data.captchaTrigger = 'ALWAYS';
+      if ('captchaTimeoutMinutes' in data) {
+        const minutes = Math.floor(Number(data.captchaTimeoutMinutes));
+        if (Number.isFinite(minutes)) data.captchaTimeoutMinutes = Math.min(Math.max(minutes, 1), 1440);
+        else delete data.captchaTimeoutMinutes;
+      }
+      if ('captchaReminderDays' in data) {
+        const days = Array.isArray(data.captchaReminderDays) ? data.captchaReminderDays.map(Number) : [];
+        data.captchaReminderDays = [...new Set(days)].filter((day) => Number.isInteger(day) && day >= 0 && day <= 6);
+      }
+      if ('captchaMode' in data && !['IMAGE', 'KEYPAD', 'VOICE'].includes(String(data.captchaMode))) data.captchaMode = 'IMAGE';
+      if ('captchaTrigger' in data &&!['ALWAYS', 'AUTO', 'SMART'].includes(String(data.captchaTrigger))) data.captchaTrigger = 'ALWAYS';
       if ('visionSanction' in data && !['DELETE', 'WARN', 'TIMEOUT', 'KICK', 'SOFTBAN', 'BAN', 'JAIL'].includes(String(data.visionSanction))) data.visionSanction = 'TIMEOUT';
       if ('visionDurationMin' in data) {
         const minutes = data.visionDurationMin === null || data.visionDurationMin === '' ? null : Math.floor(Number(data.visionDurationMin));
@@ -274,6 +301,26 @@ export function createRaidProtectionRouter(client: Client) {
         const days = Math.floor(Number(data.rolePersistMaxDays));
         if (Number.isFinite(days)) data.rolePersistMaxDays = Math.min(Math.max(days, 1), 365);
         else delete data.rolePersistMaxDays;
+      }
+      if ('reportsGrouping' in data) data.reportsGrouping = pickOne(GROUPING_MODES, data.reportsGrouping, 'TARGET');
+      if ('reportsNotifyReporter' in data) data.reportsNotifyReporter = pickOne(NOTIFY_LEVELS, data.reportsNotifyReporter, 'VERDICT');
+      if ('reportsAbuseAction' in data) data.reportsAbuseAction = pickOne(ABUSE_ACTIONS, data.reportsAbuseAction, 'OFF');
+      for (const [field, min, max, fallback] of [
+        ['reportsGroupingWindowH', 1, 720, 24],
+        ['reportsAbuseThreshold', 1, 50, 3],
+        ['reportsAbuseWindowDays', 1, 365, 30],
+      ] as const) {
+        if (field in data) {
+          const value = Math.floor(Number(data[field]));
+          data[field] = Number.isFinite(value) ? Math.min(Math.max(value, min), max) : fallback;
+        }
+      }
+      for (const field of ['reportsTrustedRoleId', 'reportsModRoleId']) {
+        if (field in data && !(typeof data[field] === 'string' && /^\d{17,20}$/.test(data[field] as string))) data[field] = null;
+      }
+      // @everyone ne se retire ni ne se donne : il ne peut être ni rôle « non vérifié » ni rôle vérifié.
+      for (const field of ['captchaUnverifiedRoleId', 'captchaVerifiedRoleId']) {
+        if (data[field] === guildId) data[field] = null;
       }
       const config = await upsertRaidProtectionConfig(guildId, data);
       await safePushAudit(guildId, {
@@ -289,6 +336,33 @@ export function createRaidProtectionRouter(client: Client) {
     } catch (err) {
       logger.error('RaidProtectionAPI', 'Erreur PATCH config:', err);
       return fail(c, err, 'Erreur lors de la mise à jour de la configuration', 'RaidProtectionAPI');
+    }
+  });
+
+  // Création avancée d'une invitation : mêmes règles que /invites create (rôles
+  // sensibles refusés, hiérarchie de la personne qui configure respectée).
+  router.post(`${base}/raid-protection/invites`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId')!;
+    const user = c.var.dashboardUser;
+    try {
+      const guild = client.guilds.cache.get(guildId);
+      if (!guild) return send(c, { error: 'Serveur introuvable' }, 404);
+      const body = (await readBody<Record<string, unknown>>(c)) ?? {};
+      const actor = await guild.members.fetch(user.userId).catch(() => null);
+      const invite = await createAdvancedInvite(guild, {
+        channelId: typeof body.channelId === 'string' ? body.channelId : null,
+        maxAgeSec: Math.min(Math.max(Number(body.maxAgeSec) || 0, 0), MAX_INVITE_AGE_SEC),
+        maxUses: Math.min(Math.max(Math.trunc(Number(body.maxUses) || 0), 0), MAX_INVITE_USES),
+        temporary: body.temporary === true,
+        roleIds: Array.isArray(body.roleIds) ? body.roleIds.map(String) : [],
+        allowedUserIds: parseUserIdList(String(body.allowedUsers ?? '')),
+        actor,
+        reason: `[Kotbo] Dashboard par ${user.username ?? user.userId}`,
+      });
+      return send(c, { invite });
+    } catch (err) {
+      logger.error('RaidProtectionAPI', 'Erreur création d\'invitation:', err);
+      return send(c, { error: localizedErrorMessage(err, 'fr', 'Impossible de créer l\'invitation.', 'RaidProtectionAPI') }, 400);
     }
   });
 
@@ -419,7 +493,7 @@ export function createRaidProtectionRouter(client: Client) {
     const id = c.req.param('id');
     try {
       const body = await readBody<{ resolved?: boolean }>(c);
-      const report = await handleReportDecision(guildId, id, user.userId, Boolean(body?.resolved));
+      const report = await handleReportDecision(client, guildId, id, { id: user.userId, tag: user.userId }, Boolean(body?.resolved));
       if (!report) {
         return send(c, { error: 'Signalement introuvable ou déjà traité' }, 404);
       }
@@ -427,6 +501,85 @@ export function createRaidProtectionRouter(client: Client) {
     } catch (err) {
       logger.error('RaidProtectionAPI', 'Erreur decision report:', err);
       return fail(c, err, 'Erreur lors du traitement du signalement', 'RaidProtectionAPI');
+    }
+  });
+
+  // Transparence : récap périodique et modlog public.
+  router.get(`${base}/raid-protection/transparency`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    try {
+      const config = await prisma.modTransparencyConfig.findUnique({ where: { guildId } });
+      return send(c, { config });
+    } catch (err) {
+      logger.error('RaidProtectionAPI', 'Erreur GET transparency:', err);
+      return fail(c, err, 'Erreur lors de la récupération de la transparence', 'RaidProtectionAPI');
+    }
+  });
+
+  router.patch(`${base}/raid-protection/transparency`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    const user = c.var.dashboardUser;
+    try {
+      const body = (await readBody<Record<string, unknown>>(c)) ?? {};
+      const snowflake = (v: unknown) => (typeof v === 'string' && /^\d{17,20}$/.test(v) ? v : null);
+      const int = (v: unknown, min: number, max: number, fallback: number) => {
+        const n = Math.floor(Number(v));
+        return Number.isFinite(n) ? Math.min(Math.max(n, min), max) : fallback;
+      };
+      const list = (v: unknown, allowed: readonly string[]) => (Array.isArray(v) ? [...new Set(v.map(String).filter((x) => allowed.includes(x)))] : []);
+      const data: Record<string, unknown> = {};
+      for (const field of ['recapEnabled', 'modlogEnabled', 'modlogShowReason', 'modlogShowModerator']) {
+        if (field in body) data[field] = Boolean(body[field]);
+      }
+      for (const field of ['recapChannelId', 'modlogChannelId']) if (field in body) data[field] = snowflake(body[field]);
+      if ('recapFrequency' in body) data.recapFrequency = body.recapFrequency === 'monthly' ? 'monthly' : 'weekly';
+      if ('recapWeekday' in body) data.recapWeekday = int(body.recapWeekday, 0, 6, 1);
+      if ('recapMonthDay' in body) data.recapMonthDay = int(body.recapMonthDay, 1, 28, 1);
+      if ('recapHour' in body) data.recapHour = int(body.recapHour, 0, 23, 18);
+      if ('modlogTypes' in body) data.modlogTypes = list(body.modlogTypes, PUBLIC_SANCTION_TYPES);
+      if ('modlogSources' in body) data.modlogSources = list(body.modlogSources, SANCTION_SOURCES);
+
+      const current = await prisma.modTransparencyConfig.findUnique({ where: { guildId } });
+      const merged = { recapFrequency: 'weekly', recapWeekday: 1, recapMonthDay: 1, recapHour: 18, ...current, ...data } as {
+        recapFrequency: string; recapWeekday: number; recapMonthDay: number; recapHour: number;
+      };
+      // Le calendrier a changé : la prochaine échéance est recalculée (publication à l'heure locale du serveur).
+      const timingChanged = ['recapFrequency', 'recapWeekday', 'recapMonthDay', 'recapHour', 'recapEnabled'].some((f) => f in data);
+      if (timingChanged) {
+        data.recapNextRunAt = await nextRecapRun(guildId, { frequency: merged.recapFrequency, weekday: merged.recapWeekday, monthDay: merged.recapMonthDay, hour: merged.recapHour });
+      }
+
+      const config = await prisma.modTransparencyConfig.upsert({ where: { guildId }, create: { guildId, ...data }, update: data });
+      await safePushAudit(guildId, {
+        user: `${user.username ?? 'Utilisateur'} (${user.userId})`,
+        action: 'Mise à jour de la transparence de la modération',
+        context: getGuildName(client, guildId),
+        module: 'RaidProtection',
+        eventType: 'Manuel',
+        details: '',
+        channelId: null,
+      }, 'RaidProtectionAPI');
+      return send(c, { config });
+    } catch (err) {
+      logger.error('RaidProtectionAPI', 'Erreur PATCH transparency:', err);
+      return fail(c, err, 'Erreur lors de la mise à jour de la transparence', 'RaidProtectionAPI');
+    }
+  });
+
+  // Création en un clic d'un salon en lecture seule pour le modlog ou le récap.
+  router.post(`${base}/raid-protection/transparency/channel`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    try {
+      const body = (await readBody<{ target?: string }>(c)) ?? {};
+      const guild = client.guilds.cache.get(guildId);
+      if (!guild) return send(c, { error: 'Serveur introuvable' }, 404);
+      const field = body.target === 'recap' ? 'recapChannelId' : 'modlogChannelId';
+      const channelId = await createReadOnlyChannel(guild);
+      const config = await prisma.modTransparencyConfig.upsert({ where: { guildId }, create: { guildId, [field]: channelId }, update: { [field]: channelId } });
+      return send(c, { channelId, config });
+    } catch (err) {
+      logger.error('RaidProtectionAPI', 'Erreur création salon transparence:', err);
+      return fail(c, err, 'Erreur lors de la création du salon', 'RaidProtectionAPI');
     }
   });
 
@@ -494,6 +647,20 @@ export function createRaidProtectionRouter(client: Client) {
         if (field in body) data[field] = body[field];
       }
 
+      if ('publicMessage' in data) {
+        const text = typeof data.publicMessage === 'string' ? data.publicMessage.trim() : '';
+        if (text.length > SPAM_PUBLIC_MESSAGE_MAX) {
+          return send(c, { error: `Le message public est limité à ${SPAM_PUBLIC_MESSAGE_MAX} caractères.` }, 400);
+        }
+        data.publicMessage = text || null;
+      }
+      if ('timeoutMinutes' in data) {
+        const minutes = Number(data.timeoutMinutes);
+        if (!Number.isInteger(minutes) || minutes < 1 || minutes > 40320) {
+          return send(c, { error: 'La durée d\'exclusion doit être comprise entre 1 minute et 28 jours.' }, 400);
+        }
+      }
+
       // Des paliers désordonnés rendraient le moteur incohérent (une action
       // plus dure déclenchée avant une action plus douce).
       const thresholdOrder = ['logThreshold', 'deleteThreshold', 'timeoutThreshold', 'banThreshold'] as const;
@@ -528,7 +695,8 @@ export function createRaidProtectionRouter(client: Client) {
     const guildId = c.req.param('guildId');
     try {
       const pendingOnly = (c.req.query('pending') ?? null) === '1';
-      const minScore = Number((c.req.query('minScore') ?? null)) || 0;
+      // La colonne est entière : un seuil décimal s'arrondit au score supérieur.
+      const minScore = Math.ceil(Number(c.req.query('minScore'))) || 0;
       const samples = await prisma.spamDetectionSample.findMany({
         where: {
           guildId,
@@ -649,6 +817,21 @@ export function createRaidProtectionRouter(client: Client) {
     } catch (err) {
       logger.error('RaidProtectionAPI', 'Erreur GET audit:', err);
       return fail(c, err, 'Erreur lors de l\'audit de sécurité', 'RaidProtectionAPI');
+    }
+  });
+
+  // Rôles que Kotbo ne peut ni donner, ni retirer, ni sanctionner, et pourquoi.
+  router.get(`${base}/raid-protection/hierarchy`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    try {
+      const guild = client.guilds.cache.get(guildId) ?? (await client.guilds.fetch(guildId).catch(() => null));
+      if (!guild) {
+        return send(c, { error: 'Serveur introuvable' }, 404);
+      }
+      return send(c, { hierarchy: analyzeRoleHierarchy(guild) });
+    } catch (err) {
+      logger.error('RaidProtectionAPI', 'Erreur GET hierarchy:', err);
+      return fail(c, err, 'Erreur lors de la lecture de la hiérarchie', 'RaidProtectionAPI');
     }
   });
 

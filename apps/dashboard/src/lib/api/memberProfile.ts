@@ -35,7 +35,14 @@ export interface MemberSummary {
   community: { suggestions: number; forms: number; giveawayWins: number };
   joins: number;
   signals: MemberSignal[];
+  /** Dates à retenir, de la plus proche à la plus lointaine. `on` : jour AAAA-MM-JJ. */
+  keyDates?: MemberKeyDate[];
 }
+
+export type MemberKeyDate =
+  | { kind: 'join_anniversary'; on: string; inDays: number; years: number }
+  | { kind: 'birthday'; on: string; inDays: number }
+  | { kind: 'sanction_end'; on: string; inDays: number; sanctionType: string; at: string };
 
 export interface MemberRankEntry {
   value: number;
@@ -82,6 +89,25 @@ export function fetchMemberSummary(userId: string, guildId = authStore.selectedG
   return dashboardRequest<{ summary: MemberSummary; insights: MemberActivityStats | null; climate?: MemberClimate | null }>(
     `/members/${userId}/summary?days=90&tz=${encodeURIComponent(tz)}`,
     { guildId, errorContext: 'API Error (Member summary):' },
+  );
+}
+
+export interface MemberMessageHit {
+  id: string;
+  channelId: string;
+  channelName: string;
+  createdAt: string;
+  content: string;
+  attachments: number;
+  url: string;
+}
+
+export function fetchMemberMessages(userId: string, query: string, offset = 0, guildId = authStore.selectedGuildId) {
+  const params = new URLSearchParams({ offset: String(offset) });
+  if (query) params.set('q', query);
+  return dashboardRequest<{ indexing: boolean; results: MemberMessageHit[]; nextOffset: number | null }>(
+    `/members/${userId}/messages?${params}`,
+    { guildId, errorContext: 'API Error (Member messages):' },
   );
 }
 

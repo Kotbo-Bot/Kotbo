@@ -20,6 +20,7 @@ import { isAnalyticsCollectionEnabled } from '../services/analytics/analyticsCon
 import { registerContentStatsTracker } from './contentStatsTracker.js';
 import { registerConversationTracker } from './conversationTracker.js';
 import { registerAnalyticsLiveTracker } from './analyticsLiveTracker.js';
+import { registerChannelRegistry } from '../services/analytics/channelRegistryService.js';
 import { scheduleContentStatsBackfills } from '../services/analytics/contentStatsBackfillService.js';
 import { scheduleConversationBackfills } from '../services/analytics/conversationStatsBackfillService.js';
 
@@ -43,6 +44,7 @@ export function registerAnalyticsTrackers(client: Client): void {
   registerContentStatsTracker(client);
   registerConversationTracker(client);
   registerAnalyticsLiveTracker(client);
+  registerChannelRegistry(client);
   scheduleContentStatsBackfills();
   scheduleConversationBackfills();
 

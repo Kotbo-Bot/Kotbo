@@ -293,6 +293,27 @@ export const RANK_CARD_BACKGROUNDS: RankCardBackgroundPreset[] = [
     avatarBackdrop: '#04120f',
     unlockedBy: 'tester',
   },
+  {
+    // Vert sapin vers bordeaux : la guirlande et les flocons du motif assorti
+    // ressortent sur ce fond sombre.
+    id: 'christmas_night',
+    label: { fr: 'Nuit de Noël', en: 'Christmas night' },
+    gradient: [
+      { offset: 0, color: '#06140d' },
+      { offset: 0.55, color: '#0c1d15' },
+      { offset: 1, color: '#22090f' },
+    ],
+    glows: [
+      { x: 0.78, y: 0.3, radius: 320, color: 'rgba(220, 38, 38, 0.14)' },
+      { x: 0.15, y: 0.85, radius: 240, color: 'rgba(34, 197, 94, 0.1)' },
+    ],
+    accentBar: [
+      { offset: 0, color: '#dc2626' },
+      { offset: 1, color: '#fbbf24' },
+    ],
+    avatarBackdrop: '#06140d',
+    unlockedBy: 'sleigh_catcher',
+  },
 ];
 
 export const DEFAULT_RANK_CARD_BACKGROUND_ID = 'default';

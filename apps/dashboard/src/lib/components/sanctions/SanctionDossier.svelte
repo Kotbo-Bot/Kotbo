@@ -10,6 +10,8 @@
   import { memberIdentities } from '../../stores/memberIdentities.svelte';
   import { durationLabel, statusLabel, typeLabel } from '../../sanctions/formatters';
   import { m, dateLocale } from '../../i18n';
+  import { windowAround } from '../../transcripts/entries';
+  import LogsTranscriptButton from '../transcripts/LogsTranscriptButton.svelte';
 
   const {
     open,
@@ -82,6 +84,15 @@
   {#snippet rail()}
     <FicheCard {title} {subtitle} {pictures} {facts} />
     {#if actions}<div class="grid gap-2">{@render actions()}</div>{/if}
+    <!-- Les événements du serveur autour de la sanction, avec le membre visé en filtre. -->
+    <LogsTranscriptButton
+      fullWidth
+      label={m.tl_fiche_btn()}
+      initial={{
+        ...windowAround(sanction.createdAt, 3),
+        ...(sanction.targetUserId ? { memberId: sanction.targetUserId, memberName: sanction.targetTag ?? undefined } : {}),
+      }}
+    />
   {/snippet}
   {#snippet nav()}
     <p class="hidden text-sm font-semibold text-on-surface md:block">{m.sc_sanction_file()}</p>

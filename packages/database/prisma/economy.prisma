@@ -35,6 +35,60 @@ model EconomyConfig {
   huntEnergyPercent    Int   @default(150)
   huntCooldownPercent  Int   @default(200)
 
+  // Arène PvP : ouverte ou non, niveau d'entrée, énergie par duel et attente entre
+  // deux duels. Les valeurs par défaut sont celles d'avant les réglages.
+  arenaEnabled         Boolean @default(true)
+  arenaMinLevel        Int   @default(5)
+  arenaEnergyCost      Int   @default(20)
+  arenaCooldownMin     Int   @default(5)
+
+  // Prix des services du personnage : changer de classe, réinitialiser l'arbre de
+  // compétences, retirer un enchantement.
+  reclassCost          Int   @default(2500)
+  respecCost           Int   @default(1500)
+  disenchantCost       Int   @default(750)
+
+  // Progression : niveau du choix de classe, points de statistiques par niveau gagné
+  // (sans effet rétroactif sur les niveaux déjà atteints).
+  classUnlockLevel     Int   @default(5)
+  statPointsPerLevel   Int   @default(3)
+
+  // Série de récompenses journalières (en %) et bonus de première victoire du jour.
+  dailyStreakEarlyStepPct Int @default(10)
+  dailyStreakEarlyDays    Int @default(5)
+  dailyStreakLateStepPct  Int @default(1)
+  dailyStreakMaxBonusPct  Int @default(100)
+  firstWinBonusPct        Int @default(50)
+
+  // Donjons : inactivité qui fait perdre une partie, nombre de donjons du serveur.
+  dungeonIdleTimeoutMin   Int @default(60)
+  dungeonsPerGuildMax     Int @default(20)
+
+  // Raids : part de l'enveloppe versée à parts égales, le reste suivant les dégâts.
+  raidEqualSharePct       Int @default(30)
+
+  // Pêche : poids de tirage de chaque rareté (une rareté à 0 ne sort plus).
+  fishWeightCommon        Int @default(60)
+  fishWeightUncommon      Int @default(25)
+  fishWeightRare          Int @default(10)
+  fishWeightEpic          Int @default(4)
+  fishWeightLegendary     Int @default(1)
+
+  // Campagne : ouverte ou non (fermée, elle sort du menu et cesse d'avancer), pièces et XP
+  // en % du catalogue, objectifs comptés en % (le niveau à atteindre ne bouge pas).
+  campaignEnabled         Boolean @default(true)
+  campaignRewardPct       Int @default(100)
+  campaignTargetPct       Int @default(100)
+
+  // Village de guilde : ouvert ou non (fermé, il n'accorde rien et sort du menu), coût des
+  // paliers en % du catalogue, plafonds des avantages cumulés en %.
+  villageEnabled          Boolean @default(true)
+  guildBuildingCostPct    Int @default(100)
+  guildShopDiscountCapPct Int @default(30)
+  guildForgeSuccessCapPct Int @default(15)
+  guildXpBonusCapPct      Int @default(50)
+  guildCoinBonusCapPct    Int @default(50)
+
   // Annonce du premier joueur à vaincre une créature : NONE, BOSSES (boss seulement,
   // pour ne pas inonder le salon des dizaines de monstres ordinaires) ou ALL.
   firstKillAnnounce    String  @default("NONE")
@@ -245,6 +299,12 @@ model RpgProfile {
   activeTitleId       String?
   activeTitle         RpgTitle? @relation("ActiveTitle", fields: [activeTitleId], references: [id], onDelete: SetNull)
   titles              RpgProfileTitle[]
+
+  // Apparence choisie dans le livre RPG : couleur, blason et coiffe. NULL garde la tenue
+  // d'origine. Pur décor, sans effet sur les statistiques.
+  heroCape     String?
+  heroCrest    String?
+  heroHeadgear String?
 
   // État de voyage
   isTraveling    Boolean   @default(false)
@@ -524,6 +584,9 @@ model RpgMonster {
   name        String
   description String
   emoji       String   @default("👹")
+
+  /// Dessin du livre choisi au dashboard (voir `RPG_ARTWORKS`). NULL : celui que le nom suggère.
+  artwork String?
 
   level       Int      @default(1)
   health      Int      @default(50)
@@ -842,6 +905,9 @@ model RpgRaidBoss {
   name        String
   description String
   emoji       String  @default("🐲")
+
+  /// Dessin du livre choisi au dashboard (voir `RPG_ARTWORKS`). NULL : celui que le nom suggère.
+  artwork String?
 
   level   Int @default(20)
   attack  Int @default(60)

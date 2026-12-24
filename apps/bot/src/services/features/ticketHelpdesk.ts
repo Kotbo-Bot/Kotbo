@@ -134,6 +134,65 @@ export function computeSla(ticket: SlaFields, config: SlaConfig, now = new Date(
   return { firstResponse, resolution, worst };
 }
 
+export interface SlaAlert {
+  stage: 'warn' | 'breach';
+  kind: 'first_response' | 'resolution';
+}
+
+/** Un dépassement plus ancien n'est plus signalé : activer les alertes ne doit pas réveiller tout l'arriéré. */
+export const SLA_BREACH_ALERT_WINDOW_MS = 24 * 3_600_000;
+
+/**
+ * Alerte à envoyer maintenant, ou `null`. Un palier ne part qu'une fois par ticket ;
+ * un dépassement déjà constaté (réponse tardive) ne compte pas, seul celui qui court.
+ */
+export function slaAlertDue(
+  sla: TicketSla,
+  ticket: { slaWarnedAt: Date | null; slaBreachedAt: Date | null },
+  now = new Date(),
+): SlaAlert | null {
+  if (ticket.slaBreachedAt) return null;
+  const clocks = [['first_response', sla.firstResponse], ['resolution', sla.resolution]] as const;
+  for (const [kind, c] of clocks) {
+    if (c?.status === 'breached' && !c.completedAt && now.getTime() - new Date(c.dueAt).getTime() <= SLA_BREACH_ALERT_WINDOW_MS) {
+      return { stage: 'breach', kind };
+    }
+  }
+  if (ticket.slaWarnedAt) return null;
+  for (const [kind, c] of clocks) if (c?.status === 'at_risk') return { stage: 'warn', kind };
+  return null;
+}
+
+/** Priorité au cran supérieur, plafonnée à URGENT. */
+export function raisePriority(priority: string): TicketPriority {
+  const index = TICKET_PRIORITIES.indexOf(normalizePriority(priority) ?? 'NORMAL');
+  return TICKET_PRIORITIES[Math.min(index + 1, TICKET_PRIORITIES.length - 1)]!;
+}
+
+/**
+ * Celui qui a le moins de tickets en cours ; à charge égale, le tirage départage
+ * pour ne pas toujours charger le même. `null` sans candidat.
+ */
+export function pickAssignee(candidates: string[], load: Map<string, number>, random: () => number = Math.random): string | null {
+  if (candidates.length === 0) return null;
+  const least = Math.min(...candidates.map((id) => load.get(id) ?? 0));
+  const tied = candidates.filter((id) => (load.get(id) ?? 0) === least);
+  return tied[Math.floor(random() * tied.length)] ?? null;
+}
+
+export const APPROVALS_MAX = 3;
+
+/** Nombre d'accords exigés, ramené à 1..3 : une valeur absurde ne doit jamais bloquer toutes les demandes. */
+export function normalizeApprovalsRequired(value: unknown): number {
+  const n = Math.floor(Number(value));
+  return Number.isFinite(n) ? Math.min(APPROVALS_MAX, Math.max(1, n)) : 1;
+}
+
+/** La demande a ses accords : des personnes distinctes, au moins autant que le serveur en exige. */
+export function approvalsComplete(approvedBy: string[], required: number): boolean {
+  return new Set(approvedBy).size >= normalizeApprovalsRequired(required);
+}
+
 // ── Vues de la boîte de réception ───────────────────────
 
 export const INBOX_VIEWS = ['open', 'unassigned', 'mine', 'waiting_staff', 'breached', 'pending', 'closed', 'all'] as const;

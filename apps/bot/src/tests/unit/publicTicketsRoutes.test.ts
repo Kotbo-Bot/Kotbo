@@ -142,6 +142,13 @@ describe('formulaire web : création', () => {
     expect(data.description).toContain('222222222222222222');
   });
 
+  test('un type retiré du web n’est ni proposé ni retenu', async () => {
+    mockDb.guild.findUnique.mockImplementation(async () => guildRow({ ticketTypes: [{ id: 'aide', label: 'Aide', webEnabled: false }] }));
+    expect((await call('GET', `/api/public/tickets/${GUILD}/info`)).body.ticketTypes).toEqual([]);
+    await create(valid);
+    expect(mockDb.ticket.create.mock.calls[0]![0].data.ticketTypeId).toBeNull();
+  });
+
   test('limite les créations répétées d’une même IP', async () => {
     const headers = { 'x-forwarded-for': '203.0.113.7' };
     const statuses: number[] = [];

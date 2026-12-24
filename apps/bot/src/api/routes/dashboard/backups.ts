@@ -5,12 +5,15 @@ import { Prisma } from '@prisma/client';
 import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
 import { createBackup, type BackupData } from '../../../services/system/backupService.js';
-import { isRestoringBackup, restoreBackup } from '../../../services/system/restoreService.js';
+import { isRestoringBackup, restoreBackup, type RestoreOptions } from '../../../services/system/restoreService.js';
+import { exportKotboConfig } from '../../../services/system/kotboConfigBackup.js';
+import { previewRestore } from '../../../services/system/restorePreview.js';
 import { parseBackupImport } from '../../../services/system/backupImportValidation.js';
 import { fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
 import { assertFreeQuota } from '../../../services/system/freeQuota.js';
 import { pushAudit } from '../../shared.js';
 import { publicErrorMessage } from '../../../utils/publicError.js';
+import { isHiddenChannel } from '../../../utils/hiddenChannel.js';
 
 export function createBackupsRouter(client: Client) {
   const router = new Hono();
@@ -87,7 +90,8 @@ export function createBackupsRouter(client: Client) {
         details: `Nom: ${body.name || 'Sans nom'} | Description: ${body.description || 'Aucune'} | Messages: ${body.includeMessages ?? false} | Membres: ${body.includeMembers ?? true} | Rôles: ${body.includeRoles ?? true} | Salons: ${body.includeChannels ?? true} | Émojis: ${body.includeEmojis ?? true} | Stickers: ${body.includeStickers ?? true}`,
       });
 
-      return send(c, backup);
+      const saved = (backup.data as unknown as BackupData).channels;
+      return send(c, { ...backup, hiddenChannelsCount: saved.filter(isHiddenChannel).length });
     } catch (error) {
       logger.error('BackupAPI', 'Error creating backup:', error);
       return fail(c, error, 'Erreur lors de la création de la sauvegarde', 'BackupAPI');
@@ -132,50 +136,67 @@ export function createBackupsRouter(client: Client) {
     }
   });
 
+  /**
+   * Garde de la restauration et de son aperçu. Le bot recrée rôles, permissions et
+   * attributions hors Admin Lock, et Gérer le serveur suffit à importer un fichier
+   * forgé : Administrateur exigé, comme /backup.
+   */
+  async function findRestorable(guildId: string, backupId: string, userId: string) {
+    // Présence garantie par la garde du routeur.
+    const guild = client.guilds.cache.get(guildId)!;
+    const member = await guild.members.fetch(userId).catch(() => null);
+    if (!member?.permissions.has('Administrator')) {
+      return { error: 'La restauration demande la permission Administrateur', status: 403 } as const;
+    }
+    const backup = await prisma.serverBackup.findUnique({ where: { id: backupId } });
+    if (!backup) return { error: 'Sauvegarde non trouvée', status: 404 } as const;
+    if (backup.guildId !== guildId) {
+      return { error: "Cette sauvegarde n'appartient pas à ce serveur", status: 403 } as const;
+    }
+    // Écrasement confirmé dans le dashboard, sans interaction Discord pour trancher
+    // au cas par cas : 'replace'. includeKotbo est sûr, la sauvegarde appartient à
+    // ce serveur et un import n'en porte jamais.
+    const options: RestoreOptions = {
+      includeRoles: backup.includeRoles,
+      includeChannels: backup.includeChannels,
+      includeMembers: backup.includeMembers,
+      includeEmojis: backup.includeEmojis,
+      includeStickers: backup.includeStickers,
+      includeMessages: backup.includeMessages,
+      includeKotbo: true,
+      conflictResolution: 'replace',
+    };
+    return { guild, backup, data: backup.data as unknown as BackupData, options };
+  }
+
+  router.get(`${base}/backups/:backupId/restore-preview`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    try {
+      const found = await findRestorable(guildId, c.req.param('backupId'), c.var.dashboardUser.userId);
+      if ('error' in found) return send(c, { error: found.error }, found.status);
+      const currentConfig = found.data.kotbo ? await exportKotboConfig(guildId) : null;
+      return send(c, previewRestore(found.guild, found.data, found.options, currentConfig));
+    } catch (error) {
+      logger.error('BackupAPI', 'Error previewing restore:', error);
+      return fail(c, error, "Erreur lors du calcul de l'aperçu de la restauration", 'BackupAPI');
+    }
+  });
+
   router.post(`${base}/backups/:backupId/restore`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
     const user = c.var.dashboardUser;
     try {
-      // Présence garantie par la garde du routeur.
-      const guild = client.guilds.cache.get(guildId)!;
-      // Le bot recrée rôles, permissions et attributions hors Admin Lock, et Gérer le
-      // serveur suffit à importer un fichier forgé : Administrateur exigé, comme /backup.
-      const member = await guild.members.fetch(user.userId).catch(() => null);
-      if (!member?.permissions.has('Administrator')) {
-        return send(c, { error: 'La restauration demande la permission Administrateur' }, 403);
-      }
-
-      const backupId = c.req.param('backupId');
-      const backup = await prisma.serverBackup.findUnique({
-        where: { id: backupId },
-      });
-
-      if (!backup) {
-        return send(c, { error: 'Sauvegarde non trouvée' }, 404);
-      }
-
-      if (backup.guildId !== guildId) {
-        return send(c, { error: "Cette sauvegarde n'appartient pas à ce serveur" }, 403);
-      }
+      const found = await findRestorable(guildId, c.req.param('backupId'), user.userId);
+      if ('error' in found) return send(c, { error: found.error }, found.status);
+      const { guild, backup, data, options } = found;
 
       if (isRestoringBackup(guildId)) {
         return send(c, { error: 'Une restauration est déjà en cours sur ce serveur' }, 409);
       }
 
-      // Écrasement confirmé dans le dashboard, sans interaction Discord pour trancher
-      // au cas par cas : 'replace'. includeKotbo est sûr, la sauvegarde appartient à
-      // ce serveur et un import n'en porte jamais. La restauration dure plusieurs
-      // minutes : elle tourne en arrière-plan, la requête n'attend que son lancement.
-      void restoreBackup(guild, backup.data as unknown as BackupData, {
-        includeRoles: backup.includeRoles,
-        includeChannels: backup.includeChannels,
-        includeMembers: backup.includeMembers,
-        includeEmojis: backup.includeEmojis,
-        includeStickers: backup.includeStickers,
-        includeMessages: backup.includeMessages,
-        includeKotbo: true,
-        conflictResolution: 'replace',
-      })
+      // La restauration dure plusieurs minutes : elle tourne en arrière-plan, la
+      // requête n'attend que son lancement.
+      void restoreBackup(guild, data, options)
         .then(() => pushAudit(guildId, {
           channelId: null,
           user: user.username || `User${user.userId}`,

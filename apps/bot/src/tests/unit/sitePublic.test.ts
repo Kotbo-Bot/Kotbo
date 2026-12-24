@@ -9,7 +9,7 @@ import { createPreviewToken, verifyPreviewToken } from '../../services/site/site
 import { deviceOf, isBotUserAgent, isSiteJoinSource, referrerHost, retentionOf } from '../../services/site/siteAnalyticsService.js';
 import { renderSiteShell, renderThemeCss, safeBannerUrl, safeJson } from '../../services/site/siteLayout.js';
 import { legacyRedirectEnabled } from '../../services/site/siteRedirects.js';
-import type { SiteRecord } from '../../services/site/siteService.js';
+import { canReadSite, type SiteRecord } from '../../services/site/siteService.js';
 
 describe('CSP du site', () => {
   test('scripts limités au site et au nonce', () => {
@@ -190,5 +190,17 @@ describe('tunnel du site', () => {
     expect(isSiteJoinSource('forum')).toBe(true);
     expect(isSiteJoinSource('<script>')).toBe(false);
     expect(isSiteJoinSource(undefined)).toBe(false);
+  });
+});
+
+describe('lecture du site par le script', () => {
+  test('hors ligne : réservée au gérant ; suspendu : personne', () => {
+    const open = { suspendedAt: null };
+    const manager = { canManageSite: true };
+    expect(canReadSite(open, true, null)).toBe(true);
+    expect(canReadSite(open, false, manager)).toBe(true);
+    expect(canReadSite(open, false, { canManageSite: false })).toBe(false);
+    expect(canReadSite(open, false, null)).toBe(false);
+    expect(canReadSite({ suspendedAt: new Date() }, false, manager)).toBe(false);
   });
 });

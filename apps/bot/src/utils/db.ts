@@ -5,8 +5,9 @@ import { Prisma, PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import { queryMetricsExtension, trackQueryPool } from '../observability/queryMetrics.js';
-import { isSynced, redirectGuildIds, resolveDataGuild } from '../services/network/networkScope.js';
+import { isSynced, redirectGuildIds, resolveDataGuild, stampOrigin, type NetworkLink } from '../services/network/networkScope.js';
 import { coinGainExtension } from '../services/analytics/coinGainTracking.js';
+import { moduleStateWritesExtension } from './moduleStateWrites.js';
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 
@@ -42,6 +43,7 @@ function withInstrumentation(client: PrismaClient): PrismaClient {
   return client
     .$extends(queryMetricsExtension)
     .$extends(networkScopeExtension(client))
+    .$extends(moduleStateWritesExtension)
     .$extends(coinGainExtension((where) => client.rpgProfile.findFirst({ where, select: { guildId: true, userId: true } }))) as unknown as PrismaClient;
 }
 
@@ -57,25 +59,32 @@ function networkScopeExtension(base: PrismaClient) {
       .map((m) => m.name)
       .filter(isSynced),
   );
-  const lookupPrimary = async (guildId: string): Promise<string | null> => {
+  const originModels = new Set(
+    Prisma.dmmf.datamodel.models
+      .filter((m) => m.fields.some((f) => f.name === 'originGuildId' && f.kind === 'scalar'))
+      .map((m) => m.name),
+  );
+  const lookupLink = async (guildId: string): Promise<NetworkLink | null> => {
     const row = await base.guildNetworkMember.findFirst({
       where: { guildId },
       select: {
         role: true,
+        localGroups: true,
         network: { select: { members: { where: { role: 'PRIMARY' }, select: { guildId: true }, take: 1 } } },
       },
     });
-    return row && row.role !== 'PRIMARY' ? (row.network.members[0]?.guildId ?? null) : null;
+    const primary = row && row.role !== 'PRIMARY' ? row.network.members[0]?.guildId : undefined;
+    return primary ? { primary, localGroups: row!.localGroups } : null;
   };
-  const resolve = (guildId: string) => resolveDataGuild(guildId, lookupPrimary);
 
   return Prisma.defineExtension({
     name: 'networkScope',
     query: {
       $allModels: {
-        async $allOperations({ model, args, query }) {
+        async $allOperations({ model, operation, args, query }) {
           if (!syncedModels.has(model)) return query(args);
-          return query(await redirectGuildIds(args, resolve));
+          const stamped = (originModels.has(model) ? stampOrigin(args as object, operation) : args) as typeof args;
+          return query(await redirectGuildIds(stamped, (guildId) => resolveDataGuild(guildId, model, lookupLink)));
         },
       },
     },

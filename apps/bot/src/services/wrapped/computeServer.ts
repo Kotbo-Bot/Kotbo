@@ -105,6 +105,13 @@ export async function computeServerSnapshot(client: Client, guildId: string, asO
   const roles = await loadRoleSlide(ctx, window, lag, since);
   if (roles) candidates.push(slide('roles', roles));
 
+  const trophies = await loadTrophies(client, ctx, window);
+  if (trophies.talk.length >= 2) candidates.push(slide('trophiesTalk', { items: trophies.talk }));
+  if (trophies.share.length >= 2) candidates.push(slide('trophiesShare', { items: trophies.share }));
+
+  const unused = await loadUnusedAssets(ctx, window);
+  if (unused) candidates.push(slide('unusedAssets', unused));
+
   const staff = ctx.modules.tickets ? await loadStaffSummary(guildId, window) : null;
   if (staff) candidates.push(slide('staffSummary', staff));
 
@@ -277,6 +284,93 @@ async function loadRoleSlide(ctx: GuildContext, window: WrappedWindow, lag: stri
   if (top.length < 3) return null;
   if (lag) since.roles = lag;
   return { top };
+}
+
+type TrophyRow = { userId: string; n: number };
+
+/** Un gagnant par catégorie : le premier du classement qui est encore membre et n'est pas un bot. */
+async function loadTrophies(client: Client, ctx: GuildContext, window: WrappedWindow) {
+  const guildId = ctx.guild.id;
+  const dateKey = { gte: window.from, lte: window.to };
+  const topUsers = async (rows: Promise<TrophyRow[]>) => (await rows).filter((row) => row.n > 0);
+  const sumContent = (field: 'withMarkdown' | 'typeGif' | 'withLink') =>
+    prismaRead.messageContentDailyStat.groupBy({
+      by: ['userId'], where: { guildId, dateKey }, _sum: { [field]: true }, orderBy: { _sum: { [field]: 'desc' } }, take: 6,
+    }).then((rows) => rows.map((row) => ({ userId: row.userId, n: (row._sum as Record<string, number | null>)[field] ?? 0 })));
+  const sumInteraction = (field: 'mentions' | 'replies') =>
+    prismaRead.memberInteractionDailyStat.groupBy({
+      by: ['userId'], where: { guildId, dateKey }, _sum: { [field]: true }, orderBy: { _sum: { [field]: 'desc' } }, take: 6,
+    }).then((rows) => rows.map((row) => ({ userId: row.userId, n: (row._sum as Record<string, number | null>)[field] ?? 0 })));
+
+  const [markdown, mentions, replies, commands, gifs, links, roleChanges] = await Promise.all([
+    topUsers(sumContent('withMarkdown')),
+    topUsers(sumInteraction('mentions')),
+    topUsers(sumInteraction('replies')),
+    topUsers(prismaRead.commandUsageDailyStat.groupBy({
+      by: ['userId'], where: { guildId, dateKey }, _sum: { uses: true }, orderBy: { _sum: { uses: 'desc' } }, take: 6,
+    }).then((rows) => rows.map((row) => ({ userId: row.userId, n: row._sum.uses ?? 0 })))),
+    topUsers(sumContent('typeGif')),
+    topUsers(sumContent('withLink')),
+    topUsers(prismaRead.$queryRaw<TrophyRow[]>`
+      SELECT "userId", SUM("gains")::int AS n FROM member_role_gains
+      WHERE "guildId" = ${guildId} AND "dateKey" >= ${window.from} AND "dateKey" <= ${window.to}
+      GROUP BY "userId" ORDER BY n DESC LIMIT 6`),
+  ]);
+  // Rôles détenus aujourd'hui : on s'appuie sur le cache des membres (@everyone exclu, bots écartés ensuite).
+  const mostRoles = [...ctx.guild.members.cache.values()]
+    .filter((member) => !member.user.bot)
+    .map((member) => ({ userId: member.id, n: member.roles.cache.size - 1 }))
+    .sort((a, b) => b.n - a.n)
+    .slice(0, 6)
+    .filter((row) => row.n > 0);
+
+  const lists = { markdown, mentions, replies, commands, gifs, links, roleChanges, mostRoles };
+  const people = await resolvePeople(client, guildId, Object.values(lists).flat().map((row) => row.userId));
+  const winner = (rows: TrophyRow[]) => {
+    for (const row of rows) {
+      const person = people.get(row.userId);
+      if (person && person.displayName !== null) return { person, count: row.n };
+    }
+    return null;
+  };
+  const pick = <K extends string>(keys: readonly K[]) =>
+    keys.flatMap((key) => {
+      const won = winner(lists[key as unknown as keyof typeof lists]);
+      return won ? [{ key, ...won }] : [];
+    });
+  return {
+    talk: pick(['markdown', 'mentions', 'replies', 'commands'] as const),
+    share: pick(['gifs', 'links', 'roleChanges', 'mostRoles'] as const),
+  };
+}
+
+/** Emojis et stickers du serveur : jamais utilisés sur l'année, et celui utilisé une seule fois. */
+async function loadUnusedAssets(ctx: GuildContext, window: WrappedWindow) {
+  const guildId = ctx.guild.id;
+  const dateKey = { gte: window.from, lte: window.to };
+  const usage = (kinds: string[]) =>
+    prismaRead.contentItemDailyStat.groupBy({
+      by: ['key'], where: { guildId, dateKey, userId: '', channelId: { not: '' }, kind: { in: kinds } }, _sum: { count: true },
+    });
+  const [emojiUse, stickerUse] = await Promise.all([usage(['emoji_guild', 'reaction_guild']), usage(['sticker_guild'])]);
+  const build = (items: Array<{ id: string; name: string }>, used: Array<{ key: string; _sum: { count: number | null } }>) => {
+    const counts = new Map<string, number>();
+    for (const row of used) counts.set(row.key, (counts.get(row.key) ?? 0) + (row._sum.count ?? 0));
+    const never = items.filter((item) => !counts.has(item.id));
+    const once = items.filter((item) => counts.get(item.id) === 1);
+    return {
+      total: items.length,
+      never: never.length,
+      sample: never.slice(0, 6),
+      lonely: once.length === 1 ? once[0]! : null,
+    };
+  };
+  const emojis = build([...ctx.guild.emojis.cache.values()].map((e) => ({ id: e.id, name: e.name ?? '' })), emojiUse);
+  const stickers = build([...ctx.guild.stickers.cache.values()].map((st) => ({ id: st.id, name: st.name })), stickerUse);
+  // Un serveur sans emoji ni sticker, ou qui les utilise tous, n'a rien à raconter.
+  if (emojis.never + stickers.never === 0 && !emojis.lonely && !stickers.lonely) return null;
+  if (emojis.total + stickers.total === 0) return null;
+  return { emojis, stickers };
 }
 
 async function loadStaffSummary(guildId: string, window: WrappedWindow) {

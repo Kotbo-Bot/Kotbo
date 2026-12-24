@@ -1,16 +1,19 @@
 import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, PermissionFlagsBits, SeparatorSpacingSize, type Guild, type GuildMember, type User } from 'discord.js';
 import { Prisma, SanctionType, type MemberProfile } from '@prisma/client';
 import prisma from '../../utils/db.js';
+import { kotboEventBus } from '@kotbo/core';
 import { resolveMemberAvatarUrl, resolveUserAvatarUrl } from './memberIdentityService.js';
 import { mediaGallery, sectionOld, separatorOld, text, thumbnailOld, truncate } from '../../utils/embeds.js';
 import { E, buildProgressBar } from '../../utils/emojis.js';
 import { getCurrentInstance } from '../../utils/instanceContext.js';
 import { formatDurationFr, getSanctionTypeBreakdown, listSanctionsByMember, type ListedSanction } from './sanctionService.js';
 import * as altAccountService from './altAccountService.js';
+import { collapseSanctionGroups } from './linkedSanctionSettings.js';
 import { getCrossServerSanctionSummary, type CrossServerSanctionSummary } from './crossServerSanctionService.js';
 import { extractPrimaryGuildTag } from '../core/serverTagService.js';
 import { generateMemberStatsImage } from '../core/imageService.js';
 import { compareAndRecordIdentityChanges } from './memberHistoryService.js';
+import { getAuthorDeletedSnipes } from './messageSnipeCache.js';
 import { FALLBACK_LOCALE, resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 
@@ -34,7 +37,8 @@ type MemberCaseContext = {
   member: GuildMember | null;
   profile: MemberProfile | null;
   banned: boolean;
-  sanctions: ListedSanction[];
+  /** Page de sanctions, les copies d'une sanction de groupe repliées sur une seule ligne. */
+  sanctions: Array<ListedSanction & { groupTargets: Array<{ userId: string }> }>;
   sanctionsTotal: number;
   sanctionsBreakdown: Record<SanctionType, number>;
   crossServer: CrossServerSanctionSummary;
@@ -156,13 +160,14 @@ async function upsertMemberProfile(snapshot: MemberProfileSnapshot): Promise<voi
       ).catch(() => {});
     }
 
-    await prisma.memberProfile.upsert({
+    const saved = await prisma.memberProfile.upsert({
       where: {
         guildId_userId: {
           guildId: snapshot.guildId,
           userId: snapshot.userId,
         },
       },
+      select: { messageCount: true, voiceTimeSeconds: true },
       create: {
         guildId: snapshot.guildId,
         userId: snapshot.userId,
@@ -194,6 +199,10 @@ async function upsertMemberProfile(snapshot: MemberProfileSnapshot): Promise<voi
         primaryGuildUpdatedAt: snapshot.primaryGuildUpdatedAt ?? null,
       },
       update: updateData,
+    });
+    publishActivityCounted(snapshot.guildId, snapshot.userId, saved, {
+      messages: snapshot.messageCountDelta,
+      voiceSeconds: snapshot.voiceTimeSecondsDelta,
     });
   } catch (err: unknown) {
     // Defensive: if DB schema is not in sync with Prisma (missing columns), avoid crashing the whole flow.
@@ -252,7 +261,7 @@ async function fetchGuildUserContext(guild: Guild, userId: string, locale: BotLo
     member,
     profile,
     banned: Boolean(bans),
-    sanctions: pageSanctions,
+    sanctions: collapseSanctionGroups(pageSanctions),
     sanctionsTotal: sanctions.total,
     sanctionsBreakdown,
     crossServer,
@@ -739,6 +748,12 @@ function sanctionStatusLabel(status: string, locale: BotLocale): string {
   return status;
 }
 
+/** Sanction de groupe : une seule ligne pour tous les comptes liés touchés, levée d'un coup par « Révoquer ». */
+function groupMarker(sanction: { groupId: string | null; groupTargets: unknown[] }, locale: BotLocale): string {
+  if (!sanction.groupId) return '';
+  return sanction.groupTargets.length > 0 ? m.y4_memberCase_group_linked({ count: sanction.groupTargets.length }, { locale }) : m.y4_memberCase_group({}, { locale });
+}
+
 function buildSanctionsContainer(context: MemberCaseContext): ContainerBuilder {
   const locale = context.locale;
   const container = new ContainerBuilder().setAccentColor(0xef476f);
@@ -758,7 +773,7 @@ function buildSanctionsContainer(context: MemberCaseContext): ContainerBuilder {
     const cardText = [
       `${emoji} **${sanction.type}**${duration} · ${statusLabel} · <t:${Math.floor(sanction.createdAt.getTime() / 1000)}:R>`,
       `> ${truncate(sanction.reason, 140)}`,
-      m.y4_memberCase_by({ moderator }, { locale }),
+      `${m.y4_memberCase_by({ moderator }, { locale })}${groupMarker(sanction, locale)}`,
     ].join('\n');
 
     if (sanction.status === 'ACTIVE' && sanction.type !== 'KICK') {
@@ -848,6 +863,30 @@ export async function touchMemberProfileFromUser(guildId: string, user: User, ex
   });
 }
 
+/**
+ * Publie l'avant et l'après des cumuls qu'une écriture de la fiche vient de
+ * faire avancer : les déclencheurs « N messages » et « N heures de vocal »
+ * partent quand leur palier tombe entre les deux. Le vocal part en heures.
+ */
+function publishActivityCounted(
+  guildId: string,
+  userId: string,
+  saved: { messageCount: number; voiceTimeSeconds: number },
+  deltas: { messages?: number; voiceSeconds?: number },
+): void {
+  const timestamp = Date.now();
+  if (deltas.messages && deltas.messages > 0) {
+    kotboEventBus.publish('member:messages-counted', {
+      guildId, userId, before: saved.messageCount - deltas.messages, after: saved.messageCount, timestamp,
+    });
+  }
+  if (deltas.voiceSeconds && deltas.voiceSeconds > 0) {
+    kotboEventBus.publish('member:voice-counted', {
+      guildId, userId, before: (saved.voiceTimeSeconds - deltas.voiceSeconds) / 3600, after: saved.voiceTimeSeconds / 3600, timestamp,
+    });
+  }
+}
+
 const lastProfileTouch = new Map<string, number>();
 const profileMessageCountBuffer = new Map<string, number>();
 
@@ -862,16 +901,19 @@ async function flushProfileMessageCounts(): Promise<void> {
     profileMessageCountBuffer.delete(key);
     lastProfileTouch.set(key, Date.now());
 
-    await prisma.memberProfile.update({
+    const saved = await prisma.memberProfile.update({
       where: { guildId_userId: { guildId, userId } },
       data: {
         messageCount: { increment: delta },
         guildLeftAt: null,
         lastSeenAt: new Date(),
-      }
+      },
+      select: { messageCount: true, voiceTimeSeconds: true },
     }).catch(() => {
       // Ignorer si le profil n'existe pas en base encore
+      return null;
     });
+    if (saved) publishActivityCounted(guildId, userId, saved, { messages: delta });
   }
 }
 
@@ -1047,6 +1089,7 @@ export async function buildMemberCasePanel(
         prisma.memberDailyStat.findMany({
           where: { guildId: guild.id, userId, dateKey: { gte: startDateKey } },
           orderBy: { dateKey: 'asc' },
+          select: { dateKey: true, messagesCount: true, voiceMinutes: true },
         }),
         prisma.memberProfile.aggregate({
           where: { guildId: guild.id, isBot: false },
@@ -1124,4 +1167,95 @@ export async function getMemberCaseFooterLabel(guild: Guild, userId: string, loc
   });
 
   return profile?.userTag ?? m.y4_memberCase_user_fallback({ id: userId }, { locale: locale ?? await resolveGuildLocale(guild.id, guild.preferredLocale) });
+}
+
+type DeletedLine = { id: string; channelId: string; content: string; at: number; attachmentCount: number };
+
+/** Cache /snipe (30 min) puis journal des messages s'il est actif, dédoublonnés. */
+async function getRecentDeletedMessages(guildId: string, userId: string, limit = 3): Promise<DeletedLine[]> {
+  const cached: DeletedLine[] = getAuthorDeletedSnipes(guildId, userId, limit).map((e) => ({
+    id: e.messageId, channelId: e.channelId, content: e.content, at: e.at, attachmentCount: e.attachmentCount,
+  }));
+  const logged = await prisma.messageLog.findMany({
+    where: { guildId, authorId: userId, deletedAt: { not: null } },
+    orderBy: { deletedAt: 'desc' },
+    take: limit,
+    select: { messageId: true, channelId: true, content: true, deletedAt: true, hasAttachment: true },
+  }).catch(() => []);
+  const byId = new Map(cached.map((line) => [line.id, line]));
+  for (const row of logged) {
+    if (!byId.has(row.messageId)) {
+      byId.set(row.messageId, { id: row.messageId, channelId: row.channelId, content: row.content, at: row.deletedAt?.getTime() ?? 0, attachmentCount: row.hasAttachment ? 1 : 0 });
+    }
+  }
+  return [...byId.values()].sort((a, b) => b.at - a.at).slice(0, limit);
+}
+
+/**
+ * Fiche modération compacte de `/casier fiche` : sanctions, note, comptes liés,
+ * derniers messages supprimés et âge du compte. Sans onglets ni boutons de
+ * sanction, pour pouvoir être rendue publique telle quelle.
+ */
+export async function buildMemberSheet(guild: Guild, userId: string, locale: BotLocale, opts: { public: boolean }): Promise<ContainerBuilder> {
+  const [context, deleted] = await Promise.all([
+    fetchGuildUserContext(guild, userId, locale, 0),
+    getRecentDeletedMessages(guild.id, userId),
+  ]);
+  const identity = getCaseIdentity(context);
+  const { profile, user, member } = context;
+  const when = (ms: number | null | undefined) => (ms
+    ? `<t:${Math.floor(ms / 1000)}:d> (<t:${Math.floor(ms / 1000)}:R>)`
+    : m.mt_sheet_unknown({}, { locale }));
+
+  const status = member
+    ? m.mt_sheet_status_member({}, { locale })
+    : context.banned ? m.mt_sheet_status_banned({}, { locale }) : m.mt_sheet_status_left({}, { locale });
+  const container = new ContainerBuilder().setAccentColor(context.banned ? 0xd62828 : 0x6366f1);
+  const header = `### ${identity.displayName}\n<@${identity.userId}> (\`${identity.username}\`) · ${status}\n`
+    + `${E.calendar} **${m.mt_sheet_account_created({}, { locale })}** ${when(user?.createdTimestamp ?? profile?.accountCreatedAt?.getTime())}\n`
+    + `${E.clock} **${m.mt_sheet_joined({}, { locale })}** ${when(member?.joinedTimestamp ?? profile?.guildJoinedAt?.getTime())}`;
+  if (identity.avatarUrl) container.addSectionComponents(sectionOld(header, thumbnailOld(identity.avatarUrl)));
+  else container.addTextDisplayComponents(text(header));
+  container.addSeparatorComponents(separatorOld(true, SeparatorSpacingSize.Small));
+
+  const breakdown = Object.entries(context.sanctionsBreakdown)
+    .filter(([, count]) => count > 0)
+    .map(([type, count]) => `${CROSS_SERVER_TYPE_LABELS[type as SanctionType]} ×${count}`)
+    .join(' · ');
+  const recent = context.sanctions.slice(0, 3).map((s) => (
+    `${E[SANCTION_TYPE_EMOJI_KEY[s.type]] ?? E.moderation} **${CROSS_SERVER_TYPE_LABELS[s.type]}** · ${truncate(s.reason, 60)} · <t:${Math.floor(s.createdAt.getTime() / 1000)}:R>`
+  ));
+  container.addTextDisplayComponents(text([
+    `**${E.moderation} ${m.mt_sheet_sanctions({ count: String(context.sanctionsTotal) }, { locale })}**${breakdown ? ` \`${breakdown}\`` : ''}`,
+    recent.length > 0 ? recent.join('\n') : `*${m.mt_sheet_no_sanctions({}, { locale })}*`,
+  ].join('\n')));
+
+  container.addTextDisplayComponents(text(
+    `**📝 ${m.mt_sheet_note({}, { locale })}**\n${profile?.moderatorNote ? `> ${truncate(profile.moderatorNote, 400).replace(/\n/g, '\n> ')}` : `*${m.mt_sheet_no_note({}, { locale })}*`}`,
+  ));
+
+  if (context.linkedUserIds.length > 0) {
+    const linked = context.linkedUserIds.slice(0, 5).map((id) => `<@${id}>`).join(' · ');
+    container.addTextDisplayComponents(text(`**${E.link} ${m.mt_sheet_linked({ count: String(context.linkedUserIds.length) }, { locale })}**\n${linked}`));
+  }
+
+  const deletedLines = deleted.map((line) => {
+    const body = line.content.trim() ? truncate(line.content.replace(/\s+/g, ' '), 120) : '';
+    const files = line.attachmentCount > 0 ? ` 📎${line.attachmentCount}` : '';
+    return `<#${line.channelId}> · <t:${Math.floor(line.at / 1000)}:R>${files}\n> ${body || '-'}`;
+  });
+  container.addTextDisplayComponents(text(
+    `**🗑️ ${m.mt_sheet_deleted({}, { locale })}**\n${deletedLines.length > 0 ? deletedLines.join('\n') : `*${m.mt_sheet_no_deleted({}, { locale })}*`}`,
+  ));
+
+  container.addSeparatorComponents(separatorOld(true, SeparatorSpacingSize.Small));
+  container.addTextDisplayComponents(text(`-# \`ID\` \`${identity.userId}\``));
+
+  if (!opts.public) {
+    container.addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder().setCustomId(`modtools:sheet:public:${identity.userId}`).setLabel(m.mt_sheet_make_public({}, { locale })).setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId(`case:open:${identity.userId}`).setLabel(m.mt_sheet_open_case({}, { locale })).setEmoji(E.moderation).setStyle(ButtonStyle.Secondary),
+    ));
+  }
+  return container;
 }

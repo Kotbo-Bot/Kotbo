@@ -1,8 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import { DEFAULT_RPG_RULES } from '@kotbo/shared';
 import {
-  ARENA_COOLDOWN_MS,
-  ARENA_ENERGY_COST,
-  ARENA_MIN_LEVEL,
   ARENA_RATING_FLOOR,
   ARENA_RATING_WINDOW,
   ARENA_START_RATING,
@@ -91,27 +89,32 @@ describe('arenaReward', () => {
   });
 });
 
+const RULES = DEFAULT_RPG_RULES;
+const ARENA_MIN_LEVEL = RULES.arenaMinLevel;
+const ARENA_ENERGY_COST = RULES.arenaEnergyCost;
+const ARENA_COOLDOWN_MS = RULES.arenaCooldownMin * 60 * 1000;
+
 describe('canEnterArena', () => {
   const now = new Date('2026-09-16T12:00:00Z');
 
   test('accepte un combattant reposé et de niveau suffisant', () => {
-    const check = canEnterArena({ level: ARENA_MIN_LEVEL, energy: ARENA_ENERGY_COST }, null, now);
+    const check = canEnterArena({ level: ARENA_MIN_LEVEL, energy: ARENA_ENERGY_COST }, null, RULES, now);
     expect(check.ok).toBe(true);
   });
 
   test('refuse sous le niveau minimum', () => {
-    const check = canEnterArena({ level: ARENA_MIN_LEVEL - 1, energy: 100 }, null, now);
+    const check = canEnterArena({ level: ARENA_MIN_LEVEL - 1, energy: 100 }, null, RULES, now);
     expect(check).toEqual({ ok: false, reason: 'level' });
   });
 
   test('refuse sans l énergie requise', () => {
-    const check = canEnterArena({ level: 20, energy: ARENA_ENERGY_COST - 1 }, null, now);
+    const check = canEnterArena({ level: 20, energy: ARENA_ENERGY_COST - 1 }, null, RULES, now);
     expect(check).toEqual({ ok: false, reason: 'energy' });
   });
 
   test('refuse pendant le temps d attente, et dit combien il reste', () => {
     const lastMatch = new Date(now.getTime() - ARENA_COOLDOWN_MS / 2);
-    const check = canEnterArena({ level: 20, energy: 100 }, lastMatch, now);
+    const check = canEnterArena({ level: 20, energy: 100 }, lastMatch, RULES, now);
 
     expect(check.ok).toBe(false);
     expect(check.ok === false && check.reason).toBe('cooldown');
@@ -120,12 +123,18 @@ describe('canEnterArena', () => {
 
   test('accepte une fois le temps d attente écoulé', () => {
     const lastMatch = new Date(now.getTime() - ARENA_COOLDOWN_MS);
-    expect(canEnterArena({ level: 20, energy: 100 }, lastMatch, now).ok).toBe(true);
+    expect(canEnterArena({ level: 20, energy: 100 }, lastMatch, RULES, now).ok).toBe(true);
+  });
+
+  test('suit les réglages du serveur', () => {
+    const rules = { arenaMinLevel: 1, arenaEnergyCost: 0, arenaCooldownMin: 0 };
+    const justNow = new Date(now.getTime() - 1000);
+    expect(canEnterArena({ level: 1, energy: 0 }, justNow, rules, now).ok).toBe(true);
   });
 
   test('le niveau prime sur l énergie', () => {
     // C'est l'ordre qui aide : l'énergie revient toute seule, pas le niveau.
-    const check = canEnterArena({ level: 1, energy: 0 }, null, now);
+    const check = canEnterArena({ level: 1, energy: 0 }, null, RULES, now);
     expect(check.ok === false && check.reason).toBe('level');
   });
 });
@@ -139,24 +148,24 @@ describe('eligibleOpponents', () => {
   ];
 
   test('exclut le challenger lui-même', () => {
-    const opponents = eligibleOpponents('moi', 1000, candidates);
+    const opponents = eligibleOpponents('moi', 1000, candidates, ARENA_MIN_LEVEL);
     expect(opponents.map((o) => o.userId)).not.toContain('moi');
   });
 
   test('exclut ceux qui n ont pas le niveau de l arène', () => {
-    const opponents = eligibleOpponents('moi', 1000, candidates);
+    const opponents = eligibleOpponents('moi', 1000, candidates, ARENA_MIN_LEVEL);
     expect(opponents.map((o) => o.userId)).not.toContain('trop_bas_niveau');
   });
 
   test('retient d abord la fenêtre de classement', () => {
-    const opponents = eligibleOpponents('moi', 1000, candidates);
+    const opponents = eligibleOpponents('moi', 1000, candidates, ARENA_MIN_LEVEL);
     expect(opponents.map((o) => o.userId)).toEqual(['proche']);
   });
 
   test('élargit à tout le monde quand la fenêtre est vide', () => {
     // Sur un petit serveur, ou pour qui est très haut, la fenêtre ne contient personne :
     // un adversaire mal apparié vaut mieux qu'un écran vide.
-    const opponents = eligibleOpponents('moi', 5000, candidates);
+    const opponents = eligibleOpponents('moi', 5000, candidates, ARENA_MIN_LEVEL);
     expect(opponents.length).toBeGreaterThan(0);
   });
 
@@ -167,11 +176,16 @@ describe('eligibleOpponents', () => {
       { userId: 'c', level: 20, rating: 1100 },
     ];
 
-    expect(eligibleOpponents('moi', 1000, pool).map((o) => o.userId)).toEqual(['b', 'c', 'a']);
+    expect(eligibleOpponents('moi', 1000, pool, ARENA_MIN_LEVEL).map((o) => o.userId)).toEqual(['b', 'c', 'a']);
+  });
+
+  test('suit le niveau d entrée réglé par le serveur', () => {
+    const opponents = eligibleOpponents('moi', 1000, candidates, 30);
+    expect(opponents).toEqual([]);
   });
 
   test('rend une liste vide quand personne ne convient', () => {
-    expect(eligibleOpponents('moi', 1000, [candidates[0]])).toEqual([]);
+    expect(eligibleOpponents('moi', 1000, [candidates[0]], ARENA_MIN_LEVEL)).toEqual([]);
   });
 });
 

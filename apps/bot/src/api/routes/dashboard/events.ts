@@ -16,6 +16,7 @@ import {
   finishEvent,
   deleteEvent,
   createCustomEvent,
+  assertGuildForm,
 } from '../../../services/features/eventService.js';
 import { followCustomEventUpdate } from '../../../services/features/customEventDiscord.js';
 import {
@@ -273,6 +274,7 @@ export function createEventsRouter(client: Client) {
         }
         body.config = config;
       }
+      await assertGuildForm(guildId, body.formId);
       // Le champ « nombre de membres » du dashboard envoie un nombre ; la colonne est un String.
       if (typeof body.triggerValue === 'number') body.triggerValue = String(body.triggerValue);
 

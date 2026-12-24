@@ -92,6 +92,9 @@ export async function listAdminAudit(query: AdminAuditQuery) {
     ];
   }
 
+  // Compteurs sur toute la fenêtre filtrée, pas sur la page : inutiles aux pages suivantes.
+  const totals = query.cursor ? undefined : await countAdminAudit(where);
+
   const take = Math.min(Math.max(query.limit ?? 50, 1), 200);
   const rows = await prisma.adminAuditLog.findMany({
     where,
@@ -104,6 +107,7 @@ export async function listAdminAudit(query: AdminAuditQuery) {
   const page = hasMore ? rows.slice(0, take) : rows;
 
   return {
+    totals,
     entries: page.map((row) => ({
       id: row.id,
       actorId: row.actorId,
@@ -119,6 +123,15 @@ export async function listAdminAudit(query: AdminAuditQuery) {
     })),
     nextCursor: hasMore ? page[page.length - 1]?.id ?? null : null,
   };
+}
+
+async function countAdminAudit(where: Prisma.AdminAuditLogWhereInput) {
+  const [entries, failed, actors] = await Promise.all([
+    prisma.adminAuditLog.count({ where }),
+    prisma.adminAuditLog.count({ where: { AND: [where, { outcome: 'FAILED' }] } }),
+    prisma.adminAuditLog.groupBy({ by: ['actorId'], where }),
+  ]);
+  return { entries, failed, actors: actors.length };
 }
 
 /** Actions distinctes presentes en base, pour alimenter le filtre du dashboard. */

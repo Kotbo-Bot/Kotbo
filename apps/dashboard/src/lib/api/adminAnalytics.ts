@@ -27,6 +27,10 @@ export interface FunnelStatsResult {
   steps: FunnelStepData[];
   previousSteps?: FunnelStepData[];
   sources: Record<string, { visits: number; joins: number; paid: number }>;
+  /** Visites uniques par canal d'arrivée. */
+  referrers?: Record<string, number>;
+  /** Installations dont la provenance est inconnue. */
+  unattributedJoins?: number;
   campaigns: Record<string, { clicks: number; joins: number; paid: number }>;
   contents: Record<string, { clicks: number; joins: number; paid: number }>;
 }
@@ -148,12 +152,9 @@ export interface GuildExplorerItem {
 
 export interface GuildsExplorerResult {
   guilds: GuildExplorerItem[];
-  pagination: {
-    page: number;
-    limit: number;
-    total: number;
-    totalPages: number;
-  };
+  page: number;
+  total: number;
+  totalPages: number;
 }
 
 export interface RisksSummaryResult {
@@ -237,13 +238,9 @@ export async function fetchAdminRetentionCohorts(): Promise<{ cohorts: CohortRow
 
 export async function fetchAdminSegmentsStats(options?: {
   dimension?: AnalyticsDimension;
-  from?: string;
-  to?: string;
 }): Promise<SegmentsStatsResult> {
   const params = new URLSearchParams();
   if (options?.dimension) params.set('dimension', options.dimension);
-  if (options?.from) params.set('from', options.from);
-  if (options?.to) params.set('to', options.to);
 
   const res = await authorizedFetch(`${API_BASE_URL}/api/admin/analytics/segments?${params.toString()}`);
   if (!res.ok) throw new Error(m.adm_err_couldn_t_load_the_segments_try_again());

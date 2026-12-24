@@ -66,6 +66,37 @@ model ChannelDailyStat {
 }
 
 
+/// Mémoire des salons : nom, type, catégorie, et propriétaire d'un vocal
+/// temporaire. Discord oublie tout à la suppression ; sans cette ligne, les
+/// statistiques d'un salon effacé n'ont plus de nom et un vocal temporaire
+/// n'a plus de propriétaire. La ligne n'est jamais supprimée : `deletedAt`
+/// la marque.
+model GuildChannelRecord {
+  guildId   String
+  channelId String
+
+  name       String
+  type       Int
+  parentId   String?
+  parentName String?
+
+  /// Vocal temporaire : celui qui l'a créé, et son nom au moment de la création.
+  isTempVoice Boolean @default(false)
+  ownerId     String?
+  ownerName   String?
+
+  deletedAt DateTime?
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@id([guildId, channelId])
+  @@index([guildId, ownerId])
+  @@map("guild_channel_records")
+}
+
 // Fréquence des mots par jour - agrégat anonyme (aucun contenu brut, aucun auteur).
 // Alimenté à la volée par le tracker de messages quand wordStatsEnabled est actif.
 model GuildWordStat {
@@ -279,12 +310,18 @@ model GuildInvite {
   isDeleted   Boolean @default(false)
   isSuspended Boolean @default(false)
 
+  // Création avancée : rôles posés à l'arrivée (jamais de rôle à permissions
+  // sensibles, revérifié à l'application) et comptes autorisés (vide = ouverte).
+  joinRoleIds    String[] @default([])
+  allowedUserIds String[] @default([])
+
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
 
   @@index([guildId, inviterId])
+  @@index([guildId, createdAt])
   @@map("guild_invites")
 }
 

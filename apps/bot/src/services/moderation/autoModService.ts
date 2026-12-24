@@ -1,5 +1,6 @@
 import { staffOnly } from '../staff/staffScope.js';
 import { type AutoModerationActionExecution, type AutoModerationActionOptions, Message, PermissionFlagsBits, EmbedBuilder, Client, PartialMessage, User, Role, Collection, AuditLogEvent, AutoModerationRuleTriggerType, AutoModerationRuleEventType, AutoModerationActionType, AutoModerationRuleKeywordPresetType, GuildMember, type TextChannel } from 'discord.js';
+import { markDiscordAutoMod } from './discordAutoModMarks.js';
 import type { AutoModConfig } from '@prisma/client';
 import { kotboEventBus } from '@kotbo/core';
 import { findHateSymbol } from '@kotbo/shared';
@@ -999,6 +1000,12 @@ function censorRangesForRule(
  * Une règle qui bloque ET alerte déclenche deux exécutions : seule l'action
  * principale est retenue, pour ne compter qu'un événement par message.
  */
+/** Raison d'un avertissement AutoMod Discord : la règle déclenchée et le passage bloqué entre guillemets. */
+export function discordAutoModReason(ruleName: string, matched: string | null | undefined): string {
+  const passage = matched?.replace(/\s+/g, ' ').trim().slice(0, 80);
+  return passage ? `[AutoMod Discord] ${ruleName} : « ${passage} »` : `[AutoMod Discord] ${ruleName}`;
+}
+
 async function recordDiscordAutoModEvent(
   execution: AutoModerationActionExecution,
   rule: { name: string; actions: Array<{ type: AutoModerationActionType }>; triggerType: number },
@@ -1010,6 +1017,10 @@ async function recordDiscordAutoModEvent(
 
   const managed = (Object.values(NATIVE_RULE_NAMES) as string[]).includes(rule.name);
   const action = type === AutoModerationActionType.BlockMessage ? 'BLOCK' : type === AutoModerationActionType.Timeout ? 'TIMEOUT' : 'ALERT';
+  if (action !== 'ALERT') {
+    const warned = action === 'BLOCK' && !managed && config.discordRulesWarn;
+    markDiscordAutoMod({ guildId: execution.guild.id, userId: execution.userId, action: action === 'TIMEOUT' ? 'TIMEOUT' : warned ? 'WARN' : 'DELETE', blocked: action === 'BLOCK', channelId: execution.channelId, messageId: execution.messageId });
+  }
   try {
     await prisma.discordAutoModEvent.create({
       data: {
@@ -1035,7 +1046,7 @@ async function recordDiscordAutoModEvent(
     guildId: execution.guild.id,
     target: { id: execution.userId, tag: execution.user?.tag ?? execution.userId },
     moderator: { id: client.user!.id, tag: client.user!.tag },
-    reason: `[AutoMod Discord] ${rule.name}`,
+    reason: discordAutoModReason(rule.name, execution.matchedContent ?? execution.matchedKeyword),
     client,
     weight: await getAutomodWarnWeight(execution.guild.id),
   }).catch((err) => logger.warn('AutoModService', 'Warn AutoMod Discord impossible :', err));

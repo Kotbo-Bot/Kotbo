@@ -49,6 +49,7 @@ export const SEGMENT_FEATURE_KEYS: Record<string, string | string[]> = {
   // le Centre de gestion donne la fonctionnalite.
   'mcp-keys': 'mcp_integrations',
   'mcp-logs': 'mcp_integrations',
+  'mcp-tone': 'mcp_integrations',
   'nickname-moderation': 'nickname_moderation',
   'tag-automod': 'raid_protection',
   detections: 'double_accounts',
@@ -82,6 +83,10 @@ export const SEGMENT_FEATURE_KEYS: Record<string, string | string[]> = {
   ranked: 'prestige',
   marketplace: 'marketplace',
   quests: 'quests',
+  economy: 'economy',
+  fun: 'fun',
+  birthdays: 'birthdays',
+  archipelago: 'archipelago',
   giveaways: 'giveaways',
   'reaction-roles': 'reaction_roles',
   // Recrutement, Appels de ban et l'editeur d'evenements listent les

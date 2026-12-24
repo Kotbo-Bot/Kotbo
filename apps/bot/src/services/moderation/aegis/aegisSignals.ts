@@ -138,3 +138,61 @@ export class CooldownGate {
     return true;
   }
 }
+
+// ── Blocs de conversation (sujets) ──────────────────────────────────────────
+// kotopic lit un échange, pas un message : « A: … / B: … », 10 messages au plus
+// à l'entraînement, et seuls ses 128 premiers tokens (~450 caractères).
+
+export const TOPIC_BLOCK = { maxMessages: 8, maxChars: 450, idleMs: 5 * 60_000 };
+
+/** `at` : date du message ; `seen` : son arrivée ici, qui mesure le silence. */
+export type TopicMessage = { authorId: string; text: string; at: number; seen?: number };
+export type TopicBlock = { key: string; messages: TopicMessage[] };
+
+/** Le texte envoyé à `/topic` : les auteurs deviennent A, B, C dans l'ordre d'arrivée. */
+export function formatTopicBlock(messages: TopicMessage[]): string {
+  const speakers = new Map<string, string>();
+  return messages
+    .map((m) => {
+      if (!speakers.has(m.authorId)) speakers.set(m.authorId, String.fromCharCode(65 + speakers.size));
+      return `${speakers.get(m.authorId)}: ${m.text.replace(/\s+/g, ' ').trim()}`;
+    })
+    .join('\n');
+}
+
+// shortcut: blocs en mémoire, perdus au redémarrage (8 messages par salon au plus).
+export class TopicWindows {
+  private blocks = new Map<string, TopicMessage[]>();
+
+  /** Ajoute un message et rend les blocs qui se ferment. */
+  push(key: string, message: TopicMessage): TopicBlock[] {
+    const closed: TopicBlock[] = [];
+    const clipped = { ...message, seen: message.seen ?? message.at, text: message.text.slice(0, TOPIC_BLOCK.maxChars) };
+    let current = this.blocks.get(key) ?? [];
+    const chars = current.reduce((sum, m) => sum + m.text.length, 0);
+    const last = current[current.length - 1];
+    if (last && (Math.abs(clipped.at - last.at) > TOPIC_BLOCK.idleMs || chars + clipped.text.length > TOPIC_BLOCK.maxChars)) {
+      closed.push({ key, messages: current });
+      current = [];
+    }
+    current.push(clipped);
+    if (current.length >= TOPIC_BLOCK.maxMessages) {
+      closed.push({ key, messages: current });
+      this.blocks.delete(key);
+    } else {
+      this.blocks.set(key, current);
+    }
+    return closed;
+  }
+
+  /** Ferme les blocs des salons devenus silencieux. */
+  sweep(now: number): TopicBlock[] {
+    const closed: TopicBlock[] = [];
+    for (const [key, messages] of this.blocks) {
+      if (now - messages[messages.length - 1]!.seen! <= TOPIC_BLOCK.idleMs) continue;
+      closed.push({ key, messages });
+      this.blocks.delete(key);
+    }
+    return closed;
+  }
+}

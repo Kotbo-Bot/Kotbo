@@ -1,5 +1,6 @@
 export function channelDisplayName(channel: { name: string; type?: string }): string {
   switch (channel.type) {
+    case 'category': return channel.name;
     case 'voice': return `🔊 ${channel.name}`;
     case 'forum': return `💬 ${channel.name}`;
     case 'media': return `📷 ${channel.name}`;

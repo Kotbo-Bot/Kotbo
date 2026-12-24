@@ -11,8 +11,6 @@ import prisma from '../../../utils/db.js';
 import { getRpgClass, type RpgSkill } from './rpgClasses.js';
 import { lockRpgProfile } from './rpgInventoryWrites.js';
 import {
-  RESPEC_COST,
-  SKILL_TREE_UNLOCK_LEVEL,
   aggregateNodeBonuses,
   getSkillNode,
   nodesForClass,
@@ -22,6 +20,7 @@ import {
   type SkillNodeBonus,
 } from './rpgSkillTree.js';
 import { LocalizedError } from '../../../utils/userFacingError.js';
+import { getRpgRules } from '../economyService.js';
 import * as m from '../../../lib/paraglide/messages.js';
 
 export type SkillUnlock = { nodeId: string; rank: number };
@@ -46,6 +45,8 @@ export type SkillTreeState = {
   spent: number;
   balance: number;
   respecCost: number;
+  /** Niveau du choix de classe, qui ouvre l'arbre. */
+  unlockLevel: number;
   branches: { name: string; nodes: SkillNodeView[] }[];
   bonuses: Required<SkillNodeBonus>;
   skills: RpgSkill[];
@@ -91,10 +92,13 @@ function viewFor(node: SkillNode, rankByNode: Map<string, number>, level: number
 }
 
 export async function getSkillTreeState(guildId: string, userId: string): Promise<SkillTreeState> {
-  const profile = await prisma.rpgProfile.findUnique({
-    where: { guildId_userId: { guildId, userId } },
-    include: { skillUnlocks: { select: { nodeId: true, rank: true } } },
-  });
+  const [profile, rules] = await Promise.all([
+    prisma.rpgProfile.findUnique({
+      where: { guildId_userId: { guildId, userId } },
+      include: { skillUnlocks: { select: { nodeId: true, rank: true } } },
+    }),
+    getRpgRules(guildId),
+  ]);
 
   if (!profile) throw new LocalizedError((locale) => m.rpg_err_profile_missing({}, { locale }));
 
@@ -109,12 +113,13 @@ export async function getSkillTreeState(guildId: string, userId: string): Promis
     points: profile.skillPoints,
     spent: pointsSpent(unlocks),
     balance: profile.balance,
-    respecCost: RESPEC_COST,
+    respecCost: rules.respecCost,
+    unlockLevel: rules.classUnlockLevel,
     bonuses: aggregateNodeBonuses(unlocks),
     skills: skillsFromNodes(unlocks),
   };
 
-  if (!rpgClass || profile.level < SKILL_TREE_UNLOCK_LEVEL) {
+  if (!rpgClass || profile.level < rules.classUnlockLevel) {
     return { ...base, branches: [] };
   }
 
@@ -144,6 +149,7 @@ export type UnlockResult = { node: SkillNode; newRank: number; remainingPoints: 
 export async function unlockSkillNode(guildId: string, userId: string, nodeId: string): Promise<UnlockResult> {
   const node = getSkillNode(nodeId);
   if (!node) throw new LocalizedError((locale) => m.rpg_err_skill_unknown({}, { locale }));
+  const { classUnlockLevel } = await getRpgRules(guildId);
 
   return prisma.$transaction(async (tx) => {
     // Verrou avant de lire l'arbre : un respec concurrent rembourserait sinon des rangs
@@ -159,7 +165,7 @@ export async function unlockSkillNode(guildId: string, userId: string, nodeId: s
 
     const rpgClass = getRpgClass(profile.className);
     if (!rpgClass) {
-      throw new LocalizedError((locale) => m.rpg_err_skill_tree_locked({ level: SKILL_TREE_UNLOCK_LEVEL }, { locale }));
+      throw new LocalizedError((locale) => m.rpg_err_skill_tree_locked({ level: classUnlockLevel }, { locale }));
     }
     if (node.classId !== rpgClass.id) {
       throw new LocalizedError((locale) => m.rpg_err_skill_other_class({ skill: node.name }, { locale }));
@@ -214,6 +220,8 @@ export type RespecResult = { refunded: number; cost: number; newBalance: number 
  * rendrait inaccessible précisément à ceux qui se sont trompés et n'ont plus rien.
  */
 export async function respecSkillTree(guildId: string, userId: string): Promise<RespecResult> {
+  const { respecCost } = await getRpgRules(guildId);
+
   return prisma.$transaction(async (tx) => {
     const profile = await tx.rpgProfile.findUnique({
       where: { guildId_userId: { guildId, userId } },
@@ -234,16 +242,16 @@ export async function respecSkillTree(guildId: string, userId: string): Promise<
     const refunded = pointsSpent(unlocks);
 
     const paid = await tx.rpgProfile.updateMany({
-      where: { id: profile.id, balance: { gte: RESPEC_COST } },
-      data: { balance: { decrement: RESPEC_COST }, skillPoints: { increment: refunded } },
+      where: { id: profile.id, balance: { gte: respecCost } },
+      data: { balance: { decrement: respecCost }, skillPoints: { increment: refunded } },
     });
     if (paid.count === 0) {
-      throw new LocalizedError((locale) => m.rpg_err_respec_cost({ cost: RESPEC_COST, balance: profile.balance }, { locale }));
+      throw new LocalizedError((locale) => m.rpg_err_respec_cost({ cost: respecCost, balance: profile.balance }, { locale }));
     }
 
     await tx.rpgSkillUnlock.deleteMany({ where: { rpgProfileId: profile.id } });
 
-    return { refunded, cost: RESPEC_COST, newBalance: profile.balance - RESPEC_COST };
+    return { refunded, cost: respecCost, newBalance: profile.balance - respecCost };
   });
 }
 

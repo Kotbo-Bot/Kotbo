@@ -168,6 +168,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       roles: profile.rolesSnapshot.slice(0, 10),
       booster: boosterLabel,
       curve: await getGuildLevelCurve(guildId),
+      locale: await getEffectiveLocale(interaction),
     });
 
     const attachment = new AttachmentBuilder(imageBuffer, { name: 'profile.png' });

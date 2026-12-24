@@ -105,9 +105,54 @@ function series(keys: string[], byDay: Map<string, AggRow>) {
   });
 }
 
+type TopicRow = { dateKey: string; channelId: string; topic: string; messages: number };
+
+/** Classement des sujets, leur courbe et le sujet principal de chaque salon. Pur, pour les tests. */
+export function summarizeTopics(rows: TopicRow[], previous: Array<{ topic: string; messages: number }>, days: string[]) {
+  const dayIndex = new Map(days.map((d, i) => [d, i]));
+  const prevTotal = previous.find((r) => r.topic === '_all')?.messages ?? 0;
+  const prevMessages = new Map(previous.map((r) => [r.topic, r.messages]));
+  const byTopic = new Map<string, { messages: number; spark: number[] }>();
+  const byChannel = new Map<string, { topic: string; messages: number }>();
+  const channelTotals = new Map<string, number>();
+  let classified = 0;
+
+  for (const row of rows) {
+    if (row.topic === '_all') {
+      classified += row.messages;
+      continue;
+    }
+    const entry = byTopic.get(row.topic) ?? { messages: 0, spark: days.map(() => 0) };
+    entry.messages += row.messages;
+    const i = dayIndex.get(row.dateKey);
+    if (i !== undefined) entry.spark[i]! += row.messages;
+    byTopic.set(row.topic, entry);
+    // « Bavardage » et « autre » ne disent rien d'un salon.
+    if (row.topic === 'bavardage' || row.topic === 'autre') continue;
+    const key = `${row.channelId}\u0001${row.topic}`;
+    const total = (channelTotals.get(key) ?? 0) + row.messages;
+    channelTotals.set(key, total);
+    if (total > (byChannel.get(row.channelId)?.messages ?? 0)) byChannel.set(row.channelId, { topic: row.topic, messages: total });
+  }
+
+  return {
+    classified,
+    items: [...byTopic.entries()]
+      .map(([topic, t]) => ({
+        topic,
+        messages: t.messages,
+        share: pct(t.messages, classified),
+        previousShare: pct(prevMessages.get(topic) ?? 0, prevTotal),
+        spark: t.spark,
+      }))
+      .sort((a, b) => b.messages - a.messages),
+    byChannel: new Map([...byChannel].map(([channelId, v]) => [channelId, v.topic])),
+  };
+}
+
 export async function getClimateAnalytics(client: Client, guildId: string, range: DateRange) {
   const guild = client.guilds.cache.get(guildId) ?? null;
-  const [config, current, previous, byDay, byPrevDay, heatRows, channelRows, memberRows, detectionRows] = await Promise.all([
+  const [config, current, previous, byDay, byPrevDay, heatRows, channelRows, memberRows, detectionRows, topicRows, prevTopicRows] = await Promise.all([
     prismaRead.aegisConfig.findUnique({ where: { guildId }, select: { enabled: true, reviewThreshold: true, autoThreshold: true } }),
     totals(guildId, range.start, range.end),
     totals(guildId, range.prevStart, range.prevEnd),
@@ -140,6 +185,15 @@ export async function getClimateAnalytics(client: Client, guildId: string, range
       where: { guildId, createdAt: { gte: new Date(`${range.start}T00:00:00Z`), lte: new Date(`${range.end}T23:59:59.999Z`) } },
       _count: { _all: true },
     }),
+    prismaRead.aegisTopicDailyStat.findMany({
+      where: { guildId, dateKey: { gte: range.start, lte: range.end } },
+      select: { dateKey: true, channelId: true, topic: true, messages: true },
+    }),
+    prismaRead.aegisTopicDailyStat.groupBy({
+      by: ['topic'],
+      where: { guildId, dateKey: { gte: range.prevStart, lte: range.prevEnd } },
+      _sum: { messages: true },
+    }),
   ]);
 
   const days = dayKeys(range.start, range.end);
@@ -155,6 +209,7 @@ export async function getClimateAnalytics(client: Client, guildId: string, range
       guildId, range.start, range.end, channelIds,
     )
     : [];
+  const topics = summarizeTopics(topicRows, prevTopicRows.map((r) => ({ topic: r.topic, messages: r._sum.messages ?? 0 })), days);
   const dayIndex = new Map(days.map((d, i) => [d, i]));
   const sparks = new Map<string, number[]>();
   for (const row of sparkRows) {
@@ -187,6 +242,11 @@ export async function getClimateAnalytics(client: Client, guildId: string, range
     daily: series(days, byDay),
     previousDaily: series(prevDays, byPrevDay),
     heatmap,
+    topics: {
+      classified: topics.classified,
+      items: topics.items,
+      channels: [...topics.byChannel].map(([channelId, topic]) => ({ channelId, name: guild?.channels.cache.get(channelId)?.name ?? null, topic })),
+    },
     channels: channelRows.map((raw) => {
       const row = normalize(raw);
       return {

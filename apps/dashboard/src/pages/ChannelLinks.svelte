@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChannelSelect from '../lib/components/ChannelSelect.svelte';
   import { explainDisabled } from '../lib/actions/explainDisabled';
   import { m } from '../lib/i18n';
   import { onMount } from 'svelte';
@@ -516,16 +517,14 @@
         <!-- Step 1: Source channel -->
         <div>
           <label for="new-source-channel-id" class="block text-sm font-medium text-on-surface mb-1.5">{m.channel_links_source_channel_label()}</label>
-          <select
+          <ChannelSelect
             id="new-source-channel-id"
+            class="w-full"
+            {channels}
             bind:value={newSourceChannelId}
-            class="w-full px-3 py-2 rounded-lg bg-surface-container border border-field-border text-on-surface text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            <option value="">{m.channel_links_select_channel_ph()}</option>
-            {#each channels as ch}
-              <option value={ch.id}>#{ch.name}</option>
-            {/each}
-          </select>
+            placeholder={m.channel_links_select_channel_ph()}
+            label={m.channel_links_select_channel_ph()}
+          />
         </div>
 
         <!-- Step 2: Target servers (plusieurs) -->
@@ -570,17 +569,15 @@
 
                   {#if selected}
                     <div class="px-3 pb-3">
-                      <select aria-label={m.channel_links_target_channel({ server: guild.name })}
+                      <ChannelSelect
+                        class="w-full"
+                        channels={[{ id: CREATE_CHANNEL, name: m.channel_links_create_channel_option(), type: 'category' }, ...guild.channels.filter((c) => !(guild.id === authStore.selectedGuildId && c.id === newSourceChannelId))]}
+                        categories={[]}
                         value={selected.channelId}
-                        onchange={(e) => setTargetChannel(guild.id, (e.currentTarget as HTMLSelectElement).value)}
-                        class="w-full px-3 py-2 rounded-lg bg-surface-container border border-field-border text-on-surface text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                      >
-                        <option value="">{m.channel_links_select_channel_ph()}</option>
-                        <option value={CREATE_CHANNEL}>{m.channel_links_create_channel_option()}</option>
-                        {#each guild.channels.filter((c) => !(guild.id === authStore.selectedGuildId && c.id === newSourceChannelId)) as ch}
-                          <option value={ch.id}>#{ch.name}</option>
-                        {/each}
-                      </select>
+                        placeholder={m.channel_links_select_channel_ph()}
+                        label={m.channel_links_target_channel({ server: guild.name })}
+                        onchange={(next: string) => setTargetChannel(guild.id, next)}
+                      />
                     </div>
                   {/if}
                 </div>
@@ -779,16 +776,14 @@
                     <option value={guild.id}>{guild.name}</option>
                   {/each}
                 </select>
-                <select aria-label={m.channel_links_add_channel()}
+                <ChannelSelect
+                  channels={addGuildChannels}
+                  categories={[]}
                   bind:value={addChannelId}
+                  placeholder={m.channel_links_select_channel_ph()}
+                  label={m.channel_links_add_channel()}
                   disabled={!addGuildId}
-                  class="px-3 py-2 rounded-lg bg-surface-container border border-field-border text-on-surface text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
-                >
-                  <option value="">{m.channel_links_select_channel_ph()}</option>
-                  {#each addGuildChannels as ch}
-                    <option value={ch.id}>#{ch.name}</option>
-                  {/each}
-                </select>
+                />
               </div>
               <div class="flex items-center gap-2">
                 <select aria-label={m.channel_links_field_member_mode()}

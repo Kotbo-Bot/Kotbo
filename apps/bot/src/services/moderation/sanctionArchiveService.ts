@@ -14,7 +14,7 @@
 // exactement le même effet.
 // ============================================================================
 
-import { Prisma } from '@prisma/client';
+import { Prisma, SanctionStatus, SanctionType } from '@prisma/client';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 
@@ -295,4 +295,27 @@ export async function runWarnAutoArchive(): Promise<number> {
   }
 
   return total;
+}
+
+/** Sanctions dont l'effet dure encore (ban, quarantaine, timeout) : un vidage de casier n'y touche jamais. */
+const ONGOING_TYPES: SanctionType[] = [SanctionType.BAN, SanctionType.TEMP_BAN, SanctionType.TIMEOUT, SanctionType.JAIL];
+export const NOT_ONGOING: Prisma.SanctionWhereInput = {
+  NOT: { status: SanctionStatus.ACTIVE, type: { in: ONGOING_TYPES } },
+};
+
+/** Identifiants des sanctions effaçables d'un membre, ou de tout le serveur (`userId` null). */
+export async function listClearableSanctionIds(guildId: string, userId: string | null): Promise<string[]> {
+  const rows = await prisma.sanction.findMany({
+    where: { guildId, ...(userId ? { targetUserId: userId } : {}), ...NOT_ONGOING },
+    select: { id: true },
+  });
+  return rows.map((row) => row.id);
+}
+
+/** Vide un casier ; la corbeille de 90 jours (deleteSanctions) permet de restaurer. */
+export async function clearCasier(guildId: string, userId: string | null, actor: ArchiveActor): Promise<number> {
+  const ids = await listClearableSanctionIds(guildId, userId);
+  let count = 0;
+  for (let i = 0; i < ids.length; i += 500) count += (await deleteSanctions(guildId, ids.slice(i, i + 500), actor)).count;
+  return count;
 }

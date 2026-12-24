@@ -6,6 +6,7 @@
   import AdminShell from '../../lib/components/admin/AdminShell.svelte';
   import AdminCard from '../../lib/components/admin/AdminCard.svelte';
   import AdminBadge from '../../lib/components/admin/AdminBadge.svelte';
+  import BotStatusCard from '../../lib/components/admin/BotStatusCard.svelte';
   import BotErrorLog from '../../lib/components/admin/BotErrorLog.svelte';
   import { Button, Callout } from '../../lib/components/ui';
   import { m } from '../../lib/i18n';
@@ -66,6 +67,8 @@
       {/if}
     {/snippet}
   </AdminCard>
+
+  <BotStatusCard />
 
   <BotErrorLog />
 </AdminShell>

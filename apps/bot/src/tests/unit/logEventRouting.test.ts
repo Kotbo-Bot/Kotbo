@@ -98,7 +98,9 @@ describe('catalogue', () => {
     walk(src);
     const corpus = sources.join('\n');
     const call = /(?:sendLogEmbed|resolveEventLogChannel|resolveEventLogChannelId|isLogEventEnabled)\([^;]*?'([a-z_]+)'/gs;
-    const used = new Set([...corpus.matchAll(call)].map((match) => match[1]));
+    // Les types du journal d'audit sont déclarés dans des définitions de route (`logType: '…'`) que l'émetteur générique envoie.
+    const declared = /logType:\s*'([a-z_]+)'/g;
+    const used = new Set([...corpus.matchAll(call), ...corpus.matchAll(declared)].map((match) => match[1]));
     const unused = LOG_EVENT_TYPES.filter((type) => !used.has(type));
     expect(unused).toEqual([]);
   });

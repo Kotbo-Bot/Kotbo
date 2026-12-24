@@ -3,7 +3,7 @@
   import { authStore } from '../lib/stores/auth.svelte';
   import { toast } from '../lib/stores/toast.svelte';
   import ModulePage from '../lib/components/ModulePage.svelte';
-  import { API_BASE_URL, fetchMcpKeys, createMcpKey, deleteMcpKey, fetchMcpDirectUrl, fetchMcpLogs } from '../lib/api';
+  import { API_BASE_URL, fetchMcpKeys, createMcpKey, deleteMcpKey, fetchMcpDirectUrl, fetchMcpLogs, fetchMcpTone, saveMcpTone } from '../lib/api';
   import ConfirmModal from '../lib/components/ConfirmModal.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
   import LoadingHint from '../lib/components/LoadingHint.svelte';
@@ -189,9 +189,30 @@
   });
   const currentGuide = $derived(aiGuides[selectedAi]);
 
+  let tone = $state('');
+  let savedTone = $state('');
+  let savingTone = $state(false);
+
   onMount(async () => {
-    await loadKeys();
+    await Promise.all([loadKeys(), loadTone()]);
   });
+
+  async function loadTone() {
+    const result = await fetchMcpTone().catch(() => null);
+    tone = savedTone = result?.tone ?? '';
+  }
+
+  async function handleSaveTone() {
+    savingTone = true;
+    try {
+      const result = await saveMcpTone(tone);
+      if (typeof result?.tone === 'string') tone = savedTone = result.tone;
+    } catch {
+      // dashboardRequest affiche déjà l'erreur ; le texte saisi reste dans le champ.
+    } finally {
+      savingTone = false;
+    }
+  }
 
   async function loadKeys() {
     loading = true;
@@ -432,6 +453,25 @@
 
   <!-- Keys & Embeddable Widgets -->
   <div class="min-w-0 space-y-4 lg:order-1">
+  <SectionCard title={m.mcp_tone_title()} description={m.mcp_tone_desc()} icon="message-circle">
+    <div class="space-y-2 px-4 pb-4 pt-2">
+      <textarea
+        class="input w-full"
+        rows="4"
+        maxlength="1000"
+        aria-label={m.mcp_tone_title()}
+        placeholder={m.mcp_tone_placeholder()}
+        bind:value={tone}
+      ></textarea>
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-2xs text-on-surface-variant">{tone.length} / 1000</span>
+        <Button size="sm" variant="secondary" loading={savingTone} disabled={savingTone || tone === savedTone} onclick={handleSaveTone}>
+          {m.mcp_tone_save()}
+        </Button>
+      </div>
+    </div>
+  </SectionCard>
+
   <SectionCard title={m.mcp_keys_section_title()} icon="key" flush>
     {#if loading}
       <div class="flex flex-col items-center justify-center py-12 text-on-surface-variant">

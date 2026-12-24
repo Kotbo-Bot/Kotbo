@@ -19,7 +19,6 @@ import {
   Collection,
   Events,
   Options,
-  ActivityType,
   ApplicationCommandType,
   MessageFlags,
   PermissionFlagsBits,
@@ -28,7 +27,10 @@ import {
   type Guild,
   type Interaction,
 } from 'discord.js';
+import { supportRow } from './utils/supportButton.js';
 import { logger } from './utils/logger.js';
+import { installErrorCapture, drainErrors, requeueErrors } from './utils/errorCapture.js';
+import { announceRegressions } from './services/system/errorResolutionService.js';
 import { explainLoginError } from './utils/discordLoginError.js';
 import { ensureDashboardSchemaPatches } from './utils/schemaPatches.js';
 import { parseInstanceIdFromArgs, setCurrentInstance, getCurrentInstance, isWhiteLabelInstance } from './utils/instanceContext.js';
@@ -37,7 +39,8 @@ import { customBotOnlyGuild, refreshGuildOwnership, servesGuild, startGuildOwner
 import { adoptOrphanedCustomBotGuild, adoptOrphanedCustomBotGuilds } from './services/system/customBotInstance.js';
 import { refreshCustomDomains } from './services/system/customDomain.js';
 import { startGlobalFlagsSync } from './utils/globalFlags.js';
-import { presenceFrom } from './services/system/customBotProfile.js';
+import { startBotPresence } from './services/system/botPresenceService.js';
+import { startSupportServerSync } from './services/system/supportServerService.js';
 import { queueAuditLog } from './utils/auditLogger.js';
 import { notifyInteractionFailure, replyOrFollowUp } from './utils/interactionResponses.js';
 import { interactionFailureMessage } from './utils/failureKind.js';
@@ -66,9 +69,11 @@ import { registerTempVoiceListener } from './events/tempVoice.js';
 import { registerThreadPanelListener } from './events/threadPanel.js';
 import { registerHoneypotListener } from './events/honeypot.js';
 import { registerMessageLoggingListener } from './events/messageLogging.js';
+import { registerMessageSnipeListener } from './events/messageSnipe.js';
 import { registerAuditEventsListener } from './events/auditEvents.js';
 import { registerAnalyticsTrackers } from './events/analyticsTrackers.js';
 import { registerStatsChannelListener } from './events/stats.js';
+import { registerActivityRoleScheduler } from './services/progression/activityRoleService.js';
 import { registerFunEventsListener } from './events/funEvents.js';
 import { registerGiveawayEventsListener } from './events/giveawayEvents.js';
 import { registerMeetingEvents } from './events/meetingEvents.js';
@@ -84,8 +89,8 @@ import { broadcastDashboardEventAcrossShards } from './api/shared/sharding.js';
 import { initBotSentry, captureException } from './observability/sentry.js';
 import { startEventLoopLagMonitor } from './observability/eventLoopLag.js';
 import { initRedis, assertRedisConnection } from './infra/redis.js';
+import { claimTick } from './infra/singleRun.js';
 import { startBackgroundQueueWorker } from './infra/queues/backgroundQueue.js';
-import { startSupportServerSync } from './services/system/supportServerService.js';
 import botPackageJson from '../package.json';
 import { registerLevelingListener } from './events/levelingEvents.js';
 import { startVoiceCoPresenceSampling } from './services/analytics/voiceCoPresenceService.js';
@@ -121,11 +126,14 @@ import { registerWelcomeGoodbyeBusSubscribers } from './modules/welcomeGoodbye.m
 import { registerBirthdayBusSubscribers } from './modules/birthdays.module.js';
 import { registerDashboardAccessBusSubscribers } from './modules/dashboardAccess.module.js';
 import { registerModerationBusSubscribers } from './modules/moderation.module.js';
+import { registerLinkedAccountsBusSubscribers } from './modules/linkedAccounts.module.js';
+import { registerModTransparencySubscribers } from './services/moderation/modTransparencyService.js';
 import { registerWellbeingRoleWatch } from './events/wellbeingRoleWatch.js';
 import { registerWellbeingWatch } from './events/wellbeingWatch.js';
 import { registerTicketsBusSubscribers } from './modules/tickets.module.js';
 import { ensureGuildRows, registerGuildArrival } from './utils/activation.js';
 import { resolveEventGuildId } from './utils/eventGuild.js';
+import { errorContext, resolveEventUserId } from './utils/errorContext.js';
 import { initializeAutoBackupForAllGuilds, initializeAutoBackup, stopAutoBackup } from './services/system/autoBackupService.js';
 import {
   commands as slashCommandDefinitions,
@@ -141,6 +149,7 @@ import { isProgressionBlocked, PROGRESSION_MODULES } from './services/progressio
 import { scopeClientToModule } from './services/core/moduleScope.js';
 import { reconcileGuildCommands } from './services/core/commandDeployment.js';
 
+installErrorCapture();
 initBotSentry();
 startEventLoopLagMonitor();
 
@@ -194,6 +203,10 @@ const client = new Client({
   makeCache: Options.cacheWithLimits({
     ...Options.DefaultMakeCacheSettings,
     MessageManager: 40,
+    // Jamais lus depuis le cache (bans et stages : aucun `.cache` ; réactions : starboard refetch).
+    GuildBanManager: 0,
+    StageInstanceManager: 0,
+    ReactionUserManager: 0,
   }),
   sweepers: {
     ...Options.DefaultSweeperSettings,
@@ -243,7 +256,11 @@ client.emit = function (eventName: string | symbol, ...args: unknown[]) {
   const guildId = resolveEventGuildId(args);
   if (guildId && !servesGuild(guildId, getCurrentInstance())) return false;
 
-  return originalEmit.call(client, eventName, ...args);
+  // Les erreurs levées pendant le traitement portent ce serveur et cette personne.
+  return errorContext.run(
+    { guildId, userId: resolveEventUserId(args) },
+    () => originalEmit.call(client, eventName, ...args),
+  );
 };
 
 if (!client.shard || client.shard.ids.includes(0)) {
@@ -415,16 +432,12 @@ client.once(Events.ClientReady, async (c) => {
       await foreign.leave().catch((err) => logger.warn('CustomBot', `Départ de ${foreign.id} impossible :`, err));
     }
   }
-  // Le bot perso d'un serveur (instance `cb-<serveur>`) prend le statut choisi sur sa page Identité.
-  const customBotConfig = currentInstance.slug.startsWith('cb-')
-    ? await prisma.customBotConfig.findUnique({ where: { guildId: currentInstance.slug.slice(3) } }).catch(() => null)
-    : null;
-  if (customBotConfig) {
-    c.user.setPresence(presenceFrom(customBotConfig));
-  } else {
-    const activityPrefix = isWhiteLabelInstance() ? `${currentInstance.brandName} | ` : '';
-    c.user.setActivity(`${activityPrefix}/help | v${botPackageJson.version}`, { type: ActivityType.Playing });
-  }
+  startBotPresence(c, {
+    isDefault: !isWhiteLabelInstance(),
+    slug: currentInstance.slug,
+    brandName: currentInstance.brandName,
+    version: botPackageJson.version,
+  });
   if (!isWhiteLabelInstance()) startSupportServerSync(client);
 
   // S'assure que les colonnes/tables ajoutees recemment existent en base
@@ -481,12 +494,15 @@ client.once(Events.ClientReady, async (c) => {
   registerEventBusBridge(client);
 
   // Persiste les fiches des serveurs connus et ecoute les changements de tag
-  for (const g of c.guilds.cache.values()) {
-    void recordBotGuildSnapshot(g, true);
-  }
+  // Un par un : lancés ensemble, ces upserts occupaient tout le pool Postgres au démarrage.
+  void (async () => {
+    for (const g of c.guilds.cache.values()) {
+      await recordBotGuildSnapshot(g, true).catch((err) => logger.warn('ServerTag', `Fiche du serveur ${g.id} non enregistrée`, err));
+    }
+  })();
   void warmGuildNameCache();
   setInterval(() => {
-    void cleanupExpiredExternalGuilds();
+    void claimTick('externalGuilds.cleanup', 23 * 60 * 60 * 1000).then((ok) => { if (ok) void cleanupExpiredExternalGuilds(); });
   }, 24 * 60 * 60 * 1000).unref();
 
   client.on(Events.GuildUpdate, (_oldGuild, newGuild) => {
@@ -517,6 +533,10 @@ client.once(Events.ClientReady, async (c) => {
   registerBirthdayBusSubscribers();
   registerDashboardAccessBusSubscribers();
   registerModerationBusSubscribers(scopeClientToModule(client, 'sanctions'));
+  // Comptes liés : sécurité, jamais coupée par un module ni par l'offre.
+  registerLinkedAccountsBusSubscribers(client);
+  // Modlog public et fermeture des incidents de signalement : hors module, la modération n'est jamais coupée.
+  registerModTransparencySubscribers(client);
   // Cellule de suivi : seul le propriétaire donne ses rôles, chaque changement est signalé.
   registerWellbeingRoleWatch(scopeClientToModule(client, 'wellbeing'));
   // Signal aux modérateurs et repérage des mots de détresse, si la cellule les active.
@@ -543,9 +563,11 @@ client.once(Events.ClientReady, async (c) => {
   registerStarboardListener(scopeClientToModule(client, 'starboard'));
   registerReputationListener(scopeClientToModule(client, 'reputation'));
   registerReactionRoleListener(scopeClientToModule(client, 'reaction_roles'));
+  registerActivityRoleScheduler(client);
   registerConvocationListener(scopeClientToModule(client, 'sanctions'));
   registerHoneypotListener(scopeClientToModule(client, 'automod'));
   registerMessageLoggingListener(scopeClientToModule(client, 'logs'));
+  registerMessageSnipeListener(scopeClientToModule(client, 'sanctions'));
   registerAuditEventsListener(scopeClientToModule(client, 'logs'));
   registerAnalyticsTrackers(scopeClientToModule(client, 'analytics'));
   registerStatsChannelListener(scopeClientToModule(client, 'analytics'));
@@ -724,13 +746,17 @@ client.on(Events.GuildCreate, async (guild) => {
       (c) => c.isTextBased() && c.permissionsFor(guild.members.me!)?.has('SendMessages')
     );
 
-    if (channel && channel.isTextBased()) {
+    {
       const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
       const embed = successEmbed(
         m.y3_index_welcome_title({}, { locale }),
         m.y3_index_welcome_desc({ guild: guild.name }, { locale })
       );
-      await channel.send({ embeds: [embed] }).catch(() => null);
+      const payload = { embeds: [embed], components: [supportRow(guild.preferredLocale)] };
+      if (channel && channel.isTextBased()) await channel.send(payload).catch(() => null);
+      // MP au propriétaire : il ne lit pas forcément le salon où Kotbo écrit. Échec silencieux (MP fermés).
+      const owner = await guild.fetchOwner().catch(() => null);
+      await owner?.send(payload).catch(() => null);
     }
   }
 });
@@ -1072,7 +1098,6 @@ client.on(Events.InteractionCreate, async (interaction) => {
 // IN-MEMORY BUFFERS FOR PERFORMANCE
 // ============================================================================
 const commandUsageBuffer = new Map<string, number>();
-let errorLogBuffer: Array<{ message: string, stack: string | null, source: string }> = [];
 
 async function flushIndexBuffers() {
   // Flush Command Usage
@@ -1100,20 +1125,27 @@ async function flushIndexBuffers() {
   }
 
   // Flush Error Logs
-  const errorsToInsert = [...errorLogBuffer];
-  errorLogBuffer = [];
+  const errorsToInsert = drainErrors();
   if (errorsToInsert.length > 0) {
     try {
       await prisma.botErrorLog.createMany({
         data: errorsToInsert
       });
+      void announceRegressions(client, errorsToInsert);
     } catch (e) {
       // Re-queue entries so they can be retried on next flush
-      errorLogBuffer.unshift(...errorsToInsert);
+      requeueErrors(errorsToInsert);
       logger.error('System', 'Erreur lors du flush des bot error logs', e);
     }
   }
 }
+
+// Le journal reçoit toutes les erreurs : on ne garde que 30 jours.
+setInterval(() => {
+  prisma.botErrorLog
+    .deleteMany({ where: { createdAt: { lt: new Date(Date.now() - 30 * 24 * 3_600_000) } } })
+    .catch((e) => logger.error('System', 'Erreur lors de la purge des bot error logs', e));
+}, 3_600_000).unref();
 
 const FLUSH_INTERVAL_MS = Number.parseInt(process.env.FLUSH_INTERVAL_MS ?? '10000', 10) || 10000;
 const flushInterval = setInterval(() => {
@@ -1171,15 +1203,6 @@ if (!token) {
   process.exit(1);
 }
 
-// Global Error Logging for Dashboard (buffered)
-function logErrorToDb(error: Error, source: string) {
-  errorLogBuffer.push({
-    message: error.message || 'Erreur inconnue',
-    stack: error.stack?.substring(0, 4000) || null,
-    source
-  });
-}
-
 // Une exception isolée venant d'un écouteur Discord (souvent une requête qui
 // échoue pour un seul serveur) ne justifie pas de tuer le shard : le faire
 // coupait le bot sur tous les autres serveurs, et le redémarrage rejouait
@@ -1191,8 +1214,7 @@ let uncaughtWindowStart = 0;
 let uncaughtWindowCount = 0;
 
 process.on('uncaughtException', (error) => {
-  logger.error('System', 'Uncaught Exception:', error);
-  logErrorToDb(error, 'uncaughtException');
+  logger.error('uncaughtException', error);
 
   const now = Date.now();
   if (now - uncaughtWindowStart > UNCAUGHT_BURST_WINDOW_MS) {
@@ -1207,9 +1229,8 @@ process.on('uncaughtException', (error) => {
   }
 });
 
-process.on('unhandledRejection', (reason, promise) => {
-  logger.error('System', 'Unhandled Rejection at:', promise, 'reason:', reason);
-  logErrorToDb(reason instanceof Error ? reason : new Error(String(reason)), 'unhandledRejection');
+process.on('unhandledRejection', (reason) => {
+  logger.error('unhandledRejection', reason);
 });
 
 client.login(token).catch((error) => {

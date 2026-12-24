@@ -51,7 +51,7 @@ describe('domaine du dashboard perso', () => {
     const gate = (path: string) => customDomainGate({ guildIds: [own, staff] }, path);
 
     test('laisse passer son serveur et les routes de connexion', () => {
-      for (const ok of [`/api/dashboard/guilds/${own}/settings`, '/api/dashboard/guilds', '/api/auth/session', '/api/config', '/api/user/me', '/api/user/guilds','/api/branding', '/api/report-feedback', '/api/feedback/mine', `/api/public/tickets/${own}/info`, '/api/public/tickets/track/tkt_abc', `/api/public/guilds/${own}/theme`, `/api/site-admin/${own}`, '/api/dashboard/ws']) {
+      for (const ok of [`/api/dashboard/guilds/${own}/settings`, '/api/dashboard/guilds', '/api/auth/session', '/api/config', '/api/user/me', '/api/user/guilds','/api/branding', '/api/report-feedback', '/api/feedback/mine', `/api/public/tickets/${own}/info`, '/api/public/tickets/track/tkt_abc', `/api/public/guilds/${own}/theme`, `/api/site-admin/${own}`, '/api/dashboard/ws', `/api/user/wrapped/guilds/${own}/status`]) {
         expect(gate(ok)).toBeNull();
       }
     });

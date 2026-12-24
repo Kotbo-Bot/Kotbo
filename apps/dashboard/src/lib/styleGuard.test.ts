@@ -47,8 +47,9 @@ const PATTERNS = {
   /**
    * Barre « Modifications non enregistrees » collee en bas de page. MainLayout
    * rend deja la barre globale : enregistrer la page via useUnsavedChanges.
+   * Le 2e est DisabledFilterBanner, un bandeau d activation et non une barre de sauvegarde.
    */
-  localUnsavedBar: { regex: /sticky bottom-\d/g, max: 1 },
+  localUnsavedBar: { regex: /sticky bottom-\d/g, max: 2 },
   /** Spinner ecrit a la main : Button loading pour une action, LoadingHint pour un chargement. */
   handMadeSpinner: { regex: /animate-spin[^"'`\n]*rounded-full|rounded-full[^"'`\n]*animate-spin/g, max: 66 },
   /**

@@ -98,6 +98,22 @@ model LinkedAccount {
   @@map("linked_accounts")
 }
 
+// Compte principal choisi par le staff pour un groupe de comptes liés. Sans
+// ligne, le principal est le compte Discord le plus ancien (plus petit id).
+model LinkedAccountPrimary {
+  id      String @id @default(cuid())
+  guildId String
+  userId  String
+  setByUserId String?
+
+  createdAt DateTime @default(now())
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@unique([guildId, userId])
+  @@map("linked_account_primaries")
+}
+
 
 
 
@@ -105,6 +121,8 @@ model Sanction {
   id String @id @default(cuid())
 
   guildId String
+  /// Serveur du réseau où la ligne a été créée (rempli par l'extension réseau).
+  originGuildId String?
   type SanctionType
   status SanctionStatus @default(ACTIVE)
 
@@ -147,6 +165,10 @@ model Sanction {
   sanctionTableId String?
   sanctionTable   SanctionTable? @relation(fields: [sanctionTableId], references: [id], onDelete: SetNull)
 
+  // Sanction de groupe : id de la sanction d'origine, porté par elle-même et
+  // par ses copies sur les comptes liés. Null pour une sanction isolée.
+  groupId String?
+
   guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
   reports SanctionReport[]
   evidenceFiles SanctionEvidenceFile[]
@@ -164,6 +186,7 @@ model Sanction {
   @@index([sanctionTableId])
   // Recherches par membre à travers plusieurs serveurs (casier + casier cross-serveur)
   @@index([targetUserId, createdAt])
+  @@index([guildId, groupId])
   @@map("sanctions")
 }
 

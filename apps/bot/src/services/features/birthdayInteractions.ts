@@ -84,7 +84,7 @@ async function refuseIfDisabled(interaction: ButtonInteraction | ModalSubmitInte
  */
 async function countedButtons(message: Message, guildId: string) {
   const has = (customId: string) => message.components.some((row) =>
-    row.type === ComponentType.ActionRow && row.components.some((component) => component.customId === customId));
+    row.type === ComponentType.ActionRow && row.components.some((component) => 'customId' in component && component.customId === customId));
   const [wishes, gifts, locale] = await Promise.all([
     has(BIRTHDAY_WISH_BUTTON_ID) ? prisma.birthdayWish.count({ where: { messageId: message.id } }) : null,
     has(BIRTHDAY_GIFT_BUTTON_ID) ? prisma.birthdayGift.count({ where: { messageId: message.id } }) : null,

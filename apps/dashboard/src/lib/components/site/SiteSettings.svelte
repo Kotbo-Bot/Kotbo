@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChannelSelect from '../ChannelSelect.svelte';
   /**
    * Réglages du site : adresse, nom, accroche, pouls, redirection des anciens
    * liens, site automatique, rédacteurs du wiki et du blog (sans accès au
@@ -160,20 +161,30 @@
         {#if siteState.modules.site_wiki}
           <Field label={m.ste_announce_wiki()}>
             {#snippet children(id)}
-              <select {id} class="input w-full" bind:value={wikiChannel}>
-                <option value="">{m.ste_announce_none()}</option>
-                {#each channels as channel (channel.id)}<option value={channel.id}>#{channel.name}</option>{/each}
-              </select>
+              <ChannelSelect
+                {id}
+                class="w-full"
+                {channels}
+                bind:value={wikiChannel}
+                noneLabel={m.ste_announce_none()}
+                placeholder={m.ste_announce_none()}
+                label={m.lg_select_channel_ph()}
+              />
             {/snippet}
           </Field>
         {/if}
         {#if siteState.modules.site_blog}
           <Field label={m.ste_announce_blog()}>
             {#snippet children(id)}
-              <select {id} class="input w-full" bind:value={blogChannel}>
-                <option value="">{m.ste_announce_none()}</option>
-                {#each channels as channel (channel.id)}<option value={channel.id}>#{channel.name}</option>{/each}
-              </select>
+              <ChannelSelect
+                {id}
+                class="w-full"
+                {channels}
+                bind:value={blogChannel}
+                noneLabel={m.ste_announce_none()}
+                placeholder={m.ste_announce_none()}
+                label={m.lg_select_channel_ph()}
+              />
             {/snippet}
           </Field>
           <label class="flex items-center gap-3 text-body-sm text-on-surface md:col-span-2">

@@ -2,6 +2,7 @@ import { Guild } from 'discord.js';
 import cron from 'node-cron';
 import prisma from '../../utils/db.js';
 import { createBackup, BackupOptions } from './backupService.js';
+import { isAtFreeQuota } from './freeQuota.js';
 
 // Configuration du backup automatique
 const AUTO_BACKUP_ENABLED = true; // Activé pour les serveurs Discord
@@ -59,13 +60,15 @@ export function stopAutoBackup(guildId: string): void {
 /**
  * Effectue un backup automatique
  */
-async function performAutoBackup(guild: Guild): Promise<void> {
+export async function performAutoBackup(guild: Guild): Promise<void> {
   console.log(`🔄 Début du backup automatique pour le serveur ${guild.name}...`);
 
   const guildId = guild.id;
 
-  // Nettoyer les anciens backups automatiques (garder seulement MAX_AUTO_BACKUPS)
-  await cleanupOldAutoBackups(guildId);
+  if (!await makeRoomForAutoBackup(guildId)) {
+    console.log(`⏭️ Backup automatique ignoré pour le serveur ${guild.name}: quota de sauvegardes atteint`);
+    return;
+  }
 
   // Créer les options de backup automatique
   const backupOptions: BackupOptions = {
@@ -84,33 +87,47 @@ async function performAutoBackup(guild: Guild): Promise<void> {
 
   // Créer le backup
   const backup = await createBackup(guild, backupOptions);
+  await cleanupOldAutoBackups(guildId);
 
   console.log(`✅ Backup automatique terminé pour le serveur ${guild.name}: ${backup.name}`);
+}
+
+const autoBackupsOf = (guildId: string) => ({ guildId, isPreset: false, createdByUsername: 'Kotbo Auto Backup' });
+
+/**
+ * Au plafond du plan Gratuit, remplace la plus ancienne sauvegarde automatique.
+ * Une sauvegarde manuelle n'est jamais supprimée.
+ */
+async function makeRoomForAutoBackup(guildId: string): Promise<boolean> {
+  const count = () => prisma.serverBackup.count({ where: { guildId, isPreset: false } });
+  if (!await isAtFreeQuota(guildId, 'backups', count)) return true;
+
+  const oldest = await prisma.serverBackup.findFirst({
+    where: autoBackupsOf(guildId),
+    orderBy: { createdAt: 'asc' },
+    select: { id: true },
+  });
+  // Au-delà du plafond (retour au plan Gratuit), une suppression ne suffirait pas : on ne touche à rien.
+  if (!oldest || await isAtFreeQuota(guildId, 'backups', async () => (await count()) - 1)) return false;
+
+  await prisma.serverBackup.delete({ where: { id: oldest.id } });
+  return true;
 }
 
 /**
  * Nettoie les anciens backups automatiques
  */
 async function cleanupOldAutoBackups(guildId: string): Promise<void> {
-  // Récupérer tous les backups automatiques du serveur
-  const autoBackups = await prisma.$queryRaw`
-    SELECT * FROM server_backups 
-    WHERE guild_id = ${guildId} 
-    AND created_by_username = 'Kotbo Auto Backup'
-    ORDER BY created_at DESC
-  `;
+  const toDelete = await prisma.serverBackup.findMany({
+    where: autoBackupsOf(guildId),
+    orderBy: { createdAt: 'desc' },
+    skip: MAX_AUTO_BACKUPS,
+    select: { id: true, name: true },
+  });
 
-  // Si on a plus de MAX_AUTO_BACKUPS, supprimer les plus anciens
-  if (Array.isArray(autoBackups) && autoBackups.length > MAX_AUTO_BACKUPS) {
-    const toDelete = autoBackups.slice(MAX_AUTO_BACKUPS);
-    
-    for (const backup of toDelete) {
-      await prisma.$executeRaw`
-        DELETE FROM server_backups 
-        WHERE id = ${backup.id}
-      `;
-      console.log(`🗑️ Ancien backup automatique supprimé: ${backup.name}`);
-    }
+  for (const backup of toDelete) {
+    await prisma.serverBackup.delete({ where: { id: backup.id } });
+    console.log(`🗑️ Ancien backup automatique supprimé: ${backup.name}`);
   }
 }
 

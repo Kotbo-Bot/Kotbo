@@ -321,6 +321,33 @@ export async function fetchSecurityAudit(deep = true, guildId = authStore.select
   });
 }
 
+export type HierarchyReason = 'above_bot' | 'bot_top_role' | 'bot_managed' | 'booster' | 'integration';
+
+export type RoleHierarchyReport = {
+  bot: { roleId: string; roleName: string; position: number } | null;
+  missing: { manageRoles: boolean; ban: boolean; kick: boolean; timeout: boolean };
+  blocked: {
+    id: string;
+    name: string;
+    color: number;
+    position: number;
+    memberCount: number;
+    reasons: HierarchyReason[];
+    blocksSanctions: boolean;
+  }[];
+  unsanctionableMembers: number;
+  membersComplete: boolean;
+};
+
+/** Rôles que Kotbo ne peut ni donner, ni retirer, ni sanctionner. */
+export async function fetchRoleHierarchy(guildId = authStore.selectedGuildId) {
+  return dashboardRequest<{ hierarchy: RoleHierarchyReport }>('/raid-protection/hierarchy', {
+    method: 'GET',
+    guildId,
+    errorContext: 'API Error (Role hierarchy):'
+  });
+}
+
 // ─────────────────────────────────────────────────────────────
 // Lignage des invitations
 // ─────────────────────────────────────────────────────────────
@@ -465,4 +492,29 @@ export async function deleteFileRule(ruleId: string, guildId = authStore.selecte
     guildId,
     errorContext: 'API Error (File Rule):'
   });
+}
+
+/** Création avancée d'une invitation (rôles sensibles refusés côté serveur). */
+export async function createAdvancedInvite(
+  payload: { channelId: string | null; maxAgeSec: number; maxUses: number; temporary: boolean; roleIds: string[]; allowedUsers: string },
+  guildId = authStore.selectedGuildId,
+) {
+  return dashboardRequest('/raid-protection/invites', {
+    method: 'POST',
+    payload,
+    guildId,
+    errorContext: 'API Error (Advanced Invite):',
+  });
+}
+
+export async function fetchModTransparency(guildId = authStore.selectedGuildId) {
+  return dashboardRequest('/raid-protection/transparency', { method: 'GET', guildId, errorContext: 'API Error (Transparency):' });
+}
+
+export async function updateModTransparency(payload: Record<string, unknown>, guildId = authStore.selectedGuildId) {
+  return dashboardRequest('/raid-protection/transparency', { method: 'PATCH', payload, guildId, errorContext: 'API Error (Transparency Update):' });
+}
+
+export async function createTransparencyChannel(target: 'recap' | 'modlog', guildId = authStore.selectedGuildId) {
+  return dashboardRequest('/raid-protection/transparency/channel', { method: 'POST', payload: { target }, guildId, errorContext: 'API Error (Transparency Channel):' });
 }

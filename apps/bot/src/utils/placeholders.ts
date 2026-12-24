@@ -22,6 +22,14 @@ export interface PlaceholderContext {
   roleCount?: number;
 }
 
+/**
+ * Membres sans les bots.
+ * shortcut: seuls les bots en cache sont déduits ; un fetch des membres si un grand serveur voit un total trop haut.
+ */
+export function humanCount(guild: Guild): number {
+  return guild.memberCount - (guild.members?.cache.filter((member) => member.user.bot).size ?? 0);
+}
+
 const PLACEHOLDER_MAP: Record<string, (ctx: PlaceholderContext) => string> = {
   // Guild-level
   '{server}': (ctx) => ctx.guild.name,
@@ -29,6 +37,7 @@ const PLACEHOLDER_MAP: Record<string, (ctx: PlaceholderContext) => string> = {
   '{memberCount}': (ctx) => String(ctx.memberCount ?? ctx.guild.memberCount),
   '{membres}': (ctx) => String(ctx.memberCount ?? ctx.guild.memberCount),
   '{members}': (ctx) => String(ctx.memberCount ?? ctx.guild.memberCount),
+  '{server.human_count}': (ctx) => String(humanCount(ctx.guild)),
   '{botCount}': (ctx) => String(ctx.botCount ?? 0),
   '{bots}': (ctx) => String(ctx.botCount ?? 0),
   '{onlineCount}': (ctx) => String(ctx.onlineCount ?? 0),
@@ -59,6 +68,11 @@ const PLACEHOLDER_MAP: Record<string, (ctx: PlaceholderContext) => string> = {
   // dedans ne doit pas notifier tout le serveur quand le gabarit est envoyé.
   '{username}': (ctx) => neutralizeMassMentions(ctx.member?.user.username ?? ''),
   '{pseudo}': (ctx) => neutralizeMassMentions(ctx.member?.user.username ?? ''),
+  // Date de création du compte, rendue dans le fuseau de chaque lecteur.
+  '{user.created}': (ctx) => {
+    const created = (ctx.member?.user as { createdTimestamp?: number } | undefined)?.createdTimestamp;
+    return created ? `<t:${Math.floor(created / 1000)}:D>` : '';
+  },
   '{displayName}': (ctx) => neutralizeMassMentions(ctx.member?.displayName ?? ''),
   '{nom}': (ctx) => neutralizeMassMentions(ctx.member?.displayName ?? ''),
 };

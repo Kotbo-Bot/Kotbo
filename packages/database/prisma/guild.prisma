@@ -18,6 +18,8 @@ model Guild {
 
 
   configChannelId String?
+  // Style d'écriture voulu par le serveur, transmis aux IA branchées en MCP.
+  mcpTone String?
   regulationChannelId String?
   regulationMessageId String?
   // Le règlement peut dépasser les limites de taille d'un message Discord : il est
@@ -45,9 +47,11 @@ model Guild {
   baseStaffRoleId   String?
   testStaffRoleId   String?
   formerStaffRoleId String? // Donné à la sortie du staff, retiré au retour
+  onDutyRoleId      String? // Rôle « En service » posé par /duty et le panneau de service
 
   recruitmentCategoryId  String?
   recruitmentLogChannelId String?
+  recruitmentAutoReject   Json? // Regles d'auto-refus ; null : valeurs par defaut
 
   digestEnabled    Boolean         @default(false)
   digestFrequency  DigestFrequency @default(DAILY)
@@ -95,6 +99,14 @@ model Guild {
   logChannelId             String?
   // Salons dont l'activité ne doit générer aucun log avancé (messages, vocal).
   logIgnoredChannelIds     String[] @default([])
+  // Rendu des logs dans Discord : "default", "framed" ou "compact".
+  logFormat                String  @default("default")
+  // Salon par famille de logs ({ "messages": "<id>", ... }) ; absente = salon de logs.
+  logCategoryChannels      Json    @default("{}")
+  // Recopie des pièces jointes d'un message supprimé dans son log.
+  logAttachmentCopy        Boolean @default(false)
+  // Mémoire des messages, en heures, pour les logs de suppression et d'édition.
+  logMessageCacheHours     Int     @default(2)
 
   youtubeEnabled           Boolean @default(false)
   youtubeChannelId         String?
@@ -382,12 +394,15 @@ model Guild {
   clanDebtSnapshots ClanDebtSnapshot[]
   memberLevels MemberLevel[]
   levelRoleRewards LevelRoleReward[]
+  activityRoles    ActivityRole[]
   levelConfig LevelConfig?
+  xpBoosts XpBoost[]
   giveaways Giveaway[]
   giveawayConfig GiveawayConfig?
   giveawayTemplates GiveawayTemplate[]
   giveawayConfigPresets GiveawayConfigPreset[]
   welcomeConfig WelcomeConfig?
+  welcomeMessages WelcomeMessage[]
   welcomeExperiments WelcomeExperiment[]
   welcomeThreadConfig WelcomeThreadConfig?
   reactionRoleMenus ReactionRoleMenu[]
@@ -400,6 +415,7 @@ model Guild {
   newsCategoryConfigs NewsCategoryConfig[]
   dashboardSettings DashboardSettings?
   dashboardAuditLogs DashboardAuditLog[]
+  logSavedViews LogSavedView[]
   sanctions Sanction[]
   sanctionTables SanctionTable[]
   sanctionReports SanctionReport[]
@@ -432,6 +448,7 @@ model Guild {
   guildDailyStats GuildDailyStat[]
   guildHourlyStats GuildHourlyStat[]
   channelDailyStats ChannelDailyStat[]
+  channelRecords GuildChannelRecord[]
   memberDailyStats MemberDailyStat[]
   memberHourlyStats MemberHourlyStat[]
   memberGainDailyStats MemberGainDailyStat[]
@@ -462,11 +479,13 @@ model Guild {
   aegisDetections       AegisDetection[]
   aegisHourlyStats      AegisHourlyStat[]
   aegisMemberDailyStats AegisMemberDailyStat[]
+  aegisTopicDailyStats  AegisTopicDailyStat[]
 
   memberInvites MemberInvite[]
   guildInvites  GuildInvite[]
   suspendedInviters SuspendedInviter[]
   linkedAccounts LinkedAccount[]
+  linkedAccountPrimaries LinkedAccountPrimary[]
   youtubeFollows YoutubeChannelFollow[]
   twitchFollows TwitchChannelFollow[]
   githubFollows GithubRepoFollow[]
@@ -527,8 +546,30 @@ model Guild {
   // Le premier message d'un staff dans un ticket OPEN vaut prise en charge :
   // evite l'oubli du bouton « Prendre en charge » avant d'intervenir.
   ticketAutoClaimOnReply      Boolean  @default(false)
+  // Un nouveau ticket est confié au membre du staff le moins chargé, absents exclus.
+  ticketAutoAssignEnabled     Boolean  @default(false)
   ticketInactivityEnabled     Boolean  @default(false)
   ticketInactivityHours       Int      @default(24)
+  // Fermeture d'office : `ticketInactivityCloseHours` heures après la relance, sans
+  // un mot de l'auteur, le ticket est fermé.
+  ticketInactivityCloseEnabled Boolean @default(false)
+  ticketInactivityCloseHours   Int     @default(24)
+  // Horaires du support : `[{ day, from, to }]` dans `timezone`. Nul = pas d'horaires.
+  // Hors horaires : `NOTICE` prévient le membre, `BLOCK` refuse l'ouverture.
+  ticketSupportHours     Json?
+  ticketOutOfHoursMode   String @default("NOTICE")
+  // Texte propre au serveur pour le membre qui écrit hors horaires ({next}, {relative}).
+  // Vide = message par défaut du bot.
+  ticketOutOfHoursMessage String @default("")
+  // Résumé et brouillon par IA des tickets : le contenu part chez le fournisseur du modèle.
+  ticketAiEnabled        Boolean @default(false)
+  // Cle API Anthropic du serveur, chiffree (secretBox) : les appels d'IA sont alors factures
+  // chez lui. Jamais renvoyee au dashboard. Nulle = cle de Kotbo, avec plafond horaire.
+  ticketAiApiKeyEnc      String?
+  // Repond au nouveau ticket depuis la base de connaissances. Exige la cle du serveur.
+  ticketAiAutoReplyEnabled Boolean @default(false)
+  // Propose des articles de la base de connaissances avant l'ouverture d'un ticket.
+  ticketKbSuggestEnabled Boolean @default(false)
   ticketInactivityMessage     String   @default("Bonjour {user}, votre ticket est inactif depuis un moment. N'hésitez pas à y répondre si vous avez toujours besoin d'aide !")
   // Pendant de l'inactivité côté staff : le membre attend une réponse depuis
   // `ticketStaffReminderMinutes`, le bot relance le staff dans le ticket.
@@ -561,6 +602,8 @@ model Guild {
   ticketApprovalEnabled       Boolean  @default(false)
   // Salon où atterrissent les demandes à valider. Vide = salon de logs tickets.
   ticketApprovalChannelId     String?
+  // Nombre de membres du staff qui doivent valider une demande avant l'ouverture (1 à 3).
+  ticketApprovalsRequired     Int      @default(1)
   // ── Quotas tickets ────────────────────────────────────────────────────────
   // Chaque quota s'active independamment ; desactive, il n'impose aucune
   // limite. Un type de ticket peut surcharger les valeurs via `ticketTypes`
@@ -591,6 +634,10 @@ model Guild {
   // de réception n'affiche alors ni compte à rebours ni dépassement.
   ticketSlaFirstResponseMinutes Int?
   ticketSlaResolutionHours      Int?
+  // Alertes SLA : prévient les responsables quand l'échéance approche, puis quand
+  // elle est franchie ; le dépassement monte aussi la priorité d'un cran.
+  ticketSlaAlertsEnabled        Boolean @default(false)
+  ticketSlaEscalatePriority     Boolean @default(true)
 
   // Avertissement d'enregistrement, montré au membre (lui seul) avant la
   // création de son ticket : conservation, transcription à la fermeture,
@@ -605,10 +652,19 @@ model Guild {
   ticketArchiveCategoryId     String?
   // L'auteur garde-t-il l'accès en lecture à son ticket une fois archivé ?
   ticketArchiveKeepOpenerView Boolean  @default(false)
+  // Transcription : jusqu'où elle remonte (`DELETION` = tout le salon jusqu'à la
+  // suppression, `CLOSE` = jusqu'à la dernière fermeture), si les messages postés
+  // pendant une période close puis rouverte en sont exclus, et qui la reçoit en MP.
+  ticketTranscriptEnd         String   @default("DELETION")
+  ticketTranscriptSkipClosed  Boolean  @default(false)
+  ticketTranscriptDmOpener    Boolean  @default(true)
+  ticketTranscriptDmStaff     Boolean  @default(true)
   // Panneau « Mes anciens tickets » sous l'embed d'ouverture : le membre y
   // retrouve ses tickets clos, leur transcription, et peut demander une
   // réouverture ou la suppression définitive.
   ticketHistoryPanelEnabled   Boolean  @default(true)
+  // Liste des types de ticket sous le texte du panneau d'ouverture.
+  ticketPanelShowTypes        Boolean  @default(true)
   // Le membre peut-il demander lui-même la réouverture d'un de ses tickets ?
   ticketSelfReopenEnabled     Boolean  @default(true)
   // Le membre peut-il supprimer définitivement l'un de ses anciens tickets ?
@@ -622,6 +678,9 @@ model Guild {
   tickets                Ticket[]
   ticketBlacklist        TicketBlacklist[]
   ticketMacros           TicketMacro[]
+  ticketKbArticles       TicketKbArticle[]
+  ticketTranscriptStorage TicketTranscriptStorage?
+  ticketGithubIntegration TicketGithubIntegration?
   ticketStaffSignatures  TicketStaffSignature[]
   wellbeingConfig        WellbeingConfig?
   wellbeingCases         WellbeingCase[]
@@ -653,6 +712,8 @@ model Guild {
   messageLoggingIgnoredChannels String[] @default([])
   messageLoggingStatus        Json?
   messageLogs             MessageLog[]
+  // Messages supprimés/modifiés gardés 30 min en mémoire pour /snipe et la fiche membre (opt-in).
+  messageCacheEnabled         Boolean  @default(false)
 
   // Mise en place guidée du serveur : une seule fois par serveur, l'horodatage
   // faisant foi. Un administrateur du bot peut le remettre à null pour rouvrir
@@ -699,6 +760,9 @@ model Guild {
   honeypotNoticeMessageId String?
   honeypotShowCount       Boolean  @default(false)
   honeypotCatchCount      Int      @default(0)
+  // Texte de l'avertissement écrit par le serveur ; null = texte par défaut.
+  honeypotNoticeTitle     String?
+  honeypotNoticeDesc      String?
 
   // Backup system
   backups ServerBackup[]
@@ -750,6 +814,9 @@ model Guild {
   rpgFish                  RpgFish[]
   rpgFishBookRewards       RpgFishBookReward[]
   rpgDungeons              RpgDungeon[]
+  archipelagoConfig        ArchipelagoConfig?
+  archipelagoSeas          ArchipelagoSea[]
+  archipelagoPurses        ArchipelagoPurse[]
   rpgTowerConfig           RpgTowerConfig?
   rpgTowerRewards          RpgTowerReward[]
   rpgTowerProfiles         RpgTowerProfile[]
@@ -764,6 +831,8 @@ model Guild {
 
   staffTasks StaffTask[]
   staffCalls StaffCall[]
+  datePolls DatePoll[]
+  staffAvailabilities StaffAvailability[]
   callPermissionConfig CallPermissionConfig?
 
   mcpApiKeys McpApiKey[]
@@ -864,6 +933,7 @@ model Guild {
   // Channel Health Monitor
   channelHealthConfig ChannelHealthConfig?
   channelHealthAlerts ChannelHealthAlert[]
+  channelHealthArchives ChannelHealthArchive[]
 
   // Pulse - Server Health Score
   pulseSnapshots PulseSnapshot[]
@@ -911,6 +981,9 @@ model Guild {
   captchaSessions      CaptchaSession[]
   channelLockdowns     ChannelLockdown[]
   memberReports        MemberReport[]
+  reportIncidents      ReportIncident[]
+  reportReporterFlags  ReportReporterFlag[]
+  modTransparencyConfig ModTransparencyConfig?
   scamImageHashes      ScamImageHash[]
   visionLists       VisionList[]
   visionReviews     VisionReview[]
@@ -1076,6 +1149,19 @@ model WelcomeConfig {
   welcomeMessage String  @default("Bienvenue {user} sur notre serveur ! 🎉")
   welcomeImageEnabled Boolean @default(false)
   welcomeImageUrl String?
+  /// TEXT = message simple | EMBED = embed | V2 = mise en page Components V2
+  welcomeLayout          String   @default("TEXT")
+  /// KOTBO = dégradé Kotbo | LIGHT | DARK | CUSTOM (welcomeCardColor)
+  welcomeCardBackground  String   @default("KOTBO")
+  welcomeCardColor       String?
+  /// Textes de bienvenue supplémentaires : un est tiré au hasard avec welcomeMessage.
+  welcomeExtraMessages   String[] @default([])
+  /// false : le membre est cité sans être notifié.
+  welcomePingMember      Boolean  @default(true)
+  /// Boutons lien : [{ label, url, emoji }], 5 au plus.
+  welcomeButtons         Json     @default("[]")
+  /// Supprime la bienvenue si le membre repart dans les 24 h.
+  welcomeDeleteOnLeave   Boolean  @default(false)
 
   leaveEnabled   Boolean @default(false)
   leaveChannelId String?
@@ -1161,6 +1247,8 @@ model WelcomeThreadStep {
   name      String? // Nom du webhook pour ce message (null = persona par défaut)
   avatarUrl String? // Avatar du webhook pour ce message (null = persona par défaut)
   delayMs   Int     @default(3000) // Intervalle avant l'envoi (pendant lequel le typing est visible)
+  /// Menu de rôles (ReactionRoleMenu) joint au message ; sans effet s'il a été supprimé depuis.
+  roleMenuId String?
 
   config WelcomeThreadConfig @relation(fields: [guildId], references: [guildId], onDelete: Cascade)
 
@@ -1289,4 +1377,19 @@ model TempVoiceChannel {
   // la fois ; sans index, chacune de ces lectures parcourt toute la table.
   @@index([guildId])
   @@map("temp_voice_channels")
+}
+
+/// Message de bienvenue encore supprimable si le membre repart vite.
+model WelcomeMessage {
+  guildId   String
+  userId    String
+  channelId String
+  messageId String
+  createdAt DateTime @default(now())
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@id([guildId, userId])
+  @@index([guildId, createdAt])
+  @@map("welcome_messages")
 }

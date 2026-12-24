@@ -34,6 +34,7 @@ const prismaMock = {
   tempVoiceAccessRequestConfig: {
     findUnique: mock(async () => configDemandes),
   },
+  guildChannelRecord: { upsert: mock(async () => ({})), updateMany: mock(async () => ({})) },
   tempVoiceChannel: {
     findMany: mock(async () => [] as Array<Record<string, unknown>>),
     findUnique: mock(async () => null as Record<string, unknown> | null),

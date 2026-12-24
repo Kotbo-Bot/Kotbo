@@ -7,6 +7,7 @@
   modifications passent par la barre commune « modifications non enregistrées ».
 -->
 <script lang="ts">
+  import ChannelSelect from '../ChannelSelect.svelte';
   import { onMount, tick, type Snippet } from 'svelte';
   import { dashboardFetch } from '../../api';
   import { dateLocale, m } from '../../i18n';
@@ -14,7 +15,6 @@
   import { toast } from '../../stores/toast.svelte';
   import { dashboardStore } from '../../stores/dashboard.svelte';
   import { useUnsavedChanges } from '../../useUnsavedChanges.svelte';
-  import { channelDisplayName } from '../../channelUtils';
   import { WB_ALERT_EVENTS, wbAlertEventLabel } from '../../wellbeingLabels';
   import {
     WB_SETUP_STEPS,
@@ -240,12 +240,15 @@
 {#snippet alertFields()}
   <p class="text-xs text-on-surface-variant px-1">{m.wb_alerts_desc()}</p>
   <SettingsRow label={m.wb_alerts_channel()} labelFor="wb-alert-channel" stacked>
-    <select id="wb-alert-channel" bind:value={form.alertChannelId} class="input w-full">
-      <option value="">{m.wb_alerts_channel_none()}</option>
-      {#each alertChannels as channel (channel.id)}
-        <option value={channel.id}>{channelDisplayName(channel)}</option>
-      {/each}
-    </select>
+    <ChannelSelect
+      id="wb-alert-channel"
+      class="w-full"
+      channels={alertChannels}
+      bind:value={form.alertChannelId}
+      noneLabel={m.wb_alerts_channel_none()}
+      placeholder={m.wb_alerts_channel_none()}
+      label={m.lg_select_channel_ph()}
+    />
   </SettingsRow>
   <SettingsRow label={m.wb_alerts_users({ max: MAX_ALERT_USERS })} labelFor="wb-alert-users" stacked>
     <WellbeingMemberList id="wb-alert-users" bind:ids={form.alertUserIds} max={MAX_ALERT_USERS} />

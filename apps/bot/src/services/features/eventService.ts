@@ -21,7 +21,7 @@ import { resolveEmojiShortcodes } from '../../utils/emojis.js';
 import { resolveTextMentions } from '../../utils/mentions.js';
 
 import { fetchGuildChannel } from '../../utils/panelMessage.js';
-import { customEventBlocker, isSeasonalEventType, normalizeAdventConfig, normalizeEggHuntConfig } from '@kotbo/shared';
+import { customEventBlocker, readCustomEventSettings, isSeasonalEventType, normalizeAdventConfig, normalizeEggHuntConfig } from '@kotbo/shared';
 import type { Prisma } from '@prisma/client';
 import { deliverOnce, type DeliveryStatus } from '../../utils/deliverOnce.js';
 import { publishCustomEventAnnouncement, queueCustomDiscordEventSync, removeCustomEventFromDiscord, syncCustomDiscordEvent } from './customEventDiscord.js';
@@ -1085,6 +1085,15 @@ export async function checkScheduledEvents(client: Client, now = new Date()) {
 // ÉVÉNEMENTS CUSTOM (Discord Scheduled Event + Annonce)
 // ============================================================================
 
+/** Un événement ne se lie qu'à un formulaire de son serveur. */
+export async function assertGuildForm(guildId: string, formId: unknown): Promise<void> {
+  if (!formId) return;
+  const form = typeof formId === 'string'
+    ? await prisma.customForm.findFirst({ where: { id: formId, guildId }, select: { id: true } })
+    : null;
+  if (!form) throw new UserFacingError('Formulaire introuvable sur ce serveur');
+}
+
 export async function createCustomEvent(
   client: Client,
   guildId: string,
@@ -1102,6 +1111,7 @@ export async function createCustomEvent(
     type?: 'CUSTOM' | 'TOURNAMENT';
   }
 ) {
+  await assertGuildForm(guildId, data.formId);
   const event = await prisma.event.create({
     data: {
       guildId,
@@ -1136,6 +1146,11 @@ export async function handleCustomEventRegisterButton(interaction: ButtonInterac
   }
   if (!event || event.type !== 'CUSTOM') {
     return interaction.reply({ content: '❌ Evenement introuvable.', ephemeral: true });
+  }
+  // Membre d'une équipe ou invité : sa situation passe avant le « complet ».
+  if (readCustomEventSettings(event.config).teamSize > 1) {
+    const { replyTeamState } = await import('./customEventTeams.js');
+    if (await replyTeamState(interaction, eventId)) return;
   }
   // Dit avant d'ouvrir le formulaire ; la place est revérifiée sous verrou à l'inscription.
   const existing = await prisma.customEventRegistration.findUnique({ where: { eventId_userId: { eventId, userId: interaction.user.id } } });

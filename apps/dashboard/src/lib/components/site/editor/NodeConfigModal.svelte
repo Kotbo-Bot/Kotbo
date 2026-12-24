@@ -1,9 +1,11 @@
 <script lang="ts">
+  import ChannelSelect from '../../ChannelSelect.svelte';
   /**
    * Réglages d'un nœud de la page : bloc de module, bouton, vidéo, image,
    * sommaire, case de grille. Les valeurs sont relues à travers la même
    * normalisation que le serveur avant d'être rendues à l'éditeur.
    */
+  import HierarchyIcon from '../../staff/HierarchyIcon.svelte';
   import {
     normalizeModuleConfig,
     parseSiteVideo,
@@ -263,7 +265,8 @@
           {#each catalog?.hierarchies ?? [] as hierarchy (hierarchy.id)}
             <label class="flex items-center gap-2 text-body-sm text-on-surface">
               <input type="checkbox" checked={((config.hierarchyIds as string[]) ?? []).includes(hierarchy.id)} onchange={() => (config.hierarchyIds = toggleIn(config.hierarchyIds, hierarchy.id))} />
-              {hierarchy.icon ?? ''} {hierarchy.name}
+              {#if hierarchy.icon}<HierarchyIcon icon={hierarchy.icon} size={20} />{/if}
+              {hierarchy.name}
             </label>
           {/each}
         </fieldset>
@@ -311,12 +314,17 @@
       {#if moduleKey === 'channelFeed'}
         <Field label={m.ste_cfg_channel()} hint={m.ste_cfg_channel_hint()}>
           {#snippet children(id, describedBy)}
-            <select {id} aria-describedby={describedBy} class="input w-full" bind:value={config.channelId}>
-              <option value="">—</option>
-              {#each (catalog?.channels ?? []).filter((c) => c.public) as channel (channel.id)}
-                <option value={channel.id}>#{channel.name}</option>
-              {/each}
-            </select>
+            <ChannelSelect
+              {id}
+              {describedBy}
+              class="w-full"
+              channels={(catalog?.channels ?? []).filter((c) => c.public)}
+              value={String(config.channelId ?? '')}
+              noneLabel="—"
+              placeholder="—"
+              label={m.lg_select_channel_ph()}
+              onchange={(next: string) => (config.channelId = next)}
+            />
           {/snippet}
         </Field>
       {/if}

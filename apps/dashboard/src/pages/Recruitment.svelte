@@ -8,6 +8,8 @@
   import { fetchFeatureConfigurations, updateRecruitmentConfig, fetchStaffHierarchies, dashboardFetch } from '../lib/api';
   import Papicon from '../lib/components/Papicon.svelte';
   import RefreshButton from '../lib/components/RefreshButton.svelte';
+  import ToggleSwitch from '../lib/components/ToggleSwitch.svelte';
+  import { parseAutoRejectRules } from '@kotbo/shared';
   import SearchableSelect from '../lib/components/SearchableSelect.svelte';
   import Skeleton from '../lib/components/Skeleton.svelte';
   import ModulePage from '../lib/components/ModulePage.svelte';
@@ -64,7 +66,7 @@
   };
   type Tutor = { userId: string; displayName?: string | null; username?: string | null; grade: string };
   type Hierarchy = { id: string; name: string; roles?: Array<{ name: string; sortOrder?: number }> };
-  type RecruitmentSettings = { recruitmentCategoryId?: string | null; recruitmentLogChannelId?: string | null };
+  type RecruitmentSettings = { recruitmentCategoryId?: string | null; recruitmentLogChannelId?: string | null; recruitmentAutoReject?: unknown };
   type FeatureConfig = { featureKey: string; roleAccessByRole?: ComponentProps<typeof RolePermissionSettings>['roleAccess'] };
   type RecruitmentForm = {
     id: string;
@@ -212,6 +214,7 @@
   let configOpen = $state(false);
   let cfgCategoryId = $state<string | null>('');
   let cfgLogChannelId = $state<string | null>('');
+  let cfgAutoReject = $state(parseAutoRejectRules(null));
 
   const hierarchyRoles = $derived(
     [...(hierarchies.find((h) => h.id === selectedHierarchyId)?.roles ?? [])].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)),
@@ -436,12 +439,18 @@
   function openConfig() {
     cfgCategoryId = guildState?.recruitmentCategoryId ?? '';
     cfgLogChannelId = guildState?.recruitmentLogChannelId ?? '';
+    cfgAutoReject = parseAutoRejectRules(guildState?.recruitmentAutoReject);
     configOpen = true;
   }
 
   async function saveConfig() {
     await saveAction.run(async () => {
-      const payload = { recruitmentCategoryId: cfgCategoryId || null, recruitmentLogChannelId: cfgLogChannelId || null };
+      const payload = {
+        recruitmentCategoryId: cfgCategoryId || null,
+        recruitmentLogChannelId: cfgLogChannelId || null,
+        // Un champ numerique vide vaut null : le parseur remet la valeur par defaut.
+        recruitmentAutoReject: parseAutoRejectRules(cfgAutoReject),
+      };
       const ok = await updateRecruitmentConfig(payload);
       if (!ok) throw new Error(m.recruit_err_api());
       guildState = { ...guildState, ...payload };
@@ -997,6 +1006,33 @@
         />
       {/snippet}
     </Field>
+    <div class="pt-5 border-t border-outline-variant space-y-4">
+      <div class="flex items-center justify-between gap-4">
+        <div>
+          <label for="rc-auto-reject" class="block font-medium">{m.recruit_auto_reject_title()}</label>
+          <p class="text-body-sm text-on-surface-variant">{m.recruit_auto_reject_desc()}</p>
+        </div>
+        <ToggleSwitch id="rc-auto-reject" checked={cfgAutoReject.enabled} ariaLabel={m.recruit_auto_reject_enabled()} onToggle={(v) => (cfgAutoReject.enabled = v)} />
+      </div>
+      {#if cfgAutoReject.enabled}
+        <div class="grid gap-4 sm:grid-cols-2">
+          <Field label={m.recruit_auto_reject_min_age()} hint={m.recruit_auto_reject_zero_hint()}>
+            {#snippet children(id, describedBy)}
+              <input {id} aria-describedby={describedBy} class="input" type="number" min="0" max="99" bind:value={cfgAutoReject.minAge} />
+            {/snippet}
+          </Field>
+          <Field label={m.recruit_auto_reject_min_length()} hint={m.recruit_auto_reject_zero_hint()}>
+            {#snippet children(id, describedBy)}
+              <input {id} aria-describedby={describedBy} class="input" type="number" min="0" max="4000" bind:value={cfgAutoReject.minLength} />
+            {/snippet}
+          </Field>
+        </div>
+        <div class="flex items-center justify-between gap-4">
+          <span>{m.recruit_auto_reject_mic_required()}</span>
+          <ToggleSwitch checked={cfgAutoReject.requireMic} ariaLabel={m.recruit_auto_reject_mic_required()} onToggle={(v) => (cfgAutoReject.requireMic = v)} />
+        </div>
+      {/if}
+    </div>
     {#if featureConfig}
       <div class="pt-5 border-t border-outline-variant">
         <RolePermissionSettings featureKey="recruitment" roleAccess={featureConfig.roleAccessByRole} />

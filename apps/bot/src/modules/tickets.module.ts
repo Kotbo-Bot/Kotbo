@@ -7,6 +7,7 @@
  * - DM relay (stays on client.on for DM detection)
  */
 
+import { autoReplyToTicket } from '../services/features/ticketAutoReplyService.js';
 import { resolveTicketRoles, roleMentions } from '../services/features/ticketRoles.js';
 import type { Client, TextChannel } from 'discord.js';
 import { Events, type Message, ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
@@ -31,6 +32,11 @@ const TICKET_QUEUE_SWEEP_MS = 2 * 60_000;
 
 export function registerTicketsBusSubscribers(client: Client): void {
   // ── Inactivity reset: creator speaks in ticket → reset flag ───
+  // Réponse automatique depuis la base de connaissances : réglage éteint par défaut, voir ticketAutoReplyService.
+  subscribeForModule('tickets', 'ticket:created', async (payload) => {
+    await autoReplyToTicket(client, payload.ticketId);
+  }, 'tickets');
+
   subscribeForModule('tickets', 'message:new', async (payload) => {
     if (payload.isBot || !payload.guildId) return;
 

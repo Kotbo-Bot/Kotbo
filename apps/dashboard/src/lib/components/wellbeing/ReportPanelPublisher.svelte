@@ -5,13 +5,13 @@
   choisit parmi des modèles, montrés tels que le bot les publiera.
 -->
 <script lang="ts">
+  import ChannelSelect from '../ChannelSelect.svelte';
   import { errorMessage } from '@kotbo/shared';
   import { dashboardFetch } from '../../api';
   import { m } from '../../i18n';
   import { onMount } from 'svelte';
   import { toast } from '../../stores/toast.svelte';
   import { dashboardStore } from '../../stores/dashboard.svelte';
-  import { channelDisplayName } from '../../channelUtils';
   import Papicon from '../Papicon.svelte';
   import { Button, Callout } from '../ui';
 
@@ -101,12 +101,13 @@
     <div class="flex flex-wrap items-end gap-2">
       <label class="flex-1 min-w-48 space-y-1">
         <span class="text-xs font-medium text-on-surface-variant">{m.wb_panel_channel()}</span>
-        <select bind:value={channelId} class="input w-full">
-          <option value="">{m.wb_panel_channel_ph()}</option>
-          {#each channels as channel (channel.id)}
-            <option value={channel.id}>{channelDisplayName(channel)}</option>
-          {/each}
-        </select>
+        <ChannelSelect
+          class="w-full"
+          {channels}
+          bind:value={channelId}
+          placeholder={m.wb_panel_channel_ph()}
+          label={m.wb_panel_channel_ph()}
+        />
       </label>
       <Button variant="primary" icon="Send" loading={posting} disabled={!channelId || (template === CUSTOM && !customText.trim())} onclick={() => void publish()}>{m.wb_panel_publish()}</Button>
     </div>

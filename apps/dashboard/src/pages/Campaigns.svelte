@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChannelSelect from '../lib/components/ChannelSelect.svelte';
   import { m } from '../lib/i18n';
   /**
    * Campagnes marketing : une suite de messages programmes, adressee a une
@@ -484,12 +485,14 @@
               {#if step.delivery === 'CHANNEL'}
                 <label class="block">
                   <span class="text-2xs font-bold text-on-surface-variant/80 ml-1 mb-1.5 block">{m.camp_channel()}</span>
-                  <FormSelect bind:value={step.channelId} className="w-full">
-                    <option value={null}>{m.camp_choose()}</option>
-                    {#each discordChannels as channel (channel.id)}
-                      <option value={channel.id}>#{channel.name}</option>
-                    {/each}
-                  </FormSelect>
+                  <ChannelSelect
+                    class="w-full"
+                    channels={discordChannels}
+                    bind:value={step.channelId}
+                    nullable
+                    placeholder={m.camp_choose()}
+                    label={m.camp_choose()}
+                  />
                 </label>
               {/if}
             </div>

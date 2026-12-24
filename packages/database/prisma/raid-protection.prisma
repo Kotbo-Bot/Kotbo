@@ -10,10 +10,13 @@ model RaidProtectionConfig {
   captchaUnverifiedRoleId String? // Rôle @Non-vérifié appliqué à l'arrivée
   captchaVerifiedRoleId   String? // Rôle accordé une fois le captcha réussi
   captchaTimeoutMinutes   Int     @default(10) // Délai avant expiration (kick)
+  /// Jours de relance du rôle non vérifié (0 = dimanche), à 18 h heure du serveur.
+  captchaReminderDays     Int[]   @default([])
+  captchaReminderLastDate String?
   captchaMaxAttempts      Int     @default(3)
   captchaFailAction       String  @default("KICK") // KICK | BAN
   captchaLogChannelId     String?
-  captchaMode             String  @default("IMAGE") // IMAGE | VOICE
+  captchaMode             String  @default("IMAGE") // IMAGE | KEYPAD | VOICE
   captchaVoiceChannelId   String? // Salon vocal où le bot énonce le code
   // Langue d'énonciation. Un code est toujours énoncé entièrement dans une
   // seule langue : mélanger les prononciations le rendrait inintelligible.
@@ -78,6 +81,23 @@ model RaidProtectionConfig {
   reportsChannelId   String?
   reportsCooldownSec Int     @default(60) // Anti-abus : délai min entre deux reports d'un même membre
   reportsAnonymous   Boolean @default(false) // Masquer l'auteur du report dans l'embed staff
+  // Regroupement en incidents : OFF (un incident par signalement) | TARGET
+  // (tout incident ouvert contre le membre) | WINDOW (seulement si le dernier
+  // signalement de l'incident date de moins de reportsGroupingWindowH heures).
+  reportsGrouping        String  @default("TARGET")
+  reportsGroupingWindowH Int     @default(24)
+  // Un fil par incident sous le message staff (carte du membre, contexte).
+  reportsThreads         Boolean @default(true)
+  // MP au signalant une fois traité : OFF | HANDLED | VERDICT | DETAILED (verdict + note).
+  reportsNotifyReporter  String  @default("VERDICT")
+  // Rôle de confiance : timeout préventif de 24 h et signalements urgents.
+  reportsTrustedRoleId   String?
+  // Rôle re-mentionné sur un signalement urgent d'un membre de confiance.
+  reportsModRoleId       String?
+  // Mauvais signalants : N signalements refusés en D jours déclenchent l'action.
+  reportsAbuseAction     String  @default("OFF") // OFF | FLAG | BLOCK | WARN | TIMEOUT
+  reportsAbuseThreshold  Int     @default(3)
+  reportsAbuseWindowDays Int     @default(30)
 
   // ── Tag Role (rôle auto pour les membres arborant le tag du serveur) ───────
   tagRoleEnabled Boolean @default(false)
@@ -124,6 +144,9 @@ model RaidProtectionConfig {
   inviteAlertChannelId    String?
   // Rôles exemptés de toutes les règles d'invitation (le staff configuré l'est d'office)
   inviteBypassRoleIds     String[] @default([])
+  // Plafond automatique (999, 990 ou 950) : au-delà, les invitations les plus
+  // anciennes et les moins utilisées sont supprimées. Null = désactivé.
+  inviteAutoLimit         Int?
 
   // ── Rôles rendus au retour d'un membre ─────────────────────────────────────
   rolePersistEnabled Boolean  @default(false)
@@ -169,6 +192,17 @@ model RaidProtectionConfig {
   // tag bloqué), Kotbo synchronise avec sa quarantaine Jail et la lève dès que
   // le membre corrige son profil.
   discordQuarantineSyncEnabled Boolean @default(false)
+  // Cadenas 🔒 devant le pseudo d'un membre en quarantaine, retiré à la levée.
+  jailNicknameLock Boolean @default(false)
+
+  // ── Nettoyage après sanction ───────────────────────────────────────────────
+  // Sanctions suivies d'un nettoyage automatique, y compris celles faites
+  // depuis Discord : BAN | TEMP_BAN | SOFTBAN | KICK | JAIL | TIMEOUT.
+  sanctionCleanupTypes    String[] @default([])
+  // Messages des dernières 24 h du membre.
+  sanctionCleanupMessages Boolean  @default(true)
+  // Invitations créées par le membre.
+  sanctionCleanupInvites  Boolean  @default(true)
 
   // ── Kotbo Vision (filtre d'images d'arnaque) ───────────────────────────────────
   // Indépendant du filtre de liens : actif par défaut, comme le catalogue
@@ -225,6 +259,9 @@ model MemberJail {
   // null = jusqu'à levée manuelle (ou disparition de la cause pour SERVER_TAG
   // et DISCORD_QUARANTINE).
   releaseAt  DateTime?
+  // Cadenas posé par Kotbo dans le pseudo, et surnom d'avant (null = aucun).
+  nickLocked Boolean  @default(false)
+  nickBefore String?
   createdAt  DateTime @default(now())
 
   guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
@@ -334,13 +371,22 @@ model CaptchaSession {
   code     String
   attempts Int    @default(0)
   status   String @default("PENDING") // PENDING | VERIFIED | FAILED | EXPIRED
-  mode     String @default("IMAGE") // IMAGE | VOICE
+  mode     String @default("IMAGE") // IMAGE | KEYPAD | VOICE
 
   messageId String? // Message du bot contenant l'image captcha (nettoyé après vérif)
+
+  // Captcha à pavé : symboles du pavé dans l'ordre des boutons (re-mélangé à
+  // chaque essai) et saisie en cours. Les boutons ne portent que leur position.
+  keypad String?
+  input  String  @default("")
 
   // Le membre attend son tour dans la file vocale : son chrono n'a pas démarré
   // et le cron d'expiration doit l'ignorer, sinon la file expulse les légitimes.
   awaitingTurn Boolean @default(false)
+
+  /// Membre renvoyé au captcha par un modérateur : ses rôles retirés, rendus à la réussite.
+  reverify    Boolean  @default(false)
+  heldRoleIds String[] @default([])
 
   createdAt DateTime @default(now())
   expiresAt DateTime
@@ -491,13 +537,98 @@ model MemberReport {
   handledById String?
   handledAt   DateTime?
 
+  // Ce que le membre signale : MESSAGE | PROFILE | VOICE | DM | SCAM | OTHER
+  category   String  @default("OTHER")
+  // Signalement urgent d'un membre de confiance (rôle de modération re-mentionné).
+  urgent     Boolean @default(false)
+  incidentId String?
+
   createdAt DateTime @default(now())
 
-  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  guild    Guild           @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  incident ReportIncident? @relation(fields: [incidentId], references: [id], onDelete: SetNull)
 
   @@index([guildId, status, createdAt])
   @@index([guildId, targetId])
+  @@index([guildId, reporterId, status, handledAt])
+  @@index([incidentId])
   @@map("member_reports")
+}
+
+// Incident : les signalements contre un même membre fusionnés (selon
+// RaidProtectionConfig.reportsGrouping), traités d'un seul geste.
+model ReportIncident {
+  id       String @id @default(cuid())
+  guildId  String
+  targetId String
+
+  // OPEN | ACCEPTED | REFUSED | CLOSED (fermé par une sanction du membre)
+  status      String    @default("OPEN")
+  urgent      Boolean   @default(false)
+  // Message staff et fil de l'incident.
+  channelId   String?
+  messageId   String?
+  threadId    String?
+  handledById String?
+  handledAt   DateTime?
+  // Note de refus, montrée au signalant si le niveau de détail le permet.
+  note        String?
+  // Timeout préventif posé par un membre de confiance : réécrit si accepté, levé si refusé.
+  preventiveSanctionId String?
+  closedBySanctionId   String?
+  lastReportAt DateTime @default(now())
+  createdAt    DateTime @default(now())
+
+  guild   Guild          @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  reports MemberReport[]
+
+  @@index([guildId, targetId, status])
+  @@index([guildId, status, createdAt])
+  @@map("report_incidents")
+}
+
+// Signalant marqué ou bloqué après trop de signalements refusés.
+model ReportReporterFlag {
+  guildId   String
+  userId    String
+  blocked   Boolean  @default(false)
+  refused   Int      @default(0)
+  flaggedAt DateTime @default(now())
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@id([guildId, userId])
+  @@map("report_reporter_flags")
+}
+
+// Transparence de la modération : récap périodique et modlog public.
+model ModTransparencyConfig {
+  guildId String @id
+
+  recapEnabled   Boolean   @default(false)
+  recapChannelId String?
+  recapFrequency String    @default("weekly") // weekly | monthly
+  recapWeekday   Int       @default(1) // 0 = dimanche
+  recapMonthDay  Int       @default(1)
+  recapHour      Int       @default(18) // heure locale du serveur
+  recapNextRunAt DateTime?
+
+  modlogEnabled       Boolean  @default(false)
+  modlogChannelId     String?
+  // Vide = tout. Types : WARN | TIMEOUT | KICK | BAN | TEMP_BAN | SOFTBAN | JAIL.
+  modlogTypes         String[] @default([])
+  // Vide = tout. Sources : MANUAL | AUTOMOD | ANTISPAM | ANTISCAM | ANTIRAID | AI | OTHER.
+  modlogSources       String[] @default([])
+  // Raison montrée seulement pour les sanctions manuelles, liens retirés.
+  modlogShowReason    Boolean  @default(false)
+  modlogShowModerator Boolean  @default(false)
+
+  updatedAt DateTime @updatedAt
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@index([recapEnabled, recapNextRunAt])
+  @@map("mod_transparency_configs")
 }
 
 // Salon verrouillé par /protection lockdown, avec l'état d'origine des permissions touchées

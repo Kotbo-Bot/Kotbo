@@ -104,6 +104,7 @@ export async function fetchMessageLogStats(
   enabled: boolean;
   retentionDays: number;
   ignoredChannels: string[];
+  cacheEnabled?: boolean;
   status: {
     status: 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED' | 'FAILED';
     error: string | null;
@@ -132,9 +133,9 @@ export async function deleteMessageLog(id: string, guildId = authStore.selectedG
 }
 
 export async function updateMessageLogConfig(
-  payload: { enabled?: boolean; retentionDays?: number; ignoredChannels?: string[] },
+  payload: { enabled?: boolean; retentionDays?: number; ignoredChannels?: string[]; cacheEnabled?: boolean },
   guildId = authStore.selectedGuildId,
-): Promise<{ enabled: boolean; retentionDays: number; ignoredChannels: string[] } | null> {
+): Promise<{ enabled: boolean; retentionDays: number; ignoredChannels: string[]; cacheEnabled?: boolean } | null> {
   return dashboardRequest('/message-logs/config', {
     method: 'PATCH',
     payload,

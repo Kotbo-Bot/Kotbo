@@ -13,8 +13,8 @@
   import { unsavedChanges } from '../../stores/unsavedChanges.svelte';
   import { userPrefs } from '../../stores/userPreferences.svelte';
   import { brandingStore } from '../../stores/branding.svelte';
-  import { TOPGG_VOTE_URL } from '../../config/links';
-  import BottomSheet from './BottomSheet.svelte';
+  import { SUPPORT_SERVER_URL, TOPGG_VOTE_URL } from '../../config/links';
+  import { BottomSheet } from '@kotbo/ui';
   import Papicon from '../Papicon.svelte';
 
   /**
@@ -163,6 +163,22 @@
       {@render action('history', m.navbar_my_activity(), () => go('/activity'))}
       {@render action('school', m.navbar_tutorial(), startTutorial)}
       {@render action('bug_report', m.navbar_feedback(), openFeedback)}
+
+      {#if brandingStore.loaded && !brandingStore.isWhiteLabel}
+        <li>
+          <a
+            class="account__row"
+            href={SUPPORT_SERVER_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            onclick={() => mobileNav.close()}
+          >
+            <span class="account__row-icon"><Papicon icon="discord" size={20} /></span>
+            <span class="account__row-label">{m.navbar_support_server()}</span>
+            <Papicon icon="external-link" size={16} class="account__chevron" />
+          </a>
+        </li>
+      {/if}
 
       <li>
         <a

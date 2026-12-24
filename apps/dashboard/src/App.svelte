@@ -19,6 +19,7 @@
   import { feedbackModal } from "./lib/stores/feedbackModal.svelte";
   import { inviteDetailsModal } from "./lib/stores/inviteDetailsModal.svelte";
   import { channelDetailsModal } from "./lib/stores/channelDetailsModal.svelte";
+  import { roleCardModal } from "./lib/stores/roleCardModal.svelte";
   import { serverDetailsModal } from "./lib/stores/serverDetailsModal.svelte";
   import { memberCaseModal } from "./lib/stores/memberCaseModal.svelte";
   import { staff } from "./lib/components/staff/staffStore.svelte";
@@ -120,6 +121,7 @@
       ($router.path.startsWith("/profile/") &&
         (!authStore.isAuthenticated || (authStore.initialized && !authStore.hasGuildAccess))) ||
       $router.path.startsWith("/transcripts/") ||
+      $router.path.startsWith("/t/") ||
       $router.path.startsWith("/sanction-evidence/") ||
       $router.path.startsWith("/form/") ||
       $router.path.startsWith("/appeal/") ||
@@ -228,7 +230,7 @@
     if (path.startsWith("/doing-lists")) return "doing_lists";
     if (path.startsWith("/meetings")) return "meetings";
     if (path.startsWith("/absences")) return "absences";
-    if (path.startsWith("/planning")) return "absences";
+    if (path.startsWith("/planning") || path.startsWith("/posters")) return "absences";
     if (path.startsWith("/leveling")) return "leveling";
     if (path.startsWith("/economy") || path.startsWith("/rpg")) return "economy";
     if (path.startsWith("/giveaways")) return "giveaways";
@@ -237,7 +239,7 @@
     if (path.startsWith("/triggers") || path.startsWith("/workflows")) return "workflows";
     if (path.startsWith("/suggestions")) return "suggestions";
     if (path.startsWith("/starboard")) return "starboard";
-    if (path.startsWith("/embed-builder")) return "embed_builder";
+    if (path.startsWith("/embed-builder") || path.startsWith("/banners")) return "embed_builder";
     if (path.startsWith("/staff-management")) {
       const segment = path.split('/')[2] || '';
       if (segment === "roles") return "staff_roles";
@@ -741,6 +743,11 @@
         props={(meta) => ({ transcriptId: meta.params.transcriptId })}
       />
       <LazyRoute
+        path="/t/:token"
+        load={() => import("./pages/TranscriptPublic.svelte")}
+        props={(meta) => ({ token: meta.params.token })}
+      />
+      <LazyRoute
         path="/sanction-evidence/:fileId"
         load={() => import("./pages/SanctionEvidenceFile.svelte")}
         props={(meta) => ({ fileId: meta.params.fileId })}
@@ -1007,13 +1014,25 @@
               load={() => import("./pages/ActivityLog.svelte")}
             />
             <LazyRoute
-              path="/logs/*"
-              load={() => import("./pages/Logs.svelte")}
+              path="/logs/settings"
+              load={() => import("./pages/LogsSettings.svelte")}
             />
-            <LazyRoute
-              path="/workflows"
-              load={() => import("./pages/Workflows.svelte")}
-            />
+            <!-- /logs/* attraperait aussi /logs/settings : sans cette garde les deux pages s'afficheraient ensemble. -->
+            {#if !$router.path.startsWith("/logs/settings")}
+              <LazyRoute
+                path="/logs/*"
+                load={() => import("./pages/Logs.svelte")}
+              />
+            {/if}
+            <!-- Anciennes adresses de Déclencheurs et d'Accueil : le menu ne les
+                 connaît pas et restait replié. L'onglet et les paramètres
+                 (rejeu d'une alerte d'échec) suivent la redirection. -->
+            <Route path="/workflows">
+              <div use:redirectTo={$router.url.replace("/workflows", "/triggers")}></div>
+            </Route>
+            <Route path="/welcome/*">
+              <div use:redirectTo={$router.url.replace("/welcome", "/announcement")}></div>
+            </Route>
             <!-- Securite : six pages, la plupart decoupees en onglets.
                  Les anciennes URL sont redirigees plus bas. -->
             <LazyRoute
@@ -1096,7 +1115,7 @@
                    qu'elles ont fusionné : l'ancienne adresse y renvoie, elle
                    court encore dans des liens et des favoris. -->
               <Route path="/server-template">
-                <div use:navigate={"/setup"}></div>
+                <div use:redirectTo={"/setup"}></div>
               </Route>
               <LazyRoute
                 path="/setup"
@@ -1173,11 +1192,15 @@
               load={() => import("./pages/Reputation.svelte")}
             />
             <LazyRoute
+              path="/archipelago"
+              load={() => import("./pages/Archipelago.svelte")}
+            />
+            <LazyRoute
               path="/birthdays"
               load={() => import("./pages/Birthdays.svelte")}
             />
             <Route path="/satisfaction">
-              <div use:navigate={"/tickets"}></div>
+              <div use:redirectTo={"/tickets"}></div>
             </Route>
             <LazyRoute
               path="/seasons"
@@ -1188,7 +1211,7 @@
               load={() => import("./pages/Prestige.svelte")}
             />
             <Route path="/predictions">
-              <div use:navigate={"/pulse"}></div>
+              <div use:redirectTo={"/pulse"}></div>
             </Route>
             <LazyRoute
               path="/evaluations"
@@ -1204,7 +1227,7 @@
             />
             <!-- Le widget de profil est devenu un onglet des parametres utilisateur. -->
             <Route path="/widget">
-              <div use:navigate={"/userSettings/widget"}></div>
+              <div use:redirectTo={"/userSettings/widget"}></div>
             </Route>
             <LazyRoute
               path="/billing"
@@ -1255,7 +1278,7 @@
             />
             <!-- Fondue dans l'onglet Transcriptions des Tickets. -->
             <Route path="/transcripts-list">
-              <div use:navigate={"/tickets/transcripts"}></div>
+              <div use:redirectTo={"/tickets/transcripts"}></div>
             </Route>
             <LazyRoute
               path="/message-search"
@@ -1264,10 +1287,10 @@
             <!-- Fondue dans l'onglet Reunions du Planning, qui fait la meme chose
                  avec le calendrier en plus. -->
             <Route path="/meetings">
-              <div use:navigate={"/planning/meeting"}></div>
+              <div use:redirectTo={"/planning/meeting"}></div>
             </Route>
             <Route path="/absences">
-              <div use:navigate={"/planning"}></div>
+              <div use:redirectTo={"/planning"}></div>
             </Route>
             <LazyRoute
               path="/planning/*"
@@ -1275,7 +1298,7 @@
             />
             <!-- La boîte personnelle a pris la place de l'Inbox : les anciens liens y mènent. -->
             <Route path="/inbox/*">
-              <div use:navigate={"/notifications"}></div>
+              <div use:redirectTo={"/notifications"}></div>
             </Route>
             <LazyRoute
               path="/notifications"
@@ -1326,10 +1349,6 @@
               load={() => import("./pages/Giveaways.svelte")}
             />
             <LazyRoute
-              path="/welcome/*"
-              load={() => import("./pages/Announcement.svelte")}
-            />
-            <LazyRoute
               path="/announcement/*"
               load={() => import("./pages/Announcement.svelte")}
             />
@@ -1346,10 +1365,10 @@
                  segments d'onglet eventuels sur la nouvelle adresse. -->
             {#each LEGACY_SECURITY_PATHS as legacyPath (legacyPath)}
               <Route path="{legacyPath}/*">
-                <div use:navigate={resolveSecurityRedirect($router.path) ?? "/security"}></div>
+                <div use:redirectTo={resolveSecurityRedirect($router.path) ?? "/security"}></div>
               </Route>
               <Route path={legacyPath}>
-                <div use:navigate={resolveSecurityRedirect(legacyPath) ?? "/security"}></div>
+                <div use:redirectTo={resolveSecurityRedirect(legacyPath) ?? "/security"}></div>
               </Route>
             {/each}
             <LazyRoute
@@ -1359,6 +1378,30 @@
             <LazyRoute
               path="/starboard"
               load={() => import("./pages/Starboard.svelte")}
+            />
+            <LazyRoute
+              path="/studio"
+              load={() => import("./pages/Studio.svelte")}
+            />
+            <LazyRoute
+              path="/stickers"
+              load={() => import("./pages/Stickers.svelte")}
+            />
+            <LazyRoute
+              path="/posters"
+              load={() => import("./pages/Posters.svelte")}
+            />
+            <LazyRoute
+              path="/role-colors"
+              load={() => import("./pages/RoleColors.svelte")}
+            />
+            <LazyRoute
+              path="/channel-names"
+              load={() => import("./pages/ChannelNames.svelte")}
+            />
+            <LazyRoute
+              path="/banners"
+              load={() => import("./pages/Banners.svelte")}
             />
             <LazyRoute
               path="/embed-builder"
@@ -1474,6 +1517,13 @@
   {#await import("./lib/components/channels/ChannelDetailsModal.svelte") then module}
     {@const ChannelDetailsModal = module.default}
     <ChannelDetailsModal />
+  {/await}
+{/if}
+
+{#if roleCardModal.open}
+  {#await import("./lib/components/RoleModal.svelte") then module}
+    {@const RoleModal = module.default}
+    <RoleModal />
   {/await}
 {/if}
 

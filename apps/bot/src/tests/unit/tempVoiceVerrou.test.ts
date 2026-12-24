@@ -15,6 +15,7 @@ import { Events, PermissionFlagsBits, type Client } from 'discord.js';
 const prismaMock = {
   tempVoiceModPermissionsConfig: { findUnique: mock(async () => null), upsert: mock(async () => ({})) },
   tempVoiceAccessRequestConfig: { findUnique: mock(async () => null) },
+  guildChannelRecord: { upsert: mock(async () => ({})), updateMany: mock(async () => ({})) },
   tempVoiceChannel: {
     findMany: mock(async () => []),
     findUnique: mock(async () => null),

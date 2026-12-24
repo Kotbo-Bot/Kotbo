@@ -23,6 +23,9 @@ import {
   getRankCardAchievement,
   isManualRankCardAchievement,
   isRankCardItemUnlocked,
+  isRankCardItemVisible,
+  isSecretRankCardAchievement,
+  opensWithStaffPass,
   rankCardAchievementsFromMetrics,
   rankCardBadgeImageUrl,
 } from '@kotbo/shared';
@@ -178,6 +181,43 @@ describe('rankCardAchievementsFromMetrics', () => {
   test('seul le statut staff est revocable', () => {
     const revocables = RANK_CARD_ACHIEVEMENTS.filter((achievement) => achievement.revocable).map((achievement) => achievement.id);
     expect(revocables).toEqual(['kotbo_staff']);
+  });
+});
+
+describe('succes secret du traineau', () => {
+  test('attraper le traineau est un succes secret, acquis pour de bon', () => {
+    const secret = getRankCardAchievement('sleigh_catcher');
+    expect(secret).not.toBeNull();
+    expect(isSecretRankCardAchievement(secret!)).toBe(true);
+    expect(isManualRankCardAchievement(secret!)).toBe(false);
+    expect(secret!.revocable).toBe(false);
+  });
+
+  test('aucune metrique ne l atteint', () => {
+    expect(rankCardAchievementsFromMetrics({ secret: 1000 })).toEqual([]);
+  });
+
+  test('il ouvre le bonnet, la nuit de Noel, la guirlande et la barre en sucre d orge', () => {
+    expect(RANK_CARD_FRAMES.find((preset) => preset.id === 'santa_hat')?.unlockedBy).toBe('sleigh_catcher');
+    expect(RANK_CARD_BACKGROUNDS.find((preset) => preset.id === 'christmas_night')?.unlockedBy).toBe('sleigh_catcher');
+    expect(RANK_CARD_PATTERNS.find((preset) => preset.id === 'garland')?.unlockedBy).toBe('sleigh_catcher');
+    expect(RANK_CARD_BAR_STYLES.find((preset) => preset.id === 'candy_cane')?.unlockedBy).toBe('sleigh_catcher');
+  });
+
+  test('le pass des administrateurs n ouvre ni les succes manuels ni les secrets', () => {
+    expect(opensWithStaffPass(getRankCardAchievement('level_50')!)).toBe(true);
+    expect(opensWithStaffPass(getRankCardAchievement('bug_hunter')!)).toBe(false);
+    expect(opensWithStaffPass(getRankCardAchievement('sleigh_catcher')!)).toBe(false);
+  });
+
+  test('un element secret reste cache tant qu il n est pas debloque', () => {
+    expect(isRankCardItemVisible('sleigh_catcher', new Set())).toBe(false);
+    expect(isRankCardItemVisible('sleigh_catcher', new Set(['sleigh_catcher']))).toBe(true);
+  });
+
+  test('un element reserve a un succes ordinaire reste visible, meme verrouille', () => {
+    expect(isRankCardItemVisible(undefined, new Set())).toBe(true);
+    expect(isRankCardItemVisible('level_50', new Set())).toBe(true);
   });
 });
 

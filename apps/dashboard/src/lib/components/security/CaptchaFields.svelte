@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { m } from '../../i18n';
+  import { m, dateLocale } from '../../i18n';
   /**
    * Champs du captcha d'entree, partages entre Securite > Anti-raid et la page
    * Reglement : les deux editent la meme config `raid-protection`, l'appelant
@@ -7,12 +7,21 @@
    */
   import { dashboardStore } from '../../stores/dashboard.svelte';
   import ToggleSwitch from '../ToggleSwitch.svelte';
+  import Callout from '../ui/Callout.svelte';
 
   let { config = $bindable() }: { config: Record<string, unknown> } = $props();
 
   const channels = $derived((dashboardStore.state.discordChannels ?? []) as { id: string; name: string }[]);
   const voiceChannels = $derived((dashboardStore.state.discordVoiceChannels ?? []) as { id: string; name: string }[]);
   const roles = $derived((dashboardStore.state.discordRoles ?? []) as { id: string; name: string }[]);
+
+  // Lundi d'abord ; 0 = dimanche, comme côté bot. Le 4 janvier 1970 était un dimanche.
+  const weekdays = [1, 2, 3, 4, 5, 6, 0];
+  const dayName = (day: number) => new Date(Date.UTC(1970, 0, 4 + day)).toLocaleDateString(dateLocale(), { weekday: 'short', timeZone: 'UTC' });
+  const reminderDays = $derived((config.captchaReminderDays ?? []) as number[]);
+  const toggleDay = (day: number) => {
+    config.captchaReminderDays = reminderDays.includes(day) ? reminderDays.filter((d) => d !== day) : [...reminderDays, day];
+  };
 </script>
 
 {#snippet channelSelect(field: string, label: string, help = '', list = channels)}
@@ -75,6 +84,7 @@
       class="mt-1 w-full rounded-lg bg-surface-container border border-field-border px-3 py-2 text-body-sm text-on-surface"
     >
       <option value="IMAGE">{m.cap_mode_image()}</option>
+      <option value="KEYPAD">{m.cap_mode_keypad()}</option>
       <option value="VOICE">{m.cap_mode_voice()}</option>
     </select>
     <p class="text-2xs text-on-surface-variant mt-1">
@@ -107,7 +117,7 @@
   {/if}
 
   <div class="grid sm:grid-cols-3 gap-3">
-    {@render numberField('captchaTimeoutMinutes', m.cap_timeout(), 1, 120)}
+    {@render numberField('captchaTimeoutMinutes', m.cap_timeout(), 1, 1440)}
     {@render numberField('captchaMaxAttempts', m.cap_attempts(), 1, 10)}
     <label class="block">
       <span class="text-xs font-medium text-on-surface-variant">{m.cap_fail()}</span>
@@ -119,5 +129,28 @@
         <option value="BAN">{m.cap_ban()}</option>
       </select>
     </label>
+  </div>
+
+  {#if Number(config.captchaTimeoutMinutes) > 15 && config.dmLockEnabled === false}
+    <Callout variant="warning">{m.cap_dm_hint()}</Callout>
+  {/if}
+
+  <div>
+    <span class="text-xs font-medium text-on-surface-variant">{m.cap_reminder_title()}</span>
+    <div class="mt-1 flex flex-wrap gap-1.5">
+      {#each weekdays as day (day)}
+        <button
+          type="button"
+          aria-pressed={reminderDays.includes(day)}
+          onclick={() => toggleDay(day)}
+          class="rounded-lg border px-3 py-1.5 text-xs font-medium {reminderDays.includes(day)
+            ? 'border-primary bg-primary/15 text-primary'
+            : 'border-field-border text-on-surface-variant'}"
+        >
+          {dayName(day)}
+        </button>
+      {/each}
+    </div>
+    <p class="text-2xs text-on-surface-variant mt-1">{m.cap_reminder_help()}</p>
   </div>
 </div>

@@ -134,6 +134,11 @@ export interface FunnelResult {
   }>;
   sources?: Record<string, { visits: number; joins: number; paid: number }>;
   campaigns?: Record<string, { clicks: number; joins: number; paid: number }>;
+  /** Visites uniques par canal d'arrivée (google, discord, direct…). */
+  referrers?: Record<string, number>;
+  /** Installations sans provenance connue. */
+  unattributedJoins?: number;
+  previousSteps?: FunnelStepItem[];
   contents?: Record<string, { clicks: number; joins: number; paid: number }>;
   comparison?: {
     steps: FunnelStepItem[];
@@ -158,8 +163,15 @@ async function computeFunnelCounts(from: Date, to: Date): Promise<{
   sourceMap: Map<string, { visits: number; joins: number; paid: number }>;
   contentMap: Map<string, { clicks: number; joins: number; paid: number }>;
   durations: Map<string, number[]>;
+  referrers: Map<string, number>;
+  unattributedJoins: number;
 }> {
   const counts = new Map<string, number>();
+  // Un visiteur (amont) ou un serveur (aval) ne compte qu'une fois par étape :
+  // sans cela, un rechargement ou un double clic gonfle l'étape au-delà de la précédente.
+  const seen = new Map<string, Set<string>>();
+  const referrers = new Map<string, number>();
+  let unattributedJoins = 0;
   const sourceMap = new Map<string, { visits: number; joins: number; paid: number }>();
   const contentMap = new Map<string, { clicks: number; joins: number; paid: number }>();
   const durations = new Map<string, number[]>();
@@ -172,6 +184,7 @@ async function computeFunnelCounts(from: Date, to: Date): Promise<{
   try {
     const events = await prisma.acquisitionEvent.findMany({
       where: { occurredAt: { gte: from, lte: to } },
+      orderBy: { occurredAt: 'asc' },
       select: { step: true, source: true, content: true, metadata: true, occurredAt: true, visitorId: true, guildId: true },
     }).catch(() => []);
 
@@ -195,12 +208,28 @@ async function computeFunnelCounts(from: Date, to: Date): Promise<{
 
     for (const ev of events) {
       const currentCount = counts.get(ev.step);
-      if (currentCount !== undefined) {
+      const actor = ev.guildId ?? ev.visitorId;
+      let isNew = true;
+      if (actor) {
+        let set = seen.get(ev.step);
+        if (!set) seen.set(ev.step, (set = new Set()));
+        isNew = !set.has(actor);
+        set.add(actor);
+      }
+      if (currentCount !== undefined && isNew) {
         counts.set(ev.step, currentCount + 1);
+      }
+      if (!isNew) continue;
+
+      if (ev.step === 'site_visit') {
+        const ref = (ev.metadata as { referrer?: string } | null)?.referrer ?? 'direct';
+        referrers.set(ref, (referrers.get(ref) ?? 0) + 1);
       }
 
       const lc = ev.guildId ? lifecycleAttr.get(ev.guildId) : undefined;
       const src = ev.source ?? (ev.step === 'bot_joined' || ev.step === 'first_payment' ? lc?.source ?? null : null);
+
+      if (ev.step === 'bot_joined' && !src) unattributedJoins += 1;
 
       if (src) {
         if (!sourceMap.has(src)) sourceMap.set(src, { visits: 0, joins: 0, paid: 0 });
@@ -253,7 +282,7 @@ async function computeFunnelCounts(from: Date, to: Date): Promise<{
     logger.warn('AdminAnalytics', 'computeFunnelCounts fallback:', error);
   }
 
-  return { counts, sourceMap, contentMap, durations };
+  return { counts, sourceMap, contentMap, durations, referrers, unattributedJoins };
 }
 
 export async function getFunnelStats(options: {
@@ -314,6 +343,8 @@ export async function getFunnelStats(options: {
     sources,
     contents,
     campaigns,
+    referrers: Object.fromEntries(currentData.referrers),
+    unattributedJoins: currentData.unattributedJoins,
   };
 
   if (options.compare) {
@@ -321,8 +352,7 @@ export async function getFunnelStats(options: {
     const prevTop = prevData.counts.get('site_visit') || prevData.counts.get('bot_joined') || 1;
     let prevPrevCount = prevTop;
 
-    result.comparison = {
-      steps: PRIMARY_FUNNEL_STEPS.map((item, idx) => {
+    const prevSteps = PRIMARY_FUNNEL_STEPS.map((item, idx) => {
         const count = prevData.counts.get(item.step) || 0;
         const conversionPrevious = idx === 0 ? 100 : prevPrevCount > 0 ? round1((count / prevPrevCount) * 100) : 0;
         const conversionTop = prevTop > 0 ? round1((count / prevTop) * 100) : 0;
@@ -339,8 +369,10 @@ export async function getFunnelStats(options: {
           conversionFromFirst: conversionTop,
           medianDurationSeconds: median(prevData.durations.get(item.step) || []),
         };
-      }),
-    };
+    });
+    result.comparison = { steps: prevSteps };
+    // Le dashboard lit `previousSteps` : sans lui, « Comparer » n'affichait rien.
+    result.previousSteps = prevSteps;
   }
 
   return result;
@@ -886,8 +918,6 @@ export interface SegmentsResult {
 
 export async function getSegmentsStats(options: {
   dimension?: AnalyticsDimension | null;
-  from?: string | null;
-  to?: string | null;
 }): Promise<SegmentsResult> {
   const dimension: AnalyticsDimension = options.dimension && ANALYTICS_DIMENSIONS.includes(options.dimension)
     ? options.dimension

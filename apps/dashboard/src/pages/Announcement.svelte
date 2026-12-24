@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FormColorPicker from '../lib/components/FormColorPicker.svelte';
   import { explainDisabled } from '../lib/actions/explainDisabled';
   import { m } from '../lib/i18n';
   import { bot } from '../lib/stores/botLocale.svelte';
@@ -7,7 +8,7 @@
   import { router } from 'tinro';
   import { resolveTabFromUrl, gotoTab } from '../lib/tabRouting';
   import { pageTabItems } from '../lib/config/pageTabs';
-  import { Tabs } from '../lib/components/ui';
+  import { Button, Tabs } from '../lib/components/ui';
   import { unsavedChanges } from '../lib/stores/unsavedChanges.svelte';
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
   import { authStore } from '../lib/stores/auth.svelte';
@@ -38,6 +39,7 @@
   import ActionButton from '../lib/components/ActionButton.svelte';
   import EmojiPicker from '../lib/components/EmojiPicker.svelte';
   import WelcomeExperiments from '../lib/components/welcome/WelcomeExperiments.svelte';
+  import WelcomeAppearance from '../lib/components/welcome/WelcomeAppearance.svelte';
   import AnnouncementPreview from '../lib/components/announcements/AnnouncementPreview.svelte';
   import {
     fetchWelcomeConfig,
@@ -96,7 +98,7 @@
   let showBoostPresets   = $state(false);
   const announcementTabs = ['welcome', 'leave', 'boost', 'autoroles', 'thread', 'experiments'] as const;
   type AnnouncementTab = typeof announcementTabs[number];
-  const ANNOUNCE_BASE = window.location.pathname.startsWith('/welcome') ? '/welcome' : '/announcement';
+  const ANNOUNCE_BASE = '/announcement';
   let activeTab = $state<AnnouncementTab>('welcome');
 
   $effect(() => {
@@ -112,12 +114,39 @@
   const availableChannels = $derived(dashboardStore.state.discordChannels || []);
   const availableRoles = $derived(dashboardStore.state.discordRoles || []);
 
+  // Apparence du message de bienvenue (fenêtre « Apparence »).
+  const EMPTY_APPEARANCE = {
+    welcomeLayout: 'TEXT',
+    welcomeCardBackground: 'KOTBO',
+    welcomeCardColor: null as string | null,
+    welcomeExtraMessages: [] as string[],
+    welcomePingMember: true,
+    welcomeDeleteOnLeave: false,
+    welcomeButtons: [] as { label: string; url: string; emoji: string }[],
+  };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  function appearanceFrom(c: any): typeof EMPTY_APPEARANCE {
+    return {
+      welcomeLayout: c.welcomeLayout ?? 'TEXT',
+      welcomeCardBackground: c.welcomeCardBackground ?? 'KOTBO',
+      welcomeCardColor: c.welcomeCardColor ?? null,
+      welcomeExtraMessages: [...(c.welcomeExtraMessages ?? [])],
+      welcomePingMember: c.welcomePingMember ?? true,
+      welcomeDeleteOnLeave: c.welcomeDeleteOnLeave ?? false,
+      welcomeButtons: (Array.isArray(c.welcomeButtons) ? c.welcomeButtons : []).map((b: { label?: string; url?: string; emoji?: string | null }) => ({
+        label: b.label ?? '', url: b.url ?? '', emoji: b.emoji ?? '',
+      })),
+    };
+  }
+  let showAppearance = $state(false);
+
   let config = $state({
     welcomeEnabled: false,
     welcomeChannelId: null as string | null,
     welcomeMessage: m.announcements_default_welcome_msg(),
     welcomeImageEnabled: false,
     welcomeImageUrl: null as string | null,
+    ...EMPTY_APPEARANCE,
     leaveEnabled: false,
     leaveChannelId: null as string | null,
     leaveMessage: m.announcements_default_leave_msg(),
@@ -142,6 +171,7 @@
     welcomeMessage: m.announcements_default_welcome_msg(),
     welcomeImageEnabled: false,
     welcomeImageUrl: null as string | null,
+    ...EMPTY_APPEARANCE,
     leaveEnabled: false,
     leaveChannelId: null as string | null,
     leaveMessage: m.announcements_default_leave_msg(),
@@ -193,6 +223,7 @@
           welcomeMessage: res.config.welcomeMessage ?? '',
           welcomeImageEnabled: res.config.welcomeImageEnabled ?? false,
           welcomeImageUrl: res.config.welcomeImageUrl ?? null,
+          ...appearanceFrom(res.config),
           leaveEnabled: res.config.leaveEnabled ?? false,
           leaveChannelId: res.config.leaveChannelId ?? null,
           leaveMessage: res.config.leaveMessage ?? '',
@@ -245,6 +276,7 @@
         welcomeMessage: res.config.welcomeMessage ?? '',
         welcomeImageEnabled: res.config.welcomeImageEnabled ?? false,
         welcomeImageUrl: res.config.welcomeImageUrl ?? null,
+        ...appearanceFrom(res.config),
         leaveEnabled: res.config.leaveEnabled ?? false,
         leaveChannelId: res.config.leaveChannelId ?? null,
         leaveMessage: res.config.leaveMessage ?? '',
@@ -281,7 +313,7 @@
   }
 
   // ── Thread d'accueil (welcome-thread) ──────────────────────────
-  type ThreadStep = { localId: string; content: string; name: string | null; avatarUrl: string | null; delayMs: number };
+  type ThreadStep = { localId: string; content: string; name: string | null; avatarUrl: string | null; delayMs: number; roleMenuId: string | null };
   type MenuPage = {
     localId: string;
     label: string;
@@ -469,6 +501,7 @@
       name: s.name ?? null,
       avatarUrl: s.avatarUrl ?? null,
       delayMs: s.delayMs ?? 3000,
+      roleMenuId: s.roleMenuId ?? null,
     }));
   }
 
@@ -509,6 +542,8 @@
   let threadConfig = $state(defaultThreadConfig());
   let savedThreadConfig = $state(defaultThreadConfig());
   let threadSteps = $state<ThreadStep[]>([]);
+  /** Menus de rôles du serveur, à joindre à un message du fil. */
+  let roleMenus = $state<Array<{ id: string; title: string }>>([]);
   let savedThreadSteps = $state<ThreadStep[]>([]);
   let threadPages = $state<MenuPage[]>([]);
   let savedThreadPages = $state<MenuPage[]>([]);
@@ -517,11 +552,42 @@
   const threadStepsDirty = $derived(JSON.stringify(threadSteps) !== JSON.stringify(savedThreadSteps));
   const threadPagesDirty = $derived(JSON.stringify(threadPages) !== JSON.stringify(savedThreadPages));
 
+  // Une seule barre flottante pour les trois blocs du thread d'accueil.
+  $effect(() => {
+    const dirty = threadConfigDirty || threadStepsDirty || threadPagesDirty;
+    untrack(() => {
+      if (dirty && canManageSettings) {
+        unsavedChanges.register({
+          id: 'announcement-thread',
+          label: m.announcements_page_title(),
+          onSave: async () => {
+            if (threadConfigDirty && !(await saveThreadConfig())) return false;
+            if (threadStepsDirty && !(await saveThreadSteps())) return false;
+            if (threadPagesDirty && !(await saveThreadPages())) return false;
+            return true;
+          },
+          onReset: () => {
+            threadConfig = { ...savedThreadConfig };
+            threadSteps = savedThreadSteps.map((s) => ({ ...s }));
+            threadPages = savedThreadPages.map((p) => ({ ...p }));
+          }
+        });
+      } else if (!dirty) {
+        unsavedChanges.release('announcement-thread');
+      }
+    });
+  });
+
+  onDestroy(() => {
+    unsavedChanges.release('announcement-thread');
+  });
+
   onMount(async () => {
     threadLoading = true;
     try {
       const res = await fetchWelcomeThreadConfig();
       if (res && res.config) {
+        roleMenus = res.roleMenus ?? [];
         const mappedConfig = mapThreadConfig(res.config);
         threadConfig = mappedConfig;
         savedThreadConfig = { ...mappedConfig };
@@ -561,7 +627,7 @@
 
   function addStep() {
     if (!canManageSettings || threadSteps.length >= MAX_THREAD_STEPS) return;
-    threadSteps = [...threadSteps, { localId: nextLocalId('step'), content: '', name: null, avatarUrl: null, delayMs: 3000 }];
+    threadSteps = [...threadSteps, { localId: nextLocalId('step'), content: '', name: null, avatarUrl: null, delayMs: 3000, roleMenuId: null }];
   }
 
   function removeStep(index: number) {
@@ -576,7 +642,7 @@
     if (!canManageSettings) return false;
     let success = false;
     await threadActionState.run(async () => {
-      if (threadSteps.some((s) => !s.content.trim())) {
+      if (threadSteps.some((s) => !s.content.trim() && !s.roleMenuId)) {
         throw new Error(m.announcements_thread_sequence_empty_content_error());
       }
       const res = await updateWelcomeThreadSteps(threadSteps.map((s) => ({
@@ -584,6 +650,7 @@
         name: s.name?.trim() || null,
         avatarUrl: s.avatarUrl?.trim() || null,
         delayMs: s.delayMs,
+        roleMenuId: s.roleMenuId,
       })));
       if (!res || !res.config) throw new Error(m.announcements_save_error());
       const mapped = mapThreadSteps(res.config.steps);
@@ -688,6 +755,7 @@
       }
 
       const res = await updateWelcomeThreadPages(threadPages.map((p) => ({
+        id: p.localId,
         label: p.label.trim(),
         emoji: p.emoji.trim() || null,
         summary: p.summary?.trim() || null,
@@ -804,7 +872,6 @@
                     bind:value={config.welcomeChannelId} 
                     options={availableChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))} 
                     placeholder={m.announcements_select_channel_placeholder()} 
-                    className="w-full bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all"
                     disabled={!canManageSettings}
                   />
                 </div>
@@ -837,13 +904,17 @@
                     {/each}
                   </div>
                 {/if}
-                <textarea 
+                <textarea
                   id="wMsg"
-                  bind:value={config.welcomeMessage} 
-                  class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none h-28 resize-none"
+                  bind:value={config.welcomeMessage}
+                  class="input h-28 resize-none"
                   placeholder={m.announcements_welcome_placeholder()}
                   disabled={!canManageSettings}
                 ></textarea>
+                <p class="text-2xs text-on-surface-variant ml-2">{m.wa_created_var({ name: '{user.created}' })} {m.wa_human_var({ name: '{server.human_count}' })}</p>
+                <div class="pt-1">
+                  <Button size="sm" icon="edit" onclick={() => (showAppearance = true)}>{m.wa_open()}</Button>
+                </div>
               </div>
 
               <div class="p-4 rounded-lg bg-surface-container-high/20 border border-outline-variant/5 space-y-3">
@@ -867,7 +938,7 @@
                       type="url" 
                       bind:value={config.welcomeImageUrl} 
                       placeholder="https://example.com/background.png"
-                      class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                      class="input"
                       disabled={!canManageSettings}
                     />
                   </div>
@@ -875,6 +946,7 @@
               </div>
 
               <AnnouncementPreview time="12:00" text={previewText(config.welcomeMessage)} card={config.welcomeImageEnabled ? { imageUrl: config.welcomeImageUrl, title: m.announcements_preview_welcome_title(), subtitle: m.announcements_preview_welcome_sub({ count: '1,234', server: 'KOTBO SERVER' }) } : null} />
+              <WelcomeAppearance bind:open={showAppearance} bind:config disabled={!canManageSettings} />
             </div>
           {:else}
             <p class="text-xs text-on-surface-variant italic text-center py-6">{m.announcements_welcome_disabled()}</p>
@@ -907,7 +979,6 @@
                     bind:value={config.leaveChannelId} 
                     options={availableChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))} 
                     placeholder={m.announcements_select_channel_placeholder()} 
-                    className="w-full bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all"
                     disabled={!canManageSettings}
                   />
                 </div>
@@ -943,7 +1014,7 @@
                 <textarea 
                   id="lMsg"
                   bind:value={config.leaveMessage} 
-                  class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none h-28 resize-none"
+                  class="input h-28 resize-none"
                   placeholder={m.announcements_leave_placeholder()}
                   disabled={!canManageSettings}
                 ></textarea>
@@ -984,7 +1055,6 @@
                     bind:value={config.boostChannelId} 
                     options={availableChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))} 
                     placeholder={m.announcements_select_channel_placeholder()} 
-                    className="w-full bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all"
                     disabled={!canManageSettings}
                   />
                 </div>
@@ -1020,7 +1090,7 @@
                 <textarea 
                   id="bMsg"
                   bind:value={config.boostMessage} 
-                  class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none h-28 resize-none"
+                  class="input h-28 resize-none"
                   placeholder={m.announcements_boost_placeholder()}
                   disabled={!canManageSettings}
                 ></textarea>
@@ -1047,7 +1117,7 @@
                       type="url" 
                       bind:value={config.boostImageUrl} 
                       placeholder="https://example.com/boost-background.png"
-                      class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                      class="input"
                       disabled={!canManageSettings}
                     />
                   </div>
@@ -1104,7 +1174,6 @@
                     ...availableRoles.map(r => ({ id: r.id, name: r.name }))
                   ]} 
                   placeholder={m.announcements_autorole_select_role_placeholder()} 
-                  className="w-full bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all"
                   disabled={!canManageSettings}
                 />
               </div>
@@ -1143,7 +1212,6 @@
                     bind:value={config.tagAutoRoleId}
                     options={availableRoles.map(r => ({ id: r.id, name: r.name }))}
                     placeholder={m.announcements_autorole_select_role_placeholder()}
-                    className="w-full bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all"
                     disabled={!canManageSettings}
                   />
                 </div>
@@ -1184,7 +1252,7 @@
                     maxlength="100"
                     bind:value={config.statusScanKeyword}
                     placeholder={m.announcements_autorole_status_keyword_placeholder()}
-                    class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                    class="input"
                     disabled={!canManageSettings}
                   />
                 </div>
@@ -1195,7 +1263,7 @@
                     id="statusScope"
                     bind:value={config.statusScanScope}
                     disabled={!canManageSettings}
-                    class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                    class="input"
                   >
                     <option value="STATUS">{m.announcements_autorole_status_scope_status()}</option>
                     <option value="ACTIVITY">{m.announcements_autorole_status_scope_activity()}</option>
@@ -1213,7 +1281,6 @@
                       ...availableRoles.map(r => ({ id: r.id, name: r.name }))
                     ]}
                     placeholder={m.announcements_autorole_select_role_placeholder()}
-                    className="w-full bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all"
                     disabled={!canManageSettings}
                   />
                   <p class="text-2xs text-on-surface-variant/40 ml-2">{m.announcements_autorole_status_role_hint()}</p>
@@ -1283,7 +1350,6 @@
                         bind:value={threadConfig.channelId}
                         options={availableChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))}
                         placeholder={m.announcements_select_channel_placeholder()}
-                        className="w-full bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all"
                         disabled={!canManageSettings}
                       />
                     </div>
@@ -1317,7 +1383,7 @@
                       type="text"
                       bind:value={threadConfig.threadNameTemplate}
                       placeholder={m.bot_welcome_thread_name({ username: '{username}' }, bot())}
-                      class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                      class="input"
                       disabled={!canManageSettings}
                     />
                   </div>
@@ -1371,7 +1437,7 @@
                           max="720"
                           step="1"
                           bind:value={threadConfig.inactivityDeleteHours}
-                          class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                          class="input"
                           disabled={!canManageSettings}
                         />
                       </div>
@@ -1391,7 +1457,7 @@
                           type="text"
                           bind:value={threadConfig.webhookName}
                           placeholder="Kotbo"
-                          class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                          class="input"
                           disabled={!canManageSettings}
                         />
                       </div>
@@ -1402,7 +1468,7 @@
                           type="url"
                           bind:value={threadConfig.webhookAvatarUrl}
                           placeholder="https://example.com/avatar.png"
-                          class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                          class="input"
                           disabled={!canManageSettings}
                         />
                       </div>
@@ -1456,7 +1522,7 @@
                               type="text"
                               bind:value={threadConfig.menuPlaceholder}
                               placeholder={m.announcements_thread_placeholder_default()}
-                              class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                              class="input"
                               disabled={!canManageSettings}
                             />
                           </div>
@@ -1469,7 +1535,7 @@
                             type="text"
                             bind:value={threadConfig.embedTitle}
                             placeholder={m.bot_welcome_embed_title({ server: '{server}' }, bot())}
-                            class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                            class="input"
                             disabled={!canManageSettings}
                           />
                         </div>
@@ -1479,7 +1545,7 @@
                           <textarea
                             id="menuEmbedDesc"
                             bind:value={threadConfig.embedDescription}
-                            class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none h-24 resize-none"
+                            class="input h-24 resize-none"
                             disabled={!canManageSettings}
                           ></textarea>
                         </div>
@@ -1488,13 +1554,7 @@
                           <div class="space-y-1.5">
                             <label for="menuEmbedColor" class="text-xs font-semibold text-on-surface-variant ml-2">{m.announcements_thread_embed_color_label()}</label>
                             <div class="flex gap-2">
-                              <input
-                                id="menuEmbedColor"
-                                type="color"
-                                bind:value={threadConfig.embedColor}
-                                class="w-11 h-11 border-0 bg-transparent rounded-lg cursor-pointer shrink-0"
-                                disabled={!canManageSettings}
-                              />
+                              <FormColorPicker id="menuEmbedColor" compact bind:value={threadConfig.embedColor} disabled={!canManageSettings} />
                               <input aria-label={m.a11y_hex_color()}
                                 type="text"
                                 bind:value={threadConfig.embedColor}
@@ -1576,17 +1636,6 @@
                   </div>
                 </div>
               {/if}
-
-              <div class="flex justify-end pt-4 border-t border-outline-variant/10">
-                <ActionButton
-                  onClick={saveThreadConfig}
-                  variant="primary"
-                  icon="Check"
-                  label={threadActionState.state.loading ? m.announcements_saving() : m.announcements_thread_save_settings_btn()}
-                  disabled={!canManageSettings || !threadConfigDirty || threadActionState.state.loading}
-                  className="px-8 py-3 rounded-xl shadow-sm shadow-primary/20"
-                />
-              </div>
             </section>
 
             <!-- Steps builder -->
@@ -1634,7 +1683,7 @@
                         bind:value={step.content}
                         placeholder={m.announcements_thread_message_content_placeholder()}
                         maxlength="2000"
-                        class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none h-20 resize-none"
+                        class="input h-20 resize-none"
                         disabled={!canManageSettings}
                       ></textarea>
 
@@ -1675,21 +1724,32 @@
                           />
                         </div>
                       </div>
+
+                      {#if roleMenus.length > 0 || step.roleMenuId}
+                        <div class="space-y-1">
+                          <label for="step-role-menu-{index}" class="text-xs font-semibold text-on-surface-variant ml-1">{m.announcements_thread_step_role_menu_label()}</label>
+                          <select
+                            id="step-role-menu-{index}"
+                            bind:value={step.roleMenuId}
+                            aria-describedby="step-role-menu-hint-{index}"
+                            class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-3 py-2 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            disabled={!canManageSettings}
+                          >
+                            <option value={null}>{m.announcements_thread_step_role_menu_none()}</option>
+                            {#each roleMenus as menu (menu.id)}
+                              <option value={menu.id}>{menu.title}</option>
+                            {/each}
+                            {#if step.roleMenuId && !roleMenus.some((menu) => menu.id === step.roleMenuId)}
+                              <option value={step.roleMenuId}>{m.announcements_thread_step_role_menu_deleted()}</option>
+                            {/if}
+                          </select>
+                          <p id="step-role-menu-hint-{index}" class="text-2xs text-on-surface-variant ml-1">{m.announcements_thread_step_role_menu_hint()}</p>
+                        </div>
+                      {/if}
                     </div>
                   {/each}
                 </div>
               {/if}
-
-              <div class="flex justify-end pt-4 border-t border-outline-variant/10">
-                <ActionButton
-                  onClick={saveThreadSteps}
-                  variant="primary"
-                  icon="Check"
-                  label={threadActionState.state.loading ? m.announcements_saving() : m.announcements_thread_save_sequence_btn()}
-                  disabled={!canManageSettings || !threadStepsDirty || threadActionState.state.loading}
-                  className="px-8 py-3 rounded-xl shadow-sm shadow-primary/20"
-                />
-              </div>
             </section>
 
             <!-- Menu pages builder -->
@@ -1821,7 +1881,7 @@
                             <div class="space-y-1">
                               <span class="text-xs font-semibold text-on-surface-variant ml-1 block">{m.announcements_thread_embed_color_label()}</span>
                               <div class="flex gap-2">
-                                <input type="color" bind:value={page.embedColor} class="w-9 h-9 border-0 bg-transparent rounded-lg cursor-pointer shrink-0" disabled={!canManageSettings} aria-label={m.announcements_thread_embed_color_label()} />
+                                <FormColorPicker compact bind:value={page.embedColor} disabled={!canManageSettings} ariaLabel={m.announcements_thread_embed_color_label()} />
                                 <input type="text" bind:value={page.embedColor} placeholder="#5865F2" class="flex-1 bg-surface-container-high/40 border border-field-border rounded-lg px-3 py-2 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-primary font-mono" disabled={!canManageSettings} aria-label={m.announcements_thread_embed_color_label()} />
                               </div>
                             </div>
@@ -1844,7 +1904,6 @@
                                 bind:value={page.roleId}
                                 options={availableRoles.map(r => ({ id: r.id, name: `@${r.name}` }))}
                                 placeholder={m.announcements_autorole_select_role_placeholder()}
-                                className="w-full bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-primary/30 transition-all"
                                 disabled={!canManageSettings}
                               />
                             </div>
@@ -1914,7 +1973,6 @@
                                 bind:value={page.linkChannelId}
                                 options={availableChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))}
                                 placeholder={m.announcements_select_channel_placeholder()}
-                                className="w-full bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-primary/30 transition-all"
                                 disabled={!canManageSettings}
                               />
                             </div>
@@ -1938,17 +1996,6 @@
                   {/each}
                 </div>
               {/if}
-
-              <div class="flex justify-end pt-4 border-t border-outline-variant/10">
-                <ActionButton
-                  onClick={saveThreadPages}
-                  variant="primary"
-                  icon="Check"
-                  label={threadActionState.state.loading ? m.announcements_saving() : m.announcements_thread_save_pages_btn()}
-                  disabled={!canManageSettings || !threadPagesDirty || threadActionState.state.loading}
-                  className="px-8 py-3 rounded-xl shadow-sm shadow-primary/20"
-                />
-              </div>
             </section>
           </div>
         {/if}

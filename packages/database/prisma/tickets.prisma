@@ -28,6 +28,8 @@ enum TicketStatus {
 model Ticket {
   id            String       @id @default(cuid())
   guildId       String
+  /// Serveur du réseau où la ligne a été créée (rempli par l'extension réseau).
+  originGuildId String?
   channelId     String?      @unique
   mode          String       @default("CHANNEL") // "CHANNEL", "DM", "THREAD"
   threadId      String?      @unique
@@ -50,6 +52,9 @@ model Ticket {
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
   closedAt      DateTime?
+  // Périodes passées closes puis rouvertes, `[{ from, to }]` en ISO : la
+  // transcription peut en écarter les messages (`ticketTranscriptSkipClosed`).
+  closedSpans   Json         @default("[]")
   // Premier message d'une autre personne que l'auteur : sert au délai de première réponse.
   firstResponseAt DateTime?
   firstResponderId String?
@@ -61,10 +66,20 @@ model Ticket {
   priority      String       @default("NORMAL")
   tags          String[]     @default([])
   inactivityAlertSent Boolean  @default(false)
+  // Heure de la relance d'inactivité : point de départ du délai de fermeture d'office.
+  inactivityAlertAt   DateTime?
+  // Une seule reponse automatique par ticket, meme si l'evenement d'ouverture est rejoue.
+  aiAutoReplyAt       DateTime?
+  // Issue GitHub creee depuis ce ticket : une seule, pour ne pas doubler le travail.
+  githubIssueNumber   Int?
+  githubIssueUrl      String?
   // Dernière relance du staff (membre resté sans réponse) et leur nombre :
   // une relance par attente, le compteur alimente les statistiques.
   staffReminderSentAt DateTime?
   staffReminderCount  Int      @default(0)
+  // Alertes SLA déjà envoyées (une seule fois par palier et par ticket).
+  slaWarnedAt         DateTime?
+  slaBreachedAt       DateTime?
   isAnonymous         Boolean  @default(false)
   staffServerGuildId  String?  // Si relay sur serveur staff, l'ID du serveur staff
 
@@ -78,6 +93,8 @@ model Ticket {
   reviewedById     String?
   reviewedByName   String?
   reviewedAt       DateTime?
+  // Validateurs déjà passés quand le serveur exige plusieurs accords.
+  approvedBy       String[]  @default([])
   rejectionReason  String?
 
   // ── File d'attente (limite Discord atteinte) ──────────────────────────────
@@ -104,6 +121,27 @@ model Ticket {
   deletionLockedByName String?
   deletionLockReason   String?
 
+  // ── Pause des automatisations ─────────────────────────────────────────────
+  // Tant qu'elle tient, ni la relance d'inactivité, ni le rappel au staff, ni la
+  // fermeture sur demande ne touchent le ticket. `pausedUntil` vide = sans échéance.
+  paused        Boolean   @default(false)
+  pausedUntil   DateTime?
+  pausedById    String?
+
+  // ── Demande de fermeture ──────────────────────────────────────────────────
+  // Le staff demande à l'auteur de confirmer que c'est réglé. `closeRequestAutoHours`
+  // fixe la fermeture d'office ; un message de l'auteur annule la demande.
+  closeRequestedAt        DateTime?
+  closeRequestedById      String?
+  closeRequestReason      String?
+  closeRequestAutoHours   Int?
+  closeRequestMessageId   String?
+
+  // Note interne du staff, jamais montrée à l'auteur.
+  staffNote     String?
+  staffNoteById String?
+  staffNoteAt   DateTime?
+
   // ── Humeur (Kotbo × AegisAI) ──────────────────────────────────────────────
   // Dernière émotion marquée de l'auteur et pic de toxicité de ses messages.
   moodLabel     String?
@@ -123,6 +161,8 @@ model Ticket {
   @@index([guildId, status, createdAt])
   @@index([guildId, userId, status])
   @@index([guildId, status, inactivityAlertSent])
+  // Balayage des demandes de fermeture arrivées à échéance.
+  @@index([closeRequestedAt])
   @@index([guildId, transcriptId])
   // Comptage des tickets clos sur une journée (snapshot Pulse). Les autres accès
   // du Pulse sont déjà couverts : (guildId, status) est un préfixe de
@@ -182,7 +222,26 @@ model Transcript {
   endTime        DateTime?
   createdAt      DateTime  @default(now())
 
+  // ── Edition, copie et partage ──────────────────────────────────────────────
+  /// "messages", "ticket" ou "logs". Les originaux sont immuables : on edite des copies.
+  kind           String    @default("messages")
+  /// Original dont celle-ci est une copie (toujours la racine de la chaine).
+  sourceId       String?
+  title          String?
+  /// `TranscriptNotes` (@kotbo/shared) : note globale, notes par entree, edits, fenetre, requete.
+  notes          Json?
+  createdById    String?
+  updatedAt      DateTime  @default(now()) @updatedAt
+  /// Incremente a chaque modification : fait varier l'ETag servi.
+  revision       Int       @default(1)
+  /// Jeton secret du lien public `/t/<jeton>` (32 octets aleatoires, base64url). Null = pas de lien.
+  shareToken     String?   @unique
+  shareExpiresAt DateTime?
+  shareRequireLogin Boolean @default(false)
+
   @@index([guildId, createdAt])
+  @@index([guildId, kind, createdAt])
+  @@index([sourceId])
   @@map("transcripts")
 }
 
@@ -235,6 +294,89 @@ model TicketMacro {
   @@index([guildId, enabled])
   @@index([guildId, position])
   @@map("ticket_macros")
+}
+
+/// Article de la base de connaissances : une reponse deja redigee a une question
+/// frequente. Le staff le poste avec /kb ; a l'ouverture d'un ticket, les mots-cles
+/// le proposent au membre avant qu'il ne derange l'equipe.
+model TicketKbArticle {
+  id       String  @id @default(cuid())
+  guildId  String
+  title    String
+  category String?
+  /// Texte affiche tel quel (Markdown Discord), sans variables.
+  content  String
+  /// Mots et expressions qui font proposer l'article au membre.
+  keywords String[] @default([])
+  /// Types de ticket concernes. Vide = tous.
+  ticketTypeIds String[] @default([])
+  enabled  Boolean @default(true)
+  position Int     @default(0)
+
+  /// Proposé a un membre, juge utile par lui (ticket evite), poste par le staff.
+  suggestedCount Int @default(0)
+  resolvedCount  Int @default(0)
+  postedCount    Int @default(0)
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([guildId, enabled])
+  @@index([guildId, position])
+  @@map("ticket_kb_articles")
+}
+
+/// Copie des transcriptions de tickets dans le stockage du serveur : un bucket
+/// compatible S3 (AWS, Cloudflare R2, Backblaze B2, MinIO...). Le serveur garde
+/// ainsi ses archives hors de Kotbo.
+model TicketTranscriptStorage {
+  guildId   String  @id
+  enabled   Boolean @default(false)
+  /// https://..., port 443, adresse publique. Adressage par chemin : /bucket/cle.
+  endpoint  String
+  region    String  @default("auto")
+  bucket    String
+  prefix    String  @default("")
+  accessKeyId  String
+  /// Chiffre (secretBox) : jamais renvoye au dashboard.
+  secretKeyEnc String
+
+  archivedCount Int       @default(0)
+  lastOkAt      DateTime?
+  lastErrorAt   DateTime?
+  lastError     String?
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("ticket_transcript_storages")
+}
+
+/// Depot GitHub du serveur : le staff y cree une issue depuis un ticket. Le jeton
+/// est chiffre (secretBox) et ne ressort jamais.
+model TicketGithubIntegration {
+  guildId  String   @id
+  /// "proprietaire/depot".
+  repo     String
+  tokenEnc String
+  /// Etiquettes posees sur chaque issue creee.
+  labels   String[] @default([])
+
+  issuesCreated Int       @default(0)
+  lastOkAt      DateTime?
+  lastError     String?
+  lastErrorAt   DateTime?
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("ticket_github_integrations")
 }
 
 /// Signature d'un membre du staff, collee sous ses macros et ses reponses de

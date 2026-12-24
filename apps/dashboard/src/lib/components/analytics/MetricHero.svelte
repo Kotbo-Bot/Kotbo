@@ -1,12 +1,13 @@
 <!--
-  Téléphone : une mesure à la fois. Un sélecteur à plat choisit la mesure, le grand chiffre
-  dessous se balaie pour passer à la voisine. C'est le même rendu que la carte d'Analytics,
-  sans les tuiles empilées qui faisaient une carte dans une carte.
+  Téléphone : une mesure à la fois, le grand chiffre se balaie pour passer à la voisine.
+  `rail` : le sélecteur à plat au-dessus (Analytics, accueil) ; sinon des points en dessous.
 -->
 <script lang="ts" module>
   export interface HeroMetric {
     id: string;
     label: string;
+    /** Libellé court du sélecteur `rail`. */
+    short?: string;
     value: string;
     /** Écart relatif en % ; `invert` : une hausse est une mauvaise nouvelle. */
     delta?: number | null;
@@ -16,7 +17,7 @@
 </script>
 
 <script lang="ts">
-  import { swipeable } from './swipe';
+  import { swipeable } from '@kotbo/ui';
   import { fmtNumber } from './analyticsFormat';
   import { m } from '../../i18n';
 
@@ -27,6 +28,7 @@
     days,
     compare = false,
     label,
+    rail = false,
   }: {
     metrics: HeroMetric[];
     active: string;
@@ -34,6 +36,7 @@
     days: number;
     compare?: boolean;
     label: string;
+    rail?: boolean;
   } = $props();
 
   const metric = $derived(metrics.find((item) => item.id === active) ?? metrics[0]);
@@ -46,11 +49,18 @@
 </script>
 
 {#if metric}
+  {#if rail}
+    <div class="hero-rail" role="radiogroup" aria-label={label}>
+      {#each metrics as item (item.id)}
+        <button type="button" role="radio" class="hero-rail__btn" aria-checked={item.id === metric.id} onclick={() => onchange(item.id)}>{item.short ?? item.label}</button>
+      {/each}
+    </div>
+  {/if}
   <div class="hero-clip">
     {#key metric.id}
-      <div class="hero" use:swipeable={swipe}>
+      <div class="hero" class:hero--rail={rail} use:swipeable={swipe}>
         <span class="hero__value">{metric.value}</span>
-        <span class="hero__label">{metric.label} · {m.anx_hero_days({ count: days })}</span>
+        <span class="hero__label">{metric.label} · {days === 1 ? m.an_period_24h() : m.anx_hero_days({ count: days })}</span>
         {#if metric.delta !== undefined && metric.delta !== null}
           <span class="hero__delta hero__delta--pill {flat ? '' : (metric.delta > 0) !== Boolean(metric.invert) ? 'text-success' : 'text-error'}">
             {flat ? '=' : metric.delta > 0 ? '▲' : '▼'}
@@ -62,15 +72,40 @@
       </div>
     {/key}
   </div>
+  {#if !rail}
   <!-- Les points disent combien de mesures il y a et laquelle est affichée : on balaie, ou on touche un point. -->
   <div class="hero-dots" role="radiogroup" aria-label={label}>
     {#each metrics as item (item.id)}
       <button type="button" role="radio" class="hero-dots__btn" aria-checked={item.id === metric.id} aria-label={item.label} onclick={() => onchange(item.id)}></button>
     {/each}
   </div>
+  {/if}
 {/if}
 
 <style>
+  .hero-rail {
+    display: flex;
+    gap: 0.125rem;
+    padding: 0.1875rem;
+    border-radius: 1.25rem;
+    background: var(--color-surface-container);
+  }
+  .hero-rail__btn {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 2.25rem;
+    padding: 0 0.25rem;
+    border-radius: 999px;
+    font-size: 0.8125rem;
+    line-height: 1.15;
+    color: var(--color-on-surface-variant);
+    transition: background-color 250ms ease;
+  }
+  .hero-rail__btn[aria-checked='true'] {
+    background: var(--color-surface-container-highest, var(--color-surface-container-high));
+    font-weight: 600;
+    color: var(--color-on-surface);
+  }
   .hero-dots {
     display: flex;
     justify-content: center;
@@ -105,6 +140,9 @@
     gap: 0.125rem;
     padding-block: 0.5rem;
     animation: hero-in 350ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .hero--rail {
+    padding-block: 0;
   }
   @keyframes hero-in {
     from {

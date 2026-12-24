@@ -97,3 +97,49 @@ model AutoLeaderboard {
   @@unique([guildId, channelId, type])
   @@map("auto_leaderboards")
 }
+
+/// Periode d'XP boostee : pendant la periode, chaque gain d'XP (texte et vocal)
+/// est multiplie. Deux periodes qui se chevauchent ne se cumulent pas.
+model XpBoost {
+  id         String   @id @default(cuid())
+  guildId    String
+  multiplier Float
+  startsAt   DateTime
+  /// Exclue : a cette heure, le boost est termine.
+  endsAt     DateTime
+  label      String?
+  /// Boost personnel (cadeau d'anniversaire) ; nul = tout le serveur.
+  userId     String?
+
+  /// Salon des annonces de debut et de fin ; nul = pas d'annonce.
+  announceChannelId String?
+  /// Poses par le balayage a la minute, pour n'annoncer qu'une fois.
+  startAnnouncedAt  DateTime?
+  endAnnouncedAt    DateTime?
+
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@index([guildId, endsAt])
+  @@index([endsAt])
+  @@map("xp_boosts")
+}
+
+// Rôle qui suit l'activité : donné au-dessus du seuil sur la période, retiré en dessous.
+model ActivityRole {
+  id             String   @id @default(cuid())
+  guildId        String
+  roleId         String
+  metric         String   @default("messages") // messages | voice (minutes)
+  threshold      Int
+  periodDays     Int      @default(7)
+  removeInactive Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@unique([guildId, roleId])
+  @@map("activity_roles")
+}

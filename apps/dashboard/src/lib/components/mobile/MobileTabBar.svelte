@@ -178,7 +178,7 @@
     grid-auto-columns: minmax(0, 1fr);
     grid-auto-flow: column;
     align-items: stretch;
-    padding: 0.25rem 0 calc(0.25rem + env(safe-area-inset-bottom));
+    padding: 0.125rem 0 var(--mobile-safe-bottom);
     border-top: 1px solid var(--outline-variant);
     background: color-mix(in srgb, var(--surface-container-lowest) 88%, transparent);
     transition: transform 200ms ease, opacity 200ms ease;
@@ -199,11 +199,11 @@
     position: relative;
     display: flex;
     min-width: 0;
-    min-height: 3.25rem;
+    min-height: 3rem;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 0.25rem;
+    gap: 0.125rem;
     color: var(--on-surface-variant);
     transition: color 150ms ease;
     -webkit-tap-highlight-color: transparent;
@@ -219,8 +219,8 @@
   .tabbar__glyph {
     position: relative;
     display: grid;
-    width: 3.5rem;
-    height: 2rem;
+    width: 3.25rem;
+    height: 1.75rem;
     place-items: center;
     border-radius: 999px;
     transition: background-color 150ms ease, transform 150ms ease;

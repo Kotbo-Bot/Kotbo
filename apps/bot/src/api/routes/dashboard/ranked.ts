@@ -147,7 +147,7 @@ export function createRankedRouter(client: Client) {
   // soit une courbe ; sans corps, l'échelle enregistrée sert de référence.
   router.post(`${base}/ranked/ladder/impact`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
-    const body = await readLenientBody(c) as { ladder?: unknown; curve?: unknown };
+    const body = (await readLenientBody(c) ?? {}) as { ladder?: unknown; curve?: unknown };
     const ladder = body.ladder
       ? normalizeRankedLadder(body.ladder)
       : body.curve
@@ -164,8 +164,8 @@ export function createRankedRouter(client: Client) {
     // L'ancienne forme limit/offset reste servie : le classement du bot et
     // les widgets s'en servent, et rien n'oblige à les migrer d'un bloc.
     if (page === null && !search && c.req.query('limit') !== undefined) {
-      const limit = Number(c.req.query('limit') ?? 25);
-      const offset = Number(c.req.query('offset') ?? 0);
+      const limit = Math.max(1, Math.trunc(Number(c.req.query('limit'))) || 25);
+      const offset = Math.max(0, Math.trunc(Number(c.req.query('offset'))) || 0);
       const rows = await getRankedLeaderboard(guildId, limit, offset);
       return send(c, { leaderboard: await withIdentities(client, guildId, rows) });
     }
@@ -176,7 +176,7 @@ export function createRankedRouter(client: Client) {
 
   router.get(`${base}/ranked/global`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
-    const rows = await getGlobalLeaderboard(Number(c.req.query('limit') ?? 25));
+    const rows = await getGlobalLeaderboard(Math.max(1, Math.trunc(Number(c.req.query('limit'))) || 25));
     // Les identités viennent de cette guilde : un membre du classement global
     // qui n'en fait pas partie reste un identifiant, ce que le dashboard sait
     // afficher.
@@ -346,12 +346,12 @@ export function createRankedRouter(client: Client) {
     const guildId = c.req.param('guildId');
     const ladder = await getGuildLadder(guildId);
     const tierKey = c.req.param('tierKey');
-    if (!ladder.some((tier) => tier.key === tierKey)) {
+    if (method === 'PUT' && !ladder.some((tier) => tier.key === tierKey)) {
       return send(c, { error: 'Palier inconnu' }, 404);
     }
 
     if (method === 'PUT') {
-      const body = await readLenientBody(c) as { roleId?: string };
+      const body = (await readLenientBody(c) ?? {}) as { roleId?: string };
       if (!body.roleId) {
         return send(c, { error: 'roleId manquant' }, 400);
       }

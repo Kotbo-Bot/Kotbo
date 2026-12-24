@@ -41,7 +41,8 @@ export function registerReadTicketsTools(ctx: McpToolContext) {
           total,
           tickets: tickets.map((t) => ({
             id: t.id,
-            userId: t.userId,
+            // Même règle que l'API REST : l'auteur d'un ticket anonyme ne sort pas.
+            userId: t.isAnonymous ? null : t.userId,
             status: t.status,
             reason: t.reason,
             description: t.description,

@@ -1,9 +1,9 @@
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { swaggerUI } from '@hono/swagger-ui';
 import { HTTPException } from 'hono/http-exception';
-import { compress } from 'hono/compress';
 import type { Client } from 'discord.js';
 import { dashboardCors } from './middleware/cors.js';
+import { useApiResponses } from './middleware/responses.js';
 import { createHealthRouter } from './routes/health.js';
 import { configRouter } from './routes/config.js';
 import { eventBusRouter } from './routes/eventBus.js';
@@ -27,6 +27,7 @@ import { createSiteRenderRouter } from './routes/public/siteRender.js';
 import { createSiteApiRouter } from './routes/public/siteApi.js';
 import { createSiteAdminRouter } from './routes/siteAdmin.js';
 import { createShopAdminRouter } from './routes/shopAdmin.js';
+import { createActivityRolesRouter } from './routes/activityRoles.js';
 import { createAdminSitesRouter } from './routes/adminSites.js';
 import { logger } from '../../utils/logger.js';
 import { createDashboardRouter } from './dashboard/index.js';
@@ -38,6 +39,7 @@ import { createWrappedDiscordRouter } from '../routes/wrappedDiscord.js';
 import { createReportErrorRouter } from '../routes/error.js';
 import { createReportFeedbackRouter } from '../routes/feedback.js';
 import { createRestApiRouter } from '../mcp/restApi.js';
+import { createTicketsRestRouter } from '../mcp/ticketsRestApi.js';
 import { createMcpServerRouter } from '../mcp/mcpServer.js';
 import { createPublicMiscRouter } from './routes/public/publicMisc.js';
 import { createPublicCommunityRouter } from './routes/public/publicCommunity.js';
@@ -84,11 +86,7 @@ export function createHonoApp(client: Client): OpenAPIHono {
   // Routes
   // ---------------------------------------------------------------------------
 
-  // L'ancien pont gzipait les réponses > 1 Ko ; les pages publiques lourdes (clans, RPG) en dépendent.
-  app.use('/api/public/*', compress());
-  app.use('/api/admin/*', compress());
-  app.use('/api/mcp/*', compress());
-  app.use('/api/mcp-direct/*', compress());
+  useApiResponses(app);
 
   app.route('/', createHealthRouter(client));
   app.route('/', configRouter);
@@ -115,6 +113,7 @@ export function createHonoApp(client: Client): OpenAPIHono {
   app.route('/', createSiteApiRouter(client));
   app.route('/', createSiteAdminRouter(client));
   app.route('/', createShopAdminRouter(client));
+  app.route('/', createActivityRolesRouter(client));
   app.route('/', createAdminSitesRouter(client));
   // Console admin (/api/admin/*) : après les routeurs admin spécialisés, qui passent la main via next().
   app.route('/', createAdminRouter(client));
@@ -124,6 +123,7 @@ export function createHonoApp(client: Client): OpenAPIHono {
   app.route('/', createUserRouter(client));
   app.route('/', createReportErrorRouter(client));
   app.route('/', createReportFeedbackRouter(client));
+  app.route('/', createTicketsRestRouter(client));
   app.route('/', createRestApiRouter(client));
   app.route('/', createMcpServerRouter(client));
   app.route('/', createPublicMiscRouter(client));
@@ -157,7 +157,8 @@ export function createHonoApp(client: Client): OpenAPIHono {
   app.onError((err, c) => {
     // HTTPException : erreur intentionnelle avec status code
     if (err instanceof HTTPException) {
-      return err.getResponse();
+      // En JSON comme les autres refus : le dashboard ne lit pas une réponse en texte brut.
+      return err.res ?? c.json({ error: err.message }, err.status);
     }
 
     logger.error('HonoAPI', 'Erreur non gérée:', err);

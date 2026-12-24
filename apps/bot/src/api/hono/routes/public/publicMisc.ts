@@ -116,6 +116,7 @@ export function createPublicMiscRouter(client: Client): Hono {
       const stats = await prisma.memberDailyStat.findMany({
         where: { userId, dateKey: { gte: startKey } },
         orderBy: { dateKey: 'asc' },
+        select: { dateKey: true, messagesCount: true, voiceMinutes: true },
       });
 
       const map: Record<string, { messages: number; voice: number }> = Object.create(null);

@@ -43,7 +43,7 @@ export const LOCAL_MODELS: ReadonlySet<string> = new Set([
   // État Discord éphémère : salons, messages, invitations et panneaux d'un serveur.
   'TempVoiceChannel', 'TempVoiceAccessRequestConfig', 'TempVoiceModPermissionsConfig',
   'ChannelLockdown', 'CaptchaSession', 'GuildInvite', 'MemberInvite', 'InviteApprovalRequest',
-  'SuspendedInviter', 'ChannelLinkGroupMember', 'ChannelLinkInvite', 'PanelThread',
+  'SuspendedInviter', 'ChannelLinkGroup', 'ChannelLinkGroupMember', 'ChannelLinkInvite', 'PanelThread',
   'ThreadPanel', 'StickyMessage', 'AutoThreadConfig', 'AutoThreadCreated', 'BumpState',
   'ReactionRoleMenu', 'StarboardConfig', 'StarboardEntry', 'WelcomeConfig',
   'WelcomeThreadConfig', 'WelcomeThreadCreated', 'WelcomeThreadStep', 'WelcomeMenuPage',
@@ -57,8 +57,8 @@ export const LOCAL_MODELS: ReadonlySet<string> = new Set([
   'AutoModConfig', 'RaidProtectionConfig', 'SpamDetectionConfig', 'TagAutomodConfig',
   'CallPermissionConfig', 'ChannelHealthConfig', 'LevelConfig', 'LevelRoleReward',
   'RankedTierRole', 'SuggestionConfig', 'GiveawayConfig', 'DropConfig', 'BanAppealConfig',
-  'WellbeingConfig', 'RpgClanTowerConfig', 'RpgTowerConfig', 'ShopRoleGrant',
-  'WellbeingBreakGlassLog', 'CommunitySite', 'SiteAsset',
+  'WellbeingConfig', 'RpgClanTowerConfig', 'RpgTowerConfig', 'ArchipelagoConfig', 'ShopRoleGrant',
+  'WellbeingBreakGlassLog', 'CommunitySite', 'SiteAsset', 'BirthdayConfig',
   // Dossiers confidentiels : seule la cellule de leur serveur les lit. Leurs
   // notes suivent par `caseId`, sans `guildId` à rediriger.
   'WellbeingCase',
@@ -71,6 +71,38 @@ export const LOCAL_MODELS: ReadonlySet<string> = new Set([
 
 export function isSynced(model: string): boolean {
   return !LOCAL_MODELS.has(model);
+}
+
+/**
+ * Groupes qu'un serveur rattaché peut garder pour lui (`GuildNetworkMember.localGroups`).
+ * Planning, absences et réunions n'y sont pas : le réseau a un seul planning.
+ */
+export const SYNC_GROUPS: Record<string, readonly string[]> = {
+  moderation: ['Sanction', 'SanctionTable', 'SanctionEvidenceFile', 'SanctionDeletion', 'SanctionReport',
+    'BanHygieneRecord', 'BanAppeal', 'BanAppealSanction', 'BanAppealBlacklist', 'MemberJail',
+    'MemberReport', 'ReportIncident', 'ReportReporterFlag'],
+  staff: ['StaffMember', 'StaffRole', 'StaffHierarchy', 'StaffClearanceLevel', 'StaffOrgCanvas',
+    'StaffWarning', 'StaffResignation', 'StaffActivity', 'StaffVoiceSession', 'StaffEvaluation'],
+  tickets: ['Ticket', 'TicketBlacklist', 'Transcript', 'TicketMacro', 'TicketKbArticle', 'TicketSatisfaction',
+    'TicketStaffSignature', 'TicketGithubIntegration', 'TicketTranscriptStorage'],
+  progression: ['MemberLevel', 'XpBoost', 'ActivityRole', 'LevelingSeason', 'RankedConfig', 'RankedMember',
+    'RankedRpLog', 'RankedEvent', 'RankedSeasonEntry'],
+  economy: ['EconomyConfig', 'RpgProfile', 'RpgItem', 'RpgRecipe', 'RpgGuild', 'RpgAdventureEvent', 'RpgDrop',
+    'RpgMonster', 'RpgTitle', 'RpgMonsterFirstKill', 'RpgQuest', 'RpgQuestProgress', 'RpgQuestTeamProgress',
+    'RpgRaidBoss', 'RpgRaid', 'RpgRaidAssault', 'RpgArenaRecord', 'RpgArenaMatch', 'RpgCampaignProgress',
+    'RpgBattle', 'RpgFishCatch', 'RpgFish', 'RpgFishBookReward', 'RpgFishBookClaim', 'RpgDungeon',
+    'RpgDungeonRun', 'RpgBlackMarketSession', 'RpgTowerReward', 'RpgTowerProfile', 'RpgTowerRun',
+    'RpgClanTowerEvent', 'ShopSettings', 'ShopOffer', 'ShopOrder', 'ShopPromoCode', 'ShopSubscription',
+    'MarketplaceListing', 'MarketplaceTransaction'],
+  forms: ['CustomForm', 'CustomFormSubmission', 'RecruitmentCandidature', 'RecruitmentForm', 'Event',
+    'CustomEventRegistration', 'EventParticipant', 'EventAdventOpening', 'EventEgg'],
+};
+
+const GROUP_OF = new Map(Object.entries(SYNC_GROUPS).flatMap(([group, models]) => models.map((model) => [model, group])));
+
+export interface NetworkLink {
+  primary: string;
+  localGroups: readonly string[];
 }
 
 type Resolve = (guildId: string) => Promise<string>;
@@ -115,27 +147,53 @@ export async function redirectGuildIds<T>(args: T, resolve: Resolve): Promise<T>
   return apply(args, map) as T;
 }
 
-const TTL_MS = 30_000;
-const cache = new Map<string, { to: string; at: number }>();
+const stamp = (row: unknown): unknown =>
+  isPlainObject(row) && typeof row.guildId === 'string' && row.originGuildId === undefined
+    ? { ...row, originGuildId: row.guildId }
+    : row;
 
 /**
- * Serveur de données d'un serveur : lui-même s'il est hors réseau ou principal,
- * sinon le principal de son réseau. Un échec de lecture retombe sur le serveur
- * lui-même (sans le mettre en cache) pour ne jamais bloquer une requête.
+ * Sur les modèles qui portent `originGuildId`, une création note le serveur
+ * demandeur avant la redirection : c'est lui qu'afficheront les listes du réseau.
+ * shortcut: seules les créations avec `guildId` en clair sont marquées (pas la forme `guild: { connect }`).
+ */
+export function stampOrigin<T>(args: T, operation: string): T {
+  if (!isPlainObject(args)) return args;
+  if (operation === 'create') return { ...args, data: stamp(args.data) } as T;
+  if (operation === 'createMany' || operation === 'createManyAndReturn') {
+    const data = Array.isArray(args.data) ? args.data.map(stamp) : stamp(args.data);
+    return { ...args, data } as T;
+  }
+  if (operation === 'upsert') return { ...args, create: stamp(args.create) } as T;
+  return args;
+}
+
+const TTL_MS = 30_000;
+const cache = new Map<string, { link: NetworkLink | null; at: number }>();
+
+/**
+ * Serveur de données d'un serveur pour un modèle : lui-même s'il est hors réseau,
+ * principal, ou s'il garde ce groupe pour lui ; sinon le principal. Un échec de
+ * lecture retombe sur le serveur lui-même (sans le mettre en cache) pour ne
+ * jamais bloquer une requête.
  */
 export async function resolveDataGuild(
   guildId: string,
-  lookupPrimary: (guildId: string) => Promise<string | null>,
+  model: string,
+  lookup: (guildId: string) => Promise<NetworkLink | null>,
 ): Promise<string> {
-  const hit = cache.get(guildId);
-  if (hit && Date.now() - hit.at < TTL_MS) return hit.to;
-  try {
-    const to = (await lookupPrimary(guildId)) ?? guildId;
-    cache.set(guildId, { to, at: Date.now() });
-    return to;
-  } catch {
-    return guildId;
+  let hit = cache.get(guildId);
+  if (!hit || Date.now() - hit.at >= TTL_MS) {
+    try {
+      hit = { link: await lookup(guildId), at: Date.now() };
+      cache.set(guildId, hit);
+    } catch {
+      return guildId;
+    }
   }
+  const group = GROUP_OF.get(model);
+  if (!hit.link || (group && hit.link.localGroups.includes(group))) return guildId;
+  return hit.link.primary;
 }
 
 /** À appeler quand un serveur rejoint ou quitte un réseau. */

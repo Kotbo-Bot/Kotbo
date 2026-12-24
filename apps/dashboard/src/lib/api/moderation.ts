@@ -1,5 +1,5 @@
 /** Moderation : pseudos, salons, mots bannis. */
-import type { AutoThreadConfigData, ThreadPanelData, TempVoicePolicy, TempVoiceOwnershipSettings } from '@kotbo/shared';
+import type { AutoThreadConfigData, ThreadPanelData, TempVoicePolicy, TempVoiceOwnershipSettings, TempVoiceStats } from '@kotbo/shared';
 import { authStore } from '../stores/auth.svelte';
 import { API_BASE_URL, JSON_HEADERS, authorizedFetch, dashboardMutation, dashboardRequest } from './client';
 
@@ -327,6 +327,8 @@ export async function updateChannelsManagementConfig(
     honeypotGraceSeconds?: number;
     honeypotDurationMin?: number | null;
     honeypotShowCount?: boolean;
+    honeypotNoticeTitle?: string;
+    honeypotNoticeDesc?: string;
     createHoneypotChannel?: boolean;
     wordStatsEnabled?: boolean;
   },
@@ -410,6 +412,7 @@ export async function saveStickyMessage(
     messageThreshold?: number;
     cooldownSeconds?: number;
     idleRepostMinutes?: number;
+    expiresAt?: string | null;
     jsonEnabled?: boolean;
     jsonPayload?: string | null;
     webhookEnabled?: boolean;
@@ -470,6 +473,14 @@ export async function fetchTempVoiceChannels(guildId = authStore.selectedGuildId
     guildId,
     errorContext: 'API Error (Fetch Temp Voice Channels):',
     silent: true
+  });
+}
+
+export async function fetchTempVoiceStats(guildId = authStore.selectedGuildId) {
+  return dashboardRequest<TempVoiceStats>('/channels-management/temp-voice/stats', {
+    method: 'GET',
+    guildId,
+    errorContext: 'API Error (Fetch Temp Voice Stats):'
   });
 }
 

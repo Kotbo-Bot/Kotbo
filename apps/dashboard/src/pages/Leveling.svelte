@@ -28,6 +28,7 @@
   import SimpleModeToggle from '../lib/components/SimpleModeToggle.svelte';
   import SimpleModeNotice from '../lib/components/SimpleModeNotice.svelte';
   import LevelingPresetPicker from '../lib/components/LevelingPresetPicker.svelte';
+  import LevelingXpBoosts from '../lib/components/LevelingXpBoosts.svelte';
   import { createSimpleModePreference, nearestStep } from '../lib/simpleMode.svelte';
   import {
     CURVE_EXPONENT_STEPS,
@@ -1310,7 +1311,7 @@
               id="xpMin"
               type="number" 
               bind:value={config.xpMin} 
-              class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+              class="input"
               disabled={!canManageSettings}
             />
           </div>
@@ -1321,7 +1322,7 @@
               id="xpMax"
               type="number" 
               bind:value={config.xpMax} 
-              class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+              class="input"
               disabled={!canManageSettings}
             />
           </div>
@@ -1332,7 +1333,7 @@
               id="cooldown"
               type="number" 
               bind:value={config.cooldownSeconds} 
-              class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+              class="input"
               disabled={!canManageSettings}
             />
           </div>
@@ -1343,7 +1344,7 @@
               id="vocalXp"
               type="number" 
               bind:value={config.vocalXpPerMin} 
-              class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+              class="input"
               disabled={!canManageSettings}
             />
           </div>
@@ -1402,7 +1403,7 @@
                   min="1"
                   max="25"
                   bind:value={config.voiceMinMembers}
-                  class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                  class="input"
                   disabled={!canManageSettings}
                 />
                 <p class="text-2xs text-on-surface-variant ml-2">{m.lv_voice_min_members_hint({ count: config.voiceMinMembers })}</p>
@@ -1424,7 +1425,7 @@
                 type="number"
                 min="0"
                 bind:value={config.dailyXpCap}
-                class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                class="input"
                 disabled={!canManageSettings}
               />
               <p class="text-2xs text-on-surface-variant ml-2">{m.lv_daily_cap_hint()}</p>
@@ -1483,7 +1484,7 @@
                       type="number"
                       min="1"
                       bind:value={config.lengthBonusThreshold}
-                      class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                      class="input"
                       disabled={!canManageSettings}
                     />
                     <p class="text-2xs text-on-surface-variant ml-2">{m.lv_length_bonus_threshold_hint({ count: config.lengthBonusThreshold })}</p>
@@ -1498,7 +1499,7 @@
                       max="10"
                       step="0.1"
                       bind:value={config.lengthBonusMaxMultiplier}
-                      class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                      class="input"
                       disabled={!canManageSettings}
                     />
                     <p class="text-2xs text-on-surface-variant ml-2">{m.lv_length_bonus_max_hint({ max: config.lengthBonusMaxMultiplier })}</p>
@@ -1516,6 +1517,8 @@
         </div>
 
       </section>
+
+      <LevelingXpBoosts channels={availableChannels} disabled={!canManageSettings} />
 
       <!-- Blacklist commune aux modules de progression -->
       <section class="bg-surface-container-low/30 border border-outline-variant/10 p-8 rounded-xl space-y-6">
@@ -1707,7 +1710,7 @@
                     min="0.1"
                     max="10"
                     bind:value={newMultValue} 
-                    class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                    class="input"
                   />
                 </div>
 
@@ -1875,7 +1878,7 @@
                 min={LEVEL_CURVE_LIMITS.baseXp.min}
                 max={LEVEL_CURVE_LIMITS.baseXp.max}
                 bind:value={config.curveBaseXp}
-                class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                class="input"
                 disabled={!canManageSettings}
               />
               <p class="text-2xs text-on-surface-variant ml-2">{m.lv_curve_base_hint()}</p>
@@ -1889,7 +1892,7 @@
                 min={LEVEL_CURVE_LIMITS.linearXp.min}
                 max={LEVEL_CURVE_LIMITS.linearXp.max}
                 bind:value={config.curveLinearXp}
-                class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                class="input"
                 disabled={!canManageSettings}
               />
               <p class="text-2xs text-on-surface-variant ml-2">{m.lv_curve_linear_hint()}</p>
@@ -1904,7 +1907,7 @@
                 max={LEVEL_CURVE_LIMITS.exponent.max}
                 step="0.1"
                 bind:value={config.curveExponent}
-                class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                class="input"
                 disabled={!canManageSettings}
               />
               <p class="text-2xs text-on-surface-variant ml-2">{m.lv_curve_exponent_hint()}</p>
@@ -1920,7 +1923,7 @@
                 min={LEVEL_CURVE_LIMITS.maxLevel.min}
                 max={LEVEL_CURVE_LIMITS.maxLevel.max}
                 bind:value={config.maxLevel}
-                class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                class="input"
                 disabled={!canManageSettings}
               />
               <p class="text-2xs text-on-surface-variant ml-2">{m.lv_curve_max_level_hint()}</p>
@@ -2130,7 +2133,7 @@
                       min="1.0"
                       max="10"
                       bind:value={clanRewardXpBoostRate} 
-                      class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none font-bold"
+                      class="input font-bold"
                       disabled={!canManageSettings}
                     />
                   </div>
@@ -2170,7 +2173,7 @@
                 min="1"
                 placeholder="Ex: 5"
                 bind:value={newRewardLevel} 
-                class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                class="input"
                 required
               />
             </div>
@@ -2182,7 +2185,6 @@
                 bind:value={newRewardRoleId} 
                 options={availableRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} 
                 placeholder={m.lv_choose_role()} 
-                className="w-full bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all"
               />
             </div>
 
@@ -2268,7 +2270,6 @@
                 ...availableChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))
               ]} 
               placeholder={m.lv_select_placeholder()} 
-              className="w-full bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all"
               disabled={!canManageSettings}
             />
             {#if levelUpChannelState === 'missing'}
@@ -2296,7 +2297,7 @@
               id="lvlMsg"
               type="text" 
               bind:value={config.levelUpMessage} 
-              class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+              class="input"
               placeholder={m.lv_levelup_message_ph({ user: '{user}', level: '{level}' })}
               disabled={!canManageSettings}
             />

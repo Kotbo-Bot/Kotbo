@@ -217,6 +217,12 @@ export interface ReactionAddEvent {
   /** Message d'un bot (panneaux, rôles à réaction) ; faux si l'auteur n'est pas en cache. */
   messageAuthorIsBot?: boolean;
   messageAuthorId?: string;
+  /**
+   * Nombre de cette réaction sur le message avant et après l'ajout, pour le
+   * déclencheur « Palier de réactions ». Absent au retrait.
+   */
+  before?: number;
+  after?: number;
   timestamp: number;
 }
 
@@ -227,6 +233,206 @@ export interface ThreadCreateEvent {
   channelId: string;
   threadId: string;
   creatorId: string | null;
+  timestamp: number;
+}
+
+/** Un membre cesse de booster le serveur. */
+export interface MemberUnboostEvent {
+  guildId: string;
+  userId: string;
+  timestamp: number;
+}
+
+/** Une exclusion temporaire vient d'être posée (pas prolongée). */
+export interface MemberTimeoutEvent {
+  guildId: string;
+  userId: string;
+  /** Échéance de l'exclusion, en millisecondes. */
+  until: number;
+  timestamp: number;
+}
+
+/** Un membre épingle un message : Discord publie alors un avis d'épingle dans le salon. */
+export interface MessagePinnedEvent {
+  guildId: string;
+  channelId: string;
+  /** Message épinglé. */
+  messageId: string;
+  /** Membre qui a épinglé (auteur de l'avis). */
+  userId: string;
+  timestamp: number;
+}
+
+/** Une invitation vers le serveur est créée par un membre. */
+export interface InviteCreateEvent {
+  guildId: string;
+  channelId: string | null;
+  code: string;
+  inviterId: string;
+  /** 0 pour une invitation sans limite d'utilisations. */
+  maxUses: number;
+  /** Durée de validité en secondes, 0 pour une invitation permanente. */
+  maxAge: number;
+  timestamp: number;
+}
+
+/**
+ * Cumul de messages ou de secondes de vocal d'un membre, avant et après une
+ * écriture de sa fiche. Les déclencheurs à palier partent quand leur palier
+ * tombe entre les deux. Le vocal est publié en heures.
+ */
+export interface MemberActivityCountedEvent {
+  guildId: string;
+  userId: string;
+  before: number;
+  after: number;
+  timestamp: number;
+}
+
+/** Alerte de santé des salons créée par l'analyse de la nuit. */
+export interface ChannelHealthAlertEvent {
+  guildId: string;
+  channelId: string;
+  status: 'OVERLOADED' | 'UNDERUSED' | 'DEAD';
+  reason: string;
+  messagesPerDay: number;
+  /** Kotbo a déjà scindé ou archivé le salon de lui-même. */
+  applied: boolean;
+  timestamp: number;
+}
+
+/** Un membre est payé à la clôture d'un raid du jeu RPG. */
+export interface RpgRaidRewardedEvent {
+  guildId: string;
+  userId: string;
+  bossName: string;
+  victory: boolean;
+  xp: number;
+  coins: number;
+  timestamp: number;
+}
+
+/** Un membre vient à bout du dernier étage d'un donjon du jeu RPG. */
+export interface RpgDungeonClearedEvent {
+  guildId: string;
+  userId: string;
+  dungeonName: string;
+  floors: number;
+  xp: number;
+  coins: number;
+  firstClear: boolean;
+  timestamp: number;
+}
+
+/** Prise de pêche du jeu RPG. */
+export interface RpgFishCaughtEvent {
+  guildId: string;
+  userId: string;
+  fishName: string;
+  rarity: string;
+  coins: number;
+  xp: number;
+  newSpecies: boolean;
+  timestamp: number;
+}
+
+/** Étages de la tour franchis par un pas d'ascension, avant et après. */
+export interface RpgTowerClimbedEvent {
+  guildId: string;
+  userId: string;
+  before: number;
+  after: number;
+  timestamp: number;
+}
+
+/** Chapitre de campagne bouclé. */
+export interface RpgCampaignChapterEvent {
+  guildId: string;
+  userId: string;
+  chapterTitle: string;
+  /** La campagne entière est terminée. */
+  finished: boolean;
+  timestamp: number;
+}
+
+/** Bâtiment du village de guilde construit ou amélioré. */
+export interface RpgGuildBuildingEvent {
+  guildId: string;
+  userId: string;
+  guildName: string;
+  buildingName: string;
+  level: number;
+  cost: number;
+  timestamp: number;
+}
+
+/** Duel d'arène joué, vu du challenger. */
+export interface RpgArenaDuelEvent {
+  guildId: string;
+  userId: string;
+  opponentId: string;
+  victory: boolean;
+  rating: number;
+  streak: number;
+  timestamp: number;
+}
+
+/** Nombre juste posté dans le salon de comptage, avant et après. */
+export interface CountingCountedEvent {
+  guildId: string;
+  channelId: string;
+  userId: string;
+  before: number;
+  after: number;
+  timestamp: number;
+}
+
+/** Erreur qui remet le comptage à zéro. */
+export interface CountingBrokenEvent {
+  guildId: string;
+  channelId: string;
+  userId: string;
+  /** Nombre atteint avant l'erreur. */
+  count: number;
+  timestamp: number;
+}
+
+/** Confession anonyme publiée. L'auteur n'est jamais transporté. */
+export interface ConfessionPostedEvent {
+  guildId: string;
+  channelId: string;
+  messageId: string;
+  number: number;
+  content: string;
+  timestamp: number;
+}
+
+/** Salon vocal temporaire ouvert par un membre. */
+export interface TempVoiceCreatedEvent {
+  guildId: string;
+  channelId: string;
+  userId: string;
+  timestamp: number;
+}
+
+/** Récompense d'un drop versée à un gagnant. */
+export interface DropClaimedEvent {
+  guildId: string;
+  channelId: string;
+  userId: string;
+  dropType: string;
+  amount: number;
+  timestamp: number;
+}
+
+/** Tâche du planning passée à « Terminée ». */
+export interface StaffTaskCompletedEvent {
+  guildId: string;
+  taskId: string;
+  /** Compte Discord de la personne à qui la tâche était confiée. */
+  userId: string;
+  title: string;
+  priority: string;
   timestamp: number;
 }
 
@@ -249,6 +455,8 @@ export interface ChannelDeleteEvent {
 
 // ── Ticket Events ───────────────────────────────────────────────
 export interface TicketCreatedEvent {
+  /** Ticket anonyme : les webhooks sortants taisent son auteur. */
+  anonymous?: boolean;
   guildId: string;
   ticketId: string;
   userId: string;
@@ -262,6 +470,8 @@ export interface TicketCreatedEvent {
 }
 
 export interface TicketClosedEvent {
+  /** Ticket anonyme : les webhooks sortants taisent son auteur. */
+  anonymous?: boolean;
   guildId: string;
   ticketId: string;
   userId: string;
@@ -277,8 +487,53 @@ export interface TicketClosedEvent {
   timestamp: number;
 }
 
+/** Changement d'état d'un ticket : prise en charge, réouverture, suppression, archivage. */
+export interface TicketLifecycleEvent {
+  /** Ticket anonyme : les webhooks sortants taisent son auteur. */
+  anonymous?: boolean;
+  guildId: string;
+  ticketId: string;
+  userId: string;
+  userTag: string;
+  /** Le membre du staff (ou le membre lui-même) à l'origine du changement. */
+  actorId: string;
+  claimedById: string | null;
+  channelId: string | null;
+  ticketTypeId: string | null;
+  ticketTypeLabel: string | null;
+  subject: string;
+  priority?: string;
+  tags?: string[];
+  timestamp: number;
+}
+
+/** Message écrit dans un ticket. Le texte n'est jamais transporté. */
+export interface TicketMessageEvent {
+  guildId: string;
+  ticketId: string;
+  messageId: string;
+  authorId: string;
+  /** Auteur du ticket, pour savoir s'il a écrit le message. */
+  userId: string;
+  anonymous: boolean;
+  channelId: string | null;
+  timestamp: number;
+}
+
+export interface TicketParticipantEvent {
+  guildId: string;
+  ticketId: string;
+  targetId: string;
+  targetType: 'user' | 'role';
+  actorId: string;
+  channelId: string | null;
+  timestamp: number;
+}
+
 /** Première note laissée au sondage de satisfaction d'un ticket. */
 export interface TicketRatedEvent {
+  /** Ticket anonyme : les webhooks sortants taisent son auteur. */
+  anonymous?: boolean;
   guildId: string;
   ticketId: string;
   userId: string;
@@ -559,6 +814,9 @@ export interface ReputationGivenEvent {
   messageId: string | null;
   /** Réputation du membre remercié après ce vote. */
   total: number;
+  /** Réputation avant et après ce vote, pour le déclencheur « Palier de réputation ». */
+  before: number;
+  after: number;
   timestamp: number;
 }
 
@@ -631,6 +889,165 @@ export interface TournamentFinishedEvent {
   timestamp: number;
 }
 
+/** Un membre prend des tickets d'une loterie, ou le staff accepte sa demande de billet libre. */
+export interface LotteryTicketsBoughtEvent {
+  guildId: string;
+  lotteryId: string;
+  title: string;
+  userId: string;
+  tickets: number;
+  /** Tickets du membre après l'achat. */
+  held: number;
+  /** Tickets en jeu après l'achat. */
+  total: number;
+  timestamp: number;
+}
+
+/** Un rang d'une loterie a son gagnant : au tirage, ou à un nouveau tirage de ce rang. */
+export interface LotteryWinnerEvent {
+  guildId: string;
+  lotteryId: string;
+  title: string;
+  userId: string;
+  rank: number;
+  /** Lot en clair, dans la langue du serveur. */
+  prize: string;
+  timestamp: number;
+}
+
+/** Une chaîne Twitch suivie passe en live (alerte publiée). */
+export interface TwitchLiveStartedEvent {
+  guildId: string;
+  streamerName: string;
+  title: string;
+  game: string;
+  url: string;
+  timestamp: number;
+}
+
+/** La fin d'un live annoncé est confirmée. */
+export interface TwitchLiveEndedEvent {
+  guildId: string;
+  streamerName: string;
+  title: string;
+  /** 0 quand le début du live est inconnu. */
+  minutes: number;
+  url: string;
+  timestamp: number;
+}
+
+/** Une commande de la boutique est livrée, tout de suite ou après validation. */
+export interface ShopOrderCompletedEvent {
+  guildId: string;
+  orderId: string;
+  offerName: string;
+  buyerId: string;
+  recipientId: string;
+  price: number;
+  timestamp: number;
+}
+
+/** Le staff refuse une commande de la boutique en attente ; l'acheteur est remboursé. */
+export interface ShopOrderRefusedEvent {
+  guildId: string;
+  orderId: string;
+  offerName: string;
+  buyerId: string;
+  recipientId: string;
+  staffId: string;
+  price: number;
+  reason: string;
+  timestamp: number;
+}
+
+/** Un membre conteste une ou plusieurs sanctions. */
+export interface BanAppealSubmittedEvent {
+  guildId: string;
+  appealId: string;
+  userId: string;
+  userTag: string;
+  sanctionCount: number;
+  timestamp: number;
+}
+
+/** Le staff tranche un appel de sanction. */
+export interface BanAppealDecidedEvent {
+  guildId: string;
+  appealId: string;
+  userId: string;
+  userTag: string;
+  staffId: string;
+  decision: 'ACCEPTED' | 'DENIED' | 'DENIED_PERMANENT';
+  reason: string;
+  timestamp: number;
+}
+
+/** Une candidature aboutit : le candidat entre dans l'annuaire du staff. */
+export interface RecruitmentHiredEvent {
+  guildId: string;
+  candidatureId: string;
+  userId: string;
+  /** Absent quand la recrue est faite sans décideur connu. */
+  staffId: string | null;
+  grade: string;
+  timestamp: number;
+}
+
+/** Le staff refuse une candidature, d'emblée ou après une étape non concluante. */
+export interface RecruitmentRejectedEvent {
+  guildId: string;
+  candidatureId: string;
+  userId: string;
+  staffId: string | null;
+  reason: string;
+  timestamp: number;
+}
+
+/** Une absence du staff est validée, ou déclarée sur un serveur qui ne demande pas de validation. */
+export interface AbsenceApprovedEvent {
+  guildId: string;
+  absenceId: string;
+  userId: string;
+  absenceType: string;
+  reason: string;
+  startDate: string;
+  /** null pour une absence sans date de fin. */
+  endDate: string | null;
+  timestamp: number;
+}
+
+/** Une absence du staff validée est close ou annulée. */
+export interface AbsenceEndedEvent {
+  guildId: string;
+  absenceId: string;
+  userId: string;
+  absenceType: string;
+  reason: string;
+  timestamp: number;
+}
+
+/** Un membre s'inscrit à un événement. */
+export interface EventRegisteredEvent {
+  guildId: string;
+  eventId: string;
+  title: string;
+  userId: string;
+  registrations: number;
+  /** 0 pour un événement sans limite de places. */
+  maxEntries: number;
+  timestamp: number;
+}
+
+/** Un événement personnalisé est publié. */
+export interface EventPublishedEvent {
+  guildId: string;
+  eventId: string;
+  title: string;
+  /** null quand l'événement est publié sans annonce dans un salon. */
+  channelId: string | null;
+  timestamp: number;
+}
+
 /** Un membre vient d'être payé pour une quête personnelle. */
 export interface QuestCompletedEvent {
   guildId: string;
@@ -680,9 +1097,38 @@ export interface KotboEventMap {
   'ticket:created': TicketCreatedEvent;
   'ticket:closed': TicketClosedEvent;
   'ticket:rated': TicketRatedEvent;
+  'ticket:claimed': TicketLifecycleEvent;
+  'ticket:reopened': TicketLifecycleEvent;
+  'ticket:deleted': TicketLifecycleEvent;
+  'ticket:archived': TicketLifecycleEvent;
+  'ticket:unclaimed': TicketLifecycleEvent;
+  'ticket:updated': TicketLifecycleEvent;
+  'ticket:message': TicketMessageEvent;
+  'ticket:participant_added': TicketParticipantEvent;
+  'ticket:participant_removed': TicketParticipantEvent;
   'level:up': LevelUpEvent;
   'member:birthday': MemberBirthdayEvent;
   'thread:create': ThreadCreateEvent;
+  'member:unboost': MemberUnboostEvent;
+  'member:timeout': MemberTimeoutEvent;
+  'message:pinned': MessagePinnedEvent;
+  'invite:create': InviteCreateEvent;
+  'member:messages-counted': MemberActivityCountedEvent;
+  'member:voice-counted': MemberActivityCountedEvent;
+  'channel:health-alert': ChannelHealthAlertEvent;
+  'rpg:raid-rewarded': RpgRaidRewardedEvent;
+  'rpg:dungeon-cleared': RpgDungeonClearedEvent;
+  'rpg:fish-caught': RpgFishCaughtEvent;
+  'rpg:tower-climbed': RpgTowerClimbedEvent;
+  'rpg:campaign-chapter': RpgCampaignChapterEvent;
+  'rpg:guild-building': RpgGuildBuildingEvent;
+  'rpg:arena-duel': RpgArenaDuelEvent;
+  'counting:counted': CountingCountedEvent;
+  'counting:broken': CountingBrokenEvent;
+  'confession:posted': ConfessionPostedEvent;
+  'tempvoice:created': TempVoiceCreatedEvent;
+  'drop:claimed': DropClaimedEvent;
+  'staff:task-completed': StaffTaskCompletedEvent;
   'channel:create': ChannelCreateEvent;
   'channel:delete': ChannelDeleteEvent;
   'role:create': RoleCreateEvent;
@@ -704,6 +1150,20 @@ export interface KotboEventMap {
   'tournament:started': TournamentStartedEvent;
   'tournament:match-played': TournamentMatchPlayedEvent;
   'tournament:finished': TournamentFinishedEvent;
+  'lottery:tickets-bought': LotteryTicketsBoughtEvent;
+  'lottery:winner': LotteryWinnerEvent;
+  'twitch:live-started': TwitchLiveStartedEvent;
+  'twitch:live-ended': TwitchLiveEndedEvent;
+  'shop:order-completed': ShopOrderCompletedEvent;
+  'shop:order-refused': ShopOrderRefusedEvent;
+  'ban-appeal:submitted': BanAppealSubmittedEvent;
+  'ban-appeal:decided': BanAppealDecidedEvent;
+  'recruitment:hired': RecruitmentHiredEvent;
+  'recruitment:rejected': RecruitmentRejectedEvent;
+  'absence:approved': AbsenceApprovedEvent;
+  'absence:ended': AbsenceEndedEvent;
+  'event:registered': EventRegisteredEvent;
+  'event:published': EventPublishedEvent;
 }
 
 export type KotboEventName = keyof KotboEventMap;

@@ -30,6 +30,7 @@ import {
   type EquipmentSlot,
 } from './rpgEquipment.js';
 import { LocalizedError } from '../../../utils/userFacingError.js';
+import { getRpgRules } from '../economyService.js';
 import * as m from '../../../lib/paraglide/messages.js';
 
 /** Type d'objet des parchemins d'enchantement. */
@@ -47,9 +48,6 @@ const BASE_COST_BY_RARITY: Record<string, number> = {
   EPIC: 2_000,
   LEGENDARY: 3_500,
 };
-
-/** Coût en pièces du retrait d'un enchantement, pour libérer un emplacement. */
-export const DISENCHANT_COST = 750;
 
 export function enchantCost(enchant: RpgEnchantment, tier: number): number {
   const base = BASE_COST_BY_RARITY[enchant.rarity] ?? 500;
@@ -334,9 +332,11 @@ export async function removeEnchant(
   slot: EquipmentSlot,
   enchantId: string,
 ): Promise<{ itemName: string; itemEmoji: string; enchantName: string; coinCost: number }> {
-  const profile = await prisma.rpgProfile.findUnique({
-    where: { guildId_userId: { guildId, userId } },
-  });
+  // Coût du retrait réglé par serveur (`disenchantCost`), pour libérer un emplacement.
+  const [profile, { disenchantCost }] = await Promise.all([
+    prisma.rpgProfile.findUnique({ where: { guildId_userId: { guildId, userId } } }),
+    getRpgRules(guildId),
+  ]);
   if (!profile) throw new LocalizedError((locale) => m.rpg_err_profile_missing({}, { locale }));
 
   const itemId = profile[SLOT_ITEM_FIELD[slot]];
@@ -356,13 +356,13 @@ export async function removeEnchant(
     throw new LocalizedError((locale) => m.rpg_err_enchant_not_on({ item: item.name, enchant: enchant.name }, { locale }));
   }
 
-  if (profile.balance < DISENCHANT_COST) {
-    throw new LocalizedError((locale) => m.rpg_err_disenchant_cost({ cost: DISENCHANT_COST, balance: profile.balance }, { locale }));
+  if (profile.balance < disenchantCost) {
+    throw new LocalizedError((locale) => m.rpg_err_disenchant_cost({ cost: disenchantCost, balance: profile.balance }, { locale }));
   }
 
   const paid = await prisma.rpgProfile.updateMany({
-    where: { id: profile.id, balance: { gte: DISENCHANT_COST } },
-    data: { balance: { decrement: DISENCHANT_COST } },
+    where: { id: profile.id, balance: { gte: disenchantCost } },
+    data: { balance: { decrement: disenchantCost } },
   });
 
   if (paid.count === 0) {
@@ -382,6 +382,6 @@ export async function removeEnchant(
     itemName: item.name,
     itemEmoji: item.emoji,
     enchantName: enchant.name,
-    coinCost: DISENCHANT_COST,
+    coinCost: disenchantCost,
   };
 }

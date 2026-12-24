@@ -5,7 +5,7 @@
   import Papicon from '../Papicon.svelte';
   import { Button, Menu } from '../ui';
 
-  type Delay = '15m' | '1h' | '3h' | 'before';
+  type Delay = '15m' | '1h' | '3h' | '1d' | 'before';
 
   const {
     title,
@@ -59,6 +59,7 @@
         ['15m', m.pln_c_remind_15m()],
         ['1h', m.pln_c_remind_1h()],
         ['3h', m.pln_c_remind_3h()],
+        ['1d', m.pln_c_remind_1d()],
         ['before', m.pln_c_remind_before()],
       ] as const
     ).map(([delay, label]) => ({ label, icon: 'clock', onselect: () => onRemind(delay) })),
@@ -147,8 +148,8 @@
         aria-pressed={answer === 'ABSENT'}
         onclick={() => onAnswer('ABSENT')}>{m.planning_rsvp_absent()}</Button
       >
-      <span class="flex items-center gap-0.5">
-        <Button size="sm" class="!rounded-full" icon="clock" onclick={() => onRemind('1h')}>{m.pln_c_remind_later()}</Button>
+      <span class="split">
+        <Button size="sm" variant="ghost" icon="clock" onclick={() => onRemind('1h')}>{m.pln_c_remind_later()}</Button>
         <Menu items={delays} label={m.pln_c_remind_choose()} icon="chevron-down" />
       </span>
     </div>
@@ -171,6 +172,23 @@
     /* Pilule sur une ligne ; sur téléphone, où elle en prend plusieurs, les coins restent lisibles. */
     border-radius: 1.75rem;
     box-shadow: var(--glass-quiet-shadow);
+  }
+
+  /* Bouton et flèche d'un seul tenant. */
+  .split {
+    display: flex;
+    overflow: hidden;
+    border: 1px solid var(--outline-variant);
+    border-radius: 9999px;
+  }
+
+  .split :global(.btn) {
+    border: 0;
+    border-radius: 0;
+  }
+
+  .split :global(.btn + .btn) {
+    border-left: 1px solid var(--outline-variant);
   }
 
   .compact {

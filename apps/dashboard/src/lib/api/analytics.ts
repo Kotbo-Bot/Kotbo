@@ -331,6 +331,8 @@ export interface ActivityRankingItem {
   share: number;
   spark: number[];
   deleted?: boolean;
+  tempVoice?: boolean;
+  ownerName?: string | null;
 }
 
 export interface ActivityRankings {
@@ -781,6 +783,9 @@ export interface ReportSchedule extends ReportScheduleInput {
 const req = <T>(path: string, method: string, payload?: unknown, guildId = authStore.selectedGuildId) =>
   dashboardRequest<T>(path, { method, payload, guildId, errorContext: `API Error (${method} ${path}):` });
 
+/** Envoie le mini rapport dans un salon, avec sa courbe en pièce jointe. */
+export const shareAnalyticsReport = (channelId: string, content: string, image?: string) =>
+  req<{ ok: boolean }>('/analytics/share', 'POST', { channelId, content, image });
 export const fetchAlertRules = () => req<{ rules: AlertRule[]; events: AlertEvent[] }>('/analytics/alerts', 'GET');
 export const createAlertRule = (input: AlertRuleInput) => req<AlertRule>('/analytics/alerts', 'POST', input);
 export const updateAlertRule = (id: string, input: AlertRuleInput) => req<{ ok: boolean }>(`/analytics/alerts/${encodeURIComponent(id)}`, 'PUT', input);

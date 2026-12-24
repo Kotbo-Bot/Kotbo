@@ -255,6 +255,24 @@ async function loadPulseContexts(
   const windowStartKey = shiftDateKey(-BASELINE_DAYS, new Date(`${dateKey}T00:00:00.000Z`));
   const monthStartKey = shiftDateKey(-(BASELINE_DAYS - 1), new Date(`${dateKey}T00:00:00.000Z`));
 
+  // Réseau : les tickets d'un secondaire sont rangés sous le principal, et un
+  // filtre `in` n'est pas redirigé par la portée réseau.
+  const links = await prismaRead.guildNetworkMember.findMany({
+    where: { guildId: { in: guildIds }, role: { not: 'PRIMARY' } },
+    select: {
+      guildId: true,
+      localGroups: true,
+      network: { select: { members: { where: { role: 'PRIMARY' }, select: { guildId: true }, take: 1 } } },
+    },
+  });
+  const ticketHomes = new Map(
+    links
+      .filter((l) => !l.localGroups.includes('tickets'))
+      .map((l) => [l.guildId, l.network.members[0]?.guildId ?? l.guildId]),
+  );
+  const ticketHome = (id: string) => ticketHomes.get(id) ?? id;
+  const ticketGuildIds = [...new Set(guildIds.map(ticketHome))];
+
   const [dailyRows, openTickets, resolvedTickets, healthAlerts, previousSnapshots, channelRows, audienceRows, responseRows, toxicityRows] =
     await Promise.all([
       prismaRead.guildDailyStat.findMany({
@@ -268,7 +286,7 @@ async function loadPulseContexts(
       prismaRead.ticket.groupBy({
         by: ['guildId'],
         where: {
-          guildId: { in: guildIds },
+          guildId: { in: ticketGuildIds },
           status: { not: 'REJECTED' },
           createdAt: { lt: dayEnd },
           OR: [{ closedAt: null }, { closedAt: { gte: dayEnd } }],
@@ -277,7 +295,7 @@ async function loadPulseContexts(
       }),
       prismaRead.ticket.groupBy({
         by: ['guildId'],
-        where: { guildId: { in: guildIds }, closedAt: { gte: dayStart, lt: dayEnd } },
+        where: { guildId: { in: ticketGuildIds }, closedAt: { gte: dayStart, lt: dayEnd } },
         _count: { _all: true },
       }),
       prismaRead.channelHealthAlert.groupBy({
@@ -375,8 +393,8 @@ async function loadPulseContexts(
 
     contexts.set(guildId, {
       daily: dailyByGuild.get(guildId) ?? [],
-      ticketsOpen: openMap.get(guildId) ?? 0,
-      ticketsResolved: resolvedMap.get(guildId) ?? 0,
+      ticketsOpen: openMap.get(ticketHome(guildId)) ?? 0,
+      ticketsResolved: resolvedMap.get(ticketHome(guildId)) ?? 0,
       channelsUnhealthy: unhealthyMap.get(guildId) ?? 0,
       // Le cache Discord est la source la plus juste ; sinon on retombe sur les
       // salons vus dans les stats (guilde sur un autre shard, cache non peuplé).

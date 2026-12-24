@@ -2,18 +2,20 @@ import { type Client, Events, type GuildBasedChannel, type GuildMember, type Inv
 import { logger } from '../utils/logger.js';
 import { getRaidProtectionConfig } from '../services/moderation/raidProtectionService.js';
 import { admitJoiningMember } from '../services/moderation/joinAdmissionService.js';
-import { startCaptchaChallenge, handleCaptchaMessage, hasPendingCaptchaSession } from '../services/moderation/captchaService.js';
+import { startCaptchaChallenge, handleCaptchaMessage, hasPendingCaptchaSession, republishDeletedCaptchas } from '../services/moderation/captchaService.js';
 import { restorePersistedRoles, snapshotDepartingMemberRoles } from '../services/moderation/rolePersistenceService.js';
 import { handleScamMessage } from '../services/moderation/scamFilterService.js';
 import { handleVision } from '../services/moderation/visionService.js';
 import { syncMemberTagRole } from '../services/moderation/tagRoleService.js';
 import { handleInviteCreate } from '../services/moderation/inviteGuardService.js';
+import { enforceInviteAutoLimit } from '../services/moderation/inviteControlService.js';
 import { handleVoiceStateUpdate } from '../services/moderation/voiceCaptchaService.js';
 import { handleSpamMessage, handleTypingStart } from '../services/moderation/spam/index.js';
 import { applyJailOverwrite, reapplyJailOnJoin, syncDiscordQuarantine } from '../services/moderation/jailService.js';
 import { decideCaptcha } from '../services/moderation/captchaTrigger.js';
 import { handleOtherServersMessage, syncServerTagQuarantine } from '../services/moderation/otherServersFilter.js';
 import { handleFileExtensionMessage } from '../services/moderation/fileExtensionFilter.js';
+import { cleanupAfterDiscordAction } from '../services/moderation/sanctionCleanupService.js';
 import { scheduleVisionSeed } from '../services/moderation/scamDatasetService.js';
 
 export function registerRaidProtectionListener(client: Client): void {
@@ -65,12 +67,18 @@ export function registerRaidProtectionListener(client: Client): void {
     }
   });
 
+  // ── Bans et expulsions faits depuis Discord : nettoyage choisi dans les réglages ──
+  client.on(Events.GuildBanAdd, (ban) => {
+    void cleanupAfterDiscordAction(ban.guild, ban.user.id, 'BAN').catch((err) => logger.debug('RaidProtection', `Nettoyage après ban: ${String(err)}`));
+  });
+
   // ── Départs : mémorisation des rôles pour les rendre au retour ──────────────
   client.on(Events.GuildMemberRemove, async (member: GuildMember | PartialGuildMember) => {
     try {
       const config = await getRaidProtectionConfig(member.guild.id);
       if (!config) return;
       await snapshotDepartingMemberRoles(member, config);
+      void cleanupAfterDiscordAction(member.guild, member.id, 'KICK').catch(() => null);
     } catch (err) {
       logger.error('RaidProtection', `Erreur GuildMemberRemove pour ${member.id}`, err);
     }
@@ -96,6 +104,24 @@ export function registerRaidProtectionListener(client: Client): void {
     }
   });
 
+  // ── Défi de captcha supprimé : republié tant que la session court ───────────
+  client.on(Events.MessageDelete, async (message) => {
+    if (!message.guild) return;
+    try {
+      await republishDeletedCaptchas(message.guild, message.channelId, [message.id]);
+    } catch (err) {
+      logger.error('RaidProtection', 'Erreur MessageDelete (captcha)', err);
+    }
+  });
+  client.on(Events.MessageBulkDelete, async (messages, channel) => {
+    if (!channel.guild) return;
+    try {
+      await republishDeletedCaptchas(channel.guild, channel.id, [...messages.keys()]);
+    } catch (err) {
+      logger.error('RaidProtection', 'Erreur MessageBulkDelete (captcha)', err);
+    }
+  });
+
   // ── Frappe : alimente le signal « message posté sans indicateur de frappe » ──
   client.on(Events.TypingStart, (typing: Typing) => {
     if (!typing.guild || typing.user.bot) return;
@@ -106,6 +132,7 @@ export function registerRaidProtectionListener(client: Client): void {
   client.on(Events.InviteCreate, async (invite: Invite) => {
     try {
       await handleInviteCreate(invite);
+      await enforceInviteAutoLimit(invite);
     } catch (err) {
       logger.error('RaidProtection', `Erreur InviteCreate (${invite.code})`, err);
     }

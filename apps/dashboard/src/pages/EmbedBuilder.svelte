@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FormColorPicker from '../lib/components/FormColorPicker.svelte';
   import { explainDisabled } from '../lib/actions/explainDisabled';
   import { m, dateLocale } from '../lib/i18n';
   import { channelDisplayName } from '../lib/channelUtils';
@@ -11,6 +12,7 @@
   import Skeleton from '../lib/components/Skeleton.svelte';
   import LoadingHint from '../lib/components/LoadingHint.svelte';
   import { sendOrUpdateEmbed } from '../lib/api';
+  import { takePendingBanner } from '../lib/studio/pendingBanner.svelte';
   import { authStore } from '../lib/stores/auth.svelte';
   import ModulePage from '../lib/components/ModulePage.svelte';
   import { Embed, type EmbedView, type MessageEntities } from '@arcscord/discord-ui-svelte';
@@ -84,7 +86,7 @@
     };
   }
 
-  let embed = $state<EmbedModel>(emptyEmbed());
+  let embed = $state<EmbedModel>({ ...emptyEmbed(), imageUrl: takePendingBanner(authStore.selectedGuildId) });
   let content = $state('');
 
   // ── Aperçu, rendu par @arcscord/discord-ui ─────────────────────────────
@@ -148,7 +150,8 @@
       id: crypto.randomUUID(),
       name,
       createdAt: new Date().toISOString(),
-      embed: cloneEmbed(embed),
+      // Une bannière jointe (data URL) ferait déborder le stockage du navigateur.
+      embed: { ...cloneEmbed(embed), ...(embed.imageUrl.startsWith('data:') ? { imageUrl: '' } : {}) },
       content: content || undefined,
       targetChannelId: targetChannelId || undefined,
       targetMessageId: targetMessageId.trim() || undefined,
@@ -338,7 +341,6 @@
               bind:value={targetChannelId} 
               options={availableChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))} 
               placeholder={m.embed_builder_channel_ph()} 
-              className="w-full bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all"
               disabled={!canManageSettings}
             />
           </div>
@@ -350,7 +352,7 @@
               type="text" 
               bind:value={targetMessageId} 
               placeholder={m.embed_builder_msg_id_ph()}
-              class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all text-on-surface"
+              class="input"
               disabled={!canManageSettings}
             />
           </div>
@@ -450,13 +452,7 @@
             <div class="space-y-1.5">
               <label for="embedColor" class="text-2xs font-bold text-on-surface-variant ml-2 uppercase">{m.embed_builder_color_label()}</label>
               <div class="flex gap-2">
-                <input 
-                  id="embedColor"
-                  type="color" 
-                  bind:value={embed.color} 
-                  class="w-10 h-10 border-0 bg-transparent rounded-xl cursor-pointer"
-                  disabled={!canManageSettings}
-                />
+                <FormColorPicker id="embedColor" compact bind:value={embed.color} disabled={!canManageSettings} />
                 <input aria-label={m.a11y_hex_color()} 
                   type="text" 
                   bind:value={embed.color} 
@@ -482,6 +478,12 @@
 
           <div class="space-y-1.5">
             <label for="embedImage" class="text-2xs font-bold text-on-surface-variant ml-2 uppercase">{m.embed_builder_image_label()}</label>
+            {#if embed.imageUrl.startsWith('data:')}
+              <div id="embedImage" class="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <span>{m.banner_attached()}</span>
+                <button type="button" class="text-xs font-bold text-primary underline" onclick={() => (embed.imageUrl = '')}>{m.banner_remove()}</button>
+              </div>
+            {:else}
             <input 
               id="embedImage"
               type="url" 
@@ -490,6 +492,7 @@
               class="w-full bg-surface-container-high/40 border border-field-border rounded-xl px-4 py-2.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               disabled={!canManageSettings}
             />
+            {/if}
           </div>
         </div>
 

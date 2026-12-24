@@ -26,7 +26,7 @@
   import { prefersReducedMotion } from '../lib/stores/media.svelte';
   import { swipeDirection } from '../lib/planning/mobile';
   import SlidingTabs from '../lib/components/planning/SlidingTabs.svelte';
-  import BottomSheet from '../lib/components/mobile/BottomSheet.svelte';
+  import { BottomSheet } from '@kotbo/ui';
   import Papicon from '../lib/components/Papicon.svelte';
   import { brandingStore } from '../lib/stores/branding.svelte';
   import EmptyState from '../lib/components/EmptyState.svelte';

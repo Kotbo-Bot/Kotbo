@@ -1,8 +1,5 @@
-import { SanctionType, LinkedAccountType, LinkedAccountStatus, type Sanction, type SanctionReport } from '@prisma/client';
+import { LinkedAccountType, LinkedAccountStatus, type Prisma, type Sanction, type SanctionReport } from '@prisma/client';
 import prisma from '../../utils/db.js';
-import { logger } from '../../utils/logger.js';
-import { type Client  } from 'discord.js';
-import * as sanctionService from './sanctionService.js';
 import { notify } from '../notifications/notifyService.js';
 import { syncMemberClanFromDcLink } from '../community/clanService.js';
 import { recordDecision } from './dc/learning.js';
@@ -179,9 +176,47 @@ export async function linkAccounts(params: {
       linked(idB, idA),
       syncMemberClanFromDcLink(guildId, idA, idB)
     ].map(p => p.catch(() => null)));
+
+    // Sanctions en cours et réglage « un seul compte » s'appliquent au groupe tout juste formé.
+    void (async () => {
+      const [{ onAccountsLinked }, { getClient }] = await Promise.all([
+        import('./linkedSanctionService.js'),
+        import('../../utils/client.js'),
+      ]);
+      await onAccountsLinked(getClient(), guildId, [idA, idB]);
+    })().catch(() => null);
   }
 
   return result;
+}
+
+/**
+ * Propose une liaison à la revue du staff (statut PENDING). Ne touche jamais à
+ * une liaison existante : une décision déjà prise (validée ou rejetée) reste.
+ * Retourne true si la proposition est nouvelle.
+ */
+export async function proposeLink(params: {
+  guildId: string;
+  user1Id: string;
+  user2Id: string;
+  reason: string;
+  metadata?: Prisma.InputJsonValue;
+}): Promise<boolean> {
+  const [idA, idB] = [params.user1Id, params.user2Id].sort();
+  if (idA === idB) return false;
+  const created = await prisma.linkedAccount.createMany({
+    data: [{
+      guildId: params.guildId,
+      user1Id: idA,
+      user2Id: idB,
+      type: LinkedAccountType.AUTOMATIC,
+      status: LinkedAccountStatus.PENDING,
+      reason: params.reason,
+      metadata: params.metadata,
+    }],
+    skipDuplicates: true,
+  });
+  return created.count > 0;
 }
 
 /**
@@ -205,118 +240,22 @@ export async function unlinkAccounts(guildId: string, user1Id: string, user2Id: 
     message: m.y4_altAccountService_unlinked_body({ user: other }, { locale }), link: '/profile',
   });
   await Promise.all([unlinked(idA, idB), unlinked(idB, idA)].map(p => p.catch(() => null)));
+  void import('./linkedSanctionService.js').then(({ invalidateLinkedCaches }) => invalidateLinkedCaches(guildId)).catch(() => null);
 
   return result;
-}
-
-/**
- * Synchronise une sanction sur tous les comptes liés
- */
-export async function synchronizeSanction(params: {
-  client: Client;
-  guildId: string;
-  originalUserId: string;
-  type: SanctionType;
-  moderator: { id: string; tag: string };
-  reason: string;
-  durationMs?: number;
-  evidenceLinks?: string[];
-}) {
-  const { client, guildId, originalUserId, type, moderator, reason, durationMs, evidenceLinks } = params;
-
-  const linkedIds = await getAllLinkedUserIds(guildId, originalUserId);
-  const otherIds = linkedIds.filter(id => id !== originalUserId);
-
-  if (otherIds.length === 0) return;
-
-  const guild = await client.guilds.fetch(guildId).catch(() => null);
-  if (!guild) return;
-
-  logger.info('AltAccount', `Synchronisation de la sanction ${type} pour ${originalUserId} sur ses alts: ${otherIds.join(', ')}`);
-
-  const syncedTargetTags: string[] = [];
-
-  for (const altId of otherIds) {
-    try {
-      const altMember = await guild.members.fetch(altId).catch(() => null);
-
-      const target = { id: altId, tag: altMember?.user.tag || `Utilisateur inconnu (${altId})` };
-      const syncReason = `[Synchronisation DC] ${reason}`;
-
-      switch (type) {
-        case SanctionType.WARN:
-          await sanctionService.registerWarnSanction({ guildId, target, moderator, reason: syncReason, evidenceLinks, isSync: true });
-          break;
-
-        case SanctionType.KICK:
-          if (altMember) {
-            await altMember.kick(syncReason).catch(() => null);
-          }
-          await sanctionService.registerKickSanction({ guildId, target, moderator, reason: syncReason, evidenceLinks, isSync: true });
-          break;
-
-        case SanctionType.TIMEOUT:
-          if (altMember && durationMs) {
-            await sanctionService.registerTimeoutSanction({
-              guildId,
-              target,
-              moderator,
-              reason: syncReason,
-              durationMs,
-              member: altMember,
-              evidenceLinks,
-              isSync: true
-            });
-          }
-          break;
-
-        case SanctionType.BAN:
-        case SanctionType.TEMP_BAN:
-          await guild.members.ban(altId, { reason: syncReason }).catch(() => null);
-          await sanctionService.registerBanSanction({
-            guildId,
-            target,
-            moderator,
-            reason: syncReason,
-            temporaryDurationMs: durationMs,
-            evidenceLinks,
-            isSync: true
-          });
-          break;
-
-        case SanctionType.SOFTBAN:
-          await guild.members.ban(altId, { deleteMessageSeconds: 7 * 24 * 3600, reason: syncReason }).catch(() => null);
-          await guild.members.unban(altId, `Unban synchronisation softban`).catch(() => null);
-          await sanctionService.registerSoftbanSanction({ guildId, target, moderator, reason: syncReason, evidenceLinks, isSync: true });
-          break;
-      }
-
-      syncedTargetTags.push(target.tag);
-    } catch (error) {
-      logger.error('AltAccount', `Erreur lors de la synchronisation de la sanction pour l'alt ${altId}:`, error);
-    }
-  }
-
-  // Une seule notification staff consolidée pour toute la synchronisation, plutôt qu'une par compte lié.
-  const originalTarget = await guild.members.fetch(originalUserId).catch(() => null);
-  await sanctionService.notifyStaffOfSyncedSanction(
-    guildId,
-    {
-      type,
-      targetUserId: originalUserId,
-      targetTag: originalTarget?.user.tag || `Utilisateur inconnu (${originalUserId})`,
-      moderatorTag: moderator.tag,
-      moderatorUserId: moderator.id,
-      reason,
-    },
-    syncedTargetTags,
-  ).catch(() => null);
 }
 
 /**
  * Trouve les sanctions équivalentes sur les comptes alternatifs
  */
 export async function findLinkedSanctionsForAltAccounts(sanction: Sanction): Promise<Sanction[]> {
+  // Sanction de groupe : les copies sont désignées, pas devinées.
+  if (sanction.groupId) {
+    return prisma.sanction.findMany({
+      where: { guildId: sanction.guildId, groupId: sanction.groupId, id: { not: sanction.id } },
+    });
+  }
+
   const linkedIds = await getAllLinkedUserIds(sanction.guildId, sanction.targetUserId);
   const altIds = linkedIds.filter(id => id !== sanction.targetUserId);
   if (altIds.length === 0) return [];
@@ -338,7 +277,7 @@ export async function findLinkedSanctionsForAltAccounts(sanction: Sanction): Pro
     }
   });
 
-  const cleanReason = (r: string) => r.replace('[Synchronisation DC] ', '').trim();
+  const cleanReason = (r: string) => r.replace('[Synchronisation DC] ', '').replace('[Comptes liés] ', '').trim();
   const cleanS1 = cleanReason(sanction.reason);
 
   return potentialSanctions.filter(s => {

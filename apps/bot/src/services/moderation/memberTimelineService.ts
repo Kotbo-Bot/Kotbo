@@ -494,10 +494,10 @@ const SOURCES: Source[] = [
 
         if (h.field === 'username') {
           title = 'A changé de pseudo';
-          description = h.oldValue ? `@${h.oldValue} → @${h.newValue}` : `@${h.newValue}`;
+          description = h.oldValue ? `@${h.oldValue} → ${h.newValue ? `@${h.newValue}` : 'aucun'}` : `@${h.newValue}`;
         } else if (h.field === 'displayName') {
           title = "A changé de pseudo d'affichage";
-          description = h.oldValue ? `${h.oldValue} → ${h.newValue}` : h.newValue;
+          description = h.oldValue ? `${h.oldValue} → ${h.newValue || 'aucun'}` : h.newValue;
         } else if (h.field === 'avatar') {
           title = 'A mis à jour sa photo de profil';
         } else if (h.field === 'bio') {
@@ -505,10 +505,10 @@ const SOURCES: Source[] = [
           description = truncate(h.newValue, 150);
         } else if (h.field === 'tag') {
           title = 'A mis à jour son tag';
-          description = h.oldValue ? `${h.oldValue} → ${h.newValue}` : h.newValue;
+          description = h.oldValue ? `${h.oldValue} → ${h.newValue || 'aucun'}` : h.newValue;
         } else if (h.field === 'pronouns') {
           title = 'A mis à jour ses pronoms';
-          description = h.oldValue ? `${h.oldValue} → ${h.newValue}` : h.newValue;
+          description = h.oldValue ? `${h.oldValue} → ${h.newValue || 'aucun'}` : h.newValue;
         }
 
         return {

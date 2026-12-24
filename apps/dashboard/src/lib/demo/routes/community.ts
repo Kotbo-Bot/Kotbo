@@ -7,7 +7,10 @@
  */
 import { route } from '../backend';
 import { demoDb } from '../db';
-import { DEFAULT_BIRTHDAY_SETTINGS, STARBOARD_STATS_DAYS, defaultStarboardSettings, isStarboardPeriod, starboardPeriodStart, type BirthdaySettings } from '@kotbo/shared';
+import { DEFAULT_ARCHIPELAGO_SETTINGS, DEFAULT_BIRTHDAY_SETTINGS, STARBOARD_STATS_DAYS, defaultStarboardSettings, isStarboardPeriod, starboardPeriodStart, type ArchipelagoSettings, type BirthdaySettings } from '@kotbo/shared';
+import archipelagoFogUrl from '../assets/archipel-brouillard.webp';
+import archipelagoClearUrl from '../assets/archipel-complete.webp';
+import archipelagoLife from '../assets/archipel-vie.json';
 import { DAY, PEOPLE, ROLES, ago, channelByName } from '../fixtures';
 
 const members = () => PEOPLE.filter((p) => !p.bot);
@@ -271,6 +274,7 @@ export function registerCommunityRoutes(): void {
     rewardCoins: 500,
     categories: ['Événements', 'Salons', 'Bot'],
     showVoters: true,
+    votersForModerators: true,
   };
   const suggestionSeed: Array<[string | null, string | null, string, string, number, number, string, string | null]> = [
     ['Soirée film mensuelle', 'Événements', 'Une soirée film par mois dans le salon vocal.', 'PENDING', 14, 2, ago(3 * 60), null],
@@ -358,7 +362,7 @@ export function registerCommunityRoutes(): void {
 
   route('PATCH', '/api/dashboard/guilds/:guildId/suggestions/config', ({ body }) => {
     if (body && 'channelId' in body) suggestionConfig.channelId = body.channelId;
-    for (const key of ['requireComment', 'voteWhileApproved', 'notifyAuthor', 'createThread', 'pinAtThreshold', 'showVoters'] as const) {
+    for (const key of ['requireComment', 'voteWhileApproved', 'notifyAuthor', 'createThread', 'pinAtThreshold', 'showVoters', 'votersForModerators'] as const) {
       if (typeof body?.[key] === 'boolean') suggestionConfig[key] = body[key];
     }
     if (Array.isArray(body?.categories)) suggestionConfig.categories = [...body.categories];
@@ -565,6 +569,57 @@ export function registerCommunityRoutes(): void {
       if (body && key in body) (starboardConfig as Record<string, unknown>)[key] = structuredClone(body[key]);
     }
     return { config: structuredClone(starboardConfig) };
+  });
+
+  // L'Archipel : une mer à moitié explorée, pour que la page se voie remplie.
+  const archipelagoConfig: ArchipelagoSettings = { ...DEFAULT_ARCHIPELAGO_SETTINGS, announceChannelId: channelByName('général').id };
+
+  // Les deux cartes sont de vrais rendus du bot, enregistrés une fois pour toutes : aucun détail plus fin.
+  const archipelagoSea = {
+    number: 2,
+    name: 'Taaniros',
+    size: 'SMALL',
+    theme: 'SUNNY',
+    startedAt: ago(9 * DAY),
+    completedAt: null as string | null,
+    percent: 47,
+    daysLeft: 11 as number | null,
+    islands: { found: 17, total: 26 },
+    lighthouses: { lit: 1, total: 3 },
+    sailors: 11,
+    krakens: { beaten: 0, total: 1 },
+    town: { stage: 1, gifts: 7, next: 10 as number | null },
+  };
+  const archipelagoPurses = new Map<string, number>();
+  const purseOf = (userId: string) => archipelagoPurses.get(userId) ?? 340;
+
+  route('GET', '/api/dashboard/guilds/:guildId/archipelago', () => ({
+    config: { ...archipelagoConfig },
+    sea: { ...archipelagoSea },
+    leaderboard: byXp().slice(0, 5).map((p, i) => ({ userId: p.id, renown: [214, 176, 141, 98, 62][i], displayName: p.displayName, avatarUrl: null })),
+  }));
+
+  route('GET', '/api/dashboard/guilds/:guildId/archipelago/chart.webp', ({ query }) =>
+    query.has('area') ? new Response(null, { status: 404 }) : fetch(query.get('fog') === 'off' ? archipelagoClearUrl : archipelagoFogUrl));
+
+  route('GET', '/api/dashboard/guilds/:guildId/archipelago/chart', ({ query }) => archipelagoLife[query.get('fog') === 'off' ? 'clear' : 'fog']);
+
+  route('POST', '/api/dashboard/guilds/:guildId/archipelago/close', () => {
+    Object.assign(archipelagoSea, { completedAt: ago(0), daysLeft: null });
+    return { ok: true };
+  });
+
+  route('GET', '/api/dashboard/guilds/:guildId/archipelago/purses/:userId', ({ params }) => ({ doubloons: purseOf(params.userId) }));
+
+  route('POST', '/api/dashboard/guilds/:guildId/archipelago/purses/:userId', ({ params, body }) => {
+    const doubloons = Math.max(0, purseOf(params.userId) + Number((body as { amount: number }).amount));
+    archipelagoPurses.set(params.userId, doubloons);
+    return { doubloons };
+  });
+
+  route('PATCH', '/api/dashboard/guilds/:guildId/archipelago/config', ({ body }) => {
+    Object.assign(archipelagoConfig, body);
+    return { config: { ...archipelagoConfig } };
   });
 
   // Anniversaires : quelques dates dans les jours qui viennent, pour que la liste se voie.

@@ -66,6 +66,14 @@ export async function fetchSatisfactionReviews(
   return dashboardRequest(`/satisfaction/reviews${query ? `?${query}` : ''}`, { method: 'GET', guildId, errorContext: 'API Error (Satisfaction Reviews):' });
 }
 
+export async function deleteSatisfactionReview(id: string, guildId = authStore.selectedGuildId) {
+  return dashboardRequest(`/satisfaction/${encodeURIComponent(id)}`, { method: 'DELETE', guildId, errorContext: 'API Error (Delete Review):' });
+}
+
+export async function requestSatisfactionReviewDeletion(id: string, guildId = authStore.selectedGuildId) {
+  return dashboardRequest(`/satisfaction/${encodeURIComponent(id)}/delete-request`, { method: 'POST', guildId, errorContext: 'API Error (Review Deletion Request):' });
+}
+
 // ============================================================================
 // ANALYTICS PREDICTIONS
 // ============================================================================

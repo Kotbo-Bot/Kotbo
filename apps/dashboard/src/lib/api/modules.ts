@@ -1,6 +1,7 @@
 /** Modules generalistes : niveaux, concours, accueil, automod. */
 import { authStore } from '../stores/auth.svelte';
 import { API_BASE_URL, dashboardMutation, dashboardRequest } from './client';
+import { publicFetch } from './publicFetch';
 
 import { m } from '../i18n';
 import type { GiveawayConditionDraft } from '../giveawayConditions';
@@ -59,6 +60,27 @@ export async function addLevelingReward(level: number, roleId: string, guildId =
 
 export async function deleteLevelingReward(rewardId: string, guildId = authStore.selectedGuildId) {
   return dashboardMutation(`/leveling/rewards/${rewardId}`, { method: 'DELETE', guildId, errorContext: 'API Error (Delete Leveling Reward):' });
+}
+
+export interface XpBoostDraft {
+  multiplier: number;
+  startsAt: string | null;
+  endsAt: string;
+  label: string;
+  announceChannelId: string | null;
+}
+
+export async function fetchXpBoosts(guildId = authStore.selectedGuildId) {
+  return dashboardRequest('/leveling/boosts', { method: 'GET', guildId, silent: true, errorContext: 'API Error (XP Boosts):' });
+}
+
+export async function createXpBoost(draft: XpBoostDraft, guildId = authStore.selectedGuildId) {
+  return dashboardRequest('/leveling/boosts', { method: 'POST', successMessage: m.api_ok_create_xp_boost(), payload: draft, guildId, errorContext: 'API Error (Create XP Boost):' });
+}
+
+/** Arrête un boost en cours, supprime un boost à venir ou terminé. */
+export async function stopXpBoost(boostId: string, guildId = authStore.selectedGuildId) {
+  return dashboardMutation(`/leveling/boosts/${boostId}`, { method: 'DELETE', guildId, errorContext: 'API Error (Stop XP Boost):' });
 }
 
 /**
@@ -365,7 +387,7 @@ export interface PublicGiveawayResponse {
 }
 
 export async function fetchPublicGiveaways(guildId: string): Promise<PublicGiveawaysResponse> {
-  const response = await fetch(`${API_BASE_URL}/api/public/guilds/${guildId}/giveaways`, {
+  const response = await publicFetch(`${API_BASE_URL}/api/public/guilds/${guildId}/giveaways`, {
     method: 'GET',
     headers: { Accept: 'application/json' }
   });
@@ -383,7 +405,7 @@ export async function fetchPublicGiveaways(guildId: string): Promise<PublicGivea
  * 404 revient comme un `giveaway` absent, que la page annonce telle quelle.
  */
 export async function fetchPublicGiveaway(guildId: string, giveawayId: string): Promise<PublicGiveawayResponse> {
-  const response = await fetch(`${API_BASE_URL}/api/public/guilds/${guildId}/giveaways/${encodeURIComponent(giveawayId)}`, {
+  const response = await publicFetch(`${API_BASE_URL}/api/public/guilds/${guildId}/giveaways/${encodeURIComponent(giveawayId)}`, {
     method: 'GET',
     headers: { Accept: 'application/json' }
   });
@@ -420,11 +442,11 @@ export async function updateWelcomeThreadConfig(config, guildId = authStore.sele
   return dashboardRequest('/welcome-thread', { method: 'PATCH', successMessage: m.api_ok_update_welcome_thread_config(), payload: config, guildId, errorContext: 'API Error (Update Welcome Thread Config):' });
 }
 
-export async function updateWelcomeThreadSteps(steps: Array<{ content: string; name?: string | null; avatarUrl?: string | null; delayMs?: number }>, guildId = authStore.selectedGuildId) {
+export async function updateWelcomeThreadSteps(steps: Array<{ content: string; name?: string | null; avatarUrl?: string | null; delayMs?: number; roleMenuId?: string | null }>, guildId = authStore.selectedGuildId) {
   return dashboardRequest('/welcome-thread/steps', { method: 'PUT', successMessage: m.api_ok_update_welcome_thread_steps(), payload: { steps }, guildId, errorContext: 'API Error (Update Welcome Thread Steps):' });
 }
 
-export async function updateWelcomeThreadPages(pages: Array<{ label: string; emoji?: string | null; summary?: string | null; actionType?: string; roleId?: string | null; roleAction?: string; roleGroup?: string | null; linkUrl?: string | null; embedTitle?: string; embedDescription?: string; embedColor?: string; embedImageUrl?: string | null; embedThumbnailUrl?: string | null }>, guildId = authStore.selectedGuildId) {
+export async function updateWelcomeThreadPages(pages: Array<{ id?: string; label: string; emoji?: string | null; summary?: string | null; actionType?: string; roleId?: string | null; roleAction?: string; roleGroup?: string | null; linkUrl?: string | null; embedTitle?: string; embedDescription?: string; embedColor?: string; embedImageUrl?: string | null; embedThumbnailUrl?: string | null }>, guildId = authStore.selectedGuildId) {
   return dashboardRequest('/welcome-thread/pages', { method: 'PUT', successMessage: m.api_ok_update_welcome_thread_pages(), payload: { pages }, guildId, errorContext: 'API Error (Update Welcome Thread Pages):' });
 }
 

@@ -13,6 +13,7 @@ import {
   type ModalSubmitInteraction,
   type TextChannel,
 } from 'discord.js';
+import { randomInt } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
@@ -117,7 +118,12 @@ export async function generateTournament(eventId: string, shuffle: boolean) {
   const locale = await resolveGuildLocale(event.guildId);
   const registrations = event.registrations.map((r) => r.id);
   if (registrations.length < 2) throw new UserFacingError(m.x6_tourn_need_two({}, { locale }));
-  const order = shuffle ? [...registrations].sort(() => Math.random() - 0.5) : registrations;
+  // Fisher-Yates : trier sur un hasard ne tire pas équitablement.
+  const order = [...registrations];
+  for (let i = order.length - 1; shuffle && i > 0; i--) {
+    const j = randomInt(i + 1);
+    [order[i], order[j]] = [order[j]!, order[i]!];
+  }
   await prisma.$transaction([
     prisma.eventTournamentMatch.deleteMany({ where: { eventId } }),
     ...order.map((id, i) => prisma.customEventRegistration.update({ where: { id }, data: { seed: i + 1 } })),

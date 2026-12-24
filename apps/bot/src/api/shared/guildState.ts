@@ -40,7 +40,8 @@ import {
 } from '@kotbo/contracts';
 import { getModuleStates } from '../../services/core/moduleGate.js';
 import { canFinishOnboardingWithoutPayment, isOnboardingFeatureEnabled } from '../../services/core/onboardingGate.js';
-import { getGuildName, getOrCreateRuntime, isRecruitmentAutoRejectEnabled, resolveAdminAccess } from './core.js';
+import { getGuildName, getOrCreateRuntime, resolveAdminAccess } from './core.js';
+import { isSensitiveLogAction, parseAutoRejectRules } from '@kotbo/shared';
 import { withoutUnusableRoles } from '../../services/core/dashboardAccessRoles.js';
 import type { AuditEntry, CommandCatalogEntry, DashboardAccess, DashboardChannel, DashboardState, FeatureAccess, FeatureAccessMap, ModuleItem, ModuleStatus, RegulationRuleItem } from './core.js';
 
@@ -471,7 +472,8 @@ export const getGuildState = async (
     source: entry.eventType === 'Discord' ? 'discord' : 'dashboard',
     details: entry.details,
     dateIso: entry.dateIso.toISOString(),
-    channelId: entry.channelId
+    channelId: entry.channelId,
+    sensitive: isSensitiveLogAction(entry),
   }));
 
   const mappedSanctions: SanctionItem[] = sanctions.map((entry) => ({
@@ -493,6 +495,7 @@ export const getGuildState = async (
     archiveReason: entry.archiveReason ?? null,
     appealable: entry.appealable,
     appealLockReason: entry.appealLockReason ?? null,
+    originGuildId: entry.originGuildId ?? null,
   }));
 
   const mappedSanctionReports: SanctionReportItem[] = sanctionReports.map((entry) => ({
@@ -683,9 +686,10 @@ export const getGuildState = async (
       mention: `<#${channel.id}>`,
       position: 'rawPosition' in channel ? channel.rawPosition : 0,
       type: channelTypeLabel(channel.type),
+      parentId: 'parentId' in channel ? channel.parentId : null,
     }))
     .sort((a, b) => a.position - b.position || a.name.localeCompare(b.name, 'fr'))
-    .map(({ id, name, mention, type }) => ({ id, name, mention, type }));
+    .map(({ id, name, mention, type, parentId }) => ({ id, name, mention, type, parentId }));
 
   const discordVoiceChannels: DashboardChannel[] = overview ? [] : allChannels
     .filter((channel) => channel.type === ChannelType.GuildVoice || channel.type === ChannelType.GuildStageVoice)
@@ -693,10 +697,11 @@ export const getGuildState = async (
       id: channel.id,
       name: channel.name,
       mention: `<#${channel.id}>`,
-      position: channel.rawPosition ?? 0
+      position: channel.rawPosition ?? 0,
+      parentId: channel.parentId
     }))
     .sort((a, b) => a.position - b.position || a.name.localeCompare(b.name, 'fr'))
-    .map(({ id, name, mention }) => ({ id, name, mention }));
+    .map(({ id, name, mention, parentId }) => ({ id, name, mention, parentId }));
 
   const discordCategories: DashboardChannel[] = overview ? [] : allChannels
     .filter((channel) => channel.type === ChannelType.GuildCategory)
@@ -710,7 +715,8 @@ export const getGuildState = async (
     .map(({ id, name, mention }) => ({ id, name, mention }));
 
   const discordRoles: DashboardRole[] = overview ? [] : allRoles
-    .filter((role) => role.name !== '@everyone' && !role.managed)
+    // @everyone a l'identifiant du serveur : son nom seul ne suffit pas à l'écarter de tous les sélecteurs.
+    .filter((role) => role.id !== role.guild.id && !role.managed)
     .map((role) => ({
           id: role.id,
           name: role.name,
@@ -725,13 +731,15 @@ export const getGuildState = async (
     .map(({ id, name, mention, permissions, position, color }) => ({ id, name, mention, permissions, position, color }));
 
   // Roles Discord qui donnent effectivement acces au dashboard : ceux rattaches
-  // a un grade de la hierarchie staff, plus le role moderateur, qui ouvre
-  // l'acces sans passer par elle. Poser une regle sur un autre role n'aurait
+  // a un grade de la hierarchie staff, les roles staff de base et a l'essai, plus
+  // le role moderateur, qui ouvre l'acces sans passer par elle. Poser une regle sur un autre role n'aurait
   // aucun effet, l'interface n'a donc pas a les proposer.
   const staffRoleIds = overview ? [] : [...new Set(
     [
       ...declaredStaffRoles.map((role) => role.discordRoleId),
       guild.moderatorRoleId,
+      guild.baseStaffRoleId,
+      guild.testStaffRoleId,
     ].filter((roleId): roleId is string => !!roleId),
   )];
 
@@ -799,7 +807,7 @@ export const getGuildState = async (
     socialNetworksEnabled: moduleStates.social_networks !== false,
     recruitmentCategoryId: guild.recruitmentCategoryId ?? '',
     recruitmentLogChannelId: guild.recruitmentLogChannelId ?? '',
-    recruitmentAutoRejectEnabled: isRecruitmentAutoRejectEnabled(guildId),
+    recruitmentAutoReject: parseAutoRejectRules(guild.recruitmentAutoReject),
     modules,
     moduleStates,
     discordChannels,

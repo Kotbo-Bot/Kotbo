@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import prisma from '../../utils/db.js';
+import { remapDiscordIds } from './remapDiscordIds.js';
 
 // Tables de configuration à une ligne par serveur, clé `guildId`.
 export const KOTBO_SINGLETON_MODELS = [
@@ -8,7 +9,7 @@ export const KOTBO_SINGLETON_MODELS = [
   'WelcomeThreadConfig', 'LevelConfig',
   'CallPermissionConfig', 'RaidProtectionConfig', 'RankedConfig', 'ShopSettings', 'SimulationConfig',
   'CommunitySite', 'SpamDetectionConfig', 'StarboardConfig', 'TempVoiceAccessRequestConfig',
-  'TempVoiceModPermissionsConfig', 'RpgTowerConfig', 'RpgClanTowerConfig', 'TutoringConfig', 'BirthdayConfig',
+  'TempVoiceModPermissionsConfig', 'RpgTowerConfig', 'RpgClanTowerConfig', 'ArchipelagoConfig', 'TutoringConfig', 'BirthdayConfig',
 ] as const;
 
 // Tables de configuration à plusieurs lignes, clé `id`. Les parents avant leurs enfants.
@@ -118,9 +119,7 @@ export async function restoreKotboConfig(
   data: KotboConfigData,
   idMap: Map<string, string>,
 ): Promise<{ restored: number; failed: number }> {
-  const remapped = JSON.parse(
-    JSON.stringify(data).replace(/\d{17,20}/g, (id) => idMap.get(id) ?? id),
-  ) as KotboConfigData;
+  const remapped = remapDiscordIds(data, idMap);
   let restored = 0;
   let failed = 0;
 

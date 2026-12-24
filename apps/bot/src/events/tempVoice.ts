@@ -44,11 +44,14 @@ import {
 } from 'discord.js';
 import prisma from '../utils/db.js';
 import { logger } from '../utils/logger.js';
+import { kotboEventBus } from '@kotbo/core';
 import { sendLogEmbed } from '../utils/logDispatch.js';
 import { E } from '../utils/emojis.js';
 import { RENAME_TIMEOUT_MS, settleWithin } from '../utils/discord.js';
 import { cache, getCachedGuild } from '../utils/cache.js';
 import { annoncerIntentionVocale } from '../services/moderation/voiceIntentRegistry.js';
+import { containsBannedWord, loadBannedWords } from '../services/moderation/bannedWordsService.js';
+import { recordChannel } from '../services/analytics/channelRegistryService.js';
 import {
   buildCreationOverwrites,
   CHANNEL_PATCHES,
@@ -1579,6 +1582,7 @@ function rangeesPlates(
         new ButtonBuilder().setCustomId('tempvoice:propriete').setLabel(m.panel_tempvoice_tab_ownership({}, { locale })).setStyle(ButtonStyle.Secondary),
         I.crown,
       ),
+      boutonStatut(locale),
       avecIcone(
         new ButtonBuilder().setCustomId('tempvoice:reglages').setLabel(m.panel_tempvoice_btn_settings({}, { locale })).setStyle(ButtonStyle.Secondary),
         I.settings,
@@ -2531,6 +2535,13 @@ function libelleReserveGenerique(etat: EtatSalon, locale: BotLocale): string {
   }, { locale });
 }
 
+function boutonStatut(locale: BotLocale): ButtonBuilder {
+  return new ButtonBuilder()
+    .setCustomId('tempvoice:status')
+    .setLabel(m.panel_tempvoice_btn_status({}, { locale }))
+    .setStyle(ButtonStyle.Secondary);
+}
+
 /** Grise un bouton et dit pourquoi : la maquette montre le motif *avant* le clic,
  *  au lieu de le faire découvrir après. */
 function selonVerdict(bouton: ButtonBuilder, verdict: VerdictAction): ButtonBuilder {
@@ -2605,6 +2616,7 @@ async function panneauSalon(
         .setDisabled(quota.restants === 0),
       renommer,
     ),
+    selonVerdict(boutonStatut(locale), peutAgir(ctxp.role, 'statut', ctxp.reglages, locale)),
     selonVerdict(
       avecIcone(
         new ButtonBuilder()
@@ -3521,6 +3533,11 @@ async function createTempChannel(
   await prisma.tempVoiceChannel
     .create({ data: ligneSalon })
     .catch((err: unknown) => logger.error('TempVoice', "Erreur lors de l'enregistrement du salon temporaire :", err));
+  // Mémoire des salons : le propriétaire survit à la suppression du vocal.
+  await recordChannel(tempChannel, { id: member.id, name: member.displayName });
+  kotboEventBus.publish('tempvoice:created', {
+    guildId: guild.id, channelId: tempChannel.id, userId: member.id, timestamp: Date.now(),
+  });
 
   if (reglages) {
     if (reglages.modeEcriture) {
@@ -3643,6 +3660,8 @@ export const LIBELLES_ACTIONS_PANNEAU: Readonly<Record<string, MessageSimple>> =
   limit_modal: m.log_tempvoice_action_limit_modal,
   rename: m.log_tempvoice_action_rename,
   rename_modal: m.log_tempvoice_action_rename_modal,
+  status: m.log_tempvoice_action_status,
+  status_modal: m.log_tempvoice_action_status_modal,
   reserve: m.log_tempvoice_action_reserve,
   reserve_select: m.log_tempvoice_action_reserve_select,
   reserve_membres: m.log_tempvoice_action_reserve_membres,
@@ -3694,7 +3713,7 @@ const ACTIONS_SANS_TEXTE_DE_REPONSE = new Set([
 /** Ouvrir un onglet, une fiche, une saisie ou un sélecteur : journalisé, sans Avant/Après. */
 const ACTIONS_NAVIGATION = new Set([
   'salon', 'membres', 'propriete', 'reglages', 'membre_ici', 'membre_select',
-  'limit', 'rename', 'kick', 'ban', 'trust', 'transfer',
+  'limit', 'rename', 'status', 'kick', 'ban', 'trust', 'transfer',
 ]);
 
 /**
@@ -4391,6 +4410,8 @@ const ONGLET_DORIGINE: Readonly<Record<string, OngletPanneau>> = {
   reglages_mod: 'salon',
   rename: 'salon',
   rename_modal: 'salon',
+  status: 'salon',
+  status_modal: 'salon',
   limit: 'salon',
   limit_modal: 'salon',
   resa_rien: 'salon',
@@ -4657,7 +4678,10 @@ interface ActionContext {
   sortis?: string[];
 }
 
-function textModal(customId: string, title: string, label: string, placeholder: string, maxLength: number) {
+/** Plafond Discord du statut d'un salon vocal. */
+const MAX_VOICE_STATUS_LENGTH = 500;
+
+function textModal(customId: string, title: string, label: string, placeholder: string, maxLength: number, required = true) {
   return new ModalBuilder()
     .setCustomId(customId)
     .setTitle(title)
@@ -4667,7 +4691,7 @@ function textModal(customId: string, title: string, label: string, placeholder: 
         .setStyle(TextInputStyle.Short)
         .setPlaceholder(placeholder)
         .setMaxLength(maxLength)
-        .setRequired(true)),
+        .setRequired(required)),
     );
 }
 
@@ -6809,6 +6833,25 @@ async function handleTempVoiceAction(ctx: ActionContext): Promise<void> {
         return;
       }
 
+      case 'status': {
+        const statutAutorise = peutAgir(ctx.ctxp.role, 'statut', ctx.ctxp.reglages, ctx.ctxp.locale);
+        if (!statutAutorise.autorise) {
+          await reply(`${I.lock} ${statutAutorise.raison}`);
+          return;
+        }
+        await interaction.showModal(
+          textModal(
+            'tempvoice:status_modal',
+            m.panel_tempvoice_modal_status_title({}, { locale }),
+            m.panel_tempvoice_modal_status_label({}, { locale }),
+            m.panel_tempvoice_modal_status_placeholder({}, { locale }),
+            MAX_VOICE_STATUS_LENGTH,
+            false,
+          ),
+        );
+        return;
+      }
+
       case 'kick':
       case 'ban':
       case 'trust':
@@ -7166,6 +7209,33 @@ async function handleTempVoiceAction(ctx: ActionContext): Promise<void> {
         ? `${I.profile} ${m.panel_tempvoice_limit_removed({}, { locale })}`
         : `${I.profile} ${m.panel_tempvoice_limit_set({ limit }, { locale })}`);
       planifierRafraichissementPanneau(channel);
+      return;
+    }
+
+    // Nom et statut sont du texte libre visible de tous : mêmes mots interdits que le reste du serveur.
+    if ((action === 'rename_modal' || action === 'status_modal')
+      && containsBannedWord(value, await loadBannedWords(guildId))) {
+      await reply(m.panel_tempvoice_err_banned_word({}, { locale }));
+      return;
+    }
+
+    if (action === 'status_modal') {
+      // Champ vide = statut effacé. Borné comme le renommage : `rest` attend la
+      // fin d'une limite de débit au lieu de rejeter.
+      const pose = await settleWithin(channel.setStatus(value.slice(0, MAX_VOICE_STATUS_LENGTH)), RENAME_TIMEOUT_MS);
+      if (pose.status === 'failed') {
+        logger.warn('TempVoice', `Impossible de poser le statut du salon ${channel.id} :`, pose.error);
+        const code = (pose.error as { code?: unknown } | null)?.code;
+        await reply(code === 10003
+          ? m.panel_tempvoice_err_channel_gone({}, { locale })
+          : code === 50013
+            ? `${I.warn} ${m.panel_tempvoice_err_status_permission({}, { locale })}`
+            : m.panel_tempvoice_err_status_rejected({}, { locale }));
+        return;
+      }
+      await reply(pose.status === 'pending'
+        ? m.panel_tempvoice_status_unconfirmed({}, { locale })
+        : value ? m.panel_tempvoice_status_set({}, { locale }) : m.panel_tempvoice_status_cleared({}, { locale }));
       return;
     }
 

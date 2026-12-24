@@ -6,6 +6,7 @@ import { resolveGuildLocale, type BotLocale, FALLBACK_LOCALE } from '../../utils
 import { sanitizeFormTheme } from '../../utils/formCustomization.js';
 import type { CustomFormStructure } from '../features/customFormService.js';
 import { getMemberIdentities } from '../moderation/memberIdentityService.js';
+import { evidenceShareQuery } from '../moderation/evidenceShare.js';
 import { OG_ACCENT, OG_CARD_VERSION, normalizeAccent, type OgCardSpec, type OgPodiumEntry } from './ogImageService.js';
 import * as m from '../../lib/paraglide/messages.js';
 
@@ -46,6 +47,8 @@ export interface OgMetadata {
   locale: BotLocale;
   /** Specification de la carte a rendre, null si la page n'en merite pas. */
   card: OgCardSpec | null;
+  /** Fichier montre tel quel dans l'embed (lien de partage), a la place de la carte. */
+  media?: { path: string; mimeType: string };
 }
 
 const SITE_NAME = 'Kotbo';
@@ -354,7 +357,11 @@ export async function resolveOgMetadata(client: Client, rawPath: string): Promis
   const queryUserId = extractQueryUserId(rawPath);
 
   try {
-    const resolved = await resolveByRoute(client, path, segments, queryUserId);
+    const share = new URLSearchParams(rawPath?.split('?')[1]).get('share');
+    const shared = segments[0] === 'sanction-evidence' && segments[1] && share
+      ? await sharedEvidenceMetadata(path, segments[1], share)
+      : null;
+    const resolved = shared ?? await resolveByRoute(client, path, segments, queryUserId);
     if (resolved) return resolved;
   } catch (err) {
     logger.error('OpenGraph', `Resolution des metadonnees impossible pour ${path}`, err);
@@ -440,6 +447,23 @@ async function homeMetadata(): Promise<OgMetadata> {
     subtitle: m.og_home_card_subtitle({}, { locale }),
     stats,
   };
+  return meta;
+}
+
+/** Preuve partagee volontairement par le staff : l'embed montre le fichier lui-meme. */
+async function sharedEvidenceMetadata(path: string, fileId: string, share: string): Promise<OgMetadata | null> {
+  const query = evidenceShareQuery(fileId, share);
+  if (!query) return null;
+  const file = await prisma.sanctionEvidenceFile.findUnique({ where: { id: fileId }, select: { fileName: true, mimeType: true } });
+  if (!file) return null;
+  const meta = await evidenceMetadata(path);
+  meta.title = file.fileName;
+  meta.imageAlt = file.fileName;
+  if (/^(image|video)\//.test(file.mimeType)) {
+    meta.media = { path: `/api/public/sanction-evidence/${fileId}?${query}`, mimeType: file.mimeType };
+    meta.imagePath = null;
+    meta.card = null;
+  }
   return meta;
 }
 

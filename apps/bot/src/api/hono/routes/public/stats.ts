@@ -266,7 +266,8 @@ export function createPublicStatsRouter(client: Client) {
     if (!featured?.iconUrl) return c.json({ error: 'Not found' }, 404);
     // L'URL en base date de la dernière synchro : une icône changée depuis
     // donne un 404 sur Discord. Le cache du bot, quand il voit le serveur, est à jour.
-    const source = client.guilds.cache.get(guildId)?.iconURL({ size: 128 }) ?? featured.iconUrl;
+    // Image fixe : une icône animée sort en GIF de 280 Kio pour une vignette de 44 px.
+    const source = client.guilds.cache.get(guildId)?.iconURL({ size: 128, extension: 'webp', forceStatic: true }) ?? featured.iconUrl;
 
     let entry = iconCache.get(source);
     if (!entry || Date.now() - entry.at > ICON_CACHE_TTL) {

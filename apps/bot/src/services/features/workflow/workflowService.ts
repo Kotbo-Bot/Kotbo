@@ -1,7 +1,7 @@
 import { isModulePaused } from '@kotbo/contracts';
-import { MEMBER_DAYS_TRIGGERS, isMemberDaysTrigger, readMemberDays, cronMatches, hasBlockingIssue, pausedModuleIssues, readTriggerChannelFilter, readTriggerRoleFilter, validateGraph, getNodeDef, wallClockMinuteKey, FUN_GAME_LABELS, SANCTION_TYPE_LABELS, STARBOARD_REMOVAL_LABELS, SUGGESTION_STATUS_LABELS, type WorkflowGraph } from '@kotbo/shared';
+import { MEMBER_DAYS_TRIGGERS, isMemberDaysTrigger, readMemberDays, cronMatches, hasBlockingIssue, pausedModuleIssues, readTriggerChannelFilter, readTriggerRoleFilter, validateGraph, getNodeDef, wallClockMinuteKey, FUN_GAME_LABELS, SANCTION_TYPE_LABELS, STARBOARD_REMOVAL_LABELS, BAN_APPEAL_DECISION_LABELS, SUGGESTION_STATUS_LABELS, CHANNEL_HEALTH_STATUS_LABELS, FISH_RARITY_LABELS, DROP_REWARD_LABELS, TASK_PRIORITY_LABELS, type WorkflowGraph } from '@kotbo/shared';
 import { currentCascadeDepth, runWithCascadeDepth } from '@kotbo/core';
-import type { Client, Guild } from 'discord.js';
+import { ChannelType, type Client, type Guild } from 'discord.js';
 import type { Prisma } from '@prisma/client';
 import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
@@ -18,6 +18,8 @@ import { RUN_INFO_KEY, runWorkflow, type ExecutionOutcome, type ExecutionState, 
 import { matchesTriggerChannelFilter } from './channelFilter.js';
 import { matchesTriggerRoleFilter } from './roleFilter.js';
 import { matchesTriggerReactionFilter } from './reactionFilter.js';
+import { matchesTriggerButtonFilter } from './buttonFilter.js';
+import { matchesTriggerThreshold } from './thresholdFilter.js';
 import { UserFacingError } from '../../../utils/userFacingError.js';
 import { resolveGuildLocale, type BotLocale } from '../../../utils/i18n.js';
 import * as m from '../../../lib/paraglide/messages.js';
@@ -371,6 +373,25 @@ function sanctionTypeLabel(type: string): string {
   return Object.hasOwn(SANCTION_TYPE_LABELS, type) ? SANCTION_TYPE_LABELS[type] : type;
 }
 
+/** Libellé en clair d'un code d'événement, le code lui-même s'il est inconnu. */
+function labelOf(labels: Record<string, string>, code: unknown): string {
+  const key = String(code ?? '');
+  return Object.hasOwn(labels, key) ? labels[key] : key;
+}
+
+/**
+ * Post de forum : tags choisis à la création, en clair. Un fil ordinaire n'en a
+ * pas. Le forum parent garde la liste des tags disponibles.
+ */
+function forumPostOf(guild: Guild, threadId: unknown): { tags: string; isForumPost: boolean } {
+  const thread = typeof threadId === 'string' ? guild.channels.cache.get(threadId) : undefined;
+  const parent = thread?.isThread() ? thread.parent : null;
+  if (!thread?.isThread() || parent?.type !== ChannelType.GuildForum) return { tags: '', isForumPost: false };
+  const names = new Map(parent.availableTags.map((tag) => [tag.id, tag.name]));
+  const tags = thread.appliedTags.map((id) => names.get(id)).filter((name): name is string => Boolean(name));
+  return { tags: tags.join(', '), isForumPost: true };
+}
+
 /**
  * Traduit le payload d'un événement du bus en valeurs typées exposées par les
  * ports du nœud déclencheur.
@@ -487,6 +508,18 @@ export async function buildTriggerOutputs(
       };
     }
 
+    case 'OnButtonClick': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return {
+        member,
+        button: String(payload.buttonKey ?? ''),
+        label: String(payload.buttonLabel ?? ''),
+        channel: channelOf(payload.channelId),
+        message: await reactedMessageOf(payload.channelId, payload.messageId),
+      };
+    }
+
     case 'OnVoiceJoin': {
       const member = await memberOf(payload.userId);
       const channel = channelOf(payload.channelId);
@@ -537,6 +570,34 @@ export async function buildTriggerOutputs(
       return member
         ? { member, channel, subject: String(payload.subject ?? ''), ticketType: String(payload.ticketTypeLabel ?? '') }
         : null;
+    }
+
+    // Dans un ticket anonyme, déclencher sur les messages de son auteur
+    // reviendrait à le désigner.
+    case 'OnTicketMessage': {
+      const fromOwner = payload.authorId === payload.userId;
+      if (fromOwner && payload.anonymous === true) return null;
+      const member = await memberOf(payload.authorId);
+      if (!member || member.isBot) return null;
+      return {
+        member,
+        owner: payload.anonymous === true ? null : await memberOf(payload.userId),
+        channel: channelOf(payload.channelId),
+        fromOwner,
+      };
+    }
+
+    case 'OnTicketClaimed':
+    case 'OnTicketUnclaimed':
+    case 'OnTicketReopened': {
+      const actor = await memberOf(payload.actorId);
+      return {
+        member: await memberOrDeparted(payload.userId, payload.userTag),
+        [triggerType === 'OnTicketReopened' ? 'reopenedBy' : 'staff']: actor,
+        channel: channelOf(payload.channelId),
+        subject: String(payload.subject ?? ''),
+        ticketType: String(payload.ticketTypeLabel ?? ''),
+      };
     }
 
     case 'OnTicketClosed': {
@@ -750,6 +811,137 @@ export async function buildTriggerOutputs(
         link: String(payload.url ?? ''),
       };
     }
+
+    case 'OnLotteryTicketsBought': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return {
+        member,
+        lottery: String(payload.title ?? ''),
+        tickets: Number(payload.tickets ?? 0),
+        held: Number(payload.held ?? 0),
+        total: Number(payload.total ?? 0),
+      };
+    }
+
+    // Les gagnants sont tirés parmi les membres présents : un absent ne déclenche rien.
+    case 'OnLotteryWinner': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return {
+        member,
+        lottery: String(payload.title ?? ''),
+        rank: Number(payload.rank ?? 0),
+        prize: String(payload.prize ?? ''),
+      };
+    }
+
+    case 'OnStreamStarted':
+      return {
+        streamer: String(payload.streamerName ?? ''),
+        title: String(payload.title ?? ''),
+        game: String(payload.game ?? ''),
+        link: String(payload.url ?? ''),
+      };
+
+    case 'OnStreamEnded':
+      return {
+        streamer: String(payload.streamerName ?? ''),
+        title: String(payload.title ?? ''),
+        minutes: Number(payload.minutes ?? 0),
+        link: String(payload.url ?? ''),
+      };
+
+    // Le bénéficiaire reçoit l'offre : sans lui, rien à lui donner ni à lui dire.
+    case 'OnShopPurchase': {
+      const member = await memberOf(payload.recipientId);
+      if (!member) return null;
+      return {
+        member,
+        buyer: await memberOf(payload.buyerId),
+        offer: String(payload.offerName ?? ''),
+        price: Number(payload.price ?? 0),
+        isGift: payload.buyerId !== payload.recipientId,
+      };
+    }
+
+    case 'OnShopOrderRefused': {
+      const member = await memberOf(payload.recipientId);
+      if (!member) return null;
+      return {
+        member,
+        staff: await memberOf(payload.staffId),
+        offer: String(payload.offerName ?? ''),
+        price: Number(payload.price ?? 0),
+        reason: String(payload.reason ?? ''),
+      };
+    }
+
+    // Le membre banni n'est plus sur le serveur : on reconstitue le minimum.
+    case 'OnBanAppealSubmitted':
+      return {
+        member: await memberOrDeparted(payload.userId, payload.userTag),
+        sanctions: Number(payload.sanctionCount ?? 0),
+      };
+
+    case 'OnBanAppealDecided': {
+      const decision = String(payload.decision ?? '');
+      return {
+        member: await memberOrDeparted(payload.userId, payload.userTag),
+        staff: await memberOf(payload.staffId),
+        decisionLabel: Object.hasOwn(BAN_APPEAL_DECISION_LABELS, decision) ? BAN_APPEAL_DECISION_LABELS[decision] : decision,
+        reason: String(payload.reason ?? ''),
+        isAccepted: decision === 'ACCEPTED',
+        isDenied: decision === 'DENIED' || decision === 'DENIED_PERMANENT',
+        isPermanent: decision === 'DENIED_PERMANENT',
+      };
+    }
+
+    case 'OnCandidatureAccepted': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return { member, staff: await memberOf(payload.staffId), grade: String(payload.grade ?? '') };
+    }
+
+    case 'OnCandidatureRejected': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return { member, staff: await memberOf(payload.staffId), reason: String(payload.reason ?? '') };
+    }
+
+    case 'OnStaffAbsenceApproved': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      const timeZone = await resolveGuildTimezone(guild.id);
+      const day = (value: unknown) => (typeof value === 'string' && value ? new Date(value).toLocaleDateString('fr-FR', { timeZone }) : '');
+      return {
+        member,
+        absenceType: String(payload.absenceType ?? ''),
+        reason: String(payload.reason ?? ''),
+        startDate: day(payload.startDate),
+        endDate: day(payload.endDate),
+      };
+    }
+
+    case 'OnStaffAbsenceEnded': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return { member, absenceType: String(payload.absenceType ?? ''), reason: String(payload.reason ?? '') };
+    }
+
+    case 'OnEventRegistered': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return {
+        member,
+        event: String(payload.title ?? ''),
+        registrations: Number(payload.registrations ?? 0),
+        maxEntries: Number(payload.maxEntries ?? 0),
+      };
+    }
+
+    case 'OnEventPublished':
+      return { event: String(payload.title ?? ''), channel: channelOf(payload.channelId) };
 
     case 'OnMemberBirthday': {
       const member = await memberOf(payload.userId);
@@ -973,7 +1165,7 @@ export async function buildTriggerOutputs(
       // Un fil créé par un bot, dont celui qu'ouvre l'action « Créer un fil »,
       // relancerait l'automatisation sur son propre fil.
       if (!member || member.isBot || !thread) return null;
-      return { thread, member, channel: channelOf(payload.channelId) };
+      return { thread, member, channel: channelOf(payload.channelId), ...forumPostOf(guild, payload.threadId) };
     }
 
     case 'OnNicknameChanged': {
@@ -986,10 +1178,195 @@ export async function buildTriggerOutputs(
       };
     }
 
-    case 'OnMemberBoost': {
+    case 'OnMemberBoost':
+    case 'OnMemberUnboost': {
       const member = await memberOf(payload.userId);
       if (!member) return null;
       return { member, boostCount: guild.premiumSubscriptionCount ?? 0 };
+    }
+
+    // Le palier a déjà été vérifié par le filtre : le total exposé est celui
+    // que la fiche vient d'atteindre.
+    case 'OnMessageMilestone':
+    case 'OnVoiceMilestone': {
+      const member = await memberOf(payload.userId);
+      if (!member || member.isBot) return null;
+      const total = Math.floor(Number(payload.after ?? 0));
+      return triggerType === 'OnMessageMilestone' ? { member, messages: total } : { member, hours: total };
+    }
+
+    case 'OnChannelHealthAlert': {
+      const channel = channelOf(payload.channelId);
+      if (!channel) return null;
+      return {
+        channel,
+        status: labelOf(CHANNEL_HEALTH_STATUS_LABELS, payload.status),
+        reason: String(payload.reason ?? ''),
+        messagesPerDay: Number(payload.messagesPerDay ?? 0),
+        applied: payload.applied === true,
+      };
+    }
+
+    case 'OnRaidFinished': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return {
+        member,
+        boss: String(payload.bossName ?? ''),
+        victory: payload.victory === true,
+        xp: Number(payload.xp ?? 0),
+        coins: Number(payload.coins ?? 0),
+      };
+    }
+
+    case 'OnDungeonCleared': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return {
+        member,
+        dungeon: String(payload.dungeonName ?? ''),
+        floors: Number(payload.floors ?? 0),
+        xp: Number(payload.xp ?? 0),
+        coins: Number(payload.coins ?? 0),
+        firstClear: payload.firstClear === true,
+      };
+    }
+
+    case 'OnFishCaught': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return {
+        member,
+        fish: String(payload.fishName ?? ''),
+        rarity: labelOf(FISH_RARITY_LABELS, payload.rarity),
+        coins: Number(payload.coins ?? 0),
+        xp: Number(payload.xp ?? 0),
+        newSpecies: payload.newSpecies === true,
+      };
+    }
+
+    case 'OnTowerClimbed': {
+      const member = await memberOf(payload.userId);
+      return member ? { member, floor: Number(payload.after ?? 0) } : null;
+    }
+
+    case 'OnCampaignChapter': {
+      const member = await memberOf(payload.userId);
+      return member ? { member, chapter: String(payload.chapterTitle ?? ''), finished: payload.finished === true } : null;
+    }
+
+    case 'OnGuildBuildingBuilt': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return {
+        member,
+        guild: String(payload.guildName ?? ''),
+        building: String(payload.buildingName ?? ''),
+        level: Number(payload.level ?? 0),
+        cost: Number(payload.cost ?? 0),
+      };
+    }
+
+    case 'OnArenaDuel': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return {
+        member,
+        opponent: await memberOf(payload.opponentId),
+        victory: payload.victory === true,
+        rating: Number(payload.rating ?? 0),
+        streak: Number(payload.streak ?? 0),
+      };
+    }
+
+    case 'OnCountingMilestone':
+    case 'OnCountingBroken': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      const count = triggerType === 'OnCountingMilestone' ? payload.after : payload.count;
+      return { member, count: Number(count ?? 0), channel: channelOf(payload.channelId) };
+    }
+
+    case 'OnConfessionPosted':
+      return {
+        number: Number(payload.number ?? 0),
+        content: String(payload.content ?? ''),
+        channel: channelOf(payload.channelId),
+        message: await reactedMessageOf(payload.channelId, payload.messageId),
+      };
+
+    case 'OnTempVoiceCreated': {
+      const member = await memberOf(payload.userId);
+      return member ? { member, channel: channelOf(payload.channelId) } : null;
+    }
+
+    case 'OnDropClaimed': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return {
+        member,
+        reward: labelOf(DROP_REWARD_LABELS, payload.dropType),
+        amount: Number(payload.amount ?? 0),
+        channel: channelOf(payload.channelId),
+      };
+    }
+
+    case 'OnStaffTaskCompleted': {
+      const member = await memberOf(payload.userId);
+      return {
+        member,
+        title: String(payload.title ?? ''),
+        priority: labelOf(TASK_PRIORITY_LABELS, payload.priority),
+      };
+    }
+
+    case 'OnReputationMilestone': {
+      const member = await memberOf(payload.receiverId);
+      return member ? { member, total: Number(payload.after ?? 0) } : null;
+    }
+
+    case 'OnReactionMilestone': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return {
+        member,
+        emoji: String(payload.emoji ?? ''),
+        count: Number(payload.after ?? 0),
+        message: await reactedMessageOf(payload.channelId, payload.messageId),
+        channel: channelOf(payload.channelId),
+      };
+    }
+
+    case 'OnMemberTimedOut': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      const until = Number(payload.until ?? 0);
+      return { member, minutes: Math.max(0, Math.round((until - Date.now()) / 60_000)) };
+    }
+
+    case 'OnMessagePinned': {
+      const member = await memberOf(payload.userId);
+      if (!member || member.isBot) return null;
+      return {
+        member,
+        message: await reactedMessageOf(payload.channelId, payload.messageId),
+        channel: channelOf(payload.channelId),
+      };
+    }
+
+    // Le pont écarte les bots qu'il reconnaît ; un auteur absent du cache se
+    // révèle ici.
+    case 'OnInviteCreated': {
+      const member = await memberOf(payload.inviterId);
+      if (!member || member.isBot) return null;
+      const maxAge = Number(payload.maxAge ?? 0);
+      return {
+        member,
+        inviteCode: String(payload.code ?? ''),
+        channel: channelOf(payload.channelId),
+        maxUses: Number(payload.maxUses ?? 0),
+        hours: Math.round(maxAge / 3600),
+      };
     }
 
     case 'OnChannelCreated':
@@ -1066,6 +1443,12 @@ async function countMemberRun(workflowId: string, guildId: string, userId: strin
 }
 
 /**
+ * Issue d'une exécution, vue de celui qui l'a déclenchée : `skipped` quand
+ * l'événement ne concernait pas le workflow (membre parti entre-temps...).
+ */
+export type WorkflowRunResult = 'completed' | 'suspended' | 'skipped' | 'failed';
+
+/**
  * Exécute un workflow sur un payload et consigne le résultat.
  *
  * Partagé entre le déclenchement par événement et le balayage des
@@ -1077,12 +1460,12 @@ async function runAndPersist(
   workflow: { id: string; triggerType: string; graph: unknown },
   payload: Record<string, unknown>,
   source: string,
-): Promise<void> {
+): Promise<WorkflowRunResult> {
   try {
     const triggerOutputs = await buildTriggerOutputs(guild, workflow.triggerType, payload);
     // Payload inexploitable pour ce déclencheur : rien à faire, ce n'est pas
     // une erreur du workflow.
-    if (!triggerOutputs) return;
+    if (!triggerOutputs) return 'skipped';
 
     // Compté seulement si le graphe s'en sert : chaque message du serveur
     // coûterait sinon deux écritures aux automatisations qui ne limitent rien.
@@ -1112,8 +1495,10 @@ async function runAndPersist(
     outcome.state.cascadeDepth = depth;
 
     await persistOutcome(workflow.id, guild.id, outcome, payload);
+    return outcome.status === 'COMPLETED' ? 'completed' : outcome.status === 'SUSPENDED' ? 'suspended' : 'failed';
   } catch (error) {
     logger.error('Workflow', `Échec du workflow ${workflow.id} sur ${source}:`, error);
+    return 'failed';
   }
 }
 
@@ -1121,18 +1506,19 @@ async function runAndPersist(
  * Lance tous les workflows actifs d'un serveur abonnés à un événement.
  *
  * Les exécutions sont lancées en parallèle mais chacune est isolée : l'échec de
- * l'une n'empêche pas les autres de tourner.
+ * l'une n'empêche pas les autres de tourner. Renvoie l'issue de chacune, vide
+ * quand aucun workflow n'était concerné.
  */
 export async function dispatchEvent(
   client: Client,
   guildId: string,
   busEvent: string,
   payload: Record<string, unknown>,
-): Promise<void> {
+): Promise<WorkflowRunResult[]> {
 
   // Sortie immédiate et sans requête pour l'immense majorité des événements,
   // qui n'intéressent aucun workflow du serveur.
-  if (!(await activeTriggerEvents(guildId)).includes(busEvent)) return;
+  if (!(await activeTriggerEvents(guildId)).includes(busEvent)) return [];
 
   // Testé ici plutôt qu'à l'entrée : au-dessus, l'avertissement partirait aussi
   // pour les événements que personne n'écoute, donc à chaque message.
@@ -1142,27 +1528,27 @@ export async function dispatchEvent(
       'Workflow',
       `Cascade interrompue sur ${busEvent} pour ${guildId} : ${depth} automatisations déjà enchaînées.`,
     );
-    return;
+    return [];
   }
 
   const workflows = await prisma.workflow.findMany({
     where: { guildId, enabled: true, triggerEvent: busEvent },
   });
-  if (workflows.length === 0) return;
+  if (workflows.length === 0) return [];
 
   const guild = client.guilds.cache.get(guildId);
-  if (!guild) return;
+  if (!guild) return [];
 
   const eligible = workflows.filter((workflow) => {
     const graph = workflow.graph as unknown as WorkflowGraph;
     return matchesTriggerChannelFilter(guild, graph, payload)
       && matchesTriggerRoleFilter(graph, payload)
-      && matchesTriggerReactionFilter(graph, payload);
+      && matchesTriggerReactionFilter(graph, payload)
+      && matchesTriggerButtonFilter(graph, payload)
+      && matchesTriggerThreshold(graph, payload);
   });
 
-  await Promise.all(eligible.map(async (workflow) => {
-    await runAndPersist(guild, workflow, payload, busEvent);
-  }));
+  return Promise.all(eligible.map((workflow) => runAndPersist(guild, workflow, payload, busEvent)));
 }
 
 // ============================================================================
@@ -1675,7 +2061,8 @@ export async function resumePendingExecutions(client: Client): Promise<void> {
  * déclencheur, donc le contenu des messages, y compris supprimés : le garder
  * indéfiniment n'est ni tenable en volume ni défendable pour les membres.
  */
-const EXECUTION_RETENTION_DAYS = 30;
+export const WORKFLOW_EXECUTION_RETENTION_DAYS = 30;
+const EXECUTION_RETENTION_DAYS = WORKFLOW_EXECUTION_RETENTION_DAYS;
 
 /**
  * Plafond par workflow, en plus de la durée : un déclencheur sur chaque message

@@ -1,6 +1,7 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, type ButtonInteraction, type Client, type RepliableInteraction } from 'discord.js';
 import { Prisma } from '@prisma/client';
 import { customEventBlocker, isCustomEventReminderDue, readCustomEventSettings } from '@kotbo/shared';
+import { kotboEventBus } from '@kotbo/core';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { fetchGuildChannel } from '../../utils/panelMessage.js';
@@ -12,9 +13,21 @@ const MENTIONS_PER_MESSAGE = 80;
 const DAY_MS = 24 * 3600_000;
 
 export type RegistrationOutcome =
-  | { status: 'registered'; count: number; maxEntries: number }
+  | { status: 'registered'; count: number; maxEntries: number; teamSize: number }
   | { status: 'already' }
   | { status: 'closed'; message: string };
+
+/** Toute écriture des inscriptions d'un événement passe sous ce verrou. */
+export function withEventLock<T>(eventId: string, run: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  return prisma.$transaction(async (tx) => {
+    // `$executeRaw` et non `$queryRaw` : l'adaptateur pg refuse de lire une colonne `void`.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`event-registration:${eventId}`}))`;
+    return run(tx);
+  });
+}
+
+/** L'inscription d'une personne, comme capitaine ou comme coéquipier. */
+export const registrationOf = (eventId: string, userId: string) => ({ eventId, OR: [{ userId }, { teamMemberIds: { has: userId } }] });
 
 /**
  * Inscrit un membre à un événement. Compter puis écrire sous un verrou de
@@ -31,13 +44,11 @@ export async function registerParticipant(input: {
   locale?: BotLocale;
 }): Promise<RegistrationOutcome> {
   const { eventId, guildId, userId, formData } = input;
-  return prisma.$transaction(async (tx): Promise<RegistrationOutcome> => {
-    // `$executeRaw` et non `$queryRaw` : l'adaptateur pg refuse de lire une colonne `void`.
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`event-registration:${eventId}`}))`;
+  return withEventLock(eventId, async (tx): Promise<RegistrationOutcome> => {
     const event = await tx.event.findFirst({ where: { id: eventId, guildId }, select: { type: true, status: true, config: true } });
     if (!event) return { status: 'closed', message: m.y5_customEventRegistration_not_found({}, { locale: input.locale ?? await resolveGuildLocale(guildId) }) };
 
-    const existing = await tx.customEventRegistration.findUnique({ where: { eventId_userId: { eventId, userId } } });
+    const existing = await tx.customEventRegistration.findFirst({ where: registrationOf(eventId, userId) });
     if (existing) return { status: 'already' };
 
     const count = await tx.customEventRegistration.count({ where: { eventId } });
@@ -55,12 +66,38 @@ export async function registerParticipant(input: {
         formData: formData ?? Prisma.JsonNull,
       },
     });
-    return { status: 'registered', count: count + 1, maxEntries: isCustom ? readCustomEventSettings(event.config).maxEntries : 0 };
+    const { maxEntries, teamSize } = readCustomEventSettings(event.config);
+    return { status: 'registered', count: count + 1, maxEntries: isCustom ? maxEntries : 0, teamSize: isCustom ? teamSize : 1 };
+  });
+}
+
+/**
+ * Transmet aux workflows une inscription acquise. À appeler une fois l'inscription
+ * définitive : avec un formulaire, après l'enregistrement des réponses.
+ */
+export async function publishEventRegistration(eventId: string, guildId: string, userId: string, outcome: Extract<RegistrationOutcome, { status: 'registered' }>): Promise<void> {
+  const event = await prisma.event.findUnique({ where: { id: eventId }, select: { title: true } });
+  if (!event) return;
+  kotboEventBus.publish('event:registered', {
+    guildId,
+    eventId,
+    title: event.title,
+    userId,
+    registrations: outcome.count,
+    maxEntries: outcome.maxEntries,
+    timestamp: Date.now(),
   });
 }
 
 /** Réponse privée à une demande d'inscription. Déjà inscrit à un événement : un bouton permet de se désinscrire. */
 export async function replyRegistrationOutcome(interaction: RepliableInteraction, eventId: string, outcome: RegistrationOutcome) {
+  if (outcome.status !== 'closed') {
+    const event = await prisma.event.findUnique({ where: { id: eventId }, select: { type: true, config: true } });
+    if (event?.type === 'CUSTOM' && readCustomEventSettings(event.config).teamSize > 1) {
+      const { replyTeamState } = await import('./customEventTeams.js');
+      if (await replyTeamState(interaction, eventId)) return;
+    }
+  }
   if (outcome.status === 'already') return replyAlreadyRegistered(interaction, eventId);
   const o = { locale: await getEffectiveLocale(interaction) };
   const content = outcome.status === 'closed'
@@ -92,7 +129,16 @@ export async function handleCustomEventUnregisterButton(interaction: ButtonInter
   if (event.status === 'COMPLETED' || event.status === 'CANCELLED') {
     return interaction.update({ content: m.y5_customEventRegistration_ended({}, o), components: [] });
   }
-  const { count } = await prisma.customEventRegistration.deleteMany({ where: { eventId, userId: interaction.user.id } });
+  const userId = interaction.user.id;
+  const count = await withEventLock(eventId, async (tx) => {
+    // Le capitaine qui part emporte l'équipe ; un coéquipier ne fait que libérer sa place.
+    const captain = await tx.customEventRegistration.deleteMany({ where: { eventId, userId } });
+    if (captain.count) return captain.count;
+    const team = await tx.customEventRegistration.findFirst({ where: { eventId, teamMemberIds: { has: userId } } });
+    if (!team) return 0;
+    await tx.customEventRegistration.update({ where: { id: team.id }, data: { teamMemberIds: team.teamMemberIds.filter((id) => id !== userId) } });
+    return 1;
+  });
   return interaction.update({
     content: count ? m.y5_customEventRegistration_unregistered({}, o) : m.y5_customEventRegistration_was_not_registered({}, o),
     components: [],
@@ -132,14 +178,14 @@ export async function remindUpcomingCustomEvents(client: Client, now = new Date(
       const registrations = await prisma.customEventRegistration.findMany({
         where: { eventId: event.id },
         orderBy: { createdAt: 'asc' },
-        select: { userId: true },
+        select: { userId: true, teamMemberIds: true },
       });
       if (!registrations.length) continue;
 
       const channel = await fetchGuildChannel(client, event.guildId, event.announcementChannelId!);
       if (!channel?.isSendable()) throw new Error("salon d'annonce introuvable ou fermé au bot");
 
-      const userIds = registrations.map((registration) => registration.userId);
+      const userIds = registrations.flatMap((registration) => [registration.userId, ...registration.teamMemberIds]);
       const locale = await resolveGuildLocale(event.guildId, client.guilds.cache.get(event.guildId)?.preferredLocale);
       for (let i = 0; i < userIds.length; i += MENTIONS_PER_MESSAGE) {
         const users = userIds.slice(i, i + MENTIONS_PER_MESSAGE);

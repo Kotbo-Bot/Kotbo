@@ -13,6 +13,8 @@
   import { toast } from '../lib/stores/toast.svelte';
   import { confirmDialog } from '../lib/stores/confirmDialog.svelte';
   import Button from '../lib/components/ui/Button.svelte';
+  import ToggleSwitch from '../lib/components/ToggleSwitch.svelte';
+  import NetworkTeams from '../lib/components/NetworkTeams.svelte';
   import { m } from '../lib/i18n';
 
   let network = $state<{
@@ -21,7 +23,7 @@
     planKey: string;
     maxGuilds: number;
     billingStatus: string;
-    members: Array<{ guildId: string; name: string; iconUrl: string | null; role: string }>;
+    members: Array<{ guildId: string; name: string; iconUrl: string | null; role: string; localGroups: string[] }>;
   } | null>(null);
   let networkName = $state('');
   let canEdit = $state(false);
@@ -36,12 +38,51 @@
 
   let loadError = $state('');
 
+  const groups = [
+    ['moderation', m.network_group_moderation],
+    ['staff', m.network_group_staff],
+    ['tickets', m.network_group_tickets],
+    ['progression', m.network_group_progression],
+    ['economy', m.network_group_economy],
+    ['forms', m.network_group_forms],
+  ] as const;
+
+  // Réactivation en attente : la fusion est irréversible, elle se choisit explicitement.
+  let pending = $state<{ guildId: string; group: string } | null>(null);
+
+  const teamServers = $derived(
+    network && canEdit && network.members.some((s) => s.localGroups.includes('staff'))
+      ? network.members.filter((s) => s.role === 'PRIMARY' || s.localGroups.includes('staff'))
+      : [],
+  );
+
+  async function setSync(guildId: string, group: string, synced: boolean, mode: 'merge' | 'fresh' = 'fresh') {
+    if (networkBusy) return;
+    networkBusy = true;
+    try {
+      const res = await dashboardFetch(`/billing/network/guilds/${guildId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ group, synced, mode }),
+      });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || m.network_sync_failed());
+      pending = null;
+      toast.success(m.toast_network_saved());
+      await loadNetwork();
+    } catch (err) {
+      toast.error(errorMessage(err) || m.network_sync_failed());
+    } finally {
+      networkBusy = false;
+    }
+  }
+
   async function loadNetwork() {
     try {
       const res = await dashboardFetch('/billing/network');
       // 403 voulu (réservé aux administrateurs) : son texte explique le refus, ce n'est pas une panne.
       if (res.status === 403) {
-        loadError = await res.text();
+        const refusal = await res.json().catch(() => ({}));
+        loadError = refusal.error || m.network_load_failed();
         return;
       }
       if (!res.ok) throw new Error('network');
@@ -182,6 +223,29 @@
               </button>
             {/if}
           </div>
+          {#if canEdit && member.role !== 'PRIMARY'}
+            <details class="px-3.5 py-2.5 text-sm">
+              <summary class="cursor-pointer text-on-surface-variant">{m.network_sync_title()}</summary>
+              <p class="pt-2 text-body-sm text-on-surface-variant">{m.network_sync_desc()}</p>
+              {#each groups as [group, label] (group)}
+                <div class="flex items-center justify-between gap-3 py-1.5">
+                  <span class="text-on-surface">{label()}</span>
+                  <ToggleSwitch
+                    checked={!member.localGroups.includes(group)}
+                    disabled={networkBusy}
+                    onToggle={(synced: boolean) => synced ? (pending = { guildId: member.guildId, group }) : void setSync(member.guildId, group, false)}
+                  />
+                </div>
+                {#if pending?.guildId === member.guildId && pending.group === group}
+                  <div class="flex flex-wrap items-center gap-2 pb-2">
+                    <Button size="sm" variant="secondary" disabled={networkBusy} onclick={() => void setSync(member.guildId, group, true, 'fresh')}>{m.network_sync_fresh()}</Button>
+                    <Button size="sm" variant="secondary" disabled={networkBusy} onclick={() => void setSync(member.guildId, group, true, 'merge')}>{m.network_sync_merge()}</Button>
+                    <button type="button" class="text-xs text-on-surface-variant hover:underline" onclick={() => (pending = null)}>{m.network_sync_cancel()}</button>
+                  </div>
+                {/if}
+              {/each}
+            </details>
+          {/if}
         {/each}
       </div>
 
@@ -202,4 +266,10 @@
       {/if}
     {/if}
   </section>
+
+  {#if teamServers.length > 0}
+    {#key teamServers.map((s) => s.guildId).join()}
+      <NetworkTeams servers={teamServers} />
+    {/key}
+  {/if}
 </div>

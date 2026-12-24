@@ -149,6 +149,11 @@ export async function isSiteReachable(site: Pick<SiteRecord, 'guildId' | 'publis
   return isModuleEnabled(site.guildId, 'site');
 }
 
+/** Lecture par l'API du script : en ligne, ou relu hors ligne par qui le gère (aperçu). */
+export function canReadSite(site: Pick<SiteRecord, 'suspendedAt'>, reachable: boolean, viewer: Pick<SiteViewer, 'canManageSite'> | null): boolean {
+  return !site.suspendedAt && (reachable || Boolean(viewer?.canManageSite));
+}
+
 export type SiteLookup =
   | { kind: 'site'; site: SiteRecord }
   | { kind: 'redirect'; slug: string }

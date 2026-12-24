@@ -14,7 +14,14 @@ const mockDb = {
     update: async ({ data }: { data: Row }) => { deliveryUpdates.push(data); return { ...delivery, ...data }; },
   },
   outgoingWebhook: {
-    update: async ({ data }: { data: Row }) => { webhookUpdates.push(data); return { ...webhook, ...data }; },
+    update: async ({ data }: { data: Row }) => {
+      webhookUpdates.push(data);
+      const failures = data.consecutiveFailures as number | { increment: number } | undefined;
+      if (typeof failures === 'object') webhook.consecutiveFailures = (webhook.consecutiveFailures as number) + failures.increment;
+      else if (failures !== undefined) webhook.consecutiveFailures = failures;
+      const { consecutiveFailures: _, ...rest } = data;
+      return Object.assign(webhook, rest);
+    },
   },
 };
 for (const file of ['db.ts', 'db.js']) {
@@ -75,7 +82,7 @@ describe('tentative d’envoi', () => {
     const result = await attemptDelivery('del1', fakeFetch(503));
     expect(result?.status).toBe('PENDING');
     expect(deliveryUpdates[0].nextAttemptAt).toBeInstanceOf(Date);
-    expect(webhookUpdates[0].consecutiveFailures).toBe(1);
+    expect(webhook.consecutiveFailures).toBe(1);
   });
 
   test('la dernière tentative échoue pour de bon', async () => {
@@ -88,8 +95,8 @@ describe('tentative d’envoi', () => {
   test('coupe le webhook après trop d’échecs d’affilée', async () => {
     webhook.consecutiveFailures = AUTO_DISABLE_AFTER_FAILURES - 1;
     await attemptDelivery('del1', fakeFetch(500));
-    expect(webhookUpdates[0]).toMatchObject({ enabled: false });
-    expect(webhookUpdates[0].disabledReason).toContain(String(AUTO_DISABLE_AFTER_FAILURES));
+    expect(webhook).toMatchObject({ enabled: false });
+    expect(webhook.disabledReason).toContain(String(AUTO_DISABLE_AFTER_FAILURES));
   });
 
   test('une URL devenue interne échoue sans relance ni appel', async () => {

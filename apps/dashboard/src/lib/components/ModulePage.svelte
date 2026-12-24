@@ -130,8 +130,8 @@
   <InlineFeedback state={saveAction} />
 
   {#if !bare && !headless}
-  <header class="module-page__header flex flex-col md:flex-row md:items-end justify-between gap-x-6 gap-y-3">
-    <div class="module-page__identity min-w-0">
+  <header class="module-page__header flex flex-col md:flex-row md:flex-wrap md:items-end justify-between gap-x-6 gap-y-3">
+    <div class="module-page__identity min-w-0 md:flex-1 md:basis-80">
       <div class="flex items-center gap-2 min-w-0">
         <h1 class="text-2xl font-semibold tracking-tight text-on-surface font-headline leading-tight truncate">{title}</h1>
         {#if isBeta}
@@ -143,7 +143,7 @@
       {/if}
     </div>
 
-    <div class="module-page__actions flex items-center flex-wrap md:justify-end gap-2 shrink-0">
+    <div class="module-page__actions flex items-center flex-wrap md:justify-end gap-2 max-w-full">
       {#if actions}
         {@render actions()}
       {/if}

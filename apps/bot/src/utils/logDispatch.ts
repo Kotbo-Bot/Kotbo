@@ -22,9 +22,17 @@
  * charge a l'execution par cette chaine.
  */
 
-import { executorAuditUser, executorTag, type LogExecutor } from './logExecutor.js';
-import { ActionRowBuilder, ButtonBuilder, EmbedBuilder, Guild, type SendableChannels } from 'discord.js';
-import { routeLogEvent, type LogEventType } from '@kotbo/shared';
+import { executorAuditUser, executorId, executorReason, executorTag, type LogExecutor } from './logExecutor.js';
+import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, EmbedBuilder, Guild, type SendableChannels } from 'discord.js';
+import {
+  getLogEventDefinition,
+  logEventDefaultEnabled,
+  normalizeLogSettings,
+  routeLogEvent,
+  type LogEventType,
+  type LogSettings,
+} from '@kotbo/shared';
+import { renderLogPayload } from './logFormat.js';
 import { queueAuditLog } from './auditLogger.js';
 import { cache, getCachedGuild } from './cache.js';
 import prisma from './db.js';
@@ -32,8 +40,6 @@ import { logger } from './logger.js';
 import { resoudreConfigLog, type EntreeConfigLog } from '../events/logEventConfig.js';
 import { resoudreLogChannel, type EntreeLogChannel } from '../events/logChannelConfig.js';
 import { resolveLogChannel } from './logChannel.js';
-import { resolveGuildLocale } from './i18n.js';
-import * as m from '../lib/paraglide/messages.js';
 
 /**
  * Copie deliberee de la fonction homonyme d'`advancedLogs.ts`.
@@ -134,7 +140,18 @@ function configEvenementLog(guildId: string, eventType: string) {
     }),
     cacheGet: (cle) => cache.get<EntreeConfigLog>(cle),
     cacheSet: (cle, valeur) => cache.set(cle, valeur, 60),
+    defaut: logEventDefaultEnabled(eventType),
   });
+}
+
+/** Réglages globaux des logs du serveur (format, salons par famille…), lus dans la config en cache. */
+export async function getLogSettings(guildId: string): Promise<LogSettings> {
+  return normalizeLogSettings(await getCachedGuild(guildId));
+}
+
+function categoryChannelOf(settings: LogSettings, eventType: LogEventType): string | null {
+  const category = getLogEventDefinition(eventType)?.category;
+  return (category && settings.categoryChannels[category]) || null;
 }
 
 /** Pour éviter un travail coûteux (journal d'audit) dont le log serait jeté. */
@@ -155,20 +172,28 @@ export async function sendLogEmbed(
    * Sans lui, rien ne change pour l'appelant.
    */
   audit?: { details?: string; channelId?: string | null },
+  /** Pièces jointes du log (contenu long en `.txt`, pièces jointes recopiées). */
+  files?: AttachmentBuilder[],
 ): Promise<void> {
   if (sourceChannelIds && await isLogIgnoredChannel(guild, sourceChannelIds)) return;
 
-  const summary = embedSummary(embed);
-
-  // Pied de page « Action realisee par » : le titre dit ce qui s'est passe, le
-  // pied de page dit par qui. Un embed qui porte deja son propre pied de page
-  // garde le sien - il n'y a qu'un emplacement, et l'ecraser perdrait une
-  // information au lieu d'en ajouter une.
-  const footerTag = executorTag(executor);
-  if (footerTag && !embed.toJSON().footer) {
-    const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
-    embed.setFooter({ text: m.x11_logdispatch_footer_action_by({ tag: footerTag }, { locale }) });
+  // Chaque log commence par son auteur : l'en-tête de l'embed le nomme, avec
+  // son avatar quand il est en cache (aucun appel réseau pour ça). Un embed
+  // qui porte déjà un en-tête garde le sien.
+  const authorTag = executorTag(executor);
+  const data = embed.toJSON();
+  if (authorTag && !data.author) {
+    const id = executorId(executor);
+    const iconURL = id ? guild.client?.users?.cache?.get(id)?.displayAvatarURL({ size: 64 }) : undefined;
+    embed.setAuthor({ name: authorTag, iconURL });
   }
+  // Raison donnée par l'auteur dans Discord, sauf si l'embed l'affiche déjà.
+  const reason = executorReason(executor);
+  if (reason && !(data.fields ?? []).some((field) => field.name === 'Raison') && (data.fields?.length ?? 0) < 25) {
+    embed.addFields({ name: 'Raison', value: reason.slice(0, 1024), inline: false });
+  }
+
+  const summary = embedSummary(embed);
 
   // 1. Configuration du type d'evenement, cache compris.
   //
@@ -181,13 +206,14 @@ export async function sendLogEmbed(
 
   if (!decision.journaliser) return;
 
-  // 2. Salon de destination : celui du type s'il en a un, sinon le salon de
-  // logs du serveur.
-  let channelId = decision.channelId;
+  // 2. Salon de destination : celui du type, sinon celui de sa famille, sinon
+  // le salon de logs du serveur.
+  const settings = await getLogSettings(guild.id);
+  let channelId = decision.channelId ?? categoryChannelOf(settings, eventType);
   if (!channelId) {
     channelId = await getGuildLogChannelId(guild.id);
   }
-  
+
   queueAuditLog({
     guildId: guild.id,
     channelId: audit?.channelId ?? channelId,
@@ -204,7 +230,8 @@ export async function sendLogEmbed(
   const channel = await guild.channels.fetch(channelId).catch(() => null);
   if (!channel || !channel.isTextBased()) return;
 
-  await channel.send({ embeds: [embed], components, allowedMentions: { parse: [] } }).catch((error) => {
+  const payload = renderLogPayload(embed, settings.format);
+  await channel.send({ ...payload, components, files, allowedMentions: { parse: [] } }).catch((error) => {
     logger.warn('Logs', `Impossible d'envoyer un log dans ${guild.id}: ${String(error)}`);
   });
 }
@@ -249,6 +276,7 @@ export async function resolveEventLogChannelId(
     enabled: true,
     moduleChannelId: options.moduleChannelId,
     eventChannelId: decision.channelId,
+    categoryChannelId: guildConfig ? categoryChannelOf(normalizeLogSettings(guildConfig), eventType) : null,
     guildLogChannelId: guildConfig?.logChannelId ?? null,
     fallbackChannelId: options.fallbackChannelId,
   });

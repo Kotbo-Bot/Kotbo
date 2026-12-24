@@ -5,8 +5,9 @@ type Ligne = Record<string, unknown>;
 
 const echue = new Date(Date.now() - 60_000);
 const sessions: Ligne[] = [
-  { id: 'ici', guildId: 'shard-courant', status: 'PENDING', awaitingTurn: false, expiresAt: echue },
-  { id: 'ailleurs', guildId: 'autre-shard', status: 'PENDING', awaitingTurn: false, expiresAt: echue },
+  { id: 'ici', guildId: 'shard-courant', status: 'PENDING', reverify: false, awaitingTurn: false, expiresAt: echue },
+  { id: 'ailleurs', guildId: 'autre-shard', status: 'PENDING', reverify: false, awaitingTurn: false, expiresAt: echue },
+  { id: 'renvoi', guildId: 'shard-courant', status: 'PENDING', reverify: true, awaitingTurn: false, expiresAt: echue },
 ];
 
 function correspond(ligne: Ligne, where: Ligne): boolean {
@@ -22,6 +23,7 @@ mock.module('../../utils/db.js', () => {
   const db = {
     captchaSession: {
       findMany: async ({ where }: { where: Ligne }) => sessions.filter((s) => correspond(s, where)),
+      updateMany: async ({ where, data }: { where: Ligne; data: Ligne }) => sessions.filter((s) => correspond(s, where)).forEach((s) => Object.assign(s, data)),
       update: async ({ where, data }: { where: { id: string }; data: Ligne }) => Object.assign(sessions.find((s) => s.id === where.id)!, data),
     },
   };
@@ -37,6 +39,8 @@ describe('expiration des captchas échus', () => {
 
     await expireOverdueCaptchaSessions(client);
 
-    expect(sessions.map((s) => s.status)).toEqual(['EXPIRED', 'PENDING']);
+    // Le renvoi au captcha reste ouvert, avec une échéance repoussée.
+    expect(sessions.map((s) => s.status)).toEqual(['EXPIRED', 'PENDING', 'PENDING']);
+    expect((sessions[2]!.expiresAt as Date).getTime()).toBeGreaterThan(Date.now());
   });
 });

@@ -6,6 +6,9 @@ import { E } from '../../utils/emojis.js';
 import { getEffectiveLocale, getCommandMetadata, plainMessage, type PlainMessageKey } from '../../utils/i18n.js';
 import { ContainerChild, separator, v2Message } from '@arcscord/components';
 import * as m from '../../lib/paraglide/messages.js';
+import { isWhiteLabelInstance } from '../../utils/instanceContext.js';
+
+const SUPPORT_SERVER_URL = 'https://discord.gg/Anh9ed9WRz';
 
 type Locale = 'fr' | 'en';
 
@@ -194,6 +197,10 @@ function buildHomeView(commands: SlashCommandDefinition[], locale: Locale) {
   const row1 = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(selectMenu);
   const searchBtn = new ButtonBuilder().setCustomId('help_search').setLabel(m.help_btn_search({}, { locale })).setEmoji('🔍').setStyle(ButtonStyle.Success);
   const row2 = new ActionRowBuilder<ButtonBuilder>().addComponents(searchBtn);
+  // En marque blanche, le serveur parle avec son propre bot, pas avec Kotbo.
+  if (!isWhiteLabelInstance()) {
+    row2.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(SUPPORT_SERVER_URL).setLabel(m.help_btn_support({}, { locale })));
+  }
 
   return v2Message(
     kotboContainer({

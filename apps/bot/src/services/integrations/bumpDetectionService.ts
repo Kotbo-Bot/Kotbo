@@ -37,19 +37,28 @@ import { richContainer, text } from '../../utils/embeds.js';
 import { fetchGuildChannel } from '../../utils/panelMessage.js';
 import { upsertRetryingRace } from '../../utils/upsertRetry.js';
 
-/** Posé sous le rappel, qu'il y ait eu ping ou non : chacun doit savoir qu'il peut le couper. */
-const bumpPingOptOutHint = (locale: BotLocale) => m.y6_bump_opt_out_hint({}, { locale });
-export const BUMP_PING_OPT_OUT_HINT: string = bumpPingOptOutHint('fr');
+/** Mention cliquable de `/bump-ping <sub>` ; texte simple si Discord ne donne pas l'identifiant. */
+export async function bumpPingMention(client: Client, sub: 'disable' | 'enable', locale: BotLocale): Promise<string> {
+  const commands = client.application?.commands;
+  const find = () => commands?.cache.find((command) => command.name === 'bump-ping');
+  if (!find()) await commands?.fetch().catch(() => null);
+  const command = find();
+  if (command) return `</bump-ping ${sub}:${command.id}>`;
+  const subName = sub === 'disable' ? m.bumpping_disable_name : m.bumpping_enable_name;
+  return `/${m.bumpping_name({}, { locale })} ${subName({}, { locale })}`;
+}
 
 export interface BumpProvider {
   key: string;
   label: string;
   usernames: string[];
   cooldownMinutes: number;
+  /** Identifiant de son `/bump`, pour la mention cliquable. Seulement s'il est vérifié. */
+  commandId?: string;
 }
 
 export const BUMP_PROVIDERS: BumpProvider[] = [
-  { key: 'disboard', label: 'Disboard', usernames: ['disboard', 'disboard org'], cooldownMinutes: 120 },
+  { key: 'disboard', label: 'Disboard', usernames: ['disboard', 'disboard org'], cooldownMinutes: 120, commandId: '947088344167366698' },
   { key: 'discadia', label: 'Discadia', usernames: ['discadia'], cooldownMinutes: 240 },
   { key: 'dsme', label: 'DiscordServers.com', usernames: ['discordservers', 'dsme', 'discordservers com'], cooldownMinutes: 360 },
   { key: 'disforge', label: 'Disforge', usernames: ['disforge'], cooldownMinutes: 240 },
@@ -209,16 +218,19 @@ async function sendBumpReminder(client: Client, state: BumpState): Promise<void>
   // Le texte garde la mention dans tous les cas, pour afficher le nom du
   // membre ; seule `allowedMentions` décide si elle notifie.
   const locale = await resolveGuildLocale(state.guildId, channel.guild?.preferredLocale);
+  const commandId = BUMP_PROVIDERS.find((provider) => provider.key === state.provider)?.commandId;
   const container = richContainer({
     title: m.y6_bump_title({}, { locale }),
     description:
       m.y6_bump_ready({ provider: state.providerLabel }, { locale })
+      + `\n${m.y6_bump_command({ command: commandId ? `</bump:${commandId}>` : '`/bump`' }, { locale })}`
       + (state.lastBumpUserId ? `\n${m.y6_bump_last_by({ user: `<@${state.lastBumpUserId}>` }, { locale })}` : ''),
     footer: m.y6_bump_available_since({ since: `<t:${Math.floor(state.nextBumpAt.getTime() / 1000)}:R>` }, { locale }),
   });
 
+  const optOut = await bumpPingMention(client, 'disable', locale);
   await channel.send({
-    components: [container, text(bumpPingOptOutHint(locale))],
+    components: [container, text(m.y6_bump_opt_out_hint({ command: optOut }, { locale }))],
     flags: MessageFlags.IsComponentsV2,
     allowedMentions: { parse: [], users: ping && state.lastBumpUserId ? [state.lastBumpUserId] : [] },
   });

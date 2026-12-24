@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { Guild } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { fetchAllMembers } from '../../utils/discord.js';
+import { isHiddenChannel } from '../../utils/hiddenChannel.js';
 import { exportKotboConfig, type KotboConfigData } from './kotboConfigBackup.js';
 import { assertFreeQuota, isAtFreeQuota } from './freeQuota.js';
 
@@ -189,7 +190,7 @@ export async function createBackup(guild: Guild, options: BackupOptions) {
 
       return channelData;
     });
-    channelsCount = backupData.channels.length;
+    channelsCount = backupData.channels.filter((c) => !isHiddenChannel(c)).length;
     console.log(`[BackupService] Channels fetched: ${channelsCount}`);
   }
 
@@ -280,7 +281,7 @@ export async function createBackup(guild: Guild, options: BackupOptions) {
     backupData.messages = [];
     const days = Math.min(365, Math.max(1, Math.floor(options.messagesDays ?? 15) || 15));
     const since = Date.now() - days * 86_400_000;
-    const textChannels = guild.channels.cache.filter((c) => c.isTextBased());
+    const textChannels = guild.channels.cache.filter((c) => c.isTextBased()).filter((c) => !isHiddenChannel(c));
     for (const [_channelId, channel] of textChannels) {
       try {
         const fetchedMessages = await channel.messages.fetch({ limit: 50 });

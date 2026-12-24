@@ -1,6 +1,6 @@
 /**
  * Calcul du Wrapped d'un membre sur un serveur. Requêtes bornées à l'année, indexées par (serveur, membre) ;
- * les rangs passent par un seul agrégat SQL, jamais par le chargement de tous les membres.
+ * les rangs passent par un agrégat SQL par serveur, mis en cache.
  */
 import type { Client } from 'discord.js';
 import { Prisma } from '@prisma/client';
@@ -11,6 +11,7 @@ import {
   type WrappedSlideOf,
 } from '@kotbo/contracts';
 import { prismaRead } from '../../utils/db.js';
+import { cache } from '../../utils/cache.js';
 import { BucketZoner } from '../analytics/zonedBuckets.js';
 import {
   buildMeta, channelName, loadGuildContext, resolvePeople, sinceFor, textChannelCount, windowFor,
@@ -24,17 +25,22 @@ type MemberSlide = WrappedSlideOf<WrappedMemberSlides>;
 const slide = <K extends keyof WrappedMemberSlides & string>(id: K, data: WrappedMemberSlides[K]): MemberSlide =>
   ({ id, priority: WRAPPED_SLIDE_PRIORITY.member[id], data }) as MemberSlide;
 
-/** Membres devant `mine` pour une colonne, et nombre de membres au-dessus de zéro. Une seule requête. */
+/**
+ * Membres devant `mine` pour une colonne, et nombre de membres au-dessus de zéro. Les totaux du serveur sont
+ * lus une fois puis gardés quelques minutes : sinon chaque ouverture refait la somme de tous les membres.
+ */
 async function rankIn(guildId: string, window: WrappedWindow, column: 'messagesCount' | 'voiceMinutes', mine: number) {
-  const col = Prisma.raw(`"${column}"`);
-  const rows = await prismaRead.$queryRaw<Array<{ total: number; ahead: number }>>`
-    WITH t AS (
-      SELECT "userId", SUM(${col}) AS v FROM member_daily_stats
+  const values = await cache.wrap<number[]>(`guild:${guildId}:wrapped:rank:${column}:${window.to}`, 300, async () => {
+    const col = Prisma.raw(`"${column}"`);
+    const rows = await prismaRead.$queryRaw<Array<{ v: number }>>`
+      SELECT SUM(${col})::int AS v FROM member_daily_stats
       WHERE "guildId" = ${guildId} AND "dateKey" >= ${window.from} AND "dateKey" <= ${window.to}
-      GROUP BY "userId" HAVING SUM(${col}) > 0
-    )
-    SELECT (SELECT COUNT(*) FROM t)::int AS total, (SELECT COUNT(*) FROM t WHERE v > ${mine})::int AS ahead`;
-  return { total: rows[0]?.total ?? 0, ahead: rows[0]?.ahead ?? 0 };
+      GROUP BY "userId" HAVING SUM(${col}) > 0`;
+    return rows.map((row) => row.v);
+  });
+  const ahead = values.filter((v) => v > mine).length;
+  // Le cache peut précéder la première activité du membre : le total ne descend jamais sous son rang.
+  return { total: Math.max(values.length, mine > 0 ? ahead + 1 : 0), ahead };
 }
 
 export async function computeMemberSnapshot(

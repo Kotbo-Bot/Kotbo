@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { authStore } from '../lib/stores/auth.svelte';
   import { API_BASE_URL } from '../lib/api';
+  import { publicFetch } from '../lib/api/publicFetch';
   import { consumeLoginReturn } from '../lib/loginReturn';
   import { router } from 'tinro';
   import Papicon from '../lib/components/Papicon.svelte';
@@ -58,7 +59,7 @@
 
   async function hydrateOAuthConfig() {
     try {
-      const response = await fetch(`${API_BASE_URL}/api/config`, {
+      const response = await publicFetch(`${API_BASE_URL}/api/config`, {
         headers: { Accept: 'application/json' }
       });
       const contentType = response.headers.get('content-type') ?? '';

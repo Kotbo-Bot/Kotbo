@@ -1,16 +1,16 @@
 /**
  * Ce que le serveur a deja de date, montre dans le Planning a cote des
  * reunions et absences : evenements Discord, fins de giveaways, tournois,
- * tirages de loteries, publications et taches planifiees. Lecture seule ;
+ * tirages de loteries, boosts d'XP, publications et taches planifiees. Lecture seule ;
  * chaque element renvoie vers sa page.
  */
 import { GuildScheduledEventStatus } from 'discord.js';
 import { cronOccurrences } from '@kotbo/shared';
 import prisma from '../../utils/db.js';
 import { fetchDiscordEvents } from '../features/discordEvents.js';
-import { lotteryPlanningItem, tournamentPlanningItem } from './planningServerItems.js';
+import { lotteryPlanningItem, tournamentPlanningItem, xpBoostPlanningItem } from './planningServerItems.js';
 
-export type PlanningExtraKind = 'server_event' | 'giveaway' | 'tournament' | 'lottery' | 'schedule' | 'testing_end' | 'sanction_end' | 'reminder';
+export type PlanningExtraKind = 'server_event' | 'giveaway' | 'tournament' | 'lottery' | 'xp_boost' | 'schedule' | 'testing_end' | 'sanction_end' | 'reminder';
 
 /** Absence de l'equipe entiere, pour l'alerte de couverture : le calendrier n'a que les personnes cochees. */
 export interface TeamAbsence {
@@ -43,7 +43,7 @@ export async function getPlanningExtras(
   guildId: string,
   start: Date,
   end: Date,
-  scope: { events: boolean; giveaways: boolean; tournaments: boolean; lotteries: boolean; schedules: boolean; tutoring: boolean; sanctions: boolean },
+  scope: { events: boolean; giveaways: boolean; tournaments: boolean; lotteries: boolean; xpBoosts: boolean; schedules: boolean; tutoring: boolean; sanctions: boolean },
   /** Rappels personnels de cette personne seule, jamais ceux des autres. */
   viewerId?: string,
 ): Promise<{ items: PlanningExtra[]; teamAbsences: TeamAbsence[] }> {
@@ -54,7 +54,7 @@ export async function getPlanningExtras(
     // Rappels libres : ceux rattachés à une réunion, un appel ou une tâche s'affichent déjà sur leur fiche.
     const reminders = await prisma.staffReminder.findMany({
       where: { guildId, userId: viewerId, taskId: null, callId: null, meetingId: null, targetTime: { gte: start, lte: end } },
-      select: { id: true, message: true, targetTime: true, fired: true },
+      select: { id: true, message: true, targetTime: true, fired: true, repeat: true },
     });
     for (const r of reminders) {
       items.push({
@@ -66,7 +66,7 @@ export async function getPlanningExtras(
         description: r.message,
         href: '/planning',
         externalUrl: null,
-        meta: { fired: r.fired },
+        meta: { fired: r.fired, repeat: r.repeat },
       });
     }
   }
@@ -186,6 +186,19 @@ export async function getPlanningExtras(
     });
     for (const l of lotteries) {
       const item = lotteryPlanningItem(l, { start, end });
+      if (item) items.push(item);
+    }
+  }
+
+  if (scope.xpBoosts) {
+    // Boosts du serveur seulement : un boost d'anniversaire est personnel.
+    const boosts = await prisma.xpBoost.findMany({
+      where: { guildId, userId: null, startsAt: { lte: end }, endsAt: { gte: start } },
+      select: { id: true, label: true, multiplier: true, startsAt: true, endsAt: true, announceChannelId: true },
+      take: 100,
+    });
+    for (const b of boosts) {
+      const item = xpBoostPlanningItem(b, { start, end });
       if (item) items.push(item);
     }
   }

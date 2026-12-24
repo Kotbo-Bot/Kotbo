@@ -3,6 +3,7 @@ import { adminDeleteShopItem } from '../../../services/features/economyService.j
 import { clearWidgetForUser, pushWidgetForUser, refreshAllStaffWidgets } from '../../../services/integrations/widgetService.js';
 import { guardAdminGrant, roleGrantsAdministrator } from '../../../services/moderation/adminLockService.js';
 import { invalidateLevelConfigCache } from '../../../services/progression/levelingService.js';
+import { createXpBoost, listXpBoosts, stopOrDeleteXpBoost } from '../../../services/progression/xpBoostService.js';
 import { generateAllStaffEvaluations, generateStaffEvaluation, updateEvaluationNote } from '../../../services/staff/staffEvaluationService.js';
 import { updateCallPermissionConfig } from '../../../services/staff/staffLeadershipService.js';
 import { addStaffMember, removeStaffMember } from '../../../services/staff/staffManagementService.js';
@@ -14,7 +15,7 @@ import { type McpToolContext, SNOWFLAKE, err, ok, resolveMember, toolError } fro
 import { RPG_ITEM_RARITIES, RPG_ITEM_TYPES, type RpgItemPayload } from '@kotbo/contracts';
 import { saveGuildShopItem } from '../../../services/features/rpg/rpgShopItemService.js';
 import { ANNOUNCE_MODE_VALUES, updateEconomySettings } from '../../../services/features/rpg/rpgEconomyConfigService.js';
-import { DAILY_COOLDOWN_HOURS_RANGE, ECONOMY_REWARD_RANGE, WORK_COOLDOWN_MINUTES_RANGE, WORK_LEVEL_BONUS_RANGE, WORK_XP_RANGE } from '@kotbo/shared';
+import { XP_BOOST_MAX_DAYS, XP_BOOST_MAX_MULTIPLIER, XP_BOOST_MIN_MULTIPLIER, parseXpBoostInput, xpBoostStatus, type XpBoostError, DAILY_COOLDOWN_HOURS_RANGE, ECONOMY_REWARD_RANGE, RPG_RULE_RANGES, WORK_COOLDOWN_MINUTES_RANGE, WORK_LEVEL_BONUS_RANGE, WORK_XP_RANGE, type RpgRuleKey } from '@kotbo/shared';
 import { RAID_TEAM_MODES } from '../../../services/features/rpg/rpgRaidPolicy.js';
 import { FIRST_KILL_ANNOUNCE_MODES } from '../../../services/features/rpg/rpgBestiaryPolicy.js';
 import { setGamblingState } from '../../../services/features/gamblingCommandsService.js';
@@ -25,6 +26,8 @@ const nonNegative = z.number().int().min(0);
 const announceMode = z.enum(ANNOUNCE_MODE_VALUES);
 
 const rewardAmount = z.number().int().min(ECONOMY_REWARD_RANGE.min).max(ECONOMY_REWARD_RANGE.max);
+const rpgRule = (key: RpgRuleKey, description: string) =>
+  z.number().int().min(RPG_RULE_RANGES[key].min).max(RPG_RULE_RANGES[key].max).describe(description);
 
 /** Mêmes noms et mêmes bornes de saisie que la page Économie du dashboard. */
 const economySettingsSchema = z.object({
@@ -48,6 +51,37 @@ const economySettingsSchema = z.object({
   bossCooldownMin: nonNegative.describe('Délai entre deux boss, même différents, en minutes (0 = enchaînement libre)'),
   huntEnergyPercent: z.number().int().min(100).max(500).describe("Énergie d'une traque, en % d'un combat ordinaire (100 = même coût)"),
   huntCooldownPercent: z.number().int().min(100).max(1000).describe("Délai après une traque, en % du délai de combat (100 = même délai)"),
+  arenaEnabled: z.boolean().describe("Arène PvP ouverte ; fermée, elle disparaît du menu du RPG"),
+  arenaMinLevel: rpgRule('arenaMinLevel', "Niveau minimum pour lancer un duel d'arène ou y être choisi"),
+  arenaEnergyCost: rpgRule('arenaEnergyCost', "Énergie dépensée par duel d'arène (0 = gratuit)"),
+  arenaCooldownMin: rpgRule('arenaCooldownMin', 'Attente entre deux duels, en minutes (0 = aucune)'),
+  reclassCost: rpgRule('reclassCost', 'Prix d\'un changement de classe (le premier choix reste gratuit)'),
+  respecCost: rpgRule('respecCost', "Prix d'une remise à zéro de l'arbre de compétences"),
+  disenchantCost: rpgRule('disenchantCost', "Prix du retrait d'un enchantement"),
+  classUnlockLevel: rpgRule('classUnlockLevel', "Niveau du choix de classe, qui ouvre aussi l'arbre de compétences"),
+  statPointsPerLevel: rpgRule('statPointsPerLevel', 'Points de statistiques par niveau gagné (sans effet rétroactif)'),
+  dailyStreakEarlyStepPct: rpgRule('dailyStreakEarlyStepPct', 'Série de récompenses journalières : majoration ajoutée chaque jour au début, en %'),
+  dailyStreakEarlyDays: rpgRule('dailyStreakEarlyDays', 'Série : nombre de jours, après le premier, qui rapportent le gros palier'),
+  dailyStreakLateStepPct: rpgRule('dailyStreakLateStepPct', 'Série : majoration ajoutée chaque jour ensuite, en %'),
+  dailyStreakMaxBonusPct: rpgRule('dailyStreakMaxBonusPct', 'Série : majoration maximale, en % (0 = pas de série)'),
+  firstWinBonusPct: rpgRule('firstWinBonusPct', 'Majoration de la première victoire du jour, en % (0 = retirée)'),
+  dungeonIdleTimeoutMin: rpgRule('dungeonIdleTimeoutMin', "Inactivité en donjon au-delà de laquelle la partie est perdue, en minutes"),
+  dungeonsPerGuildMax: rpgRule('dungeonsPerGuildMax', 'Nombre de donjons du serveur (20 au plus, limite de Discord)'),
+  raidEqualSharePct: rpgRule('raidEqualSharePct', "Part des récompenses d'une équipe de raid versée à parts égales, en % (le reste suit les dégâts)"),
+  fishWeightCommon: rpgRule('fishWeightCommon', 'Poids de tirage des poissons communs (0 = ne sortent plus)'),
+  fishWeightUncommon: rpgRule('fishWeightUncommon', 'Poids de tirage des poissons peu communs'),
+  fishWeightRare: rpgRule('fishWeightRare', 'Poids de tirage des poissons rares'),
+  fishWeightEpic: rpgRule('fishWeightEpic', 'Poids de tirage des poissons épiques'),
+  fishWeightLegendary: rpgRule('fishWeightLegendary', 'Poids de tirage des poissons légendaires'),
+  campaignEnabled: z.boolean().describe('Campagne ouverte ; fermée, elle disparaît du menu du RPG et cesse d\'avancer'),
+  campaignRewardPct: rpgRule('campaignRewardPct', 'Pièces et XP de la campagne, en % des valeurs d\'origine (les objets restent remis)'),
+  campaignTargetPct: rpgRule('campaignTargetPct', 'Objectifs comptés de la campagne, en % des valeurs d\'origine (le niveau à atteindre ne change pas)'),
+  villageEnabled: z.boolean().describe('Village de guilde ouvert ; fermé, il n\'accorde plus aucun avantage et disparaît du RPG'),
+  guildBuildingCostPct: rpgRule('guildBuildingCostPct', 'Coût des paliers des bâtiments de guilde, en % des valeurs d\'origine'),
+  guildShopDiscountCapPct: rpgRule('guildShopDiscountCapPct', 'Plafond de la remise boutique du village, en %'),
+  guildForgeSuccessCapPct: rpgRule('guildForgeSuccessCapPct', 'Plafond du bonus de réussite à la forge du village, en %'),
+  guildXpBonusCapPct: rpgRule('guildXpBonusCapPct', 'Plafond du bonus d\'XP de combat du village, en %'),
+  guildCoinBonusCapPct: rpgRule('guildCoinBonusCapPct', 'Plafond du bonus de pièces de combat du village, en %'),
   firstKillAnnounce: z.enum(FIRST_KILL_ANNOUNCE_MODES).describe("Annonce du premier vainqueur : NONE, BOSSES (boss et donjons) ou ALL. Seules les premières victoires qui versent une prime sont annoncées"),
   firstKillChannelId: z.string().nullable().describe("Salon d'annonce du premier vainqueur"),
   maxEnergy: z.number().int().min(1),
@@ -115,6 +149,12 @@ function roleStyleOptions(input: RoleStyleInput) {
     ...(input.unicode_emoji ? { unicodeEmoji: input.unicode_emoji } : {}),
   };
 }
+
+const XP_BOOST_MCP_ERRORS: Record<XpBoostError, string> = {
+  BAD_MULTIPLIER: `Multiplicateur hors bornes (${XP_BOOST_MIN_MULTIPLIER} à ${XP_BOOST_MAX_MULTIPLIER})`,
+  BAD_PERIOD: 'La fin du boost doit suivre son début',
+  TOO_LONG: `Un boost dure au plus ${XP_BOOST_MAX_DAYS} jours`,
+};
 
 export function registerWriteMembersNewTools(ctx: McpToolContext) {
   const { server, guildId, client, shouldRegister, guard, audit, toolMeta } = ctx;
@@ -698,6 +738,84 @@ export function registerWriteMembersNewTools(ctx: McpToolContext) {
           await invalidateLevelConfigCache(guildId);
 
           await audit(key_name, 'Configuration progression MCP', 'Mise à jour de la config de progression', '');
+          return ok({ ok: true });
+        } catch (e) {
+          return toolError(e);
+        }
+      })
+    );
+
+    // Boosts d'XP : périodes où chaque gain d'XP est multiplié.
+    server.registerTool(
+      'get_xp_boosts',
+      {
+        description: 'Liste les boosts d\'XP à venir, en cours et terminés depuis moins de 30 jours.',
+        inputSchema: {},
+        _meta: toolMeta,
+      },
+      guard('WRITE_MEMBERS', async () => {
+        try {
+          const now = new Date();
+          const boosts = await listXpBoosts(guildId, now);
+          return ok(boosts.map((boost) => ({
+            id: boost.id,
+            multiplier: boost.multiplier,
+            label: boost.label,
+            startsAt: boost.startsAt.toISOString(),
+            endsAt: boost.endsAt.toISOString(),
+            announceChannelId: boost.announceChannelId,
+            status: xpBoostStatus(boost, now),
+          })));
+        } catch (e) {
+          return toolError(e);
+        }
+      })
+    );
+
+    server.registerTool(
+      'create_xp_boost',
+      {
+        description: `Programme un boost d'XP : chaque gain d'XP (texte et vocal) est multiplié pendant la période, en plus des multiplicateurs de rôle. Deux boosts qui se chevauchent ne se cumulent pas. ${XP_BOOST_MAX_DAYS} jours au plus.`,
+        inputSchema: {
+          multiplier: z.number().min(XP_BOOST_MIN_MULTIPLIER).max(XP_BOOST_MAX_MULTIPLIER).describe(`Multiplicateur, de ${XP_BOOST_MIN_MULTIPLIER} à ${XP_BOOST_MAX_MULTIPLIER}`),
+          ends_at: z.string().describe('Fin du boost, date ISO 8601'),
+          starts_at: z.string().optional().describe('Début, date ISO 8601 ; absent ou passé : tout de suite'),
+          label: z.string().optional().describe('Nom affiché dans les annonces'),
+          announce_channel_id: z.string().optional().describe('Salon où annoncer le début et la fin ; absent : pas d\'annonce'),
+          key_name: z.string().optional(),
+        },
+        _meta: toolMeta,
+      },
+      guard('WRITE_MEMBERS', async ({ multiplier, ends_at, starts_at, label, announce_channel_id, key_name }) => {
+        try {
+          const parsed = parseXpBoostInput({ multiplier, endsAt: ends_at, startsAt: starts_at, label, announceChannelId: announce_channel_id }, new Date());
+          if (!parsed.ok) return err(XP_BOOST_MCP_ERRORS[parsed.error]);
+          if (parsed.value.announceChannelId && !client.guilds.cache.get(guildId)?.channels.cache.has(parsed.value.announceChannelId)) {
+            return err('Salon d\'annonce introuvable sur ce serveur');
+          }
+          const boost = await createXpBoost(guildId, parsed.value, 'mcp');
+          await audit(key_name, 'Configuration progression MCP', `Boost d'XP x${parsed.value.multiplier}`, `Jusqu'au ${parsed.value.endsAt.toISOString()}`);
+          return ok({ ok: true, boostId: boost.id });
+        } catch (e) {
+          return toolError(e);
+        }
+      })
+    );
+
+    server.registerTool(
+      'stop_xp_boost',
+      {
+        description: 'Arrête un boost d\'XP en cours (sa fin est annoncée) ou supprime un boost à venir ou terminé.',
+        inputSchema: {
+          boost_id: z.string().describe('ID du boost, lu avec get_xp_boosts'),
+          key_name: z.string().optional(),
+        },
+        _meta: toolMeta,
+      },
+      guard('WRITE_MEMBERS', async ({ boost_id, key_name }) => {
+        try {
+          if (!(await stopOrDeleteXpBoost(guildId, boost_id))) return err('Boost d\'XP introuvable');
+          await audit(key_name, 'Configuration progression MCP', 'Arrêt d\'un boost d\'XP', boost_id);
           return ok({ ok: true });
         } catch (e) {
           return toolError(e);

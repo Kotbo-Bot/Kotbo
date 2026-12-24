@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
+import { withLock } from '../../../utils/keyedLock.js';
 import type { Client } from 'discord.js';
 import {
   DOING_LIST_MODULES,
@@ -16,6 +17,7 @@ import {
 import type { DoingList, DoingListItem, Prisma } from '@prisma/client';
 import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
+import { announceTaskCompletion } from '../../../services/staff/staffTaskCompletion.js';
 import { pushAudit, getGuildName } from '../../shared.js';
 import { auditUserOf, fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
 import { getCachedFeatureAccess } from './featureGate.js';
@@ -187,6 +189,8 @@ export function createDoingListsRouter(client: Client) {
   });
   // Pas de purge du cache derrière : l'ancien routeur n'en faisait pas.
   const gate = [...guildRoute(client, { invalidateCache: false }), doingAccess] as const;
+  // Créations : la limite (et la clé de liste) se vérifie avant d'écrire.
+  const oneAtATime = createMiddleware(async (c, next) => withLock(c.req.path, next));
 
   const helpers = (c: Context) => {
     const guildId = c.req.param('guildId')!;
@@ -313,7 +317,7 @@ export function createDoingListsRouter(client: Client) {
     });
   });
 
-  router.post(`${base}/doing-lists`, ...gate, async (c) => {
+  router.post(`${base}/doing-lists`, ...gate, oneAtATime, async (c) => {
     const guildId = c.req.param('guildId');
     const user = c.var.dashboardUser;
     const { audit } = helpers(c);
@@ -512,7 +516,7 @@ export function createDoingListsRouter(client: Client) {
     return send(c, { columns: await findColumns() });
   });
 
-  router.post(`${base}/doing-lists/:listId/columns`, ...listGate, async (c) => {
+  router.post(`${base}/doing-lists/:listId/columns`, ...listGate, oneAtATime, async (c) => {
     const list = c.var.list;
     const guildId = c.req.param('guildId');
     const listId = c.req.param('listId');
@@ -596,7 +600,7 @@ export function createDoingListsRouter(client: Client) {
   });
 
   // relié ou tâche du planning ({ sourceModule, sourceId }).
-  router.post(`${base}/doing-lists/:listId/items`, ...listGate, async (c) => {
+  router.post(`${base}/doing-lists/:listId/items`, ...listGate, oneAtATime, async (c) => {
     const columns = await helpers(c).findColumns();
     const list = c.var.list;
     const guildId = c.req.param('guildId');
@@ -683,6 +687,7 @@ export function createDoingListsRouter(client: Client) {
     await logEvent(item.id, 'created', sourceModule ? { source: sourceModule } : undefined);
     if (staffTaskId && item.staffTask && item.staffTask.status !== taskStatusForColumn(columns, column.id)) {
       await prisma.staffTask.update({ where: { id: staffTaskId }, data: { status: taskStatusForColumn(columns, column.id) } });
+      await announceTaskCompletion(staffTaskId, item.staffTask.status).catch(() => undefined);
     }
     return send(c, { item }, 201);
   });
@@ -901,6 +906,7 @@ export function createDoingListsRouter(client: Client) {
 
     // La tâche suit la carte : titre, détails, avancement.
     if (staffTaskId) {
+      const previous = await prisma.staffTask.findUnique({ where: { id: staffTaskId }, select: { status: true } });
       await prisma.staffTask.update({
         where: { id: staffTaskId },
         data: {
@@ -911,6 +917,7 @@ export function createDoingListsRouter(client: Client) {
           status: taskStatusForColumn(columns, item.columnId),
         },
       });
+      await announceTaskCompletion(staffTaskId, previous?.status).catch(() => undefined);
     }
 
     return send(c, { item: await prisma.doingListItem.findUniqueOrThrow({ where: { id: itemId }, include: ITEM_INCLUDE }) });

@@ -18,6 +18,7 @@
   import Papicon from '../lib/components/Papicon.svelte';
   import FormInput from '../lib/components/FormInput.svelte';
   import FormTextarea from '../lib/components/FormTextarea.svelte';
+  import FormSelect from '../lib/components/FormSelect.svelte';
 
   import { errorMessage } from '@kotbo/shared';
   import TicketInboxList from '../lib/components/tickets/TicketInboxList.svelte';
@@ -28,7 +29,7 @@
   import TicketBlacklist from '../lib/components/tickets/TicketBlacklist.svelte';
   import TicketTranscripts from '../lib/components/tickets/TicketTranscripts.svelte';
   import TicketSatisfactionTab from '../lib/components/tickets/TicketSatisfactionTab.svelte';
-  import TicketMacros from '../lib/components/tickets/TicketMacros.svelte';
+  import TicketLibrary from '../lib/components/tickets/TicketLibrary.svelte';
   import TicketSettings from '../lib/components/tickets/TicketSettings.svelte';
   import TicketWellbeingTransfer from '../lib/components/tickets/TicketWellbeingTransfer.svelte';
   import type { InboxTicket, InboxView } from '../lib/api';
@@ -40,7 +41,7 @@
   import TicketSections from '../lib/components/tickets/TicketSections.svelte';
   import { TICKET_SECTIONS, sectionOf, tabForSection } from '../lib/ticketSections';
   import { swipeBack } from '../lib/actions/swipeBack';
-  import { swipeable } from '../lib/components/analytics/swipe';
+  import { swipeable } from '@kotbo/ui';
   import { conversationOf, conversationViews, EMPTY_CONVERSATION, type DiscordApiMessage, type DiscordConversation } from '../lib/discordConversation';
   // Navigation & Tabs
   const ticketsTabs = ['tickets', 'performance', 'transcripts', 'satisfaction', 'macros', 'blacklist', 'config'] as const;
@@ -93,8 +94,10 @@
   /** Détail d'un ticket (`GET /tickets/:id`) : la ligne de la boîte, sans l'échéance. */
   type TicketDetail = Omit<InboxTicket, 'sla'> & {
     mode?: string;
+    ticketTypeId?: string | null;
     channelId?: string | null;
     channelName?: string | null;
+    source?: 'DISCORD' | 'WEB' | 'EMAIL';
     reviewedByName?: string | null;
     rejectionReason?: string | null;
     restoreCount?: number;
@@ -509,6 +512,15 @@
     return { until, reason: t.deletionLockReason ?? null, byName: t.deletionLockedByName ?? null };
   });
 
+  // Transfert vers une autre catégorie (un autre type de ticket).
+  let showTransferModal = $state(false);
+  let transferTypeId = $state('');
+  let transferReason = $state('');
+  let transferBusy = $state(false);
+  const transferTargets = $derived(
+    (Array.isArray(config.ticketTypes) ? (config.ticketTypes as Array<{ id: string; label: string }>) : []).filter((type) => type.id !== selectedTicketDetail?.ticketTypeId),
+  );
+
   let showLockModal = $state(false);
   let lockDuration = $state<'7d' | '30d' | '90d' | 'permanent'>('30d');
   let lockReason = $state('');
@@ -582,6 +594,23 @@
       await loadTicketsAndConfig();
     } catch (err) {
       toast.error(errorMessage(err) || m.e1_tickets_err_archive());
+    }
+  }
+
+  async function transferTicket() {
+    if (!selectedTicketId || !transferTypeId) return;
+    transferBusy = true;
+    try {
+      await postTicketAction('transfer', { typeId: transferTypeId, reason: transferReason.trim() || null });
+      showTransferModal = false;
+      transferReason = '';
+      toast.success(m.tkx_transferred_toast());
+      await loadTicketDetail(selectedTicketId, false);
+      await loadTicketsAndConfig();
+    } catch (err) {
+      toast.error(errorMessage(err) || m.tkx_err_transfer());
+    } finally {
+      transferBusy = false;
     }
   }
 
@@ -817,6 +846,9 @@
                   {#if selectedTicketDetail?.status === 'CLAIMED' && selectedTicketDetail.claimedById !== authStore.user?.id && (config.ticketAllowOverclaim ?? true) && config.ticketOverclaimPermission !== 'NONE'}
                     <Button size="sm" icon="user-check" onclick={claimTicket}>{m.e1_tickets_btn_overclaim()}</Button>
                   {/if}
+                  {#if (selectedTicketDetail?.status === 'OPEN' || selectedTicketDetail?.status === 'CLAIMED') && transferTargets.length > 0 && selectedTicketDetail?.mode !== 'DM'}
+                    <Button size="sm" icon="refresh" onclick={() => { transferTypeId = transferTargets[0]!.id; showTransferModal = true; }}>{m.tkx_btn_transfer()}</Button>
+                  {/if}
                   {#if selectedTicketDetail?.status === 'OPEN' || selectedTicketDetail?.status === 'CLAIMED'}
                     <Button size="sm" icon="x-circle" onclick={() => (showCloseModal = true)}>{m.e1_tickets_btn_close()}</Button>
                   {/if}
@@ -834,6 +866,8 @@
                       <Button size="sm" icon="lock" onclick={() => (showLockModal = true)}>{m.e1_tickets_btn_lock()}</Button>
                     {/if}
                     <!-- Sous verrou le bouton reste visible mais inerte : le masquer laisserait croire que la suppression n'existe pas. -->
+                    <Button size="sm" variant="danger" icon="delete" disabled={!!deletionLock} disabledReason={m.e1_tickets_delete_locked_hint()} onclick={() => (showDeleteConfirmModal = true)}>{m.e1_tickets_btn_delete()}</Button>
+                  {:else if (selectedTicketDetail?.status === 'CLOSED' || selectedTicketDetail?.status === 'ARCHIVED') && selectedTicketDetail.source && selectedTicketDetail.source !== 'DISCORD'}
                     <Button size="sm" variant="danger" icon="delete" disabled={!!deletionLock} disabledReason={m.e1_tickets_delete_locked_hint()} onclick={() => (showDeleteConfirmModal = true)}>{m.e1_tickets_btn_delete()}</Button>
                   {/if}
                   {#if selectedTicketDetail?.userId}
@@ -970,7 +1004,7 @@
   {:else if activeTab === 'satisfaction'}
     <TicketSatisfactionTab {refreshToken} onopenmember={memberCase.canOpen ? openMemberCase : undefined} />
   {:else if activeTab === 'macros'}
-    <TicketMacros {refreshToken} ticketTypes={(Array.isArray(config.ticketTypes) ? config.ticketTypes : []).map((type: { id: string; label: string }) => ({ id: type.id, label: type.label }))} />
+    <TicketLibrary {refreshToken} ticketTypes={(Array.isArray(config.ticketTypes) ? config.ticketTypes : []).map((type: { id: string; label: string }) => ({ id: type.id, label: type.label }))} />
   {:else if activeTab === 'blacklist'}
     <TicketBlacklist {refreshToken} />
   {/if}
@@ -985,7 +1019,7 @@
       {:else if peekTab === 'satisfaction'}
         <TicketSatisfactionTab {refreshToken} />
       {:else if peekTab === 'macros'}
-        <TicketMacros {refreshToken} ticketTypes={(Array.isArray(config.ticketTypes) ? config.ticketTypes : []).map((type: { id: string; label: string }) => ({ id: type.id, label: type.label }))} />
+        <TicketLibrary {refreshToken} ticketTypes={(Array.isArray(config.ticketTypes) ? config.ticketTypes : []).map((type: { id: string; label: string }) => ({ id: type.id, label: type.label }))} />
       {:else if peekTab === 'blacklist'}
         <TicketBlacklist {refreshToken} />
       {:else}
@@ -1051,7 +1085,7 @@
         <Papicon icon="delete" size={36} />
         <h3 class="text-2xl font-semibold">{m.e1_tickets_delete_modal_title()}</h3>
       </div>
-      <p class="text-sm text-on-surface-variant/80 mb-6">{m.e1_tickets_delete_modal_desc()}</p>
+      <p class="text-sm text-on-surface-variant/80 mb-6">{selectedTicketDetail?.channelId ? m.e1_tickets_delete_modal_desc() : m.tickets_delete_web_desc()}</p>
       
       <div class="flex gap-4 mt-8 pt-6 border-t border-outline-variant/20">
         <button onclick={() => showDeleteConfirmModal = false} class="flex-1 py-4 rounded-xl font-bold bg-surface-container hover:bg-surface-container-high transition-colors">{m.common_cancel()}</button>
@@ -1060,6 +1094,37 @@
           class="flex-1 py-4 rounded-xl font-bold bg-rose-600 text-white active:scale-[0.98] transition-transform shadow-sm"
         >
           {m.e1_tickets_delete_confirm()}
+        </button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+<!-- Transfert vers une autre catégorie -->
+{#if showTransferModal}
+  <div class="fixed inset-0 z-100 flex items-center justify-center p-4 bg-black/60">
+    <div class="bg-surface border border-outline-variant/30 rounded-xl w-full max-w-md shadow-sm p-10 animate-in zoom-in-95 duration-300">
+      <h3 class="text-2xl font-semibold mb-2">{m.tkx_modal_title()}</h3>
+      <p class="text-sm text-on-surface-variant/80 mb-6">{m.tkx_modal_intro()}</p>
+
+      <label class="block mb-4">
+        <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.tkx_field_category()}</span>
+        <FormSelect ariaLabel={m.tkx_field_category()} bind:value={transferTypeId} className="w-full">
+          {#each transferTargets as type (type.id)}
+            <option value={type.id}>{type.label}</option>
+          {/each}
+        </FormSelect>
+      </label>
+
+      <label class="block">
+        <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.tkx_field_reason()}</span>
+        <FormTextarea bind:value={transferReason} placeholder={m.tkx_field_reason_ph()} rows={3} className="w-full" />
+      </label>
+
+      <div class="flex gap-4 mt-8 pt-6 border-t border-outline-variant/20">
+        <button onclick={() => showTransferModal = false} class="flex-1 py-4 rounded-xl font-bold bg-surface-container hover:bg-surface-container-high transition-colors">{m.common_cancel()}</button>
+        <button onclick={transferTicket} disabled={transferBusy || !transferTypeId} class="flex-1 py-4 rounded-xl font-bold bg-primary text-on-primary active:scale-[0.98] transition-transform shadow-sm disabled:opacity-50">
+          {transferBusy ? '…' : m.tkx_confirm()}
         </button>
       </div>
     </div>

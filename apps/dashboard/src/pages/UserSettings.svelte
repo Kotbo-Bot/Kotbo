@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FormColorPicker from '../lib/components/FormColorPicker.svelte';
   import NotificationPreferencesGrid from '../lib/components/NotificationPreferencesGrid.svelte';
   import { router } from 'tinro';
   import { resolveTabFromUrl, gotoTab } from '../lib/tabRouting';
@@ -7,11 +8,12 @@
   import { userPrefs } from '../lib/stores/userPreferences.svelte';
   import { timezoneStore } from '../lib/stores/timezone.svelte';
   import { listSupportedTimezones } from '@kotbo/contracts';
-  import { themeStore, THEME_PRESETS, ACCENT_COLORS, type ThemeId, type CustomThemeColors, type AccentColorId } from '../lib/stores/theme.svelte';
+  import { themeStore, availableThemePresets, ACCENT_COLORS, type ThemeId, type CustomThemeColors, type AccentColorId } from '../lib/stores/theme.svelte';
   import { toast } from '../lib/stores/toast.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
   import ToggleSwitch from '../lib/components/ToggleSwitch.svelte';
-  import { m } from '../lib/i18n';
+  import { m, dateLocale } from '../lib/i18n';
+  import { customThemeContrastIssues, type ContrastPair } from '../lib/customTheme';
   import { desktopPermission, requestDesktopPermission, sendTestNotification } from '../lib/notificationAlerts';
   import { playNotificationSound, type NotificationTone } from '../lib/notificationSounds';
 
@@ -31,20 +33,27 @@
     { id: 'widget', label: m.us_tab_widget(), icon: 'Layout' },
   ]);
 
-  let savedFeedback = $state(false);
-  let saveTimer: ReturnType<typeof setTimeout> | null = null;
   let importInput = $state<HTMLInputElement | null>(null);
 
-  function showSavedFeedback() {
-    savedFeedback = true;
-    if (saveTimer) clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      savedFeedback = false;
-    }, 2000);
-  }
-
   const customColors = $state<CustomThemeColors>({ ...themeStore.customColors });
-  let showCustomEditor = $state(false);
+  // `null` tant que rien n'est demandé : l'éditeur suit alors le thème actif.
+  let showCustomEditor = $state<boolean | null>(null);
+
+  // Jugé sur les couleurs en cours d'édition, avant « Appliquer », et sur
+  // l'accent tel qu'il sera posé dans le mode choisi.
+  const contrastIssues = $derived(customThemeContrastIssues(
+    customColors,
+    ACCENT_COLORS[userPrefs.prefs.accentColor]?.[customColors.mode]['--primary-color'] ?? '',
+  ));
+  const contrastMessages: Record<ContrastPair, (values: { ratio: string; min: string }) => string> = {
+    text: m.us_contrast_text,
+    panel: m.us_contrast_panel,
+    secondaryText: m.us_contrast_secondary,
+    accent: m.us_contrast_accent,
+  };
+  // Arrondi vers le bas : 4,46 affiché « 4,5 » contredirait le seuil de 4,5 qu'il rate.
+  const formatRatio = (value: number) =>
+    new Intl.NumberFormat(dateLocale(), { maximumFractionDigits: 1 }).format(Math.floor(value * 10) / 10);
 
   function handleToggle<K extends keyof typeof userPrefs.prefs>(key: K, value: (typeof userPrefs.prefs)[K]) {
     userPrefs.set(key, value);
@@ -52,14 +61,12 @@
       themeStore.themeId = value as ThemeId;
       showCustomEditor = value === 'custom';
     }
-    showSavedFeedback();
   }
 
   function applyCustomTheme() {
     themeStore.setCustomColors(customColors);
     themeStore.themeId = 'custom';
     userPrefs.set('theme', 'custom');
-    showSavedFeedback();
   }
 
   function exportPreferences() {
@@ -98,7 +105,6 @@
       }
 
       toast.success(m.us_import_success());
-      showSavedFeedback();
     } catch {
       toast.error(m.us_import_invalid());
     } finally {
@@ -180,7 +186,6 @@
 
   function handleTimezone(value: string) {
     userPrefs.set('timezone', value === 'auto' ? 'auto' : value);
-    showSavedFeedback();
   }
 
   const sidebarBehaviors: { id: SidebarBehavior; label: string; desc: string }[] = [
@@ -244,15 +249,6 @@
           <span class="pick-row__label min-w-0 truncate">{section.label}</span>
         </button>
       {/each}
-      <!-- Les préférences s'enregistrent seules : cette ligne le dit et confirme. -->
-      <p class="flex items-center gap-1.5 px-2.5 pt-3 text-xs {savedFeedback ? 'text-success font-medium' : 'text-on-surface-variant'}" aria-live="polite">
-        {#if savedFeedback}
-          <Papicon icon="check" size={14} />
-          {m.us_saved_auto()}
-        {:else}
-          {m.us_autosave()}
-        {/if}
-      </p>
     </nav>
 
     <div class="space-y-6 min-w-0 max-w-2xl">
@@ -261,7 +257,7 @@
         <div class="p-4 space-y-2.5">
           <p class="list-row__label">{m.us_theme()}</p>
             <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-              {#each THEME_PRESETS as preset (preset.id)}
+              {#each availableThemePresets() as preset (preset.id)}
                 {@const selected = themeStore.themeId === preset.id}
                 <button
                   type="button"
@@ -298,7 +294,7 @@
             </div>
         </div>
 
-          {#if themeStore.themeId === 'custom' || showCustomEditor}
+          {#if showCustomEditor ?? themeStore.themeId === 'custom'}
             <div class="space-y-4 p-4">
               <div class="flex items-center justify-between gap-2">
                 <p class="text-xs font-semibold text-primary">{m.us_custom_theme()}</p>
@@ -340,17 +336,36 @@
                   { key: 'surfaceContainer', label: m.us_color_panel() },
                 ] as field (field.key)}
                   <label class="flex items-center gap-2.5 p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant cursor-pointer hover:border-outline transition-colors">
-                    <input
-                      type="color"
+                    <FormColorPicker
+                      compact
+                      ariaLabel={field.label}
                       value={customColors[field.key as keyof CustomThemeColors] as string}
-                      oninput={(e) => { customColors[field.key as keyof CustomThemeColors] = (e.currentTarget as HTMLInputElement).value as never; }}
-                      class="w-7 h-7 rounded-md border border-outline-variant cursor-pointer shrink-0 [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-md [&::-webkit-color-swatch]:border-none"
+                      onchange={(c) => { customColors[field.key as keyof CustomThemeColors] = c as never; }}
                     />
                     <span class="text-xs font-medium text-on-surface truncate">{field.label}</span>
                   </label>
                 {/each}
               </div>
               <p class="text-2xs text-on-surface-variant">{m.us_accent_note()}</p>
+
+              <div role="status" class="rounded-lg px-3 py-2.5 text-xs {contrastIssues.length ? 'bg-warning/15 text-on-warning-container' : 'bg-success/15 text-on-success-container'}">
+                {#if contrastIssues.length}
+                  <ul class="space-y-1">
+                    {#each contrastIssues as issue (issue.pair)}
+                      <li class="flex items-start gap-2">
+                        <Papicon icon="alert-triangle" size={14} class="mt-0.5 shrink-0" />
+                        <span>{contrastMessages[issue.pair]({ ratio: formatRatio(issue.ratio), min: formatRatio(issue.min) })}</span>
+                      </li>
+                    {/each}
+                  </ul>
+                  <p class="mt-1.5 pl-5.5">{m.us_contrast_hint()}</p>
+                {:else}
+                  <p class="flex items-center gap-2">
+                    <Papicon icon="check-circle" size={14} class="shrink-0" />
+                    <span>{m.us_contrast_ok()}</span>
+                  </p>
+                {/if}
+              </div>
 
               <!-- Aperçu -->
               <div class="rounded-lg overflow-hidden border border-outline-variant">
@@ -474,6 +489,13 @@
             onchange={(id) => handleToggle('sidebarBehavior', id)}
           />
         </ListRow>
+        <ListRow icon="list" label={m.lgj_expand_always()} description={m.us_logs_expand_desc()}>
+          <ToggleSwitch
+            checked={userPrefs.prefs.logsExpandAll}
+            onToggle={(v: boolean) => handleToggle('logsExpandAll', v)}
+            ariaLabel={m.lgj_expand_always()}
+          />
+        </ListRow>
         <ListRow
           icon="Keyboard"
           label={m.us_keyboard_shortcuts()}
@@ -542,16 +564,12 @@
           <Button
             variant="danger"
             size="sm"
-            onclick={() => { userPrefs.reset(); themeStore.themeId = userPrefs.prefs.theme; showSavedFeedback(); toast.success(m.us_reset_done()); }}
+            onclick={() => { userPrefs.reset(); themeStore.themeId = userPrefs.prefs.theme; toast.success(m.us_reset_done()); }}
           >
             {m.us_reset_button()}
           </Button>
         </ListRow>
       </ListGroup>
-
-      <p class="lg:hidden px-1 text-xs text-on-surface-variant" aria-live="polite">
-        {savedFeedback ? m.us_saved_auto() : m.us_autosave()}
-      </p>
     </div>
   </div>
 {/if}

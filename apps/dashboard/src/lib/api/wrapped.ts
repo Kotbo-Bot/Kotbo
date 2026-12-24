@@ -23,6 +23,7 @@ import type {
   WrappedVisibilityBody,
 } from '@kotbo/contracts';
 import { API_BASE_URL, apiRequest, isDashboardApiError } from './client';
+import { publicFetch } from './publicFetch';
 
 const USER = '/api/user/wrapped';
 const ADMIN = '/api/admin/wrapped';
@@ -126,7 +127,7 @@ export const setServerVisibility = (guildId: string, body: WrappedVisibilityBody
 
 /** Lecture publique : aucune session, aucun jeton d'accès, donc un `fetch` simple. */
 async function publicGet<T>(path: string): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}${path}`, { headers: { Accept: 'application/json' } });
+  const response = await publicFetch(`${API_BASE_URL}${path}`, { headers: { Accept: 'application/json' } });
   const body = await response.json().catch(() => null);
   if (!response.ok) throw Object.assign(new Error(String((body as { error?: string } | null)?.error ?? response.statusText)), { status: response.status, code: (body as { code?: string } | null)?.code });
   return body as T;

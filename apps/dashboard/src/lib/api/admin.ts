@@ -253,6 +253,69 @@ export async function updateMaintenanceConfig(maintenance: boolean) {
   return response.json();
 }
 
+export interface BotStatusEntry {
+  type: 'CUSTOM' | 'PLAYING' | 'WATCHING' | 'LISTENING' | 'COMPETING' | 'STREAMING';
+  text: string;
+  url?: string;
+}
+
+export interface BotStatusSettings {
+  status: 'ONLINE' | 'IDLE' | 'DND' | 'INVISIBLE';
+  intervalSeconds: number;
+  entries: BotStatusEntry[];
+}
+
+export async function fetchBotStatus(): Promise<BotStatusSettings> {
+  const response = await authorizedFetch(`${API_BASE_URL}/api/admin/bot-status`, { method: 'GET' });
+  if (!response.ok) throw new Error((await response.json().catch(() => null))?.error ?? `HTTP ${response.status}`);
+  return response.json();
+}
+
+export async function updateBotStatus(settings: BotStatusSettings): Promise<BotStatusSettings> {
+  const response = await authorizedFetch(`${API_BASE_URL}/api/admin/bot-status`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(settings)
+  });
+  if (!response.ok) throw new Error((await response.json().catch(() => null))?.error ?? `HTTP ${response.status}`);
+  return response.json();
+}
+
+export interface SupportServerSettings {
+  guildId: string | null;
+  statusChannelId: string | null;
+  betaRoleId: string | null;
+  betaUserIds: string[];
+  premiumRoleId: string | null;
+  premiumUserIds: string[];
+}
+
+export interface SupportServerView {
+  settings: SupportServerSettings;
+  channels: { id: string; name: string }[];
+  roles: { id: string; name: string; assignable: boolean }[];
+  unreachable: boolean;
+  betaUsers: { id: string; name: string | null }[];
+  premiumOwners: { id: string; name: string | null }[] | null;
+}
+
+export async function fetchSupportServer(guildId?: string): Promise<SupportServerView> {
+  const query = guildId ? `?guildId=${encodeURIComponent(guildId)}` : '';
+  const response = await authorizedFetch(`${API_BASE_URL}/api/admin/support-server${query}`, { method: 'GET' });
+  if (!response.ok) throw new Error((await response.json().catch(() => null))?.error ?? `HTTP ${response.status}`);
+  return response.json();
+}
+
+export async function updateSupportServer(settings: SupportServerSettings): Promise<SupportServerSettings> {
+  const response = await authorizedFetch(`${API_BASE_URL}/api/admin/support-server`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(settings)
+  });
+  if (!response.ok) throw new Error((await response.json().catch(() => null))?.error ?? `HTTP ${response.status}`);
+  return response.json();
+}
+
 /** Erreurs identiques (même message, même source), regroupées par le bot. */
 export interface BotErrorGroup {
   /** Une ligne du groupe : c'est elle qui désigne le groupe dans les requêtes. */
@@ -262,9 +325,20 @@ export interface BotErrorGroup {
   count: number;
   firstAt: string;
   lastAt: string;
+  status: 'open' | 'resolved' | 'regressed';
+  fixedIn: string | null;
+}
+
+export interface BotErrorStats {
+  days: { date: string; count: number }[];
+  sources: { source: string | null; count: number }[];
+  newSinceStart: number;
+  startedAt: string;
 }
 
 export interface BotErrorOccurrence {
+  guildId: string | null;
+  userId: string | null;
   id: string;
   message: string;
   stack: string | null;
@@ -287,6 +361,19 @@ export async function fetchBotErrorOccurrences(
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/errors?${params.toString()}`, { method: 'GET' });
   if (!response.ok) throw new Error('Erreur chargement des occurrences');
   return response.json();
+}
+
+export async function fetchBotErrorStats(): Promise<BotErrorStats> {
+  const response = await authorizedFetch(`${API_BASE_URL}/api/admin/errors?view=stats`, { method: 'GET' });
+  if (!response.ok) throw new Error('Erreur chargement des statistiques');
+  return response.json();
+}
+
+/** Marque un groupe corrigé dans la version courante, ou le rouvre. */
+export async function setBotErrorResolved(groupId: string, resolved: boolean) {
+  const query = new URLSearchParams({ group: groupId }).toString();
+  const response = await authorizedFetch(`${API_BASE_URL}/api/admin/errors/resolve?${query}`, { method: resolved ? 'POST' : 'DELETE' });
+  if (!response.ok) throw new Error('Impossible de changer le statut');
 }
 
 /** Purge un groupe, ou tout le journal sans groupe. */
@@ -868,6 +955,8 @@ export interface AdminAuditQuery {
 export async function fetchAdminAudit(query: AdminAuditQuery = {}): Promise<{
   entries: AdminAuditEntry[];
   nextCursor: string | null;
+  /** Sur toute la fenêtre filtrée ; absent des pages suivantes. */
+  totals?: { entries: number; failed: number; actors: number };
 }> {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
@@ -1058,40 +1147,5 @@ export async function deleteFeaturePage(id: string): Promise<void> {
 export async function importFeaturePages(): Promise<{ created: number; published: number; skipped: number }> {
   const response = await authorizedFetch(`${API_BASE_URL}/api/admin/feature-pages/import`, { method: 'POST' });
   if (!response.ok) throw await featurePageError(response, 'Erreur lors de l’import des pages');
-  return response.json();
-}
-
-export interface SupportServerSettings {
-  guildId: string | null;
-  statusChannelId: string | null;
-  betaRoleId: string | null;
-  betaUserIds: string[];
-  premiumRoleId: string | null;
-  premiumUserIds: string[];
-}
-
-export interface SupportServerView {
-  settings: SupportServerSettings;
-  channels: { id: string; name: string }[];
-  roles: { id: string; name: string; assignable: boolean }[];
-  unreachable: boolean;
-  betaUsers: { id: string; name: string | null }[];
-  premiumOwners: { id: string; name: string | null }[] | null;
-}
-
-export async function fetchSupportServer(guildId?: string): Promise<SupportServerView> {
-  const query = guildId ? `?guildId=${encodeURIComponent(guildId)}` : '';
-  const response = await authorizedFetch(`${API_BASE_URL}/api/admin/support-server${query}`, { method: 'GET' });
-  if (!response.ok) throw new Error((await response.json().catch(() => null))?.error ?? `HTTP ${response.status}`);
-  return response.json();
-}
-
-export async function updateSupportServer(settings: SupportServerSettings): Promise<SupportServerSettings> {
-  const response = await authorizedFetch(`${API_BASE_URL}/api/admin/support-server`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(settings)
-  });
-  if (!response.ok) throw new Error((await response.json().catch(() => null))?.error ?? `HTTP ${response.status}`);
   return response.json();
 }

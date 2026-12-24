@@ -20,6 +20,7 @@ import {
 import { sealWellbeing } from '../../../../services/staff/wellbeingCrypto.js';
 import { wellbeingPanelMessage, wellbeingPanelText } from '../../../../commands/utility/wellbeing.js';
 import { resolveGuildLocale } from '../../../../utils/i18n.js';
+import { getMemberIdentities } from '../../../../services/moderation/memberIdentityService.js';
 import { bodyText } from '../../../../utils/bodyText.js';
 import { actorName, audit, findVisibleCase, fullCase, recordEvents, resolveWellbeingRole, SNOWFLAKE_RE } from './wellbeingShared.js';
 
@@ -126,17 +127,12 @@ export function createWellbeingCareRouter(client: Client) {
         orderBy: { createdAt: 'desc' },
         take: 50,
       });
-      const names = new Map<string, string>();
-      for (const signal of signals) {
-        if (names.has(signal.userId)) continue;
-        const member = state.discordGuild?.members.cache.get(signal.userId);
-        names.set(signal.userId, member?.displayName ?? member?.user.username ?? signal.userId);
-      }
+      const identities = await getMemberIdentities(client, guildId, signals.map((signal) => signal.userId));
       return send(c, {
         signals: signals.map((signal) => ({
           id: signal.id,
           userId: signal.userId,
-          userName: names.get(signal.userId) ?? signal.userId,
+          userName: identities.get(signal.userId)?.displayName ?? signal.userId,
           url: `https://discord.com/channels/${guildId}/${signal.channelId}/${signal.messageId}`,
           createdAt: signal.createdAt.toISOString(),
         })),

@@ -718,11 +718,15 @@ export async function updateStaffProfile(guildId: string, userId: string, input:
 // ─── Administration Kotbo ───────────────────────────────────────────────────
 
 export async function suspendSite(siteId: string, adminId: string, reason: string | null) {
-  const site = await prisma.communitySite.update({
-    where: { id: siteId },
-    data: { suspendedAt: new Date(), suspendedById: adminId, suspendedReason: reason?.slice(0, 500) ?? null, published: false },
-    select: { guildId: true, slug: true },
-  });
+  // La suspension solde les signalements ouverts, ou rien.
+  const [site] = await prisma.$transaction([
+    prisma.communitySite.update({
+      where: { id: siteId },
+      data: { suspendedAt: new Date(), suspendedById: adminId, suspendedReason: reason?.slice(0, 500) ?? null, published: false },
+      select: { guildId: true, slug: true },
+    }),
+    prisma.siteReport.updateMany({ where: { siteId, status: 'OPEN' }, data: { status: 'RESOLVED', resolvedById: adminId, resolvedAt: new Date() } }),
+  ]);
   await invalidateSiteCache(site.guildId, [site.slug]);
   return site;
 }

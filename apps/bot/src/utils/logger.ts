@@ -53,6 +53,14 @@ const pinoLogger = isTest ? {
   },
 }) : undefined);
 
+type ErrorSink = (source: string, message: string, error?: Error) => void;
+let errorSink: ErrorSink | null = null;
+
+/** Branche le journal d'erreurs du dashboard sans que le logger dépende de Prisma. */
+export function setErrorSink(sink: ErrorSink | null): void {
+  errorSink = sink;
+}
+
 // Wrapper to maintain backward compatibility with existing tag-based API
 export const logger = {
   info: (tag: string, ...args: unknown[]) => {
@@ -83,6 +91,7 @@ export const logger = {
     } else {
       pinoLogger.error({ label: tag }, message);
     }
+    errorSink?.(tag, message, error as Error | undefined);
   },
   debug: (tag: string, ...args: unknown[]) => {
     const message = args.map(arg => 

@@ -152,7 +152,7 @@ export async function updateFeatureConfig(
     metadata?: Record<string, unknown>;
   }
 ) {
-  return prisma.dashboardFeatureConfig.update({
+  const updated = await prisma.dashboardFeatureConfig.update({
     where: {
       guildId_featureKey: { guildId, featureKey },
     },
@@ -165,6 +165,12 @@ export async function updateFeatureConfig(
       notificationTargets: true,
     },
   });
+  // Les réglages de sanction des comptes liés vivent dans cette métadonnée et sont mis en cache.
+  if (featureKey === 'double_accounts') {
+    const { invalidateLinkedCaches } = await import('../moderation/linkedSanctionService.js');
+    await invalidateLinkedCaches(guildId);
+  }
+  return updated;
 }
 
 export async function updateRoleAccess(

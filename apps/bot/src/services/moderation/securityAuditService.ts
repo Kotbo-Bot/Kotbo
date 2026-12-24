@@ -29,6 +29,7 @@ import { logger } from '../../utils/logger.js';
 import { getCachedGuild } from '../../utils/cache.js';
 import { getRaidProtectionConfig } from './raidProtectionService.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
+import { DANGEROUS_PERMISSIONS, dangerousLabel } from './dangerousPermissions.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 
@@ -161,23 +162,6 @@ const CATEGORY_MAX: Record<AuditCategory, number> = {
 const DEEP_MEMBER_LIMIT = 25_000;
 /** Un admin sans aucune activité depuis ce délai est considéré comme dormant. */
 const DORMANT_ADMIN_DAYS = 90;
-
-const DANGEROUS_PERMISSIONS = [
-  { flag: PermissionFlagsBits.Administrator, label: m.y1_audit_perm_administrator, critical: true },
-  { flag: PermissionFlagsBits.ManageGuild, label: m.y1_audit_perm_manage_guild, critical: true },
-  { flag: PermissionFlagsBits.ManageRoles, label: m.y1_audit_perm_manage_roles, critical: true },
-  { flag: PermissionFlagsBits.ManageChannels, label: m.y1_audit_perm_manage_channels, critical: true },
-  { flag: PermissionFlagsBits.ManageWebhooks, label: m.y1_audit_perm_manage_webhooks, critical: true },
-  { flag: PermissionFlagsBits.ManageGuildExpressions, label: m.y1_audit_perm_manage_expressions, critical: false },
-  { flag: PermissionFlagsBits.BanMembers, label: m.y1_audit_perm_ban_members, critical: true },
-  { flag: PermissionFlagsBits.KickMembers, label: m.y1_audit_perm_kick_members, critical: true },
-  { flag: PermissionFlagsBits.ModerateMembers, label: m.y1_audit_perm_moderate_members, critical: false },
-  { flag: PermissionFlagsBits.ManageMessages, label: m.y1_audit_perm_manage_messages, critical: false },
-  { flag: PermissionFlagsBits.ManageThreads, label: m.y1_audit_perm_manage_threads, critical: false },
-  { flag: PermissionFlagsBits.MentionEveryone, label: m.y1_audit_perm_mention_everyone, critical: false },
-  { flag: PermissionFlagsBits.ManageEvents, label: m.y1_audit_perm_manage_events, critical: false },
-  { flag: PermissionFlagsBits.MoveMembers, label: m.y1_audit_perm_move_members, critical: false },
-] as const;
 
 // ─── Collecteur ─────────────────────────────────────────────────────────────────
 
@@ -368,7 +352,7 @@ async function checkDiscordSettings(guild: Guild, c: AuditCollector): Promise<nu
 
 // ─── PERMISSIONS : rôles, @everyone, overwrites ────────────────────────────────
 
-function checkPermissions(guild: Guild, c: AuditCollector): { adminRoles: Role[] } {
+function checkPermissions(guild: Guild, c: AuditCollector, membersLoaded: boolean): { adminRoles: Role[] } {
   const { locale } = c;
   const everyone = guild.roles.everyone;
 
@@ -381,13 +365,13 @@ function checkPermissions(guild: Guild, c: AuditCollector): { adminRoles: Role[]
       category: 'PERMISSIONS',
       severity: hasCritical ? 'CRITICAL' : 'WARNING',
       title: m.y1_audit_everyone_title({}, { locale }),
-      detail: m.y1_audit_everyone_detail({ permissions: everyoneDangerous.map((p) => `**${p.label({}, { locale })}**`).join(', ') }, { locale }),
+      detail: m.y1_audit_everyone_detail({ permissions: everyoneDangerous.map((p) => `**${dangerousLabel(p, locale)}**`).join(', ') }, { locale }),
       recommendation: m.y1_audit_everyone_reco({}, { locale }),
       weight: hasCritical ? 18 : 6,
       fix: {
         action: 'strip_everyone_permissions',
         label: m.y1_audit_everyone_fix({}, { locale }),
-        payload: { permissions: everyoneDangerous.map((p) => p.label({}, { locale })) },
+        payload: { permissions: everyoneDangerous.map((p) => dangerousLabel(p, locale)) },
         risky: true,
       },
     });
@@ -445,7 +429,8 @@ function checkPermissions(guild: Guild, c: AuditCollector): { adminRoles: Role[]
   }
 
   // Rôles privilégiés sans aucun détenteur : surface d'attaque dormante
-  const orphanPrivileged = [...guild.roles.cache.values()].filter(
+  // `role.members` ne lit que le cache : sans la liste complète, tout rôle paraît vide.
+  const orphanPrivileged = !membersLoaded ? [] : [...guild.roles.cache.values()].filter(
     (r) =>
       !r.managed &&
       r.id !== guild.id &&
@@ -478,7 +463,7 @@ function checkPermissions(guild: Guild, c: AuditCollector): { adminRoles: Role[]
         id: channel.id,
         name: channel.name,
         type: 'channel',
-        detail: granted.map((p) => p.label({}, { locale })).join(', '),
+        detail: granted.map((p) => dangerousLabel(p, locale)).join(', '),
       });
     }
   }
@@ -834,7 +819,7 @@ async function checkKotboModules(guild: Guild, c: AuditCollector): Promise<void>
   const [guildConfig, protection, autoMod] = await Promise.all([
     getCachedGuild(guild.id) as Promise<Record<string, unknown> | null>,
     getRaidProtectionConfig(guild.id),
-    prisma.autoModConfig.findUnique({ where: { guildId: guild.id } }).catch(() => null),
+    prisma.autoModConfig.findUnique({ where: { guildId: guild.id } }),
   ]);
 
   const raidFix = (field: string, label: string): AuditFix => ({ action: 'enable_raid_module', label, payload: { field } });
@@ -1088,7 +1073,7 @@ async function checkBotCapabilities(guild: Guild, c: AuditCollector): Promise<vo
   const [guildConfig, protection, autoMod] = await Promise.all([
     getCachedGuild(guild.id) as Promise<Record<string, unknown> | null>,
     getRaidProtectionConfig(guild.id),
-    prisma.autoModConfig.findUnique({ where: { guildId: guild.id } }).catch(() => null),
+    prisma.autoModConfig.findUnique({ where: { guildId: guild.id } }),
   ]);
 
   // Chaque entrée : permission requise, module qui en dépend, gravité si absente.
@@ -1270,7 +1255,6 @@ export async function runSecurityAudit(guild: Guild, options: AuditOptions = {})
   const c = new AuditCollector(locale);
 
   const nativeAutoModRules = await checkDiscordSettings(guild, c);
-  checkPermissions(guild, c);
 
   // Contrôles nécessitant la liste complète des membres.
   const deepRequested = options.deep !== false;
@@ -1289,6 +1273,8 @@ export async function runSecurityAudit(guild: Guild, options: AuditOptions = {})
     c.skip(m.y1_audit_skip_members_large({ count: memberCount, limit: DEEP_MEMBER_LIMIT }, { locale }));
   }
 
+  checkPermissions(guild, c, members !== null);
+
   if (members) {
     adminMemberCount = await checkAdminMembers(guild, members, c);
   }
@@ -1296,7 +1282,7 @@ export async function runSecurityAudit(guild: Guild, options: AuditOptions = {})
   const [guildConfigRaw, protection, autoMod] = await Promise.all([
     getCachedGuild(guild.id) as Promise<Record<string, unknown> | null>,
     getRaidProtectionConfig(guild.id),
-    prisma.autoModConfig.findUnique({ where: { guildId: guild.id } }).catch(() => null),
+    prisma.autoModConfig.findUnique({ where: { guildId: guild.id } }),
   ]);
   void guildConfigRaw;
 

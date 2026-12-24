@@ -13,9 +13,12 @@ import {
 } from 'discord.js';
 import type { Event } from '@prisma/client';
 import { readCustomEventSettings } from '@kotbo/shared';
+import { kotboEventBus } from '@kotbo/core';
 import prisma from '../../utils/db.js';
 import { COLORS } from '../../utils/embeds.js';
 import { resolveEmojiShortcodes } from '../../utils/emojis.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale } from '../../utils/i18n.js';
 import { logger } from '../../utils/logger.js';
 import { resolveTextMentions } from '../../utils/mentions.js';
 import { fetchGuildChannel } from '../../utils/panelMessage.js';
@@ -56,8 +59,12 @@ async function announcementMessage(event: Event, guild: Guild) {
   const startsAt = customEventStart(event);
   if (startsAt) embed.addFields({ name: '🕒 Date', value: `<t:${Math.floor(startsAt.getTime() / 1000)}:F>`, inline: true });
 
-  const { maxEntries } = readCustomEventSettings(event.config);
+  const { maxEntries, teamSize } = readCustomEventSettings(event.config);
   if (event.type === 'CUSTOM' && maxEntries) embed.addFields({ name: 'Places', value: String(maxEntries), inline: true });
+  if (event.type === 'CUSTOM' && teamSize > 1) {
+    const o = { locale: await resolveGuildLocale(guild.id) };
+    embed.addFields({ name: m.evt_team_field({}, o), value: m.evt_team_field_value({ size: teamSize }, o), inline: true });
+  }
 
   embed.addFields({
     name: '📝 Inscription',
@@ -175,5 +182,12 @@ export async function publishCustomEventAnnouncement(client: Client, eventId: st
   if (messageId) await deleteAnnouncement(client, event.guildId, event.announcementChannelId, event.announcementMessageId);
 
   logger.info('EventService', `Annonce publiee pour l evenement CUSTOM ${eventId}`);
+  kotboEventBus.publish('event:published', {
+    guildId: published.guildId,
+    eventId,
+    title: published.title,
+    channelId: messageId ? published.announcementChannelId : null,
+    timestamp: Date.now(),
+  });
   return { event: published, messageId };
 }

@@ -1,9 +1,13 @@
 <!-- Contenu de la bulle de choix de date : jours, puis mois, puis années. Le parent la place. -->
 <script lang="ts">
   import { tick, untrack } from 'svelte';
+  import { fly } from 'svelte/transition';
   import Papicon from '../Papicon.svelte';
   import { m, dateLocale } from '../../i18n';
+  import { trackPointer } from '../../planning/drag.svelte';
+  import { swipeDirection } from '../../planning/mobile';
   import { isSameDay, mondayOf, monthCells, yearsPage } from '../../planning/picker';
+  import { prefersReducedMotion } from '../../stores/media.svelte';
 
   const { date, onpick, onclose }: { date: Date; onpick: (date: Date) => void; onclose: () => void } = $props();
 
@@ -11,6 +15,9 @@
   let level = $state<Level>('days');
   let year = $state(untrack(() => date.getFullYear()));
   let month = $state(untrack(() => date.getMonth()));
+  let slideDir = $state(0);
+  let navTick = $state(0);
+  let swiped = false;
   let root = $state<HTMLDivElement>();
   const today = new Date();
 
@@ -30,6 +37,8 @@
   const weekStart = $derived(mondayOf(date));
 
   function move(step: number) {
+    slideDir = step;
+    navTick += 1;
     if (level !== 'days') {
       year += step * (level === 'months' ? 1 : 12);
       return;
@@ -37,6 +46,42 @@
     const next = new Date(year, month + step, 1);
     year = next.getFullYear();
     month = next.getMonth();
+  }
+
+  function swipeGrid(event: PointerEvent) {
+    if (event.button !== 0) return;
+    let axis: 'x' | 'y' | null = null;
+    let last = 0;
+    swiped = false;
+    trackPointer(
+      event,
+      {
+        move: (e) => {
+          const mx = e.clientX - event.clientX;
+          const my = e.clientY - event.clientY;
+          axis ??= Math.abs(mx) > Math.abs(my) ? 'x' : 'y';
+          if (axis === 'x') {
+            swiped = true;
+            last = mx;
+          }
+        },
+        end: () => {
+          if (axis === 'x') {
+            const dir = swipeDirection(last, 45);
+            if (dir) move(dir);
+          }
+          if (swiped) setTimeout(() => { swiped = false; }, 60);
+        },
+      },
+      8,
+    );
+  }
+
+  function guardClick(event: MouseEvent) {
+    if (!swiped) return;
+    event.stopPropagation();
+    event.preventDefault();
+    swiped = false;
   }
 
   /** Les cases changent avec le niveau : le focus suit, sinon il retombe sur la page. */
@@ -74,57 +119,63 @@
     </button>
   </div>
 
-  {#if level === 'days'}
-    <div class="grid days weekdays" aria-hidden="true">
-      {#each weekdays as letter, i (i)}<span>{letter}</span>{/each}
-    </div>
-    <div class="grid days zoom">
-      {#each monthCells(year, month) as day, i (day.getTime())}
-        {@const week = isSameDay(mondayOf(day), weekStart)}
-        {@const on = isSameDay(day, date)}
-        {@const full = format(day, { day: 'numeric', month: 'long', year: 'numeric' })}
-        <button
-          type="button"
-          class="cell"
-          class:week
-          class:first={i % 7 === 0}
-          class:last={i % 7 === 6}
-          class:dim={!week && day.getMonth() !== month}
-          class:now={isSameDay(day, today)}
-          aria-pressed={on}
-          aria-current={isSameDay(day, today) ? 'date' : undefined}
-          aria-label={week ? m.pln_a_week_shown({ date: full }) : full}
-          onclick={() => { onpick(day); onclose(); }}
-        >{day.getDate()}</button>
-      {/each}
-    </div>
-  {:else if level === 'months'}
-    <div class="grid track zoom">
-      {#each { length: 12 }, i (i)}
-        {@const first = new Date(year, i, 1)}
-        <button
-          type="button"
-          class="cell"
-          class:now={year === today.getFullYear() && i === today.getMonth()}
-          aria-pressed={year === date.getFullYear() && i === date.getMonth()}
-          aria-label={format(first, { month: 'long', year: 'numeric' })}
-          onclick={() => { month = i; void show('days'); }}
-        >{capital(format(first, { month: 'short' }))}</button>
-      {/each}
-    </div>
-  {:else}
-    <div class="grid track zoom">
-      {#each years as y (y)}
-        <button
-          type="button"
-          class="cell"
-          class:now={y === today.getFullYear()}
-          aria-pressed={y === date.getFullYear()}
-          onclick={() => { year = y; void show('months'); }}
-        >{y}</button>
-      {/each}
-    </div>
-  {/if}
+  <div class="picker-body" role="presentation" onpointerdown={swipeGrid} onclickcapture={guardClick}>
+    {#key `${level}-${navTick}`}
+      <div in:fly={{ x: $prefersReducedMotion || !slideDir ? 0 : slideDir * 36, duration: $prefersReducedMotion ? 0 : 200 }}>
+        {#if level === 'days'}
+          <div class="grid days weekdays" aria-hidden="true">
+            {#each weekdays as letter, i (i)}<span>{letter}</span>{/each}
+          </div>
+          <div class="grid days zoom">
+            {#each monthCells(year, month) as day, i (day.getTime())}
+              {@const week = isSameDay(mondayOf(day), weekStart)}
+              {@const on = isSameDay(day, date)}
+              {@const full = format(day, { day: 'numeric', month: 'long', year: 'numeric' })}
+              <button
+                type="button"
+                class="cell"
+                class:week
+                class:first={i % 7 === 0}
+                class:last={i % 7 === 6}
+                class:dim={!week && day.getMonth() !== month}
+                class:now={isSameDay(day, today)}
+                aria-pressed={on}
+                aria-current={isSameDay(day, today) ? 'date' : undefined}
+                aria-label={week ? m.pln_a_week_shown({ date: full }) : full}
+                onclick={() => { onpick(day); onclose(); }}
+              >{day.getDate()}</button>
+            {/each}
+          </div>
+        {:else if level === 'months'}
+          <div class="grid track zoom">
+            {#each { length: 12 }, i (i)}
+              {@const first = new Date(year, i, 1)}
+              <button
+                type="button"
+                class="cell"
+                class:now={year === today.getFullYear() && i === today.getMonth()}
+                aria-pressed={year === date.getFullYear() && i === date.getMonth()}
+                aria-label={format(first, { month: 'long', year: 'numeric' })}
+                onclick={() => { month = i; slideDir = 0; void show('days'); }}
+              >{capital(format(first, { month: 'short' }))}</button>
+            {/each}
+          </div>
+        {:else}
+          <div class="grid track zoom">
+            {#each years as y (y)}
+              <button
+                type="button"
+                class="cell"
+                class:now={y === today.getFullYear()}
+                aria-pressed={y === date.getFullYear()}
+                onclick={() => { year = y; slideDir = 0; void show('months'); }}
+              >{y}</button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    {/key}
+  </div>
 </div>
 
 <style>
@@ -133,6 +184,17 @@
     max-width: 100%;
     padding: 0.875rem;
     color: var(--on-surface);
+  }
+  .picker-body {
+    overflow: hidden;
+    touch-action: pan-y;
+    user-select: none;
+  }
+  @media (max-width: 767px) {
+    .picker {
+      width: 100%;
+      padding: 0.25rem 0;
+    }
   }
   .head {
     display: flex;

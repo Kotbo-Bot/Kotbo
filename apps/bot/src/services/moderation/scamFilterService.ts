@@ -2,6 +2,7 @@ import { type Message, type TextChannel, EmbedBuilder, PermissionFlagsBits } fro
 import { createHash } from 'node:crypto';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
+import { deleteFilteredMessage } from './discordAutoModMarks.js';
 import { COLORS, truncate } from '../../utils/embeds.js';
 import { fetchExternal } from '../../utils/http.js';
 import { getRaidProtectionConfig } from './raidProtectionService.js';
@@ -366,7 +367,7 @@ export async function handleScamMessage(message: Message): Promise<boolean> {
   const guildId = message.guild.id;
   logger.warn('ScamFilter', `Scam détecté sur ${guildId} par ${message.author.id}: ${detection.pattern}`);
 
-  await message.delete().catch(() => null);
+  await deleteFilteredMessage(message);
 
   const target = { id: message.author.id, tag: message.author.tag };
   const moderator = { id: message.client.user.id, tag: message.client.user.tag };

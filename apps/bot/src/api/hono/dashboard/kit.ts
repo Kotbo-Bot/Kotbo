@@ -19,6 +19,7 @@ import {
   type AuthClaims,
   type DashboardAccess,
 } from '../../shared.js';
+import { errorContext } from '../../../utils/errorContext.js';
 import { failurePayload } from '../../shared/failure.js';
 import { auditGlobalAdminWrite, evaluateGuildGate } from '../../routes/dashboard/guildGate.js';
 import { cache } from '../../../utils/cache.js';
@@ -94,7 +95,10 @@ export const dashboardAuth = createMiddleware(async (c, next) => {
   const user = await verifyAuthHeaders(c.req.header('authorization'), c.req.header('cookie'));
   if (!user) return c.json({ error: 'Non authentifié' }, 401);
   c.set('dashboardUser', user);
-  await auditActorStore.run({ userId: user.userId, username: user.username ?? null }, next);
+  await errorContext.run(
+    { userId: user.userId },
+    () => auditActorStore.run({ userId: user.userId, username: user.username ?? null }, next),
+  );
 });
 
 /**
@@ -107,7 +111,7 @@ export const dashboardAuth = createMiddleware(async (c, next) => {
  * qui referait l'audit et compterait deux fois le rate limit.
  */
 /** Segments dont les écritures changent le planning : les pages ouvertes se rechargent. */
-const PLANNING_SEGMENTS = new Set(['absences', 'calls', 'meetings', 'tasks', 'reminders', 'testing-periods', 'doing-lists']);
+const PLANNING_SEGMENTS = new Set(['absences', 'calls', 'date-polls', 'meetings', 'tasks', 'reminders', 'testing-periods', 'doing-lists']);
 
 export function guildRoute(client: Client, options: { invalidateCache?: boolean } = {}) {
   const invalidate = options.invalidateCache ?? true;
@@ -117,6 +121,8 @@ export function guildRoute(client: Client, options: { invalidateCache?: boolean 
       const user = c.var.dashboardUser;
       const parts = splitPath(c.req.path);
       const method = c.req.method;
+      const context = errorContext.getStore();
+      if (context) context.guildId = parts[3];
       await auditGlobalAdminWrite(client, user, parts, method, requestIp(c));
       const gate = await evaluateGuildGate(client, user, parts, method);
       if (gate.denied) return c.json(gate.denied.body, gate.denied.status as 403);

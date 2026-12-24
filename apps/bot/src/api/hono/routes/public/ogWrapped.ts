@@ -104,9 +104,9 @@ export function createOgWrappedRouter(client: Client) {
     return stem && /^\d{1,2}$/.test(stem) ? Number(stem) : null;
   };
   // Avant `:file` : « launch » n'est pas un jeton.
-  router.get('/api/og/wrapped/launch.png', (c) => {
+  router.get('/api/og/wrapped/launch.png', async (c) => {
     if (limited(c)) return tooMany(c);
-    return c.body(new Uint8Array(renderLaunchPoster(langOf(c))), 200, {
+    return c.body(new Uint8Array(await renderLaunchPoster(langOf(c))), 200, {
       'Cache-Control': `public, max-age=${IMAGE_CACHE_SECONDS}`, 'Content-Type': 'image/png', 'Cross-Origin-Resource-Policy': 'cross-origin',
     });
   });

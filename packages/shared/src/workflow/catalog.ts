@@ -17,6 +17,41 @@ export const FUN_GAME_LABELS: Record<string, string> = {
   emoji_riddle: 'Rébus emoji',
 };
 
+/** Libellé des raretés de poisson, exposé par le port « Rareté » de « Poisson pêché ». */
+export const FISH_RARITY_LABELS: Record<string, string> = {
+  COMMON: 'Commun',
+  UNCOMMON: 'Peu commun',
+  RARE: 'Rare',
+  EPIC: 'Épique',
+  LEGENDARY: 'Légendaire',
+};
+
+/** Libellé des priorités d'une tâche du staff, exposé par « Tâche du staff terminée ». */
+export const TASK_PRIORITY_LABELS: Record<string, string> = {
+  LOW: 'Basse',
+  MEDIUM: 'Moyenne',
+  HIGH: 'Haute',
+};
+
+/** Libellé des récompenses de drop, exposé par le port « Récompense » de « Drop ramassé ». */
+export const DROP_REWARD_LABELS: Record<string, string> = {
+  XP: 'XP',
+  RPG_XP: 'XP de jeu',
+  COINS: 'Pièces',
+  RPG_ITEM: 'Objet du jeu',
+  CLAN_POINTS: 'Points de clan',
+};
+
+/**
+ * Libellé de l'état d'un salon signalé par la santé des salons, exposé par le
+ * port « État » du déclencheur. Les clés sont celles de `channel:health-alert`.
+ */
+export const CHANNEL_HEALTH_STATUS_LABELS: Record<string, string> = {
+  OVERLOADED: 'Surchargé',
+  UNDERUSED: 'Peu utilisé',
+  DEAD: 'Inactif',
+};
+
 /**
  * Libellé affiché des types de sanction, exposé par le port « Type » des
  * déclencheurs de sanction. Les clés sont celles des événements
@@ -56,6 +91,16 @@ export const STARBOARD_REMOVAL_LABELS: Record<string, string> = {
   STAFF: 'Retiré par le staff',
   GUARD: 'Garde-fou (auteur exclu, salon NSFW)',
   SOURCE_DELETED: "Message d'origine supprimé",
+};
+
+/**
+ * Libellé affiché de la décision d'un appel de sanction, exposé par le port
+ * « Décision ». Les clés sont celles de l'événement `ban-appeal:decided`.
+ */
+export const BAN_APPEAL_DECISION_LABELS: Record<string, string> = {
+  ACCEPTED: 'Accepté',
+  DENIED: 'Refusé',
+  DENIED_PERMANENT: 'Refusé définitivement',
 };
 
 const EXEC_IN: PortDef = { id: 'exec', label: '', type: 'Exec' };
@@ -130,6 +175,13 @@ export const MAX_COOLDOWN_SECONDS = 31_536_000;
 export const MAX_MEMBER_DAYS = 3650;
 
 /**
+ * Palier des déclencheurs « N messages » et « N heures de vocal ». Le bot
+ * publie l'avant et l'après de chaque cumul ; le workflow part quand le palier
+ * tombe entre les deux, donc une seule fois par membre.
+ */
+export const TRIGGER_THRESHOLD_KEY = 'threshold';
+
+/**
  * Déclencheurs qui ne viennent pas d'un événement : un balayage périodique
  * cherche les membres dont le seuil est tombé (cf. `memberDays.ts` du bot).
  * La valeur nomme la date de référence comptée.
@@ -178,6 +230,60 @@ const EMOJI_FILTER_FIELD: ConfigFieldDef = {
   type: 'text',
   placeholder: 'Émojis collés ou :nom:, tous les émojis si vide',
 };
+
+/**
+ * Événement du déclencheur « Clic sur un bouton ». Comme la planification, il
+ * ne passe pas par le bus : le clic lance les workflows lui-même, pour attendre
+ * leur issue avant de répondre au membre.
+ */
+export const BUTTON_CLICK_EVENT = 'button:click';
+
+/** Réglage du déclencheur « Clic sur un bouton » qui restreint les boutons écoutés. */
+export const TRIGGER_BUTTON_FILTER_KEY = 'buttonKeys';
+
+const BUTTON_FILTER_FIELD: ConfigFieldDef = {
+  key: TRIGGER_BUTTON_FILTER_KEY,
+  label: 'Boutons concernés',
+  type: 'text',
+  placeholder: 'Clés séparées par des virgules, tous les boutons si vide',
+};
+
+/**
+ * Boutons posés sous un message envoyé par une automatisation : un par ligne,
+ * « Libellé | clé | réponse privée ». Le clic lance les automatisations
+ * « Clic sur un bouton » qui écoutent cette clé ; la réponse n'est montrée
+ * qu'une fois qu'elles ont réussi.
+ */
+const BUTTONS_FIELD: ConfigFieldDef = {
+  key: 'buttons',
+  label: 'Boutons',
+  type: 'textarea',
+  placeholder: "S'inscrire | inscription | Tu es inscrit !\nSe désinscrire | desinscription",
+  defaultValue: '',
+};
+
+/** Longueur maximale d'une clé de bouton, pour tenir dans l'identifiant Discord. */
+export const MAX_BUTTON_KEY_LENGTH = 32;
+
+/**
+ * Clé comparable d'un bouton : minuscules, sans accents, mots reliés par des
+ * tirets. Appliquée à l'envoi comme au filtre du déclencheur, pour que
+ * « S'inscrire » saisi d'un côté retrouve « s-inscrire » de l'autre.
+ */
+export function normalizeButtonKey(raw: string): string {
+  return raw
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .slice(0, MAX_BUTTON_KEY_LENGTH)
+    .replace(/^-+|-+$/g, '');
+}
+
+/** Clés d'un filtre saisi à la main, séparées par des virgules, points-virgules ou lignes. */
+export function parseButtonKeyFilter(text: string): string[] {
+  return [...new Set(text.split(/[,;\n]+/).map(normalizeButtonKey).filter(Boolean))];
+}
 
 const REACTION_OUTPUTS: PortDef[] = [
   EXEC_OUT,
@@ -271,6 +377,24 @@ const TRIGGERS: NodeDef[] = [
     inputs: [],
     outputs: REACTION_OUTPUTS,
     config: [CHANNEL_FILTER_FIELD, MESSAGE_FILTER_FIELD, EMOJI_FILTER_FIELD],
+  },
+  {
+    type: 'OnButtonClick',
+    label: 'Clic sur un bouton',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre clique sur un bouton posé par « Envoyer un message » ou « Envoyer un embed ». La clé nomme le bouton : renseignez-la dans le filtre pour ne réagir qu'à certains boutons.",
+    event: BUTTON_CLICK_EVENT,
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'button', label: 'Clé du bouton', type: 'String' },
+      { id: 'label', label: 'Libellé du bouton', type: 'String' },
+      { id: 'channel', label: 'Salon', type: 'Channel' },
+      { id: 'message', label: 'Message', type: 'Message' },
+    ],
+    config: [CHANNEL_FILTER_FIELD, BUTTON_FILTER_FIELD],
   },
   {
     type: 'OnVoiceJoin',
@@ -1008,7 +1132,7 @@ const TRIGGERS: NodeDef[] = [
     label: 'Fil créé',
     category: 'trigger',
     description:
-      "Se déclenche quand un membre crée un fil ou un post de forum. Les fils créés par un bot ne comptent pas. Le filtre de salons porte sur le salon ou le forum parent.",
+      "Se déclenche quand un membre crée un fil ou un post de forum. Les fils créés par un bot ne comptent pas. Le filtre de salons porte sur le salon ou le forum parent. Les tags sont ceux choisis à la création d'un post de forum, séparés par des virgules.",
     event: 'thread:create',
     inputs: [],
     outputs: [
@@ -1016,6 +1140,8 @@ const TRIGGERS: NodeDef[] = [
       { id: 'thread', label: 'Fil', type: 'Channel' },
       { id: 'member', label: 'Créateur', type: 'Member' },
       { id: 'channel', label: 'Salon parent', type: 'Channel' },
+      { id: 'tags', label: 'Tags du post', type: 'String' },
+      { id: 'isForumPost', label: 'Post de forum', type: 'Boolean' },
     ],
     config: [CHANNEL_FILTER_FIELD],
   },
@@ -1066,6 +1192,68 @@ const TRIGGERS: NodeDef[] = [
     ],
   },
   {
+    type: 'OnMemberUnboost',
+    label: 'Fin de boost',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre cesse de booster le serveur (boost retiré ou abonnement Nitro arrivé à terme). Le nombre de boosts est celui que le bot connaît à cet instant.",
+    event: 'member:unboost',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'boostCount', label: 'Boosts du serveur', type: 'Number' },
+    ],
+  },
+  {
+    type: 'OnMemberTimedOut',
+    label: 'Exclusion temporaire posée',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre est exclu temporairement, depuis Discord, par un autre bot ou par Kotbo (une sanction Kotbo déclenche aussi « Sanction appliquée »). Une exclusion prolongée alors qu'elle court encore ne compte pas ; sa levée relève de « Sanction levée ».",
+    event: 'member:timeout',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'minutes', label: 'Durée (min)', type: 'Number' },
+    ],
+  },
+  {
+    type: 'OnMessagePinned',
+    label: 'Message épinglé',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre épingle un message, d'après l'avis d'épingle que Discord publie dans le salon. Les épingles faites par un bot ne comptent pas. « Membre » est celui qui épingle.",
+    event: 'message:pinned',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Épinglé par', type: 'Member' },
+      { id: 'message', label: 'Message épinglé', type: 'Message' },
+      { id: 'channel', label: 'Salon', type: 'Channel' },
+    ],
+    config: [CHANNEL_FILTER_FIELD],
+  },
+  {
+    type: 'OnInviteCreated',
+    label: 'Invitation créée',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre crée une invitation vers le serveur. Les invitations créées par un bot, Kotbo compris, ne comptent pas. Une durée de 0 heure signifie une invitation permanente, 0 utilisation une invitation sans limite.",
+    event: 'invite:create',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Créée par', type: 'Member' },
+      { id: 'inviteCode', label: "Code d'invitation", type: 'String' },
+      { id: 'channel', label: 'Salon', type: 'Channel' },
+      { id: 'maxUses', label: 'Utilisations maximum', type: 'Number' },
+      { id: 'hours', label: 'Durée (h)', type: 'Number' },
+    ],
+    config: [CHANNEL_FILTER_FIELD],
+  },
+  {
     /**
      * Comme la planification, ni l'un ni l'autre ne vient du bus : un balayage
      * les lance, et le nom d'événement ne sert qu'à indexer la table.
@@ -1101,6 +1289,635 @@ const TRIGGERS: NodeDef[] = [
     ],
     config: [
       { key: 'days', label: 'Jours', type: 'number', defaultValue: 30, min: 1, max: MAX_MEMBER_DAYS },
+    ],
+  },
+  {
+    type: 'OnMessageMilestone',
+    label: 'Palier de messages',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre atteint un nombre de messages envoyés sur le serveur, une seule fois par membre. Le compte est celui de la fiche du membre, mis à jour chaque minute : le total exposé peut dépasser un peu le palier.",
+    event: 'member:messages-counted',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'messages', label: 'Messages envoyés', type: 'Number' },
+    ],
+    config: [
+      { key: TRIGGER_THRESHOLD_KEY, label: 'Nombre de messages', type: 'number', defaultValue: 1000, min: 1, max: 10_000_000 },
+    ],
+  },
+  {
+    type: 'OnVoiceMilestone',
+    label: 'Palier de vocal',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre atteint un nombre d'heures passées en vocal sur le serveur, une seule fois par membre. Le temps est compté à la sortie du salon vocal.",
+    event: 'member:voice-counted',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'hours', label: 'Heures de vocal', type: 'Number' },
+    ],
+    config: [
+      { key: TRIGGER_THRESHOLD_KEY, label: "Nombre d'heures", type: 'number', defaultValue: 10, min: 1, max: 100_000 },
+    ],
+  },
+  {
+    type: 'OnChannelHealthAlert',
+    label: 'Alerte de santé des salons',
+    category: 'trigger',
+    description:
+      "Se déclenche quand l'analyse de la nuit signale un salon surchargé, peu utilisé ou inactif, une fois par alerte. « Appliqué » dit si Kotbo a déjà scindé ou archivé le salon de lui-même.",
+    event: 'channel:health-alert',
+    module: 'channel_health',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'channel', label: 'Salon', type: 'Channel' },
+      { id: 'status', label: 'État', type: 'String' },
+      { id: 'reason', label: 'Raison', type: 'String' },
+      { id: 'messagesPerDay', label: 'Messages par jour', type: 'Number' },
+      { id: 'applied', label: 'Appliqué', type: 'Boolean' },
+    ],
+    config: [CHANNEL_FILTER_FIELD],
+  },
+  {
+    type: 'OnRaidFinished',
+    label: 'Raid terminé',
+    category: 'trigger',
+    description:
+      "Se déclenche pour chaque membre payé par un raid du jeu RPG : dès que son équipe abat le boss, ou à la clôture du raid pour une consolation. Un membre qui n'a porté aucun coup ne compte pas.",
+    event: 'rpg:raid-rewarded',
+    module: 'economy',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'boss', label: 'Boss', type: 'String' },
+      { id: 'victory', label: 'Victoire', type: 'Boolean' },
+      { id: 'xp', label: 'XP de jeu gagnée', type: 'Number' },
+      { id: 'coins', label: 'Pièces gagnées', type: 'Number' },
+    ],
+  },
+  {
+    type: 'OnDungeonCleared',
+    label: 'Donjon terminé',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre vient à bout du dernier étage d'un donjon du jeu RPG. Une défaite ou un abandon ne compte pas. « Premier vainqueur » dit s'il est le premier du serveur à le finir.",
+    event: 'rpg:dungeon-cleared',
+    module: 'economy',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'dungeon', label: 'Donjon', type: 'String' },
+      { id: 'floors', label: 'Étages', type: 'Number' },
+      { id: 'xp', label: 'XP de jeu gagnée', type: 'Number' },
+      { id: 'coins', label: 'Pièces gagnées', type: 'Number' },
+      { id: 'firstClear', label: 'Premier vainqueur', type: 'Boolean' },
+    ],
+  },
+  {
+    type: 'OnTicketMessage',
+    label: 'Message dans un ticket',
+    category: 'trigger',
+    description:
+      "Se déclenche quand quelqu'un écrit dans un ticket ouvert, membre ou staff. « Écrit par le membre » dit si c'est l'auteur du ticket. Dans un ticket anonyme, les messages de son auteur ne déclenchent rien, pour ne pas le révéler.",
+    event: 'ticket:message',
+    module: 'tickets',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Auteur du message', type: 'Member' },
+      { id: 'owner', label: 'Auteur du ticket', type: 'Member' },
+      { id: 'channel', label: 'Salon du ticket', type: 'Channel' },
+      { id: 'fromOwner', label: 'Écrit par le membre', type: 'Boolean' },
+    ],
+  },
+  {
+    type: 'OnTicketClaimed',
+    label: 'Ticket pris en charge',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre du staff prend un ticket en charge.",
+    event: 'ticket:claimed',
+    module: 'tickets',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Auteur du ticket', type: 'Member' },
+      { id: 'staff', label: 'Pris par', type: 'Member' },
+      { id: 'channel', label: 'Salon du ticket', type: 'Channel' },
+      { id: 'subject', label: 'Sujet', type: 'String' },
+      { id: 'ticketType', label: 'Type de ticket', type: 'String' },
+    ],
+  },
+  {
+    type: 'OnTicketUnclaimed',
+    label: 'Ticket rendu',
+    category: 'trigger',
+    description:
+      "Se déclenche quand le staff rend un ticket qu'il avait pris en charge : le ticket attend de nouveau quelqu'un.",
+    event: 'ticket:unclaimed',
+    module: 'tickets',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Auteur du ticket', type: 'Member' },
+      { id: 'staff', label: 'Rendu par', type: 'Member' },
+      { id: 'channel', label: 'Salon du ticket', type: 'Channel' },
+      { id: 'subject', label: 'Sujet', type: 'String' },
+      { id: 'ticketType', label: 'Type de ticket', type: 'String' },
+    ],
+  },
+  {
+    type: 'OnTicketReopened',
+    label: 'Ticket rouvert',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un ticket fermé est rouvert, par le staff ou par son auteur.",
+    event: 'ticket:reopened',
+    module: 'tickets',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Auteur du ticket', type: 'Member' },
+      { id: 'reopenedBy', label: 'Rouvert par', type: 'Member' },
+      { id: 'channel', label: 'Salon du ticket', type: 'Channel' },
+      { id: 'subject', label: 'Sujet', type: 'String' },
+      { id: 'ticketType', label: 'Type de ticket', type: 'String' },
+    ],
+  },
+  {
+    type: 'OnFishCaught',
+    label: 'Poisson pêché',
+    category: 'trigger',
+    description:
+      "Se déclenche à chaque prise de pêche du jeu RPG. Une condition sur la rareté garde les belles prises, « Nouvelle espèce » les premières de chaque poisson.",
+    event: 'rpg:fish-caught',
+    module: 'economy',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Pêcheur', type: 'Member' },
+      { id: 'fish', label: 'Poisson', type: 'String' },
+      { id: 'rarity', label: 'Rareté', type: 'String' },
+      { id: 'coins', label: 'Pièces gagnées', type: 'Number' },
+      { id: 'xp', label: 'XP de jeu gagnée', type: 'Number' },
+      { id: 'newSpecies', label: 'Nouvelle espèce', type: 'Boolean' },
+    ],
+  },
+  {
+    type: 'OnTowerClimbed',
+    label: 'Étage de la tour atteint',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre franchit l'étage réglé de la tour du jeu RPG, à chaque ascension qui le dépasse.",
+    event: 'rpg:tower-climbed',
+    module: 'economy',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'floor', label: 'Étages franchis', type: 'Number' },
+    ],
+    config: [
+      { key: TRIGGER_THRESHOLD_KEY, label: 'Étage', type: 'number', defaultValue: 10, min: 1, max: 1000 },
+    ],
+  },
+  {
+    type: 'OnCampaignChapter',
+    label: 'Chapitre de campagne terminé',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre boucle un chapitre de la campagne du jeu RPG. « Campagne finie » dit si c'était le dernier.",
+    event: 'rpg:campaign-chapter',
+    module: 'economy',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'chapter', label: 'Chapitre', type: 'String' },
+      { id: 'finished', label: 'Campagne finie', type: 'Boolean' },
+    ],
+  },
+  {
+    type: 'OnGuildBuildingBuilt',
+    label: 'Bâtiment de guilde construit',
+    category: 'trigger',
+    description:
+      "Se déclenche quand le chef d'une guilde du jeu RPG construit ou améliore un bâtiment du village.",
+    event: 'rpg:guild-building',
+    module: 'economy',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Chef de guilde', type: 'Member' },
+      { id: 'guild', label: 'Guilde', type: 'String' },
+      { id: 'building', label: 'Bâtiment', type: 'String' },
+      { id: 'level', label: 'Niveau', type: 'Number' },
+      { id: 'cost', label: 'Coût', type: 'Number' },
+    ],
+  },
+  {
+    type: 'OnArenaDuel',
+    label: 'Duel d\'arène',
+    category: 'trigger',
+    description:
+      "Se déclenche à chaque duel d'arène du jeu RPG. « Membre » est celui qui a lancé le défi ; « Victoire » dit s'il l'a emporté.",
+    event: 'rpg:arena-duel',
+    module: 'economy',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Challenger', type: 'Member' },
+      { id: 'opponent', label: 'Adversaire', type: 'Member' },
+      { id: 'victory', label: 'Victoire', type: 'Boolean' },
+      { id: 'rating', label: 'Cote après le duel', type: 'Number' },
+      { id: 'streak', label: 'Série', type: 'Number' },
+    ],
+  },
+  {
+    type: 'OnCountingMilestone',
+    label: 'Comptage atteint',
+    category: 'trigger',
+    description:
+      "Se déclenche quand le salon de comptage atteint le nombre réglé. Après une erreur qui remet le compte à zéro, il repart la prochaine fois que ce nombre est atteint.",
+    event: 'counting:counted',
+    module: 'fun',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'count', label: 'Nombre atteint', type: 'Number' },
+      { id: 'channel', label: 'Salon', type: 'Channel' },
+    ],
+    config: [
+      { key: TRIGGER_THRESHOLD_KEY, label: 'Nombre', type: 'number', defaultValue: 100, min: 1, max: 10_000_000 },
+    ],
+  },
+  {
+    type: 'OnCountingBroken',
+    label: 'Comptage cassé',
+    category: 'trigger',
+    description:
+      "Se déclenche quand une erreur remet le comptage à zéro. Sans le mode punitif, une erreur ne remet rien à zéro et ne déclenche rien.",
+    event: 'counting:broken',
+    module: 'fun',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Fautif', type: 'Member' },
+      { id: 'count', label: 'Nombre perdu', type: 'Number' },
+      { id: 'channel', label: 'Salon', type: 'Channel' },
+    ],
+  },
+  {
+    type: 'OnConfessionPosted',
+    label: 'Confession publiée',
+    category: 'trigger',
+    description:
+      "Se déclenche quand une confession anonyme est publiée. Son auteur n'est jamais exposé.",
+    event: 'confession:posted',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'number', label: 'Numéro', type: 'Number' },
+      { id: 'content', label: 'Texte', type: 'String' },
+      { id: 'channel', label: 'Salon', type: 'Channel' },
+      { id: 'message', label: 'Message publié', type: 'Message' },
+    ],
+  },
+  {
+    type: 'OnTempVoiceCreated',
+    label: 'Salon vocal temporaire créé',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre ouvre son salon vocal temporaire en rejoignant un salon générateur. Le filtre de salons porte sur la catégorie.",
+    event: 'tempvoice:created',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Propriétaire', type: 'Member' },
+      { id: 'channel', label: 'Salon créé', type: 'Channel' },
+    ],
+    config: [CHANNEL_FILTER_FIELD],
+  },
+  {
+    type: 'OnDropClaimed',
+    label: 'Drop ramassé',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre ramasse un drop et que sa récompense lui est versée, une fois par gagnant.",
+    event: 'drop:claimed',
+    module: 'drops',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Gagnant', type: 'Member' },
+      { id: 'reward', label: 'Récompense', type: 'String' },
+      { id: 'amount', label: 'Quantité', type: 'Number' },
+      { id: 'channel', label: 'Salon', type: 'Channel' },
+    ],
+  },
+  {
+    type: 'OnStaffTaskCompleted',
+    label: 'Tâche du staff terminée',
+    category: 'trigger',
+    description:
+      "Se déclenche quand une tâche du planning passe à « Terminée », depuis le planning, une liste de suivi ou le MCP. « Membre » est la personne à qui elle était confiée.",
+    event: 'staff:task-completed',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Responsable', type: 'Member' },
+      { id: 'title', label: 'Tâche', type: 'String' },
+      { id: 'priority', label: 'Priorité', type: 'String' },
+    ],
+  },
+  {
+    type: 'OnReputationMilestone',
+    label: 'Palier de réputation',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre atteint le nombre de points de réputation réglé, au remerciement qui le lui fait franchir.",
+    event: 'reputation:given',
+    module: 'reputation',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'total', label: 'Réputation', type: 'Number' },
+    ],
+    config: [
+      { key: TRIGGER_THRESHOLD_KEY, label: 'Points', type: 'number', defaultValue: 50, min: 1, max: 1_000_000 },
+    ],
+  },
+  {
+    type: 'OnReactionMilestone',
+    label: 'Palier de réactions',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un message atteint le nombre réglé d'une même réaction, au membre qui la fait franchir. Les réactions des bots ne comptent pas, mais le total est celui de Discord.",
+    event: 'reaction:add',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Dernier à réagir', type: 'Member' },
+      { id: 'emoji', label: 'Émoji', type: 'String' },
+      { id: 'count', label: 'Réactions', type: 'Number' },
+      { id: 'message', label: 'Message', type: 'Message' },
+      { id: 'channel', label: 'Salon', type: 'Channel' },
+    ],
+    config: [
+      { key: TRIGGER_THRESHOLD_KEY, label: 'Réactions', type: 'number', defaultValue: 10, min: 1, max: 100_000 },
+      CHANNEL_FILTER_FIELD,
+    ],
+  },
+  {
+    type: 'OnLotteryTicketsBought',
+    label: 'Tickets de loterie pris',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre prend des tickets d'une loterie, ou quand le staff accepte sa demande de billet libre. Une demande en attente ou refusée ne déclenche rien.",
+    event: 'lottery:tickets-bought',
+    module: 'lottery',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'lottery', label: 'Loterie', type: 'String' },
+      { id: 'tickets', label: 'Tickets pris', type: 'Number' },
+      { id: 'held', label: 'Tickets du membre', type: 'Number' },
+      { id: 'total', label: 'Tickets en jeu', type: 'Number' },
+    ],
+  },
+  {
+    type: 'OnLotteryWinner',
+    label: "Gagnant d'une loterie",
+    category: 'trigger',
+    description:
+      "Se déclenche pour chaque gagnant au tirage d'une loterie, et pour le nouveau gagnant quand le staff tire de nouveau un rang. Le lot peut être encore en cours de remise.",
+    event: 'lottery:winner',
+    module: 'lottery',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Gagnant', type: 'Member' },
+      { id: 'lottery', label: 'Loterie', type: 'String' },
+      { id: 'rank', label: 'Rang', type: 'Number' },
+      { id: 'prize', label: 'Lot', type: 'String' },
+    ],
+  },
+  {
+    type: 'OnStreamStarted',
+    label: 'Live Twitch lancé',
+    category: 'trigger',
+    description:
+      "Se déclenche une fois par live, quand une chaîne Twitch suivie passe en live. Le streamer n'est pas forcément membre du serveur : son nom est un texte.",
+    event: 'twitch:live-started',
+    module: 'twitch',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'streamer', label: 'Streamer', type: 'String' },
+      { id: 'title', label: 'Titre du live', type: 'String' },
+      { id: 'game', label: 'Jeu', type: 'String' },
+      { id: 'link', label: 'Lien de la chaîne', type: 'String' },
+    ],
+  },
+  {
+    type: 'OnStreamEnded',
+    label: 'Live Twitch terminé',
+    category: 'trigger',
+    description:
+      "Se déclenche quand la fin d'un live annoncé est confirmée, quelques minutes après la coupure (une courte coupure ne compte pas). Un live dont l'alerte n'a pas pu être publiée ne déclenche rien.",
+    event: 'twitch:live-ended',
+    module: 'twitch',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'streamer', label: 'Streamer', type: 'String' },
+      { id: 'title', label: 'Titre du live', type: 'String' },
+      { id: 'minutes', label: 'Durée (min)', type: 'Number' },
+      { id: 'link', label: 'Lien de la chaîne', type: 'String' },
+    ],
+  },
+  {
+    type: 'OnShopPurchase',
+    label: 'Achat en boutique',
+    category: 'trigger',
+    description:
+      "Se déclenche quand une commande de la boutique est livrée : tout de suite, ou une fois validée par le staff. « Membre » est celui qui reçoit l'offre, l'acheteur quand ce n'est pas un cadeau. Les renouvellements d'abonnement ne comptent pas.",
+    event: 'shop:order-completed',
+    module: 'economy',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Bénéficiaire', type: 'Member' },
+      { id: 'buyer', label: 'Acheteur', type: 'Member' },
+      { id: 'offer', label: 'Offre', type: 'String' },
+      { id: 'price', label: 'Prix payé', type: 'Number' },
+      { id: 'isGift', label: 'Cadeau', type: 'Boolean' },
+    ],
+  },
+  {
+    type: 'OnShopOrderRefused',
+    label: 'Commande refusée',
+    category: 'trigger',
+    description:
+      "Se déclenche quand le staff refuse une commande de la boutique en attente de validation ; l'acheteur est remboursé. Une livraison impossible ne compte pas.",
+    event: 'shop:order-refused',
+    module: 'economy',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Bénéficiaire', type: 'Member' },
+      { id: 'staff', label: 'Refusée par', type: 'Member' },
+      { id: 'offer', label: 'Offre', type: 'String' },
+      { id: 'price', label: 'Prix remboursé', type: 'Number' },
+      { id: 'reason', label: 'Motif', type: 'String' },
+    ],
+  },
+  {
+    type: 'OnBanAppealSubmitted',
+    label: 'Appel de sanction déposé',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre conteste une ou plusieurs sanctions depuis la page d'appel. Un membre banni n'est plus sur le serveur : seuls son nom et son identifiant sont connus.",
+    event: 'ban-appeal:submitted',
+    module: 'ban_appeals',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'sanctions', label: 'Sanctions contestées', type: 'Number' },
+    ],
+  },
+  {
+    /**
+     * Les booléens servent aux conditions « l'appel est … » : comparer le libellé
+     * à un texte fixe ne se relirait pas.
+     */
+    type: 'OnBanAppealDecided',
+    label: 'Appel de sanction tranché',
+    category: 'trigger',
+    description:
+      "Se déclenche quand le staff accepte ou refuse un appel de sanction. Un membre banni n'est plus sur le serveur : seuls son nom et son identifiant sont connus.",
+    event: 'ban-appeal:decided',
+    module: 'ban_appeals',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'staff', label: 'Tranché par', type: 'Member' },
+      { id: 'decisionLabel', label: 'Décision', type: 'String' },
+      { id: 'reason', label: 'Motif', type: 'String' },
+      { id: 'isAccepted', label: 'Accepté', type: 'Boolean' },
+      { id: 'isDenied', label: 'Refusé', type: 'Boolean' },
+      { id: 'isPermanent', label: 'Refus définitif', type: 'Boolean' },
+    ],
+  },
+  {
+    type: 'OnCandidatureAccepted',
+    label: 'Candidat recruté',
+    category: 'trigger',
+    description:
+      "Se déclenche quand une candidature aboutit : le candidat entre dans l'annuaire du staff avec son grade. Les étapes intermédiaires (entretien, ticket) ne déclenchent rien.",
+    event: 'recruitment:hired',
+    module: 'recruitment',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Recrue', type: 'Member' },
+      { id: 'staff', label: 'Traitée par', type: 'Member' },
+      { id: 'grade', label: 'Grade', type: 'String' },
+    ],
+  },
+  {
+    type: 'OnCandidatureRejected',
+    label: 'Candidature refusée',
+    category: 'trigger',
+    description:
+      "Se déclenche quand le staff refuse une candidature, d'emblée ou après une étape non concluante. Un candidat absent du serveur ne déclenche rien ; un refus automatique non plus.",
+    event: 'recruitment:rejected',
+    module: 'recruitment',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Candidat', type: 'Member' },
+      { id: 'staff', label: 'Refusée par', type: 'Member' },
+      { id: 'reason', label: 'Motif', type: 'String' },
+    ],
+  },
+  {
+    type: 'OnStaffAbsenceApproved',
+    label: 'Absence du staff validée',
+    category: 'trigger',
+    description:
+      "Se déclenche quand une absence du staff est validée, ou dès sa déclaration quand le serveur ne demande pas de validation. L'absence peut commencer plus tard : ses dates sont fournies.",
+    event: 'absence:approved',
+    module: 'absences',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre du staff', type: 'Member' },
+      { id: 'absenceType', label: "Type d'absence", type: 'String' },
+      { id: 'reason', label: 'Motif', type: 'String' },
+      { id: 'startDate', label: 'Début', type: 'String' },
+      { id: 'endDate', label: 'Fin prévue', type: 'String' },
+    ],
+  },
+  {
+    type: 'OnStaffAbsenceEnded',
+    label: 'Absence du staff terminée',
+    category: 'trigger',
+    description:
+      "Se déclenche quand une absence du staff validée est close ou annulée. Une absence qui atteint simplement sa date de fin ne déclenche rien tant que personne ne la clôt.",
+    event: 'absence:ended',
+    module: 'absences',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre du staff', type: 'Member' },
+      { id: 'absenceType', label: "Type d'absence", type: 'String' },
+      { id: 'reason', label: 'Motif', type: 'String' },
+    ],
+  },
+  {
+    type: 'OnEventRegistered',
+    label: 'Inscription à un événement',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un membre s'inscrit à un événement, par le bouton ou par le formulaire d'inscription. Une inscription refusée (complet, clos) ne déclenche rien.",
+    event: 'event:registered',
+    module: 'events',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'event', label: 'Événement', type: 'String' },
+      { id: 'registrations', label: 'Inscrits', type: 'Number' },
+      { id: 'maxEntries', label: 'Places (0 = sans limite)', type: 'Number' },
+    ],
+  },
+  {
+    type: 'OnEventPublished',
+    label: 'Événement publié',
+    category: 'trigger',
+    description:
+      "Se déclenche quand un événement personnalisé est publié, à la main ou à l'heure programmée. Sans annonce dans un salon, le salon est vide.",
+    event: 'event:published',
+    module: 'events',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'event', label: 'Événement', type: 'String' },
+      { id: 'channel', label: "Salon d'annonce", type: 'Channel' },
     ],
   },
 ];
@@ -1191,20 +2008,22 @@ const ACTIONS: NodeDef[] = [
     type: 'SendMessage',
     label: 'Envoyer un message',
     category: 'action',
-    description: 'Poste un message texte dans un salon.',
+    description:
+      "Poste un message texte dans un salon. Les boutons s'écrivent un par ligne, « Libellé | clé | réponse privée », 5 au plus ; un clic lance les automatisations « Clic sur un bouton », puis montre la réponse privée si elles ont réussi.",
     inputs: [
       EXEC_IN,
       { id: 'channel', label: 'Salon', type: 'Channel' },
       { id: 'text', label: 'Texte', type: 'String' },
     ],
     outputs: [EXEC_OUT],
+    config: [BUTTONS_FIELD],
   },
   {
     type: 'SendEmbed',
     label: 'Envoyer un embed',
     category: 'action',
     description:
-      "Poste un message enrichi dans un salon. Une mention dans l'embed ne notifie personne : le texte au-dessus sert à pinger un membre ou un rôle (jamais @everyone ni @here). Le menu d'informations ajoute un menu déroulant : une entrée par ligne, « Libellé | Texte », 25 au plus ; le texte s'affiche en privé à celui qui choisit.",
+      "Poste un message enrichi dans un salon. Une mention dans l'embed ne notifie personne : le texte au-dessus sert à pinger un membre ou un rôle (jamais @everyone ni @here). Le menu d'informations ajoute un menu déroulant : une entrée par ligne, « Libellé | Texte », 25 au plus ; le texte s'affiche en privé à celui qui choisit. Les boutons s'écrivent un par ligne, « Libellé | clé | réponse privée », 5 au plus ; un clic lance les automatisations « Clic sur un bouton », puis montre la réponse privée si elles ont réussi.",
     inputs: [
       EXEC_IN,
       { id: 'channel', label: 'Salon', type: 'Channel' },
@@ -1223,6 +2042,7 @@ const ACTIONS: NodeDef[] = [
         placeholder: 'Règlement | Lis le règlement dans #règlement\nRecrutement | Les candidatures sont ouvertes',
         defaultValue: '',
       },
+      BUTTONS_FIELD,
     ],
   },
   {
@@ -1909,6 +2729,22 @@ export function readMemberDays(graph: WorkflowGraph): number | null {
 }
 
 /**
+ * Palier réglé sur le déclencheur d'un graphe, ramené dans ses bornes ; la
+ * valeur par défaut quand il n'est pas un nombre. `null` pour un déclencheur
+ * sans palier.
+ */
+export function readTriggerThreshold(graph: WorkflowGraph): number | null {
+  const trigger = graph.nodes.find((node) => getNodeDef(node.type)?.category === 'trigger');
+  const field = trigger ? getNodeDef(trigger.type)?.config?.find((entry) => entry.key === TRIGGER_THRESHOLD_KEY) : undefined;
+  if (!trigger || !field) return null;
+  const min = field.min ?? 1;
+  const max = field.max ?? Number.MAX_SAFE_INTEGER;
+  const raw = trigger.config?.[TRIGGER_THRESHOLD_KEY];
+  const value = typeof raw === 'number' && Number.isFinite(raw) ? raw : Number(field.defaultValue);
+  return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+/**
  * Salons retenus par le filtre du déclencheur d'un graphe. Vide quand le
  * déclencheur n'en propose pas : une valeur restée dans la configuration après
  * un changement de déclencheur ne filtre rien.
@@ -2001,6 +2837,10 @@ export function readTriggerMessageFilter(graph: WorkflowGraph): string[] {
 
 export function readTriggerEmojiFilter(graph: WorkflowGraph): string[] {
   return parseEmojiFilter(readTriggerTextFilter(graph, TRIGGER_EMOJI_FILTER_KEY));
+}
+
+export function readTriggerButtonFilter(graph: WorkflowGraph): string[] {
+  return parseButtonKeyFilter(readTriggerTextFilter(graph, TRIGGER_BUTTON_FILTER_KEY));
 }
 
 export const NODE_CATALOG: NodeDef[] = [...TRIGGERS, ...FLOW, ...ACTIONS, ...DATA, ...LOGIC];

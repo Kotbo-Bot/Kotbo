@@ -14,6 +14,7 @@ import { ChannelType, type Client, type Guild, type GuildBasedChannel } from 'di
 import { prismaRead } from '../../utils/db.js';
 import { CONTENT_COUNTER_COLUMNS, domainFamily, type ContentCounter } from './messageContentAnalyzer.js';
 import { getContentStatsBackfillStatus } from './contentStatsBackfillService.js';
+import { fillForgottenNames } from './channelRegistryService.js';
 import { asChannelType, asTag, asTenure, channelIdsOfType, intersect, memberIdsMatching } from './scopeFilters.js';
 
 // ── Période et périmètre ───────────────────────────────────────────────────
@@ -315,11 +316,14 @@ export async function getContentAnalytics(client: Client, guildId: string, range
     stickers: stickerEntries,
     stickerServers: groupBySource(externalStickerRows, assets).slice(0, 8),
     domains: domainRows.map((r) => ({ domain: r.key, family: domainFamily(r.key), count: r.count })),
-    gifChannels: gifChannelRows.map((r) => ({
-      channelId: r.channelId,
-      name: guild?.channels.cache.get(r.channelId)?.name ?? null,
-      count: r.gifs,
-    })),
+    gifChannels: await fillForgottenNames(
+      guildId,
+      gifChannelRows.map((r) => ({
+        channelId: r.channelId,
+        name: guild?.channels.cache.get(r.channelId)?.name ?? null,
+        count: r.gifs,
+      })),
+    ),
     backfill: backfill ? { status: backfill.status, processed: backfill.processedMessages ?? 0, total: backfill.totalMessages ?? 0 } : null,
   };
 }
@@ -459,7 +463,7 @@ export async function getActivityAnalytics(client: Client, guildId: string, rang
       memberCount,
     },
     series,
-    topChannels: foldTopChannels(guild, topChannelRows).slice(0, 5),
+    topChannels: (await fillForgottenNames(guildId, foldTopChannels(guild, topChannelRows).slice(0, 5))),
   };
 }
 

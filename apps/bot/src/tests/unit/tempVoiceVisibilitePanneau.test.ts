@@ -58,6 +58,7 @@ const prismaMock = {
       return {};
     }),
   },
+  guildChannelRecord: { upsert: mock(async () => ({})), updateMany: mock(async () => ({})) },
   tempVoiceChannel: {
     findMany: mock(async () => { coutBase(); return [...base.salons.values()].map((s) => ({ ...s })); }),
     findUnique: mock(async (a: { where: { id: string } }) => { coutBase(); const s = base.salons.get(a.where.id); return s ? { ...s } : null; }),

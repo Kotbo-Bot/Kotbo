@@ -22,6 +22,13 @@ function extractUserIdFromText(value: string | null | undefined): string | null 
   return null;
 }
 
+/** Clé de base de données (cuid) : illisible, l'action dit déjà de quoi il s'agit. */
+const DATABASE_ID = /\s*(?<![\w/=-])c(?=[a-z]*\d)[a-z0-9]{24}(?!\w)/g;
+
+export function hideDatabaseIds(value: string): string {
+  return value.replace(DATABASE_ID, '').replace(/\s*:\s*$/, '');
+}
+
 /** Retire les identifiants Discord bruts. Texte en entree, texte en sortie. */
 export function hideUserIds(value: string, userNames?: Record<string, string>): string {
   return value

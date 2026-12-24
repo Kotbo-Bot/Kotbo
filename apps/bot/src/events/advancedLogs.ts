@@ -1,4 +1,5 @@
 import {
+  AttachmentBuilder,
   AuditLogEvent,
   EmbedBuilder,
   Events,
@@ -6,7 +7,6 @@ import {
   StickerFormatType,
   type Client,
   type GuildBasedChannel,
-  type GuildAuditLogsEntry,
   type GuildMember,
   type Message,
   type PartialMessage,
@@ -19,12 +19,16 @@ import { kotboEventBus } from '@kotbo/core';
 import prisma from '../utils/db.js';
 import { upsertRetryingRace } from '../utils/upsertRetry.js';
 import { logger } from '../utils/logger.js';
-import { isLogEventEnabled, isLogIgnoredChannel, sendLogEmbed } from '../utils/logDispatch.js';
+import { getLogSettings, isLogEventEnabled, isLogIgnoredChannel, sendLogEmbed } from '../utils/logDispatch.js';
+import { auditExecutor, awaitAuditEntry, recentAuditEntries, type AuditEntry } from './auditFeed.js';
+import { changedLinesBlock, fitsWhole, textAttachment } from '../utils/logDiff.js';
+import { buildLogEntityRow, logRows } from '../services/moderation/logEntityCards.js';
 import { queueAuditLog } from '../utils/auditLogger.js';
 import { prendreIntentionVocale } from '../services/moderation/voiceIntentRegistry.js';
 import { recordStaffActivity, syncStaffHierarchyMembership } from '../services/staff/staffManagementService.js';
 import { resolveOnlineMembersCount } from '../services/core/presenceDetectionService.js';
 import { syncGuildInvites, syncInvite, markInviteAsDeleted, recordInvitedMemberLeave } from '../services/analytics/inviteService.js';
+import { applyInviteRulesOnJoin } from '../services/moderation/inviteControlService.js';
 import { inheritSharedProfileFields } from '../services/progression/memberProfileSync.js';
 import {
   buildMemberCaseActionRow,
@@ -40,7 +44,6 @@ import * as dcDetectionService from '../services/moderation/dcDetectionService.j
 import { getKnownGuildNames, guildTagBadgeUrl } from '../services/core/serverTagService.js';
 import { recordMemberIdentityChange } from '../services/moderation/memberHistoryService.js';
 import { pronounsFromRoles } from '../api/shared/pronouns.js';
-import { pickRecentAuditEntry } from './auditEntryMatch.js';
 import { attribuerLot, creerRegroupeurLots, type ReleveAudit } from './voiceAuditAttribution.js';
 import { plainMessage, resolveGuildLocale, type BotLocale, type PlainMessageKey } from '../utils/i18n.js';
 import * as m from '../lib/paraglide/messages.js';
@@ -52,6 +55,8 @@ type MessageSnapshot = {
   authorTag: string;
   content: string;
   attachments: string[];
+  /** De quoi recopier les pièces jointes si le message est supprimé. */
+  files?: Array<{ name: string; url: string; size: number }>;
   stickers: StickerSnapshot[];
   createdAt: number;
 };
@@ -81,6 +86,11 @@ type InviteSnapshot = {
   inviterTag: string | null;
   /** Invitation créée par un bot (Kotbo compris) : elle ne désigne aucun parrain humain. */
   inviterIsBot: boolean;
+  /** 0 = illimité. */
+  maxUses: number;
+  expiresAt: number | null;
+  /** Supprimée côté Discord (InviteDelete) : sert encore à attribuer l'arrivée qui l'a épuisée. */
+  goneAt?: number;
 };
 
 type MemberInviteUsage = {
@@ -93,11 +103,20 @@ type MemberInviteUsage = {
 const messageSnapshotStore = new Map<string, MessageSnapshot>();
 const voiceSessionStore = new Map<string, VoiceSession>();
 const inviteUsageCache = new Map<string, Map<string, InviteSnapshot>>();
+const EXHAUSTED_INVITE_WINDOW_MS = 15_000;
 const memberInviteUsageCache = new Map<string, MemberInviteUsage>();
 
-const MESSAGE_SNAPSHOT_TTL_MS = 2 * 60 * 60 * 1000;
+/**
+ * Plafond commun de la mémoire des messages. Chaque serveur choisit sa durée
+ * (1 à 24 h, `logMessageCacheHours`), vérifiée à la lecture ; ce plafond et la
+ * taille maximale bornent la mémoire du processus quoi qu'il arrive.
+ */
+const MESSAGE_SNAPSHOT_TTL_MS = 24 * 60 * 60 * 1000;
 const MESSAGE_SNAPSHOT_MAX_SIZE = Number.parseInt(process.env.MESSAGE_SNAPSHOT_MAX_SIZE ?? '30000', 10);
 const AUDIT_LOOKBACK_MS = 12_000;
+/** Taille maximale recopiée par log (limite d'envoi d'un bot sur un serveur sans boost). */
+const ATTACHMENT_COPY_MAX_BYTES = 10 * 1024 * 1024;
+const ATTACHMENT_COPY_MAX_FILES = 4;
 const MAX_BULK_AUTHOR_PREVIEW = 8;
 // Un champ d'embed s'arrête à 1024 caractères et une mention de rôle en compte
 // jusqu'à 24 : au-delà de ce nombre, les deux listes ne tiendraient plus.
@@ -455,35 +474,32 @@ function formatDurationMs(value: number): string {
   return `${seconds}s`;
 }
 
-function cleanupMessageSnapshots(): void {
+/**
+ * Range un message en fin de mémoire. La `Map` garde l'ordre d'insertion et
+ * chaque écriture repasse en dernier : les plus anciens sont toujours en tête.
+ * Le ménage s'arrête au premier message encore valide, au lieu de parcourir
+ * (et trier) toute la mémoire à chaque message reçu.
+ */
+function rememberMessage(messageId: string, snapshot: MessageSnapshot): void {
+  messageSnapshotStore.delete(messageId);
+  messageSnapshotStore.set(messageId, snapshot);
   const now = Date.now();
-
-  for (const [messageId, snapshot] of messageSnapshotStore.entries()) {
-    if (now - snapshot.createdAt > MESSAGE_SNAPSHOT_TTL_MS) {
-      messageSnapshotStore.delete(messageId);
-    }
+  for (const [id, entry] of messageSnapshotStore) {
+    if (messageSnapshotStore.size <= MESSAGE_SNAPSHOT_MAX_SIZE && now - entry.createdAt <= MESSAGE_SNAPSHOT_TTL_MS) break;
+    messageSnapshotStore.delete(id);
   }
+}
 
-  if (messageSnapshotStore.size <= MESSAGE_SNAPSHOT_MAX_SIZE) return;
-
-  // Evict oldest entries without sorting the entire map - find the Nth oldest
-  // timestamp via a single pass, then delete everything older
-  const overflow = messageSnapshotStore.size - MESSAGE_SNAPSHOT_MAX_SIZE;
-  const timestamps: number[] = [];
-  for (const snapshot of messageSnapshotStore.values()) {
-    timestamps.push(snapshot.createdAt);
+/** Message gardé en mémoire, si la durée choisie par le serveur ne l'a pas fait oublier. */
+async function recallMessage(messageId: string, guildId: string): Promise<MessageSnapshot | null> {
+  const snapshot = messageSnapshotStore.get(messageId);
+  if (!snapshot) return null;
+  const { messageCacheHours } = await getLogSettings(guildId);
+  if (Date.now() - snapshot.createdAt > messageCacheHours * 3_600_000) {
+    messageSnapshotStore.delete(messageId);
+    return null;
   }
-  timestamps.sort((a, b) => a - b);
-  const cutoff = timestamps[overflow - 1];
-
-  let deleted = 0;
-  for (const [messageId, snapshot] of messageSnapshotStore.entries()) {
-    if (deleted >= overflow) break;
-    if (snapshot.createdAt <= cutoff) {
-      messageSnapshotStore.delete(messageId);
-      deleted++;
-    }
-  }
+  return snapshot;
 }
 
 async function recordMessageAudit(message: Message | PartialMessage): Promise<void> {
@@ -521,6 +537,8 @@ async function fetchGuildInviteSnapshot(guild: Guild): Promise<Map<string, Invit
       inviterId: invite.inviter?.id ?? null,
       inviterTag: invite.inviter?.tag ?? invite.inviter?.username ?? null,
       inviterIsBot: invite.inviter?.bot ?? false,
+      maxUses: invite.maxUses ?? 0,
+      expiresAt: invite.expiresTimestamp ?? null,
     });
   }
   return snapshot;
@@ -545,6 +563,20 @@ async function resolveUsedInviteOnJoin(guild: Guild): Promise<InviteSnapshot | n
       usedInvite = currentInvite;
       break;
     }
+  }
+
+  // Une invitation épuisée par cette arrivée disparaît de la liste Discord :
+  // c'est celle à qui il ne manquait qu'un usage. Plusieurs candidates = on ne
+  // devine pas (une invitation réservée expulserait la mauvaise personne).
+  if (!usedInvite) {
+    const now = Date.now();
+    const exhausted = [...previous.values()].filter((invite) =>
+      !current.has(invite.code)
+      && invite.maxUses > 0
+      && invite.uses + 1 >= invite.maxUses
+      && (invite.expiresAt === null || invite.expiresAt > now)
+      && (invite.goneAt === undefined || now - invite.goneAt < EXHAUSTED_INVITE_WINDOW_MS));
+    if (exhausted.length === 1) usedInvite = { ...exhausted[0]!, uses: exhausted[0]!.uses + 1 };
   }
 
   inviteUsageCache.set(guild.id, current);
@@ -580,6 +612,7 @@ function snapshotFromMessage(message: Message | PartialMessage): MessageSnapshot
     authorTag: message.author.tag,
     content: message.content ?? '',
     attachments: [...message.attachments.values()].map((attachment) => attachment.url),
+    files: [...message.attachments.values()].map((attachment) => ({ name: attachment.name, url: attachment.proxyURL || attachment.url, size: attachment.size })),
     stickers: snapshotStickers(message),
     createdAt: Date.now(),
   };
@@ -604,21 +637,17 @@ async function resolveAuditEntry(
   guild: Guild,
   type: AuditLogEvent,
   targetId?: string | null,
-): Promise<{ executor: { tag: string; id: string } | null; reason: string | null }> {
-  try {
-    const audit = await guild.fetchAuditLogs({ type, limit: 6 });
-    const matching = pickRecentAuditEntry(audit.entries.values(), targetId, Date.now(), AUDIT_LOOKBACK_MS);
-    const executor = matching?.executor;
-    return {
-      // L'identifiant suit le pseudo jusqu'au journal : l'auteur y devient cliquable.
-      executor: executor ? { tag: executor.tag ?? executor.username ?? m.y5_advancedLogs_user_fallback({ id: executor.id }, { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) }), id: executor.id } : null,
-      reason: matching?.reason ?? null,
-    };
-  } catch {
-    // Journal d'audit ferme (permission « Voir les logs du serveur » absente) :
-    // le log part sans pied de page plutot que d'inventer un auteur.
-    return { executor: null, reason: null };
-  }
+  where?: (entry: AuditEntry) => boolean,
+): Promise<{ tag: string; id: string; reason: string | null } | null> {
+  // Lu dans le flux de la passerelle (voir `auditFeed.ts`) : aucun appel à
+  // l'API. Journal d'audit fermé (permission « Voir les logs du serveur »
+  // absente) : le log part sans auteur plutôt que d'en inventer un.
+  return auditExecutor(await awaitAuditEntry(guild, type, { targetId, where }));
+}
+
+/** Auteur d'une action de salon, de rôle ou de membre, sans la raison. */
+function resolveAuditExecutorName(guild: Guild, type: AuditLogEvent, targetId?: string | null) {
+  return resolveAuditEntry(guild, type, targetId);
 }
 
 type TypeAuditVocal = AuditLogEvent.MemberMove | AuditLogEvent.MemberDisconnect;
@@ -672,19 +701,12 @@ async function auteurAuditVocal(
   return { valeur: formatUser(auteurId, tag), nom: tag };
 }
 
-async function resolveAuditExecutorName(
-  guild: Guild,
-  type: AuditLogEvent,
-  targetId?: string | null,
-): Promise<{ tag: string; id: string } | null> {
-  return (await resolveAuditEntry(guild, type, targetId)).executor;
-}
 
 /**
  * Qui a supprime le message : `display` pour le champ de l'embed (mention
  * cliquable), `name` pour le pied de page, ou Discord ne resout aucune mention.
  */
-type LogActor = { display: string; name: string | null; id: string | null };
+type LogActor = { display: string; name: string | null; id: string | null; reason?: string | null };
 
 async function resolveMessageDeleteActor(
   guild: Guild,
@@ -701,45 +723,69 @@ async function resolveMessageDeleteActor(
 
   // Aucune entree d'audit : personne d'autre que l'auteur n'a touche au message.
   const selfDelete: LogActor = { display: formatUser(authorId, authorTag), name: authorTag, id: authorId };
+  const channelId = snapshot?.channelId ?? message.channelId;
+  const sameChannel = (entry: AuditEntry) => {
+    const extraChannelId = (entry.extra as { channel?: { id?: string } } | null)?.channel?.id;
+    return !extraChannelId || extraChannelId === channelId;
+  };
+  const actorOf = (entry: AuditEntry): LogActor => {
+    const executor = auditExecutor(entry);
+    return executor ? { display: formatUser(executor.id, executor.tag), name: executor.tag, id: executor.id, reason: executor.reason } : selfDelete;
+  };
 
-  try {
-    const audit = await guild.fetchAuditLogs({ type: AuditLogEvent.MessageDelete, limit: 6 });
-    const now = Date.now();
+  // 1. Une nouvelle entrée arrive par la passerelle : un modérateur vient de
+  // supprimer. Une entrée déjà attribuée ne compte plus.
+  const fresh = await awaitAuditEntry(guild, AuditLogEvent.MessageDelete, {
+    targetId: authorId,
+    where: (entry) => sameChannel(entry) && !attributedDeleteCounts.has(entry.id),
+    timeoutMs: 1_500,
+  });
+  if (fresh) {
+    rememberDeleteCount(fresh.id, deleteCountOf(fresh));
+    return actorOf(fresh);
+  }
 
-    const matching = audit.entries.find((entry: GuildAuditLogsEntry<AuditLogEvent.MessageDelete>) => {
-      const targetId = entry.targetId;
-      if (targetId !== authorId) return false;
+  // 2. Discord fusionne les suppressions répétées du même modérateur sur le
+  // même auteur : il incrémente l'entrée existante sans en créer de nouvelle.
+  // Sans entrée récente pour cet auteur, c'est l'auteur lui-même : aucun appel.
+  const candidates = recentAuditEntries(guild.id, AuditLogEvent.MessageDelete).filter((entry) => entry.targetId === authorId && sameChannel(entry));
+  if (candidates.length === 0) return selfDelete;
 
-      const createdAt = entry.createdTimestamp ?? 0;
-      if (now - createdAt > AUDIT_LOOKBACK_MS) return false;
-
-      const extra = entry.extra as { channel?: { id?: string } } | null;
-      const extraChannelId = extra?.channel?.id;
-      if (extraChannelId && extraChannelId !== (snapshot?.channelId ?? message.channelId)) return false;
-
-      return true;
-    });
-
-    if (!matching?.executor) {
-      return selfDelete;
+  const audit = await guild.fetchAuditLogs({ type: AuditLogEvent.MessageDelete, limit: 10 }).catch(() => null);
+  if (!audit) return selfDelete;
+  for (const candidate of candidates) {
+    const current = audit.entries.get(candidate.id);
+    if (!current) continue;
+    const count = deleteCountOf(current);
+    const known = attributedDeleteCounts.get(candidate.id) ?? deleteCountOf(candidate);
+    if (count > known) {
+      rememberDeleteCount(candidate.id, count);
+      return actorOf(current);
     }
+  }
+  return selfDelete;
+}
 
-    const executorId = matching.executor.id;
-    if (!executorId) {
-      return selfDelete;
-    }
+/** Compteur de suppressions d'une entrée déjà attribué à un log. */
+const attributedDeleteCounts = new Map<string, number>();
 
-    const executorName = matching.executor.tag ?? matching.executor.username ?? m.y5_advancedLogs_user_fallback({ id: executorId }, { locale });
-    return { display: formatUser(executorId, executorName), name: executorName, id: executorId };
-  } catch {
-    return selfDelete;
+function deleteCountOf(entry: AuditEntry): number {
+  return (entry.extra as { count?: number } | null)?.count ?? 1;
+}
+
+function rememberDeleteCount(entryId: string, count: number): void {
+  attributedDeleteCounts.delete(entryId);
+  attributedDeleteCounts.set(entryId, count);
+  if (attributedDeleteCounts.size > 1_000) {
+    const oldest = attributedDeleteCounts.keys().next().value;
+    if (oldest) attributedDeleteCounts.delete(oldest);
   }
 }
 
 /** Auteur d'un log tiré d'un `LogActor` : identifiant compris quand il est connu. */
 function logActor(actor: LogActor): LogExecutor {
   if (!actor.name) return null;
-  return actor.id ? { tag: actor.name, id: actor.id } : actor.name;
+  return actor.id ? { tag: actor.name, id: actor.id, reason: actor.reason } : actor.name;
 }
 
 async function resolveBulkDeleteActor(
@@ -748,31 +794,13 @@ async function resolveBulkDeleteActor(
   deletedCount: number,
   locale: BotLocale,
 ): Promise<LogActor> {
-  try {
-    const audit = await guild.fetchAuditLogs({ type: AuditLogEvent.MessageBulkDelete, limit: 6 });
-    const now = Date.now();
-
-    const matching = audit.entries.find((entry: GuildAuditLogsEntry<AuditLogEvent.MessageBulkDelete>) => {
-      const createdAt = entry.createdTimestamp ?? 0;
-      if (now - createdAt > AUDIT_LOOKBACK_MS) return false;
-
-      const extra = entry.extra as { channel?: { id?: string }; count?: number } | null;
-      const extraChannelId = extra?.channel?.id;
-      const extraCount = typeof extra?.count === 'number' ? extra.count : null;
-
-      if (extraChannelId && extraChannelId !== channelId) return false;
-      if (extraCount !== null && extraCount !== deletedCount) return false;
-      return true;
-    });
-
-    const executor = matching?.executor;
-    const executorId = executor?.id;
-    if (!executor || !executorId) return { display: m.y5_advancedLogs_unknown({}, { locale }), name: null, id: null };
-    const executorName = executor.tag ?? executor.username ?? m.y5_advancedLogs_user_fallback({ id: executorId }, { locale });
-    return { display: formatUser(executorId, executorName), name: executorName, id: executorId };
-  } catch {
-    return { display: m.y5_advancedLogs_unknown({}, { locale }), name: null, id: null };
-  }
+  // La cible d'une suppression en masse est le salon.
+  const executor = await resolveAuditEntry(guild, AuditLogEvent.MessageBulkDelete, channelId, (entry) => {
+    const extraCount = (entry.extra as { count?: number } | null)?.count;
+    return typeof extraCount !== 'number' || extraCount === deletedCount;
+  });
+  if (!executor) return { display: m.y5_advancedLogs_unknown({}, { locale }), name: null, id: null };
+  return { display: formatUser(executor.id, executor.tag), name: executor.tag, id: executor.id, reason: executor.reason };
 }
 
 function buildBulkDeleteEmbed(
@@ -843,19 +871,45 @@ function buildMessageEditEmbed(
   authorTag: string,
   o: { locale: BotLocale },
 ): EmbedBuilder {
-  const before = beforeContent.trim().length > 0 ? truncate(beforeContent, 900) : m.y5_advancedLogs_no_text({}, o);
-  const after = afterContent.trim().length > 0 ? truncate(afterContent, 900) : m.y5_advancedLogs_no_text({}, o);
-
-  return new EmbedBuilder()
+  const embed = new EmbedBuilder()
     .setColor(0xf4a261)
     .setTitle(m.y5_advancedLogs_edit_title({}, o))
     .addFields(
       { name: m.y5_advancedLogs_channel({}, o), value: `<#${channelId}>`, inline: true },
       { name: m.y5_advancedLogs_author({}, o), value: formatUser(authorId, authorTag), inline: true },
-      { name: m.y5_advancedLogs_before({}, o), value: before, inline: false },
-      { name: m.y5_advancedLogs_after({}, o), value: after, inline: false },
     )
     .setTimestamp();
+
+  // Long message : seulement les lignes changées ; le texte complet suit en `.txt`.
+  if (!fitsWhole(beforeContent, afterContent)) {
+    return embed.addFields({ name: m.y5_advancedLogs_changed_lines({}, o), value: changedLinesBlock(beforeContent, afterContent, 1024), inline: false });
+  }
+
+  const before = beforeContent.trim().length > 0 ? truncate(beforeContent, 900) : m.y5_advancedLogs_no_text({}, o);
+  const after = afterContent.trim().length > 0 ? truncate(afterContent, 900) : m.y5_advancedLogs_no_text({}, o);
+  return embed.addFields(
+    { name: m.y5_advancedLogs_before({}, o), value: before, inline: false },
+    { name: m.y5_advancedLogs_after({}, o), value: after, inline: false },
+  );
+}
+
+/**
+ * Pièces jointes d'un message supprimé, retéléchargées pour le log. Discord
+ * efface le fichier avec le message, mais le relais média le sert encore
+ * quelques instants : au mieux, sans bloquer le log si c'est trop tard.
+ */
+async function copyDeletedAttachments(snapshot: MessageSnapshot): Promise<AttachmentBuilder[]> {
+  const copies: AttachmentBuilder[] = [];
+  let total = 0;
+  for (const file of (snapshot.files ?? []).slice(0, ATTACHMENT_COPY_MAX_FILES)) {
+    if (total + file.size > ATTACHMENT_COPY_MAX_BYTES) continue;
+    const response = await fetch(file.url, { signal: AbortSignal.timeout(5_000) }).catch(() => null);
+    if (!response?.ok) continue;
+    const data = Buffer.from(await response.arrayBuffer());
+    total += data.length;
+    copies.push(new AttachmentBuilder(data, { name: file.name }));
+  }
+  return copies;
 }
 
 function buildVoiceEmbed(
@@ -1017,7 +1071,7 @@ export function registerAdvancedLogsListener(client: Client): void {
 
     void recordMessageAudit(message);
 
-    messageSnapshotStore.set(message.id, snapshot);
+    rememberMessage(message.id, snapshot);
     void touchMemberMessageActivity({
       guildId: snapshot.guildId,
       user: message.author,
@@ -1031,15 +1085,13 @@ export function registerAdvancedLogsListener(client: Client): void {
     void recordStaffActivity(snapshot.guildId, message.author.id, new Date(), 1, 0).catch((error) => {
       logger.debug('StaffManagement', `Staff activity tracking: ${String(error)}`);
     });
-
-    cleanupMessageSnapshots();
   });
 
   client.on(Events.MessageDelete, async (message) => {
     if (shouldIgnoreMessage(message)) return;
     if (!message.guild) return;
 
-    const snapshot = messageSnapshotStore.get(message.id) ?? snapshotFromMessage(message);
+    const snapshot = (await recallMessage(message.id, message.guild.id)) ?? snapshotFromMessage(message);
     if (!snapshot) return;
 
     messageSnapshotStore.delete(message.id);
@@ -1048,14 +1100,24 @@ export function registerAdvancedLogsListener(client: Client): void {
     const deletedBy = await resolveMessageDeleteActor(message.guild, message, snapshot, o.locale);
     const embed = buildMessageDeleteEmbed(snapshot, deletedBy.display, o);
     const components = [buildMemberCaseActionRow(snapshot.authorId, o.locale)];
-    await sendLogEmbed(message.guild, embed, 'message_delete', components, logActor(deletedBy), [message.channelId]);
+    const files: AttachmentBuilder[] = [];
+    // Texte long : l'embed le coupe, le `.txt` le garde en entier.
+    if (snapshot.content.length > 1000) files.push(textAttachment('message-supprime.txt', snapshot.content));
+    if ((await getLogSettings(message.guild.id)).attachmentCopy && (snapshot.files?.length ?? 0) > 0) {
+      const copies = await copyDeletedAttachments(snapshot);
+      if (copies.length > 0) {
+        files.push(...copies);
+        embed.addFields({ name: m.y5_advancedLogs_copies_name({}, o), value: m.y5_advancedLogs_copies_value({ count: copies.length }, o), inline: false });
+      }
+    }
+    await sendLogEmbed(message.guild, embed, 'message_delete', components, logActor(deletedBy), [message.channelId], undefined, files.length > 0 ? files : undefined);
   });
 
   client.on(Events.MessageUpdate, async (oldMessage, newMessage) => {
     if (shouldIgnoreMessage(newMessage)) return;
     if (!newMessage.guild) return;
 
-    const snapshot = messageSnapshotStore.get(newMessage.id) ?? snapshotFromMessage(oldMessage);
+    const snapshot = (await recallMessage(newMessage.id, newMessage.guild.id)) ?? snapshotFromMessage(oldMessage);
     if (!snapshot) return;
 
     const newContent = newMessage.content ?? '';
@@ -1074,7 +1136,7 @@ export function registerAdvancedLogsListener(client: Client): void {
       o,
     );
 
-    messageSnapshotStore.set(newMessage.id, {
+    rememberMessage(newMessage.id, {
       ...snapshot,
       content: newContent,
       attachments: [...newMessage.attachments.values()].map((attachment) => attachment.url),
@@ -1085,7 +1147,10 @@ export function registerAdvancedLogsListener(client: Client): void {
       createdAt: Date.now(),
     });
 
-    await sendLogEmbed(newMessage.guild, embed, 'message_edit', [buildMemberCaseActionRow(snapshot.authorId, o.locale)], { tag: snapshot.authorTag, id: snapshot.authorId }, [newMessage.channelId]);
+    const files = fitsWhole(previousContent, newContent)
+      ? undefined
+      : [textAttachment('message-modifie.txt', `=== Avant ===\n${previousContent}\n\n=== Après ===\n${newContent}\n`)];
+    await sendLogEmbed(newMessage.guild, embed, 'message_edit', [buildMemberCaseActionRow(snapshot.authorId, o.locale)], { tag: snapshot.authorTag, id: snapshot.authorId }, [newMessage.channelId], undefined, files);
   });
 
   client.on(Events.MessageBulkDelete, async (messages, channel) => {
@@ -1100,7 +1165,7 @@ export function registerAdvancedLogsListener(client: Client): void {
     const authorCount = new Map<string, number>();
 
     for (const message of messages.values()) {
-      const snapshot = messageSnapshotStore.get(message.id) ?? snapshotFromMessage(message);
+      const snapshot = (await recallMessage(message.id, guild.id)) ?? snapshotFromMessage(message);
       if (!snapshot) continue;
 
       const key = `${snapshot.authorTag} (${snapshot.authorId})`;
@@ -1332,6 +1397,9 @@ export function registerAdvancedLogsListener(client: Client): void {
       return; // Stop join operations
     }
 
+    // Invitation réservée à d'autres comptes : expulsé ; sinon ses rôles d'arrivée.
+    if (usedInvite && await applyInviteRulesOnJoin(member, usedInvite.code) === 'kicked') return;
+
     void touchMemberJoin(member).then(() => inheritSharedProfileFields(member.id, member.guild.id)).catch((error) => {
       logger.warn('Casier', `Impossible de synchroniser l'arrivée du membre ${member.id}: ${String(error)}`);
     });
@@ -1467,7 +1535,7 @@ export function registerAdvancedLogsListener(client: Client): void {
     await sendLogEmbed(member.guild, embed, 'member_leave', [buildMemberCaseActionRow(member.id, o.locale)]);
   });
 
-  client.on(Events.MessageReactionAdd, async (reaction, user) => {
+  client.on(Events.MessageReactionAdd, async (reaction, user, reactionDetails) => {
     if (!reaction.message.guildId || user.bot) return;
     void incrementGuildHourlyStat(reaction.message.guildId, 'reaction');
 
@@ -1483,7 +1551,7 @@ export function registerAdvancedLogsListener(client: Client): void {
         eventType: 'Discord',
         details: truncate([
           `Emoji: ${reaction.emoji.name}`,
-          `Cible: ${reaction.message.author?.tag ?? 'Inconnu'} (<@${reaction.message.author?.id ?? '0'}>)`,
+          `Cible: ${reaction.message.author?.tag ?? 'Inconnu'} (<@${reaction.message.author?.id ?? reactionDetails.messageAuthorId ?? '0'}>)`,
           `Message ID: ${reaction.message.id}`
         ].join(' | '), 900),
         dateIso: new Date(),
@@ -1504,7 +1572,10 @@ export function registerAdvancedLogsListener(client: Client): void {
   client.on(Events.InviteDelete, async (invite) => {
     if (!isFullGuild(invite.guild)) return;
     if (invite.code) await markInviteAsDeleted(invite.code);
-    await refreshGuildInviteCache(invite.guild);
+    // Gardée en cache, marquée : si c'est une arrivée qui l'a épuisée, le
+    // GuildMemberAdd qui suit doit encore pouvoir la reconnaître.
+    const cached = inviteUsageCache.get(invite.guild.id)?.get(invite.code);
+    if (cached) cached.goneAt = Date.now();
   });
 
   client.on(Events.ChannelCreate, async (channel) => {
@@ -1520,7 +1591,7 @@ export function registerAdvancedLogsListener(client: Client): void {
       o,
     );
     const executor = await resolveAuditExecutorName(channel.guild, AuditLogEvent.ChannelCreate, channel.id);
-    await sendLogEmbed(channel.guild, embed, 'channel_lifecycle', undefined, executor);
+    await sendLogEmbed(channel.guild, embed, 'channel_lifecycle', logRows(buildLogEntityRow({ channelId: channel.id })), executor);
   });
 
   client.on(Events.ChannelDelete, async (channel) => {
@@ -1589,14 +1660,14 @@ export function registerAdvancedLogsListener(client: Client): void {
     );
 
     const executor = await resolveAuditExecutorName(newChannel.guild, AuditLogEvent.ChannelUpdate, newChannel.id);
-    await sendLogEmbed(newChannel.guild, embed, 'channel_lifecycle', undefined, executor);
+    await sendLogEmbed(newChannel.guild, embed, 'channel_lifecycle', logRows(buildLogEntityRow({ channelId: newChannel.id })), executor);
   });
 
   client.on(Events.GuildRoleCreate, async (role) => {
     const o = { locale: await resolveGuildLocale(role.guild.id, role.guild.preferredLocale) };
     const embed = buildRoleEventEmbed(m.y5_advancedLogs_role_created({}, o), 0x2a9d8f, role, m.y5_advancedLogs_color({ color: role.color.toString(16).padStart(6, '0') }, o), o);
     const executor = await resolveAuditExecutorName(role.guild, AuditLogEvent.RoleCreate, role.id);
-    await sendLogEmbed(role.guild, embed, 'role_lifecycle', undefined, executor);
+    await sendLogEmbed(role.guild, embed, 'role_lifecycle', logRows(buildLogEntityRow({ roleId: role.id })), executor);
   });
 
   client.on(Events.GuildRoleDelete, async (role) => {
@@ -1629,7 +1700,7 @@ export function registerAdvancedLogsListener(client: Client): void {
 
     const embed = buildRoleEventEmbed(m.y5_advancedLogs_role_updated({}, o), 0xf4a261, newRole, changes.join('\n'), o);
     const executor = await resolveAuditExecutorName(newRole.guild, AuditLogEvent.RoleUpdate, newRole.id);
-    await sendLogEmbed(newRole.guild, embed, 'role_lifecycle', undefined, executor);
+    await sendLogEmbed(newRole.guild, embed, 'role_lifecycle', logRows(buildLogEntityRow({ roleId: newRole.id })), executor);
   });
 
   client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
@@ -1665,8 +1736,8 @@ export function registerAdvancedLogsListener(client: Client): void {
       // La raison d'audit dit d'où vient le changement : menu de rôles par réaction,
       // sanction, ou motif saisi par le staff dans Discord.
       const roleAudit = await resolveAuditEntry(newMember.guild, AuditLogEvent.MemberRoleUpdate, newMember.id);
-      if (roleAudit.reason) embed.addFields({ name: m.y5_advancedLogs_reason({}, o), value: roleAudit.reason.slice(0, 1024), inline: false });
-      await sendLogEmbed(newMember.guild, embed, 'member_roles_update', [buildMemberCaseActionRow(newMember.id, o.locale)], roleAudit.executor);
+      if (roleAudit?.reason) embed.addFields({ name: m.y5_advancedLogs_reason({}, o), value: roleAudit.reason.slice(0, 1024), inline: false });
+      await sendLogEmbed(newMember.guild, embed, 'member_roles_update', [buildMemberCaseActionRow(newMember.id, o.locale)], roleAudit);
     }
 
     const oldTimeout = oldMember.communicationDisabledUntilTimestamp ?? null;
@@ -1827,6 +1898,7 @@ export function registerAdvancedLogsListener(client: Client): void {
   kotboEventBus.subscribe('member:tag', async (payload) => {
     const guild = client.guilds.cache.get(payload.guildId);
     if (!guild) return;
+    if (payload.oldTag === payload.newTag && payload.oldGuildId === payload.newGuildId) return;
 
     const idsToResolve = [payload.oldGuildId, payload.newGuildId].filter((id): id is string => Boolean(id));
     const serverNames = idsToResolve.length > 0 ? await getKnownGuildNames(client, idsToResolve) : new Map<string, string>();
@@ -1850,7 +1922,7 @@ export function registerAdvancedLogsListener(client: Client): void {
       context: guild.name,
       module: 'Membres',
       eventType: 'Discord',
-      details: `${formatTag(payload.oldTag, payload.oldGuildId)} → ${formatTag(payload.newTag, payload.newGuildId)}`,
+      details: `${formatTag(payload.oldTag, payload.oldGuildId)} → ${formatTag(payload.newTag, payload.newGuildId)}`.replaceAll('**', ''),
     });
 
     if (!(await isLogEventEnabled(payload.guildId, 'member_tag_update'))) return;

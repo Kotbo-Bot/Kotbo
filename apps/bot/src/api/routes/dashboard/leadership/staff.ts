@@ -105,7 +105,9 @@ export function createStaffRouter(client: Client) {
     const isMentorReportPost = section === 'mentor-reports' && method === 'POST';
     // La route verifie elle-meme que la personne fait partie du staff.
     const isOwnResignationPost = section === 'resignations' && !sub && method === 'POST';
-    if (method !== 'GET' && !isMentorReportPost && !isOwnResignationPost) {
+    // Créer un sondage et voter sont ouverts à tout le staff : les deux routes le vérifient.
+    const isStaffPollPost = section === 'polls' && method === 'POST' && (!sub || sub === 'vote');
+    if (method !== 'GET' && !isMentorReportPost && !isOwnResignationPost && !isStaffPollPost) {
       let hasConfigurePermission = access.level === 'admin';
 
       if (!hasConfigurePermission) {

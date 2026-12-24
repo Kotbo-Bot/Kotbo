@@ -40,8 +40,8 @@ export function normaliserConfigLog(ligne: LigneConfigLog | null): EntreeConfigL
 }
 
 /** La décision elle-même, sans effet de bord ni dépendance. */
-export function deciderConfigLog(entree: EntreeConfigLog): DecisionLog {
-  if (!entree.present) return { journaliser: true, channelId: null };
+export function deciderConfigLog(entree: EntreeConfigLog, defaut = true): DecisionLog {
+  if (!entree.present) return { journaliser: defaut, channelId: null };
   return { journaliser: entree.enabled, channelId: entree.channelId };
 }
 
@@ -50,6 +50,8 @@ export interface ResolutionConfigLog {
   lireEnBase: () => Promise<LigneConfigLog | null>;
   cacheGet: (cle: string) => Promise<EntreeConfigLog | null>;
   cacheSet: (cle: string, valeur: EntreeConfigLog) => Promise<void>;
+  /** Décision sans ligne en base : vrai sauf pour les types coupés par défaut. */
+  defaut?: boolean;
 }
 
 /**
@@ -61,9 +63,9 @@ export interface ResolutionConfigLog {
  */
 export async function resoudreConfigLog(io: ResolutionConfigLog): Promise<DecisionLog> {
   const memorise = await io.cacheGet(io.cle);
-  if (memorise) return deciderConfigLog(memorise);
+  if (memorise) return deciderConfigLog(memorise, io.defaut);
 
   const entree = normaliserConfigLog(await io.lireEnBase());
   await io.cacheSet(io.cle, entree);
-  return deciderConfigLog(entree);
+  return deciderConfigLog(entree, io.defaut);
 }

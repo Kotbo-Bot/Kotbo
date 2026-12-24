@@ -1,7 +1,8 @@
 import type { SlashCommandDefinition } from '../../commands.js';
 import { SlashCommandBuilder, PermissionFlagsBits, MessageFlags, type ChatInputCommandInteraction } from 'discord.js';
 import { errorEmbed, successEmbed } from '../../utils/embeds.js';
-import { getCommandMetadata, getEffectiveLocale } from '../../utils/i18n.js';
+import { getCommandMetadata, getEffectiveLocale, localized } from '../../utils/i18n.js';
+import { executeChannelInfo } from '../../services/moderation/channelInfoCard.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
 
@@ -42,10 +43,15 @@ const data = new SlashCommandBuilder()
           .setDescriptionLocalizations({ fr: m.b4_channel_duplicate_opt_nom({}, { locale: 'fr' }) })
           .setRequired(false),
       ),
+  )
+  .addSubcommand((sub) =>
+    localized(sub, 'fi_channel_info')
+      .addChannelOption((option) => localized(option, 'fi_channel_info_opt').setRequired(false)),
   );
 
 async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
   const subcommand = interaction.options.getSubcommand();
+  if (subcommand === 'info') return executeChannelInfo(interaction);
   const locale = await getEffectiveLocale(interaction);
   const channel = interaction.channel;
   const guild = interaction.guild;

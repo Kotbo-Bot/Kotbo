@@ -27,6 +27,8 @@ export type HoneypotNoticeConfig = {
   honeypotGraceSeconds: number;
   honeypotShowCount: boolean;
   honeypotCatchCount: number;
+  honeypotNoticeTitle?: string | null;
+  honeypotNoticeDesc?: string | null;
 };
 
 const TIMEOUT_MAX_MIN = 28 * 24 * 60;
@@ -56,9 +58,14 @@ export function honeypotNoticeEmbed(cfg: HoneypotNoticeConfig, locale: BotLocale
   const grace = cfg.honeypotGraceSeconds > 0
     ? m.x7_honeypot_grace({ delay: cfg.honeypotGraceSeconds >= 60 ? m.x7_honeypot_grace_min({ n: cfg.honeypotGraceSeconds / 60 }, o) : m.x7_honeypot_grace_sec({ n: cfg.honeypotGraceSeconds }, o) }, o)
     : '';
+  // Texte du serveur s'il en a écrit un ; la phrase du délai reste ajoutée, le bouton en dépend.
+  const consequence = honeypotConsequence(cfg, locale);
+  const description = cfg.honeypotNoticeDesc
+    ? `${cfg.honeypotNoticeDesc.replaceAll('{sanction}', consequence).slice(0, 4096 - grace.length)}${grace}`
+    : m.x7_honeypot_description({ consequence, grace }, o);
   const embed = new EmbedBuilder()
-    .setTitle(m.x7_honeypot_title({}, o))
-    .setDescription(m.x7_honeypot_description({ consequence: honeypotConsequence(cfg, locale), grace }, o))
+    .setTitle(cfg.honeypotNoticeTitle || m.x7_honeypot_title({}, o))
+    .setDescription(description)
     .setColor(0xEE5555)
     .setFooter({ text: m.x7_honeypot_footer({}, o) });
   if (cfg.honeypotShowCount) {
@@ -85,6 +92,8 @@ export async function refreshHoneypotNotice(guild: Guild, opts: { createIfMissin
       honeypotGraceSeconds: true,
       honeypotShowCount: true,
       honeypotCatchCount: true,
+      honeypotNoticeTitle: true,
+      honeypotNoticeDesc: true,
     },
   });
   if (!cfg?.honeypotEnabled || !cfg.honeypotChannelId) return;
@@ -153,7 +162,7 @@ export async function provisionHoneypotChannel(guild: Guild, input: {
   // (refreshHoneypotNotice) ; d'ici là, celle par défaut.
   const cfg = await prisma.guild.findUnique({
     where: { id: guild.id },
-    select: { honeypotSanction: true, honeypotDurationMin: true, honeypotGraceSeconds: true, honeypotShowCount: true, honeypotCatchCount: true },
+    select: { honeypotSanction: true, honeypotDurationMin: true, honeypotGraceSeconds: true, honeypotShowCount: true, honeypotCatchCount: true, honeypotNoticeTitle: true, honeypotNoticeDesc: true },
   }).catch(() => null);
   const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
   const notice = await channel

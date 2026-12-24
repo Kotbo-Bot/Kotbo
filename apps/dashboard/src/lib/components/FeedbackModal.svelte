@@ -14,6 +14,23 @@
   import { errorMessage } from '@kotbo/shared';
   let type = $state<'retour' | 'bloquage' | 'suggestion' | 'autre'>('retour');
   let message = $state('');
+  let files = $state<File[]>([]);
+
+  // Mêmes limites que le bot (`feedbackService.ts`).
+  const MAX_FILES = 3;
+  const MAX_BYTES = 10 * 1024 * 1024;
+  const ACCEPT = '.png,.jpg,.jpeg,.gif,.webp,.mp4,.webm,.txt,.log,.json,.csv,.pdf,.html,.htm';
+
+  /** Ajoute au lieu de remplacer : deux sélections successives se cumulent. */
+  function addFiles(input: HTMLInputElement) {
+    const next = [...files, ...(input.files ?? [])];
+    input.value = '';
+    if (next.length > MAX_FILES || next.reduce((total, file) => total + file.size, 0) > MAX_BYTES) {
+      toast.warning(m.d1_fb_files_limit());
+      return;
+    }
+    files = next;
+  }
   let isSending = $state(false);
   let view = $state<'send' | 'mine'>('send');
 
@@ -54,10 +71,11 @@
         message: message.trim(),
         url: window.location.href,
         guildId: authStore.selectedGuildId
-      });
+      }, files);
       toast.success(m.d1_fb_feedback_sent());
       type = 'retour';
       message = '';
+      files = [];
       closeModal();
     } catch (err) {
       toast.error(errorMessage(err) || m.d1_fb_send_feedback_failed());
@@ -122,6 +140,30 @@
           disabled={isSending}
           className="input w-full resize-none text-sm leading-relaxed"
         />
+      </div>
+
+      <div class="space-y-2">
+        <label for="feedback-files" class="block text-body-sm font-semibold text-on-surface">{m.d1_fb_field_files()}</label>
+        <input
+          id="feedback-files"
+          type="file"
+          multiple
+          accept={ACCEPT}
+          disabled={isSending}
+          onchange={(e) => addFiles(e.currentTarget)}
+          class="block w-full text-sm text-on-surface-variant"
+        />
+        <p class="text-2xs text-on-surface-variant">{m.d1_fb_files_hint()}</p>
+        {#if files.length > 0}
+          <ul class="space-y-1">
+            {#each files as file, index (index)}
+              <li class="flex items-center justify-between gap-2 text-sm text-on-surface">
+                <span class="truncate">{file.name}</span>
+                <Button variant="ghost" size="sm" disabled={isSending} onclick={() => (files = files.filter((_, i) => i !== index))}>{m.d1_fb_file_remove()}</Button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
       </div>
 
       <div class="flex items-center justify-end gap-2">

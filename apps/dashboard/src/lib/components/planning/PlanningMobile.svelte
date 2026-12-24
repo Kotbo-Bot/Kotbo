@@ -10,7 +10,7 @@
   import { addDays, mondayOf } from '../../planning/picker';
   import type { PendingAbsence, PlanningBlock, PlanningPersonRow } from '../../planning/types';
   import { prefersReducedMotion } from '../../stores/media.svelte';
-  import BottomSheet from '../mobile/BottomSheet.svelte';
+  import { BottomSheet } from '@kotbo/ui';
   import Papicon from '../Papicon.svelte';
   import { Button, type MenuItem } from '../ui';
   import DatePicker from './DatePicker.svelte';
@@ -580,25 +580,25 @@
     display: flex;
     flex: none;
     align-items: center;
-    gap: 0.375rem;
-    padding: 0.5rem 0.75rem 0.375rem;
+    gap: 0.25rem;
+    padding: 0.25rem 0.625rem;
   }
   .pm-date {
     display: flex;
     min-width: 0;
-    min-height: 2.75rem;
+    min-height: 2.375rem;
     margin-right: auto;
     align-items: center;
     gap: 0.25rem;
-    font-size: clamp(1.0625rem, 5.4vw, 1.3125rem);
+    font-size: clamp(1rem, 4.8vw, 1.2rem);
     font-weight: 800;
     letter-spacing: -0.02em;
     white-space: nowrap;
   }
   .pm-round {
     display: grid;
-    width: 2.75rem;
-    height: 2.75rem;
+    width: 2.375rem;
+    height: 2.375rem;
     flex: none;
     place-items: center;
     border: 1px solid var(--outline-variant);
@@ -625,7 +625,7 @@
   .pm-strip,
   .pm-views {
     flex: none;
-    padding: 0 0.625rem;
+    padding: 0 0.5rem;
   }
   .pm-strip {
     overflow: hidden;
@@ -633,10 +633,20 @@
     user-select: none;
   }
   .pm-views {
-    padding-block: 0.5rem;
+    padding-block: 0.25rem;
   }
-  .pm-strip :global(.segmented__option),
-  .pm-views :global(.segmented__option),
+  .pm-strip :global(.segmented),
+  .pm-views :global(.segmented) {
+    padding: 0.1875rem;
+  }
+  .pm-strip :global(.segmented__option) {
+    min-height: 2.375rem;
+    padding-block: 0.125rem;
+  }
+  .pm-views :global(.segmented__option) {
+    min-height: 2.125rem;
+    font-size: 0.8125rem;
+  }
   .pm-sheet :global(.segmented__option),
   .pm-list :global(.segmented__option) {
     min-height: 2.75rem;

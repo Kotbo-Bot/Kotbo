@@ -7,6 +7,7 @@
  * traite : quitter le donjon la clôt, et une trop longue inactivité compte comme une défaite.
  */
 
+import { DEFAULT_RPG_RULES } from '@kotbo/shared';
 import * as m from '../../../lib/paraglide/messages.js';
 import type { BotLocale } from '../../../utils/i18n.js';
 
@@ -15,8 +16,6 @@ export const DUNGEON_DESCRIPTION_MAX = 300;
 export const DUNGEON_FLOORS_MIN = 1;
 /** Au-delà, la liste des étages ne tient plus sur l'écran de la partie. */
 export const DUNGEON_FLOORS_MAX = 10;
-/** Donjons par serveur : chacun occupe une section de la salle, limitée par Discord. */
-export const DUNGEONS_PER_GUILD_MAX = 20;
 export const DUNGEON_LEVEL_RANGE = { min: 1, max: 1000 } as const;
 export const DUNGEON_ENERGY_RANGE = { min: 0, max: 1000 } as const;
 export const DUNGEON_COOLDOWN_HOURS_RANGE = { min: 0, max: 720 } as const;
@@ -29,10 +28,14 @@ export const DUNGEON_MIN_HEALTH = 10;
  * pourrait laisser la partie ouverte le temps que ses PV remontent, et le donjon n'aurait
  * plus rien d'une épreuve sans repos.
  */
-export const DUNGEON_IDLE_TIMEOUT_MINUTES = 60;
+export const DUNGEON_IDLE_TIMEOUT_MINUTES = DEFAULT_RPG_RULES.dungeonIdleTimeoutMin;
 
-export function isDungeonRunExpired(lastActionAt: Date, now: number = Date.now()): boolean {
-  return now - lastActionAt.getTime() > DUNGEON_IDLE_TIMEOUT_MINUTES * 60 * 1000;
+export function isDungeonRunExpired(
+  lastActionAt: Date,
+  now: number = Date.now(),
+  timeoutMinutes: number = DUNGEON_IDLE_TIMEOUT_MINUTES,
+): boolean {
+  return now - lastActionAt.getTime() > timeoutMinutes * 60 * 1000;
 }
 
 export const DUNGEON_RUN_STATUSES = ['ACTIVE', 'COMPLETED', 'LEFT', 'DEFEATED'] as const;

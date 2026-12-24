@@ -22,6 +22,8 @@ model StaffTask {
   status      TaskStatus   @default(PENDING)
   priority    TaskPriority @default(MEDIUM)
   dueDate     DateTime?
+  // Duree affichee au planning, null = 1 h.
+  durationMinutes Int?
 
   assigneeId  String       // ID du StaffMember assignÃ©
   creatorId   String       // ID du StaffMember crÃ©ateur
@@ -62,6 +64,8 @@ model StaffCall {
   channelType      String?           // "VOICE", "STAGE", "THREAD"
   discordChannelId String?           // ID du salon/thread associÃ©
   isTempChannel    Boolean           @default(true)
+  /// MP Â« l'appel commence Â» envoyÃ©. Remis Ã  null quand la date change.
+  startNotifiedAt  DateTime?
 
   creator          StaffMember       @relation("CreatedCalls", fields: [creatorId], references: [id], onDelete: Cascade)
   guild            Guild             @relation(fields: [guildId], references: [id], onDelete: Cascade)
@@ -117,6 +121,8 @@ model StaffReminder {
   message     String        // Message de rappel
   targetTime  DateTime      // Heure Ã  laquelle envoyer le rappel
   fired       Boolean       @default(false)
+  repeat      String?       // "daily" | "weekly" | "monthly" (null = une seule fois) ; `targetTime` porte alors la prochaine Ã©chÃ©ance
+  repeatFrom  DateTime?     // PremiÃ¨re Ã©chÃ©ance d'un rappel rÃ©pÃ©tÃ© : jour et heure de rÃ©fÃ©rence des suivantes
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
 
@@ -135,3 +141,40 @@ model StaffReminder {
   @@map("staff_reminders")
 }
 
+
+/// Sondage de date : le staff répond « dispo », « si besoin » ou rien à chaque créneau proposé.
+model DatePoll {
+  id          String   @id @default(cuid())
+  guildId     String
+  title       String
+  description String?
+  /// "MEETING" ou "CALL" : ce que la clôture crée dans le Planning.
+  kind        String
+  durationMin Int      @default(60)
+  slots       DateTime[]
+  creatorId   String   // ID Discord du créateur
+  inviteeIds  String[] @default([]) // IDs Discord invités à voter
+  status      String   @default("OPEN") // "OPEN" | "CLOSED"
+  chosenSlot  DateTime?
+
+  guild       Guild    @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  votes       DatePollVote[]
+
+  createdAt   DateTime @default(now())
+
+  @@index([guildId, status])
+  @@map("date_polls")
+}
+
+model DatePollVote {
+  id     String   @id @default(cuid())
+  pollId String
+  userId String
+  yes    DateTime[]
+  maybe  DateTime[]
+
+  poll   DatePoll @relation(fields: [pollId], references: [id], onDelete: Cascade)
+
+  @@unique([pollId, userId])
+  @@map("date_poll_votes")
+}

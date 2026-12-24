@@ -1,0 +1,134 @@
+// ============================================================================
+// L'ARCHIPEL
+// ============================================================================
+
+/// Réglages de L'Archipel. Absente, un serveur joue avec les valeurs par défaut.
+model ArchipelagoConfig {
+  guildId String @id
+
+  /// Taille des prochaines mers : SMALL | MEDIUM | LARGE. Celle en cours garde la sienne.
+  seaSize           String  @default("SMALL")
+  /// Salon des paliers d'exploration. Vide : le salon où l'on joue.
+  announceChannelId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@map("archipelago_configs")
+}
+
+/// Doublons d'un membre : la monnaie du jeu, sans lien avec l'économie du serveur. À part du
+/// marin, qui n'existe que le temps d'une mer.
+model ArchipelagoPurse {
+  guildId   String
+  userId    String
+  doubloons Int    @default(0)
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@id([guildId, userId])
+  @@index([userId])
+  @@map("archipelago_purses")
+}
+
+/// Une mer explorée par tout le serveur. La carte se recalcule depuis `seed` et `size` ; seule
+/// l'exploration se conserve. Toute action verrouille cette ligne : deux marins ne fouillent
+/// pas la même épave.
+model ArchipelagoSea {
+  id      String @id @default(cuid())
+  guildId String
+  /// Rang de la mer sur le serveur, à partir de 1.
+  number  Int
+  seed    Int
+  size    String
+  /// Ambiance : SUNNY | ICE | MIST | CORAL | FIRE.
+  theme   String @default("SUNNY")
+
+  /// Cases découvertes, « q,r ».
+  discovered String[] @default([])
+  /// Îles dont le phare est allumé.
+  lit        Int[]    @default([])
+  /// Cases des épaves déjà fouillées.
+  looted     String[] @default([])
+  /// Un numéro de kraken par coup au but, tout le serveur confondu.
+  krakenHits Int[]    @default([])
+  /// Marchandises données à la ville voisine du départ.
+  townGifts  Int      @default(0)
+  /// Dernier jour où la baleine blanche a été photographiée, « 2026-12-22 ».
+  whalePhotoDay String?
+  /// Dernier palier d'exploration franchi : 0, 50 ou 100.
+  milestone  Int      @default(0)
+
+  startedAt   DateTime  @default(now())
+  /// Mer entièrement explorée : la suivante est ouverte.
+  completedAt DateTime?
+
+  guild       Guild                  @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  sailors     ArchipelagoSailor[]
+  discoveries ArchipelagoDiscovery[]
+
+  @@unique([guildId, number])
+  @@map("archipelago_seas")
+}
+
+/// Un membre dans une mer.
+model ArchipelagoSailor {
+  id      String @id @default(cuid())
+  seaId   String
+  guildId String
+  userId  String
+
+  position   String
+  supplies   Int
+  /// Instant à partir duquel court le prochain vivre.
+  suppliesAt DateTime
+  cargo      String[] @default([])
+  fragments  Int      @default(0)
+  renown     Int      @default(0)
+  /// Jour de la dernière action sur chaque île : { "12": "2026-12-22" }.
+  visits     Json     @default("{}")
+  /// Niveaux du bateau, voiles et compagnon : { "hold": 1, "pantry": 0, "hull": 2, "sail": 3, "pets": ["CRAB"], "pet": "CRAB", "decors": ["STAR"], "decor": { "flag": "STAR" } }.
+  ship       Json     @default("{}")
+  /// Rencontre en attente d'une réponse : BOTTLE | MERCHANT | CASTAWAY | WHALE | PIRATES.
+  encounter  String?
+  /// Dernier appel à l'aide : un par jour.
+  sosAt      DateTime?
+  /// L'appel attend encore une réponse.
+  sosOpen    Boolean  @default(false)
+  /// Jour de sa dernière photo de la baleine blanche.
+  photoDay   String?
+  /// A trouvé le trésor englouti de cette mer. Un seul marin par mer.
+  riddleFound Boolean @default(false)
+  /// Dernier palier de la mer dont le bonus commun a été versé.
+  bonusPaid  Int      @default(0)
+  /// Incrémenté à chaque action : un vieux bouton ou un double clic ne rejoue rien.
+  version    Int      @default(0)
+
+  createdAt    DateTime @default(now())
+  lastActionAt DateTime @default(now())
+
+  sea ArchipelagoSea @relation(fields: [seaId], references: [id], onDelete: Cascade)
+
+  @@unique([seaId, userId])
+  @@index([seaId, renown])
+  @@index([guildId, userId])
+  @@map("archipelago_sailors")
+}
+
+/// Premier membre à avoir aperçu une île : son nom y reste.
+model ArchipelagoDiscovery {
+  id       String @id @default(cuid())
+  seaId    String
+  islandId Int
+  userId   String
+
+  createdAt DateTime @default(now())
+
+  sea ArchipelagoSea @relation(fields: [seaId], references: [id], onDelete: Cascade)
+
+  @@unique([seaId, islandId])
+  @@index([userId])
+  @@map("archipelago_discoveries")
+}

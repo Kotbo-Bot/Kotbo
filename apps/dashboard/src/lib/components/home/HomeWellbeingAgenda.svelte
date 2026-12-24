@@ -10,6 +10,7 @@
   import { router } from 'tinro';
   import { dashboardFetch } from '../../api';
   import { canViewFeature } from '../../permissions.svelte';
+  import { navigationStore } from '../../stores/navigation.svelte';
   import { dateLocale, m } from '../../i18n';
   import Papicon from '../Papicon.svelte';
 
@@ -18,7 +19,7 @@
   let items = $state<AgendaItem[]>([]);
 
   onMount(async () => {
-    if (!canViewFeature('wellbeing')) return;
+    if (!canViewFeature('wellbeing') || navigationStore.isModuleDisabled('wellbeing')) return;
     const res = await dashboardFetch('/wellbeing/agenda').catch(() => null);
     if (res?.ok) items = (await res.json()).items ?? [];
   });

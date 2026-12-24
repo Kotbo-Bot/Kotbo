@@ -135,7 +135,7 @@ export function createAutoThreadRouter(client: Client) {
       const known = new Set(current.map((c) => c.id));
       // L'ordre envoyé doit couvrir exactement le salon : un ordre partiel
       // laisserait deux configurations à la même place.
-      if (ids.length !== known.size || !ids.every((id) => known.has(id))) {
+      if (ids.length !== known.size || new Set(ids).size !== ids.length || !ids.every((id) => known.has(id))) {
         return send(c, { error: 'Ordre incomplet : recharge la page et réessaie.' }, 400);
       }
       await prisma.$transaction(ids.map((id, position) =>

@@ -4,6 +4,8 @@ import { BackupData, RoleData, ChannelData, MemberData, EmojiData, StickerData ,
 import { fetchExternal } from '../../utils/http.js';
 import { restoreKotboConfig } from './kotboConfigBackup.js';
 import { LocalizedError } from '../../utils/userFacingError.js';
+import { isHiddenChannel } from '../../utils/hiddenChannel.js';
+import { channelEdit, channelsInRestoreOrder, findExistingChannel, findExistingRole, restoredParentId, roleEdit } from './restorePlan.js';
 import { getEffectiveLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 
@@ -123,7 +125,7 @@ async function restoreRoles(
   for (const roleData of roles) {
     try {
       // Vérifier si un rôle avec le même nom existe déjà
-      const existingRole = guild.roles.cache.find((r) => r.name === roleData.name);
+      const existingRole = findExistingRole(guild, roleData);
 
       if (existingRole) {
         if (await keepExisting(conflicts, 'role', roleData.name, interaction)) {
@@ -133,15 +135,7 @@ async function restoreRoles(
         }
 
         // Mettre à jour le rôle existant
-        await existingRole.edit({
-          color: roleData.color,
-          hoist: roleData.hoist,
-          position: roleData.position,
-          permissions: BigInt(roleData.permissions),
-          mentionable: roleData.mentionable,
-          icon: roleData.icon || null,
-          unicodeEmoji: roleData.unicodeEmoji || null,
-        });
+        await existingRole.edit(roleEdit(roleData));
         roleIdMap.set(roleData.id, existingRole.id);
         console.log(`✏️ Rôle mis à jour: ${roleData.name}`);
       } else {
@@ -246,22 +240,11 @@ async function restoreChannels(
 ): Promise<void> {
   console.log(`🔄 Restauration de ${channels.length} salons...`);
 
-  // Trier les salons par position
-  const sortedChannels = [...channels].sort((a, b) => (a.position || 0) - (b.position || 0));
-
   // Salons qu'une correspondance par nom ne doit pas prendre : ceux que la sauvegarde
   // désigne par leur ID, puis ceux déjà attribués.
   const taken = new Set(channels.map((c) => c.id));
 
-  // D'abord restaurer les catégories (type = 4)
-  const categories = sortedChannels.filter((c) => c.type === 4);
-  for (const categoryData of categories) {
-    await restoreChannel(guild, categoryData, conflicts, roleIdMap, channelIdMap, taken, interaction);
-  }
-
-  // Ensuite restaurer les autres salons
-  const otherChannels = sortedChannels.filter((c) => c.type !== 4);
-  for (const channelData of otherChannels) {
+  for (const channelData of channelsInRestoreOrder(channels)) {
     await restoreChannel(guild, channelData, conflicts, roleIdMap, channelIdMap, taken, interaction);
   }
 }
@@ -279,11 +262,14 @@ async function restoreChannel(
   interaction?: ChatInputCommandInteraction,
 ): Promise<void> {
   try {
-    // Le même salon (ID), sinon un homonyme de même type dans la même catégorie.
-    const parentId = channelData.parentId ? channelIdMap.get(channelData.parentId) ?? null : null;
-    const existingChannel = guild.channels.cache.get(channelData.id)
-      ?? guild.channels.cache.find((c) => !taken.has(c.id) && c.name === channelData.name
-        && c.type === channelData.type && (c.parentId ?? null) === parentId);
+    // Salon sauvegardé sans accès : son vrai nom est inconnu, on ne crée ni ne renomme rien.
+    if (isHiddenChannel(channelData)) {
+      if (guild.channels.cache.has(channelData.id)) channelIdMap.set(channelData.id, channelData.id);
+      return;
+    }
+
+    const parentId = restoredParentId(channelData, channelIdMap);
+    const existingChannel = findExistingChannel(guild, channelData, parentId, taken);
     if (existingChannel) taken.add(existingChannel.id);
 
     if (existingChannel) {
@@ -295,40 +281,17 @@ async function restoreChannel(
 
       // Mettre à jour le salon existant
       if ('edit' in existingChannel) {
-        const updateData: Record<string, unknown> = { name: channelData.name };
-        if (channelData.topic) updateData.topic = channelData.topic;
-        if (channelData.nsfw !== undefined) updateData.nsfw = channelData.nsfw;
-        if (channelData.rateLimitPerUser) updateData.rateLimitPerUser = channelData.rateLimitPerUser;
-        if (channelData.bitrate) updateData.bitrate = channelData.bitrate;
-        if (channelData.userLimit) updateData.userLimit = channelData.userLimit;
-
-        const newParentId = channelData.parentId ? channelIdMap.get(channelData.parentId) : null;
-        if (newParentId) {
-          updateData.parent = newParentId;
-        }
-
-        await existingChannel.edit(updateData);
+        await existingChannel.edit(channelEdit(channelData, parentId));
         channelIdMap.set(channelData.id, existingChannel.id);
         console.log(`✏️ Salon mis à jour: ${channelData.name}`);
       }
     } else {
       // Créer un nouveau salon
-      const createData: Record<string, unknown> = {
-        name: channelData.name,
+      const createData = {
+        ...channelEdit(channelData, parentId),
         type: channelData.type,
         position: channelData.position,
       };
-
-      const newParentId = channelData.parentId ? channelIdMap.get(channelData.parentId) : null;
-      if (newParentId) {
-        createData.parent = newParentId;
-      }
-
-      if (channelData.topic) createData.topic = channelData.topic;
-      if (channelData.nsfw !== undefined) createData.nsfw = channelData.nsfw;
-      if (channelData.rateLimitPerUser) createData.rateLimitPerUser = channelData.rateLimitPerUser;
-      if (channelData.bitrate) createData.bitrate = channelData.bitrate;
-      if (channelData.userLimit) createData.userLimit = channelData.userLimit;
 
       const newChannel = await guild.channels.create(createData as unknown as Parameters<typeof guild.channels.create>[0]);
       channelIdMap.set(channelData.id, newChannel.id);

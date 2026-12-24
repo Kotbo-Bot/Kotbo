@@ -118,9 +118,11 @@ const CATEGORY_META: Record<string, { label: string; description: string }> = {
 /** Toutes les sources de données interrogées, regroupées par catégorie. */
 const STATIC_SOURCES: GdprSource[] = [
   // ── Identité & profil ──────────────────────────────────────────
+  { category: 'identity', key: 'welcomeMessage', label: 'Messages de bienvenue récents', model: 'welcomeMessage', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'memberProfile', label: 'Profils membre', model: 'memberProfile', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'memberProfileHistory', label: 'Historique de profil', model: 'memberProfileHistory', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'memberLevel', label: 'Niveaux', model: 'memberLevel', where: ({ discordId }) => ({ userId: discordId }) },
+  { category: 'identity', key: 'xpBoost', label: 'Boosts d\'XP personnels', model: 'xpBoost', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'seasonSnapshot', label: 'Instantanés de saison', model: 'seasonSnapshot', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'seasonBaseline', label: 'XP au début des saisons', model: 'seasonBaseline', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'memberDailyStat', label: 'Statistiques quotidiennes', model: 'memberDailyStat', where: ({ discordId }) => ({ userId: discordId }) },
@@ -148,6 +150,7 @@ const STATIC_SOURCES: GdprSource[] = [
   { category: 'identity', key: 'contentItemDailyStat', label: 'Statistiques des contenus partagés', model: 'contentItemDailyStat', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'commandUsageDailyStat', label: 'Usage des commandes', model: 'commandUsageDailyStat', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'analyticsSavedView', label: 'Vues Analytics enregistrées', model: 'analyticsSavedView', where: ({ discordId }) => ({ userId: discordId }) },
+  { category: 'identity', key: 'logSavedView', label: 'Vues Journaux enregistrées', model: 'logSavedView', where: ({ discordId }) => ({ ownerId: discordId }) },
   { category: 'identity', key: 'notificationPreference', label: 'Préférences de notification', model: 'notificationPreference', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'notificationDm', label: 'Notifications reçues en message privé', model: 'notificationDm', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'siteMemberSettings', label: 'Préférences sur le site communautaire', model: 'siteMemberSettings', where: ({ discordId }) => ({ userId: discordId }) },
@@ -158,6 +161,8 @@ const STATIC_SOURCES: GdprSource[] = [
 
   // ── Modération & sécurité ──────────────────────────────────────
   { category: 'moderation', key: 'sanction', label: 'Sanctions', model: 'sanction', where: ({ discordId }) => ({ targetUserId: discordId }) },
+  { category: 'moderation', key: 'linkedAccountPrimary', label: 'Compte principal d\'un groupe de comptes liés', model: 'linkedAccountPrimary', where: ({ discordId }) => ({ userId: discordId }) },
+  { category: 'moderation', key: 'reportReporterFlag', label: 'Marquage en tant que signalant', model: 'reportReporterFlag', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'moderation', key: 'linkedAccount', label: 'Comptes liés', model: 'linkedAccount', where: ({ discordId }) => ({ OR: [{ user1Id: discordId }, { user2Id: discordId }] }) },
   { category: 'moderation', key: 'globalBlacklist', label: 'Liste noire globale', model: 'globalBlacklist', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'moderation', key: 'banAppeal', label: 'Appels de bannissement', model: 'banAppeal', where: ({ discordId }) => ({ userId: discordId }) },
@@ -222,6 +227,9 @@ const STATIC_SOURCES: GdprSource[] = [
   { category: 'economy', key: 'rpgDungeonRun', label: 'Expéditions en donjon', model: 'rpgDungeonRun', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'economy', key: 'rpgTowerProfile', label: 'Profil de la tour', model: 'rpgTowerProfile', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'economy', key: 'rpgTowerRun', label: 'Ascensions de la tour', model: 'rpgTowerRun', where: ({ discordId }) => ({ OR: [{ userId: discordId }, { ghostClaimedBy: discordId }] }) },
+  { category: 'economy', key: 'archipelagoSailor', label: "Navigation dans L'Archipel", model: 'archipelagoSailor', where: ({ discordId }) => ({ userId: discordId }) },
+  { category: 'economy', key: 'archipelagoPurse', label: "Doublons dans L'Archipel", model: 'archipelagoPurse', where: ({ discordId }) => ({ userId: discordId }) },
+  { category: 'economy', key: 'archipelagoDiscovery', label: "Îles découvertes dans L'Archipel", model: 'archipelagoDiscovery', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'economy', key: 'rpgClanTowerConquest', label: 'Conquêtes de la tour de clan', model: 'rpgClanTowerConquest', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'economy', key: 'rpgClanTowerRoom', label: 'Salles de la tour de clan', model: 'rpgClanTowerRoom', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'economy', key: 'shopOrder', label: 'Commandes en boutique', model: 'shopOrder', where: ({ discordId }) => ({ buyerId: discordId }) },
@@ -236,7 +244,7 @@ const STATIC_SOURCES: GdprSource[] = [
   { category: 'economy', key: 'referralCode', label: 'Codes de parrainage', model: 'referralCode', where: ({ discordId }) => ({ discordUserId: discordId }) },
 
   // ── Engagement ─────────────────────────────────────────────────
-  { category: 'engagement', key: 'customEventRegistration', label: "Inscriptions à des événements", model: 'customEventRegistration', where: ({ discordId }) => ({ OR: [{ userId: discordId }, { teamMemberIds: { has: discordId } }] }), project: projectListMembership({ teamMemberIds: 'inTeam' }) },
+  { category: 'engagement', key: 'customEventRegistration', label: "Inscriptions à des événements", model: 'customEventRegistration', where: ({ discordId }) => ({ OR: [{ userId: discordId }, { teamMemberIds: { has: discordId } }, { pendingMemberIds: { has: discordId } }] }), project: projectListMembership({ teamMemberIds: 'inTeam', pendingMemberIds: 'invitedToTeam' }) },
   { category: 'engagement', key: 'eventAdventOpening', label: "Cases du calendrier de l'avent ouvertes", model: 'eventAdventOpening', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'engagement', key: 'eventParticipant', label: 'Participations aux événements', model: 'eventParticipant', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'engagement', key: 'tournamentEntrant', label: 'Inscriptions à des tournois', model: 'tournamentEntrant', where: ({ discordId }) => ({ userId: discordId }) },
@@ -268,6 +276,8 @@ const STATIC_SOURCES: GdprSource[] = [
   { category: 'engagement', key: 'broadcastPollVote', label: 'Votes aux sondages diffusés', model: 'broadcastPollVote', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'engagement', key: 'feedback', label: 'Retours envoyés depuis le dashboard', model: 'feedback', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'engagement', key: 'feedbackMessage', label: 'Réponses dans les retours', model: 'feedbackMessage', where: ({ discordId }) => ({ authorId: discordId }) },
+  { category: 'engagement', key: 'feedbackAttachment', label: 'Fichiers joints aux retours', model: 'feedbackAttachment', where: ({ discordId }) => ({ feedback: { userId: discordId } }), project: (record) => ({ id: record.id, feedbackId: record.feedbackId, fileName: record.fileName, sizeBytes: record.sizeBytes, createdAt: record.createdAt }) },
+  { category: 'engagement', key: 'botErrorLog', label: 'Erreurs techniques survenues pendant tes actions (30 jours)', model: 'botErrorLog', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'engagement', key: 'broadcastFeedback', label: 'Avis laissés sur les annonces diffusées', model: 'broadcastFeedback', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'engagement', key: 'eventQuizResponse', label: 'Réponses aux quiz', model: 'eventQuizResponse', where: ({ discordId }) => ({ participant: { userId: discordId } }) },
   { category: 'engagement', key: 'eventCtfSolve', label: 'Épreuves CTF résolues', model: 'eventCtfSolve', where: ({ discordId }) => ({ participant: { userId: discordId } }) },
@@ -284,6 +294,7 @@ const STATIC_SOURCES: GdprSource[] = [
   // Les tables staff référencent selon les cas l'ID Discord ou l'ID cuid du
   // StaffMember. On interroge donc l'ensemble des identifiants connus.
   { category: 'staff', key: 'dashboardFeatureUserAccess', label: 'Accès au dashboard accordés à titre personnel', model: 'dashboardFeatureUserAccess', where: ({ discordId }) => ({ userId: discordId }) },
+  { category: 'staff', key: 'staffAvailability', label: 'Disponibilités', model: 'staffAvailability', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'staff', key: 'staffMember', label: 'Fiches staff', model: 'staffMember', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'staff', key: 'staffActivity', label: 'Activité staff', model: 'staffActivity', where: ({ staffIds }) => ({ staffUserId: { in: staffIds } }) },
   { category: 'staff', key: 'staffVoiceSession', label: 'Sessions vocales staff', model: 'staffVoiceSession', where: ({ staffIds }) => ({ staffUserId: { in: staffIds } }) },
@@ -292,6 +303,8 @@ const STATIC_SOURCES: GdprSource[] = [
   { category: 'staff', key: 'staffBlacklist', label: 'Liste noire staff', model: 'staffBlacklist', where: ({ staffIds }) => ({ staffUserId: { in: staffIds } }) },
   { category: 'staff', key: 'staffResignation', label: 'Démissions', model: 'staffResignation', where: ({ staffIds }) => ({ staffUserId: { in: staffIds } }) },
   { category: 'staff', key: 'staffTask', label: 'Tâches staff', model: 'staffTask', where: ({ staffIds }) => ({ OR: [{ assigneeId: { in: staffIds } }, { creatorId: { in: staffIds } }] }) },
+  { category: 'staff', key: 'datePoll', label: 'Sondages de date créés', model: 'datePoll', where: ({ staffIds }) => ({ creatorId: { in: staffIds } }), project: projectListMembership({ inviteeIds: 'invited' }) },
+  { category: 'staff', key: 'datePollVote', label: 'Votes aux sondages de date', model: 'datePollVote', where: ({ staffIds }) => ({ userId: { in: staffIds } }) },
   { category: 'staff', key: 'staffCall', label: 'Appels staff créés', model: 'staffCall', where: ({ staffIds }) => ({ creatorId: { in: staffIds } }) },
   { category: 'staff', key: 'staffCallInvitee', label: 'Invitations à des appels', model: 'staffCallInvitee', where: ({ staffIds }) => ({ staffUserId: { in: staffIds } }) },
   { category: 'staff', key: 'staffReminder', label: 'Rappels personnels', model: 'staffReminder', where: ({ discordId }) => ({ userId: discordId }) },
@@ -323,6 +336,7 @@ const STATIC_SOURCES: GdprSource[] = [
   { category: 'system', key: 'scheduledTask', label: 'Tâches planifiées', model: 'scheduledTask', where: ({ discordId }) => ({ targetId: discordId }) },
   { category: 'system', key: 'notificationTarget', label: 'Cibles de notification', model: 'notificationTarget', where: ({ discordId }) => ({ targetId: discordId }) },
   { category: 'system', key: 'tempVoiceChannel', label: 'Salons vocaux temporaires', model: 'tempVoiceChannel', where: ({ discordId }) => ({ creatorId: discordId }) },
+  { category: 'system', key: 'guildChannelRecord', label: 'Historique de vos salons vocaux temporaires', model: 'guildChannelRecord', where: ({ discordId }) => ({ ownerId: discordId }) },
   { category: 'system', key: 'whiteLabelInstance', label: 'Instances white-label', model: 'whiteLabelInstance', where: ({ discordId }) => ({ ownerId: discordId }) },
   { category: 'system', key: 'mcpApiKey', label: 'Clés MCP', model: 'mcpApiKey', where: ({ discordId }) => ({ ownerId: discordId }), project: projectMcpApiKey },
   { category: 'system', key: 'workflowTemporaryRole', label: 'Rôles temporaires des workflows', model: 'workflowTemporaryRole', where: ({ discordId }) => ({ userId: discordId }) },

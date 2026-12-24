@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChannelSelect from '../../lib/components/ChannelSelect.svelte';
   /**
    * Serveur de support de Kotbo : salon de l'embed de statut, rôle des
    * bêta-testeurs et rôle premium (propriétaires des serveurs payants).
@@ -100,10 +101,17 @@
           </Field>
           <Field label={m.admin_support_channel()}>
             {#snippet children(id)}
-              <select {id} class="input" value={view!.settings.statusChannelId ?? ''} onchange={(e) => (view!.settings.statusChannelId = e.currentTarget.value || null)}>
-                <option value="">{m.admin_support_none()}</option>
-                {#each view!.channels as channel (channel.id)}<option value={channel.id}>#{channel.name}</option>{/each}
-              </select>
+              <ChannelSelect
+                {id}
+                class="w-full"
+                channels={view!.channels}
+                categories={[]}
+                value={view!.settings.statusChannelId ?? ''}
+                noneLabel={m.admin_support_none()}
+                placeholder={m.admin_support_none()}
+                label={m.lg_select_channel_ph()}
+                onchange={(next: string) => (view!.settings.statusChannelId = next || null)}
+              />
             {/snippet}
           </Field>
         </div>

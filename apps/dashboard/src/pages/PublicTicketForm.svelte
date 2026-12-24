@@ -1,10 +1,10 @@
 <script lang="ts">
   import { errorMessage } from '@kotbo/shared';
-  import { m, dateLocale, getLocale } from '../lib/i18n';
+  import { m, dateLocale } from '../lib/i18n';
   import { onMount } from 'svelte';
   import { router } from 'tinro';
   import { API_BASE_URL } from '../lib/api/client';
-  import { publicErrorText } from '../lib/api/errors';
+  import { publicFetch } from '../lib/api/publicFetch';
   import { Button, Callout, SectionCard } from '../lib/components/ui';
   import Papicon from '../lib/components/Papicon.svelte';
   import PublicShell from '../lib/components/public/PublicShell.svelte';
@@ -77,14 +77,14 @@
     error = '';
     try {
       if (isTrackMode && trackToken) {
-        const res = await fetch(`${API_BASE_URL}/api/public/tickets/track/${encodeURIComponent(trackToken)}`);
+        const res = await publicFetch(`${API_BASE_URL}/api/public/tickets/track/${encodeURIComponent(trackToken)}`);
         const data = await res.json();
-        if (!res.ok) throw new Error(publicErrorText(getLocale(), data.error, m.pub_ticket_load_failed()));
+        if (!res.ok) throw new Error(data.error || m.pub_ticket_load_failed());
         trackedTicket = data.ticket;
       } else if (guildId) {
-        const res = await fetch(`${API_BASE_URL}/api/public/tickets/${encodeURIComponent(guildId)}/info`);
+        const res = await publicFetch(`${API_BASE_URL}/api/public/tickets/${encodeURIComponent(guildId)}/info`);
         const data = await res.json();
-        if (!res.ok) throw new Error(publicErrorText(getLocale(), data.error, m.pub_ticket_load_failed()));
+        if (!res.ok) throw new Error(data.error || m.pub_ticket_load_failed());
         info = data;
         if (data.ticketTypes?.length && !ticketTypeId) {
           ticketTypeId = data.ticketTypes[0].id;
@@ -107,7 +107,7 @@
     submitting = true;
     error = '';
     try {
-      const res = await fetch(`${API_BASE_URL}/api/public/tickets/${encodeURIComponent(info.guildId)}`, {
+      const res = await publicFetch(`${API_BASE_URL}/api/public/tickets/${encodeURIComponent(info.guildId)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -120,7 +120,7 @@
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(publicErrorText(getLocale(), data.error, m.pub_ticket_create_failed()));
+      if (!res.ok) throw new Error(data.error || m.pub_ticket_create_failed());
       createdToken = data.trackingToken;
       createdTicketId = data.ticketId;
     } catch (err) {
@@ -136,13 +136,13 @@
     replying = true;
     error = '';
     try {
-      const res = await fetch(`${API_BASE_URL}/api/public/tickets/track/${encodeURIComponent(trackToken)}/reply`, {
+      const res = await publicFetch(`${API_BASE_URL}/api/public/tickets/track/${encodeURIComponent(trackToken)}/reply`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content: replyContent.trim() }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(publicErrorText(getLocale(), data.error, m.pub_ticket_reply_failed()));
+      if (!res.ok) throw new Error(data.error || m.pub_ticket_reply_failed());
       trackedTicket = {
         ...trackedTicket!,
         messages: [...(trackedTicket?.messages ?? []), data.message],

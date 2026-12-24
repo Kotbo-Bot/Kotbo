@@ -38,6 +38,7 @@ const mockDb = {
 };
 
 const linkAccounts = mock(async () => ({}));
+const proposeLink = mock(async () => true);
 
 for (const suffix of ['../../utils/db.ts', '../../utils/db.js']) {
   mock.module(path.resolve(__dirname, suffix), () => ({
@@ -53,7 +54,7 @@ for (const suffix of ['../../utils/logger.ts', '../../utils/logger.js']) {
   }));
 }
 for (const suffix of ['../../services/moderation/altAccountService.ts', '../../services/moderation/altAccountService.js']) {
-  mock.module(path.resolve(__dirname, suffix), () => ({ linkAccounts }));
+  mock.module(path.resolve(__dirname, suffix), () => ({ linkAccounts, proposeLink }));
 }
 
 const { completeVerification } = await import('../../services/moderation/securityVerificationService');
@@ -73,6 +74,8 @@ describe('completeVerification : compte différent de celui attendu', () => {
     expect(result.success).toBeTrue();
     expect(result.duplicateDetected).toBeTrue();
     expect(linkAccounts).not.toHaveBeenCalled();
+    // Le lien n'est que proposé à la revue du staff (en attente), jamais posé.
+    expect(proposeLink).toHaveBeenCalledTimes(1);
     expect(mockDb.securityVerification.update).toHaveBeenCalled();
   });
 });

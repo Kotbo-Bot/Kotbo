@@ -3,6 +3,9 @@ import { Hono, type Context } from 'hono';
 import type { Client } from 'discord.js';
 import type { StickyInput } from '../../../../services/features/stickyMessageService.js';
 import { updateGuildStats } from '../../../../events/stats.js';
+import { getTempVoiceStats } from '../../../../services/analytics/tempVoiceStats.js';
+import { getGuildPlan } from '../../../../services/system/planService.js';
+import { FREE_ANALYTICS_DAYS } from '@kotbo/contracts';
 import { readStatsConfig } from '../../../../services/analytics/statsConfig.js';
 import { cache } from '../../../../utils/cache.js';
 import prisma from '../../../../utils/db.js';
@@ -827,6 +830,8 @@ const CLES_NON_VOCALES = [
   'honeypotGraceSeconds',
   'honeypotDurationMin',
   'honeypotShowCount',
+  'honeypotNoticeTitle',
+  'honeypotNoticeDesc',
   'wordStatsEnabled',
 ] as const;
 
@@ -1267,6 +1272,16 @@ export function createChannelsManagementRouter(client: Client) {
     }
   });
 
+  router.get(`${base}/channels-management/temp-voice/stats`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    try {
+      const days = (await getGuildPlan(guildId)) === 'FREE' ? FREE_ANALYTICS_DAYS : 30;
+      return send(c, await getTempVoiceStats(guildId, days));
+    } catch (err) {
+      return fail(c, err, 'Erreur lors du chargement des statistiques des salons temporaires.', 'ChannelsManagementAPI');
+    }
+  });
+
   router.get(`${base}/channels-management/temp-voice/channels`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
     try {
@@ -1553,6 +1568,8 @@ export function createChannelsManagementRouter(client: Client) {
             honeypotDurationMin: true,
             honeypotShowCount: true,
             honeypotCatchCount: true,
+            honeypotNoticeTitle: true,
+            honeypotNoticeDesc: true,
             wordStatsEnabled: true,
           },
         }),
@@ -1595,6 +1612,8 @@ export function createChannelsManagementRouter(client: Client) {
         honeypotDurationMin: guild.honeypotDurationMin,
         honeypotShowCount: guild.honeypotShowCount,
         honeypotCatchCount: guild.honeypotCatchCount,
+        honeypotNoticeTitle: guild.honeypotNoticeTitle,
+        honeypotNoticeDesc: guild.honeypotNoticeDesc,
         wordStatsEnabled: guild.wordStatsEnabled,
         // Toujours les défauts du schéma quand la ligne n'existe pas encore :
         // le formulaire d'accès du dashboard n'a pas à savoir ce que « jamais
@@ -1637,6 +1656,8 @@ export function createChannelsManagementRouter(client: Client) {
         honeypotGraceSeconds?: number;
         honeypotDurationMin?: number | null;
         honeypotShowCount?: boolean;
+        honeypotNoticeTitle?: unknown;
+        honeypotNoticeDesc?: unknown;
         wordStatsEnabled?: boolean;
       }>(c);
 
@@ -1785,6 +1806,12 @@ export function createChannelsManagementRouter(client: Client) {
       }
       if (Object.prototype.hasOwnProperty.call(body, 'honeypotShowCount')) {
         data.honeypotShowCount = !!body.honeypotShowCount;
+      }
+      // Vide = retour au texte par défaut ; bornes des embeds Discord.
+      for (const [key, max] of [['honeypotNoticeTitle', 256], ['honeypotNoticeDesc', 2000]] as const) {
+        if (!Object.prototype.hasOwnProperty.call(body, key)) continue;
+        const value = body[key];
+        data[key] = typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : null;
       }
       if (Object.prototype.hasOwnProperty.call(body, 'wordStatsEnabled')) {
         data.wordStatsEnabled = !!body.wordStatsEnabled;

@@ -142,7 +142,7 @@
       } else if (activeTab === 'revenue') {
         revenueData = await fetchAdminRevenueStats({ from, to, compare: comparePrevious });
       } else if (activeTab === 'segments') {
-        segmentsData = await fetchAdminSegmentsStats({ dimension: selectedDimension, from, to });
+        segmentsData = await fetchAdminSegmentsStats({ dimension: selectedDimension });
       } else if (activeTab === 'retention') {
         const [cohortsRes, modulesRes, risksRes] = await Promise.all([
           fetchAdminRetentionCohorts(),
@@ -195,8 +195,8 @@
     try {
       const res = await fetchAdminAnalyticsGuilds({ page: drawerPage, limit: 20, filter: drawerFilter, dimension: drawerDimension, bucket: drawerBucket });
       drawerGuilds = res?.guilds ?? [];
-      drawerTotalPages = res?.pagination?.totalPages ?? 1;
-      drawerTotalCount = res?.pagination?.total ?? 0;
+      drawerTotalPages = res?.totalPages ?? 1;
+      drawerTotalCount = res?.total ?? 0;
     } catch {
       toast.error(m.aana_servers_load_error());
     } finally {
@@ -229,7 +229,8 @@
     exportingCsv = true;
     const { from, to } = getQueryDates();
     try {
-      await downloadAdminAnalyticsCsv(activeTab, { from, to, dimension: selectedDimension, filter: drawerFilter });
+      // L'onglet Rétention s'exporte sous le nom de sa table, les cohortes.
+      await downloadAdminAnalyticsCsv(activeTab === 'retention' ? 'cohorts' : activeTab, { from, to, dimension: selectedDimension, filter: drawerFilter });
       toast.success(m.aana_csv_exported());
     } catch {
       toast.error(m.aana_csv_export_failed());
@@ -272,38 +273,122 @@
   const funnelKpis = $derived([
     { id: 'visits', label: 'Visites uniques', value: nf.format(steps[0]?.count ?? 0), delta: pctDelta(steps[0]?.count ?? 0, prevSteps[0]?.count), hint: 'sur le site', color: SERIES[0] },
     { id: 'joins', label: 'Installations du bot', value: nf.format(joinedStep?.count ?? 0), delta: pctDelta(joinedStep?.count ?? 0, prevSteps.find((s) => s.step === 'bot_joined')?.count), hint: `${formatPercent(stepRate(joinedStep))} des visites`, color: SERIES[1] },
-    { id: 'onboarding', label: 'Configurations terminées', value: nf.format(onboardingData?.totalCompleted ?? 0), hint: `${formatPercent(onboardingData?.completionRate)} de celles commencées`, color: SERIES[2] },
+    { id: 'onboarding', label: 'Configurations terminées', value: nf.format(steps.find((s) => s.step === 'onboarding_completed')?.count ?? onboardingData?.totalCompleted ?? 0), hint: `${formatPercent(onboardingData?.completionRate)} de celles commencées`, color: SERIES[2] },
     { id: 'paid', label: 'Clients payants', value: nf.format(paidStep?.count ?? 0), delta: pctDelta(paidStep?.count ?? 0, prevSteps.find((s) => s.step === 'first_payment')?.count), hint: `${formatPercent(stepRate(paidStep))} des visites`, color: SERIES[3] },
   ]);
 
+  const plural = (n: number, one: string, many: string) => `${nf.format(n)} ${n > 1 ? many : one}`;
+
+  // Console réservée à l'équipe : libellés en français, comme le reste de la page.
+  const REFERRER_LABELS: Record<string, string> = {
+    google: 'Google',
+    bing: 'Bing',
+    duckduckgo: 'DuckDuckGo',
+    discord: 'Discord',
+    internal: 'Navigation interne',
+    direct: 'Accès direct',
+    other: 'Autres sites',
+  };
+  const SOURCE_LABELS: Record<string, string> = {
+    landing: 'Site kotbo.fr',
+    docs: 'Documentation',
+    discord: 'Discord',
+    dashboard: 'Dashboard',
+    direct: 'Lien direct',
+    other: 'Autre',
+  };
+  const STEP_LABELS: Record<string, string> = {
+    kind: 'Type de serveur',
+    'migration-bots': 'Reprise des bots',
+    'migration-findings': 'Résultat de l’analyse',
+    tracks: 'Choix des modules',
+    theme: 'Thème',
+    tickets: 'Tickets',
+    'map-access': 'Rapprochement des salons',
+    structure: 'Structure',
+    moderation: 'Modération',
+    logs: 'Journaux',
+    staff: 'Équipe',
+    greeting: 'Accueil',
+    rules: 'Règlement',
+    levels: 'Niveaux',
+    economy: 'Économie',
+    'economy-shop': 'Boutique',
+    animation: 'Animation',
+    'animation-drops': 'Cadeaux d’animation',
+    mcp: 'MCP',
+    checkout: 'Paiement',
+  };
+  const BUTTON_LABELS: Record<string, string> = {
+    hero: 'Haut de page',
+    'staff-hero': 'Haut de page staff',
+    'sticky-mobile': 'Barre fixe mobile',
+    pricing: 'Page tarifs',
+    final: 'Bas de page',
+    features: 'Page fonctionnalités',
+    demo: 'Démo',
+    receipt: 'Reçu',
+    mcp: 'Page MCP',
+    blog: 'Blog',
+  };
+  function buttonLabel(key: string): string {
+    if (BUTTON_LABELS[key]) return BUTTON_LABELS[key];
+    const [, kind, rest] = key.match(/^(blog|feature)-(.+)$/) ?? [];
+    if (!kind) return key;
+    return `${kind === 'blog' ? 'Article' : 'Fonctionnalité'} · ${rest.replace(/[-_]/g, ' ')}`;
+  }
+
+  // Après l'installation, on mesure contre les installations : « 0,0 % des visites »
+  // n'apprend rien sur un serveur déjà posé.
+  const joinedIndex = $derived(steps.findIndex((step) => step.step === 'bot_joined'));
   const stepItems = $derived(
-    steps.map((step, index) => ({
-      id: step.step,
-      label: step.name ?? step.label ?? step.step,
-      value: step.count,
-      display: nf.format(step.count),
-      sub: [
-        index > 0 ? `${formatPercent(step.conversionFromPrev ?? step.conversionPrevious)} de l’étape d’avant` : '',
-        step.medianDurationSeconds !== null ? `délai médian ${formatDuration(step.medianDurationSeconds)}` : '',
-      ].filter(Boolean).join(' · '),
-    })),
+    steps.map((step, index) => {
+      const prev = steps[index - 1];
+      const afterInstall = joinedIndex >= 0 && index > joinedIndex;
+      const base = afterInstall ? joinedStep : steps[0];
+      const share = base && base.count > 0 ? (step.count / base.count) * 100 : null;
+      // Plus que l'étape d'avant : des visiteurs sont arrivés sans passer par elle
+      // (lien direct, article, rechargement). Afficher 244 % ne dit rien d'utile.
+      const fromPrev = index > 0 && prev && prev.count > 0 && step.count <= prev.count ? (step.count / prev.count) * 100 : null;
+      return {
+        id: step.step,
+        label: step.name ?? step.label ?? step.step,
+        value: step.count,
+        display: nf.format(step.count),
+        sub: [
+          fromPrev !== null ? `${formatPercent(fromPrev)} de l’étape d’avant` : index > 0 && prev && step.count > prev.count ? 'plus que l’étape d’avant : accès sans passer par elle' : '',
+          index > 0 && share !== null && (afterInstall || index > 1) ? `${formatPercent(share)} ${afterInstall ? 'des installations' : 'des visites'}` : '',
+          step.medianDurationSeconds !== null ? `délai médian ${formatDuration(step.medianDurationSeconds)}` : '',
+        ].filter(Boolean).join(' · '),
+      };
+    }),
   );
 
-  const sourceItems = $derived(
-    Object.entries(funnelData?.sources ?? {})
-      .map(([key, value]) => ({ id: key, label: key.charAt(0).toUpperCase() + key.slice(1), value: value.visits, sub: `${value.joins} installations · ${value.paid} clients` }))
+  const referrerItems = $derived(
+    Object.entries(funnelData?.referrers ?? {})
+      .map(([key, value]) => ({ id: key, label: REFERRER_LABELS[key] ?? key, value, display: nf.format(value) }))
       .sort((a, b) => b.value - a.value),
   );
+
+  const sourceItems = $derived.by(() => {
+    const rows = Object.entries(funnelData?.sources ?? {})
+      .filter(([, value]) => value.joins > 0 || value.paid > 0)
+      .map(([key, value]) => ({ id: key, label: SOURCE_LABELS[key] ?? key, value: value.joins, display: nf.format(value.joins), sub: plural(value.paid, 'client', 'clients') }))
+      .sort((a, b) => b.value - a.value);
+    const lost = funnelData?.unattributedJoins ?? 0;
+    if (lost > 0) rows.push({ id: 'unknown', label: 'Provenance inconnue', value: lost, display: nf.format(lost), sub: 'installées sans passer par le site' });
+    return rows;
+  });
   let showInactiveButtons = $state(false);
   const allContentItems = $derived(
     Object.entries(funnelData?.contents ?? {})
       .map(([key, value]) => ({
         id: key,
-        label: key,
+        label: buttonLabel(key),
         value: value.clicks,
         joins: value.joins,
         paid: value.paid,
-        sub: `${value.joins} installations · ${value.paid} clients`,
+        sub: `${plural(value.joins, 'installation', 'installations')} · ${plural(value.paid, 'client', 'clients')}`,
       }))
       .sort((a, b) => b.value - a.value),
   );
@@ -316,7 +401,10 @@
       : allContentItems.filter((item) => item.value > 0 || item.joins > 0 || item.paid > 0),
   );
   const dropItems = $derived(
-    (onboardingData?.stepDropOffs ?? []).map((drop) => ({ id: drop.step, label: drop.step, value: drop.count, display: `${nf.format(drop.count)} · ${formatPercent(drop.dropOffRate)}` })),
+    (onboardingData?.stepDropOffs ?? [])
+      .filter((drop) => drop.count > 0)
+      .sort((a, b) => b.count - a.count)
+      .map((drop) => ({ id: drop.step, label: STEP_LABELS[drop.step] ?? drop.step, value: drop.count, display: `${nf.format(drop.count)} · ${formatPercent(drop.dropOffRate)}` })),
   );
 
   // ── Revenus ────────────────────────────────────────────────────────────────
@@ -469,7 +557,7 @@
 
 <AdminShell title={TITLES[activeTab]} description={DESCRIPTIONS[activeTab]}>
   {#snippet actions()}
-    {#if activeTab !== 'alerts' && activeTab !== 'retention'}
+    {#if activeTab !== 'alerts' && activeTab !== 'retention' && activeTab !== 'segments'}
       <FilterPills
         label="Période"
         value={periodPreset}
@@ -488,7 +576,9 @@
       </Button>
     {/if}
     {#if !SELF_LOADED_TABS.has(activeTab)}
-      <Button icon="Download" loading={exportingCsv} onclick={handleExportCsv}>Export CSV</Button>
+      {#if activeTab !== 'alerts'}
+        <Button icon="Download" loading={exportingCsv} onclick={handleExportCsv}>Export CSV</Button>
+      {/if}
       <Button icon="RefreshCw" {loading} aria-label="Actualiser" title="Actualiser" onclick={loadAll} />
     {/if}
   {/snippet}
@@ -522,9 +612,14 @@
       </AdminCard>
 
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
-        <AdminCard title="D’où viennent les visites" description="Discord, moteurs de recherche, accès direct">
-          <BarList items={sourceItems} empty="Aucune visite mesurée sur la période." />
-        </AdminCard>
+        <div class="space-y-5">
+          <AdminCard title="D’où viennent les visites" description="Visiteurs uniques, par canal d’arrivée sur le site">
+            <BarList items={referrerItems} empty="Aucune visite mesurée sur la période." />
+          </AdminCard>
+          <AdminCard title="D’où viennent les installations" description="Par lien d’invitation, avec les clients payants qui en résultent">
+            <BarList items={sourceItems} empty="Aucune installation sur la période." />
+          </AdminCard>
+        </div>
         <AdminCard title="Boutons qui amènent des installations" description="Clics par bouton d’invitation du site">
           {#snippet actions()}
             {#if inactiveButtonCount > 0}
@@ -657,7 +752,7 @@
     {:else if activeTab === 'segments' && segmentsData}
       <FilterPills label="Regrouper les serveurs par" value={selectedDimension} onchange={(value) => (selectedDimension = value)} options={DIMENSIONS} />
 
-      <AdminTable columns={segmentColumns} rows={segmentsData.distribution ?? []} emptyTitle="Aucun serveur à regrouper" emptyHint="Change d’axe ou de période.">
+      <AdminTable columns={segmentColumns} rows={segmentsData.distribution ?? []} emptyTitle="Aucun serveur à regrouper" emptyHint="Change d’axe.">
         {#snippet row(item, _index)}
           {@const segment = item as SegmentsStatsResult['distribution'][number]}
           <tr

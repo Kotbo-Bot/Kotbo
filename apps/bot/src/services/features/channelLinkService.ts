@@ -1252,7 +1252,7 @@ export async function relayMessage(message: Message, client: Client): Promise<vo
             const sent = await webhookClient.send({
               content: truncate(neutralizeMassMentions(fullContent), DISCORD_CONTENT_MAX) || undefined,
               username: message.author.displayName || message.author.username,
-              avatarURL: message.author.displayAvatarURL(),
+              avatarURL: (message.member ?? message.author).displayAvatarURL(),
               files: files.slice(0, DISCORD_MAX_ATTACHMENTS),
               embeds: forwarded.embeds.length > 0 ? forwarded.embeds : undefined,
               allowedMentions: { parse: [] },
@@ -1269,7 +1269,7 @@ export async function relayMessage(message: Message, client: Client): Promise<vo
               .setColor(COLORS.info)
               .setAuthor({
                 name: `${message.author.displayName || message.author.username} • ${sourceGuild.name}`,
-                iconURL: message.author.displayAvatarURL(),
+                iconURL: (message.member ?? message.author).displayAvatarURL(),
               })
               .setTimestamp(message.createdAt)
               .setFooter({ text: `🔗 ${sourceGuild.name}`, iconURL: sourceGuild.iconURL() ?? undefined });
@@ -1386,7 +1386,7 @@ export async function relayMessageEdit(message: Message, client: Client): Promis
                 .setColor(COLORS.info)
                 .setAuthor({
                   name: `${message.author.displayName || message.author.username} • ${sourceGuild.name}`,
-                  iconURL: message.author.displayAvatarURL(),
+                  iconURL: (message.member ?? message.author).displayAvatarURL(),
                 })
                 .setTimestamp(message.createdAt)
                 .setFooter({ text: `🔗 ${sourceGuild.name}`, iconURL: sourceGuild.iconURL() ?? undefined })
@@ -1748,7 +1748,7 @@ export async function relayThreadCreate(thread: ThreadChannel, client: Client): 
               await webhookClient.send({
                 content: truncate(neutralizeMassMentions(starterMessage.content), DISCORD_CONTENT_MAX),
                 username: starterMessage.author.displayName || starterMessage.author.username,
-                avatarURL: starterMessage.author.displayAvatarURL(),
+                avatarURL: (starterMessage.member ?? starterMessage.author).displayAvatarURL(),
                 threadId: newThread.id,
                 allowedMentions: { parse: [] },
               }).catch(() => null);
@@ -1760,7 +1760,7 @@ export async function relayThreadCreate(thread: ThreadChannel, client: Client): 
                   .setColor(COLORS.info)
                   .setAuthor({
                     name: `${starterMessage.author.displayName || starterMessage.author.username} • ${thread.guild.name}`,
-                    iconURL: starterMessage.author.displayAvatarURL(),
+                    iconURL: (starterMessage.member ?? starterMessage.author).displayAvatarURL(),
                   })
                   .setDescription(truncate(starterMessage.content, DISCORD_EMBED_DESC_MAX))
                   .setTimestamp(starterMessage.createdAt)],
@@ -1847,7 +1847,7 @@ export async function relayThreadMessage(message: Message, client: Client): Prom
               await webhookClient.send({
                 content: truncate(neutralizeMassMentions(threadContent), DISCORD_CONTENT_MAX) || undefined,
                 username: message.author.displayName || message.author.username,
-                avatarURL: message.author.displayAvatarURL(),
+                avatarURL: (message.member ?? message.author).displayAvatarURL(),
                 threadId: destThread.id,
                 files: files.slice(0, DISCORD_MAX_ATTACHMENTS),
                 allowedMentions: { parse: [] },
@@ -1862,7 +1862,7 @@ export async function relayThreadMessage(message: Message, client: Client): Prom
             .setColor(COLORS.info)
             .setAuthor({
               name: `${message.author.displayName || message.author.username} • ${message.guild.name}`,
-              iconURL: message.author.displayAvatarURL(),
+              iconURL: (message.member ?? message.author).displayAvatarURL(),
             })
             .setDescription(truncate([message.content, stickers.note].filter(Boolean).join('\n') || '*[vide]*', DISCORD_EMBED_DESC_MAX))
             .setTimestamp(message.createdAt);
@@ -1938,7 +1938,7 @@ export async function relayPollMessage(message: Message, client: Client): Promis
           .setColor(COLORS.info)
           .setAuthor({
             name: `${message.author.displayName || message.author.username} • ${message.guild!.name}`,
-            iconURL: message.author.displayAvatarURL(),
+            iconURL: (message.member ?? message.author).displayAvatarURL(),
           })
           .setTitle(`📊 ${poll.question.text}`)
           .setDescription(answers.map((a, i) => `**${i + 1}.** ${a}`).join('\n'))

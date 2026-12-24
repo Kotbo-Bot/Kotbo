@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChannelSelect from '../lib/components/ChannelSelect.svelte';
   import { onMount, onDestroy } from "svelte";
   import { dashboardStore } from "../lib/stores/dashboard.svelte";
   import { toast } from "../lib/stores/toast.svelte";
@@ -63,6 +64,7 @@
     enabled: boolean;
     retentionDays: number;
     ignoredChannels: string[];
+    cacheEnabled?: boolean;
     status: {
       status: "NOT_STARTED" | "IN_PROGRESS" | "COMPLETED" | "FAILED";
       error: string | null;
@@ -220,6 +222,19 @@
         } else {
           toast.success(m.ms_logging_disabled());
         }
+      }
+    } finally {
+      savingConfig = false;
+    }
+  }
+
+  async function toggleCache(cacheEnabled: boolean) {
+    savingConfig = true;
+    try {
+      const res = await updateMessageLogConfig({ cacheEnabled });
+      if (res && stats) {
+        stats = { ...stats, cacheEnabled: res.cacheEnabled ?? cacheEnabled };
+        toast.success(cacheEnabled ? m.ms_cache_enabled() : m.ms_cache_disabled());
       }
     } finally {
       savingConfig = false;
@@ -457,6 +472,13 @@
               {/if}
             </div>
           </SettingsRow>
+          <SettingsRow label={m.ms_cache_label()} description={m.ms_cache_help()}>
+            <ToggleSwitch
+              checked={stats?.cacheEnabled ?? false}
+              disabled={savingConfig}
+              onToggle={toggleCache}
+            />
+          </SettingsRow>
         </SettingsGroup>
       {:else}
         {#if isAdmin && stats && !stats.enabled}
@@ -495,18 +517,16 @@
             <label for="f-channel" class="field-label"
               >{m.ms_filter_channel()}</label
             >
-            <select
+            <ChannelSelect
               id="f-channel"
+              class="w-full"
+              channels={channels.map((c) => ({ id: c.channelId, name: `${c.channelName} (${c.count})` }))}
               bind:value={channelId}
+              noneLabel={m.ms_all_channels()}
+              placeholder={m.ms_all_channels()}
+              label={m.lg_select_channel_ph()}
               onchange={() => search(true)}
-              class="input"
-            >
-              <option value="">{m.ms_all_channels()}</option>
-              {#each channels as c (c.channelId)}
-                <option value={c.channelId}>#{c.channelName} ({c.count})</option
-                >
-              {/each}
-            </select>
+            />
           </div>
 
           <div class="flex flex-col gap-1.5">

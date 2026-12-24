@@ -83,7 +83,7 @@ export type AbsenceSuperior = {
 };
 
 export type PlanningExtra = {
-  kind: 'server_event' | 'giveaway' | 'tournament' | 'lottery' | 'schedule' | 'testing_end' | 'sanction_end' | 'reminder';
+  kind: 'server_event' | 'giveaway' | 'tournament' | 'lottery' | 'xp_boost' | 'schedule' | 'testing_end' | 'sanction_end' | 'reminder';
   id: string;
   title: string;
   start: string;
@@ -237,7 +237,7 @@ export async function createTask(payload: { title: string; description?: string 
   return dashboardRequest('/tasks', { method: 'POST', successMessage: m.api_ok_create_task(), payload, guildId });
 }
 
-export async function updateTask(taskId: string, payload: { title?: string; description?: string | null; status?: string; priority?: string; dueDate?: string | null; assigneeId?: string }, guildId = authStore.selectedGuildId) {
+export async function updateTask(taskId: string, payload: { title?: string; description?: string | null; status?: string; priority?: string; dueDate?: string | null; durationMinutes?: number; assigneeId?: string }, guildId = authStore.selectedGuildId) {
   return dashboardRequest(`/tasks/${taskId}`, { method: 'PATCH', successMessage: m.api_ok_update_task(), payload, guildId });
 }
 
@@ -252,6 +252,7 @@ export async function fetchReminders(guildId = authStore.selectedGuildId) {
 export async function createReminder(payload: {
   message: string;
   targetTime: string;
+  repeat?: 'daily' | 'weekly' | 'monthly' | null;
   channelId?: string | null;
   taskId?: string | null;
   callId?: string | null;
@@ -357,4 +358,46 @@ export interface ExportedManagerNote {
 
 export async function fetchStaffNotesAbsencesExport(guildId = authStore.selectedGuildId) {
   return dashboardRequest<{ absences: ExportedAbsence[]; notes: ExportedManagerNote[] }>('/absences/export', { method: 'GET', guildId });
+}
+
+export interface DatePoll {
+  id: string;
+  title: string;
+  description: string | null;
+  kind: 'MEETING' | 'CALL';
+  durationMin: number;
+  slots: string[];
+  creatorId: string;
+  status: 'OPEN' | 'CLOSED';
+  chosenSlot: string | null;
+  votes: { userId: string; yes: string[]; maybe: string[] }[];
+  scores: number[];
+}
+
+export async function fetchDatePolls(guildId = authStore.selectedGuildId): Promise<{ polls: DatePoll[] }> {
+  return dashboardRequest('/date-polls', { method: 'GET', guildId, silent: true });
+}
+
+export async function createDatePoll(payload: { title: string; kind: string; durationMin: number; slots: string[]; inviteeIds: string[] }, guildId = authStore.selectedGuildId) {
+  return dashboardRequest('/date-polls', { method: 'POST', payload, guildId });
+}
+
+export async function voteDatePoll(pollId: string, payload: { yes: string[]; maybe: string[] }, guildId = authStore.selectedGuildId) {
+  return dashboardRequest(`/date-polls/${pollId}/vote`, { method: 'POST', payload, guildId, silent: true });
+}
+
+export async function closeDatePoll(pollId: string, slot: string, guildId = authStore.selectedGuildId) {
+  return dashboardRequest(`/date-polls/${pollId}/close`, { method: 'POST', payload: { slot }, guildId });
+}
+
+export async function deleteDatePoll(pollId: string, guildId = authStore.selectedGuildId) {
+  return dashboardMutation(`/date-polls/${pollId}`, { method: 'DELETE', guildId });
+}
+
+export async function fetchStaffAvailability(guildId = authStore.selectedGuildId): Promise<{ availabilities: { userId: string; cells: number[] }[] }> {
+  return dashboardRequest('/staff-availability', { method: 'GET', guildId, silent: true });
+}
+
+export async function saveStaffAvailability(cells: number[], guildId = authStore.selectedGuildId) {
+  return dashboardRequest('/staff-availability', { method: 'PUT', payload: { cells }, guildId });
 }

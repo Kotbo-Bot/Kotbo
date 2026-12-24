@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChannelSelect from '../ChannelSelect.svelte';
   /**
    * Forum du site : catégories (propres au site ou miroir d'un salon forum
    * Discord, recopié dans les deux sens) et modération des derniers messages.
@@ -246,12 +247,15 @@
     {#if draft.mode === 'MIRROR'}
       <Field label={m.ste_forum_channel()} hint={m.ste_forum_channel_hint()} required>
         {#snippet children(id, describedBy)}
-          <select {id} aria-describedby={describedBy} class="input w-full" required bind:value={draft.channelId}>
-            <option value=""></option>
-            {#each forum?.forumChannels ?? [] as channel (channel.id)}
-              <option value={channel.id} disabled={!channel.botCanManage}>#{channel.name}{channel.botCanManage ? '' : ` (${m.ste_forum_channel_no_perm()})`}</option>
-            {/each}
-          </select>
+          <ChannelSelect
+            {id}
+            {describedBy}
+            class="w-full"
+            channels={(forum?.forumChannels ?? []).map((c) => ({ ...c, disabled: !c.botCanManage, hint: c.botCanManage ? undefined : m.ste_forum_channel_no_perm() }))}
+            bind:value={draft.channelId}
+            placeholder={m.lg_select_channel_ph()}
+            label={m.ste_forum_channel()}
+          />
         {/snippet}
       </Field>
     {/if}
@@ -274,7 +278,7 @@
   </form>
   {#snippet footer()}
     <Button variant="ghost" onclick={() => (editorOpen = false)}>{m.common_cancel()}</Button>
-    <Button variant="primary" type="submit" form="forum-category-form" loading={saving}>{m.common_save()}</Button>
+    <Button variant="primary" type="submit" form="forum-category-form" loading={saving} disabled={draft.mode === 'MIRROR' && !draft.channelId}>{m.common_save()}</Button>
   {/snippet}
 </Modal>
 

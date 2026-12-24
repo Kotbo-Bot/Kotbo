@@ -10,6 +10,7 @@
   import { onMount } from 'svelte';
   import { Button } from '../ui';
   import { fetchOrgCanvas, saveOrgCanvas } from '../../api/hierarchies';
+  import HierarchyIcon from './HierarchyIcon.svelte';
   import { canAttach, type HierarchySchema, type SchemaHierarchy } from './orgChartModel';
   import { staff } from './staffStore.svelte';
   import { toast } from '../../stores/toast.svelte';
@@ -378,7 +379,7 @@
           onkeydown={(e) => (linking && (e.key === 'Enter' || e.key === ' ') ? (e.preventDefault(), pickCard(h.id)) : nudge(e, h.id))}
         >
           <div class="flex items-center gap-2">
-            {#if h.icon}<span aria-hidden="true">{h.icon}</span>{/if}
+            {#if h.icon}<HierarchyIcon icon={h.icon} color={h.color} size={22} />{/if}
             <span class="truncate text-sm font-semibold">{h.name}</span>
           </div>
           {#if h.description}

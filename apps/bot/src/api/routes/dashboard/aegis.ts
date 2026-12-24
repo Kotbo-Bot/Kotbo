@@ -9,7 +9,7 @@ import { getAegisClient, AegisRequestError, AegisUnavailableError } from '../../
 import { AegisConfigError, invalidateAegisConfig, sanitizeAegisPatch } from '../../../services/moderation/aegis/aegisConfig.js';
 import { getAegisQueueStats } from '../../../services/moderation/aegis/aegisQueue.js';
 import { prepareText } from '../../../services/moderation/aegis/aegisText.js';
-import { scanText } from '../../../services/moderation/aegis/aegisProcessor.js';
+import { classifyTopics, scanText } from '../../../services/moderation/aegis/aegisProcessor.js';
 import { decideToxicity } from '../../../services/moderation/aegis/aegisSignals.js';
 import { confirmDetection, dismissDetection, unslowDetection } from '../../../services/moderation/aegis/aegisActions.js';
 
@@ -26,6 +26,8 @@ function defaultConfig(guildId: string) {
     trainingConsent: null,
     trainingConsentById: null,
     trainingConsentAt: null,
+    analyzedUntil: null,
+    historySync: null,
     reviewThreshold: 80,
     autoThreshold: 95,
     autoAction: 'DELETE_AND_WARN',
@@ -43,6 +45,9 @@ function defaultConfig(guildId: string) {
     analyzeNicknames: false,
     analyzeTickets: true,
     ticketPriorityBoost: false,
+    analyzeToxicity: true,
+    analyzeEmotions: true,
+    analyzeTopics: true,
     conflictEnabled: false,
     conflictWindowSec: 120,
     conflictMessageThreshold: 4,
@@ -197,12 +202,13 @@ export function createAegisRouter(client: Client) {
     // Même règle que les messages : partagé pour l'entraînement seulement si
     // le serveur l'a accepté (Vie privée).
     const save = config.trainingConsent === true;
-    const scan = await scanText(text, save, config.autoThreshold);
+    const [scan, topics] = await Promise.all([scanText(text, save, config.autoThreshold, { toxicity: true, emotion: true }), classifyTopics(text)]);
     return send(c, {
       text,
       toxicity: scan.toxicity,
       emotion: scan.emotion,
-      decision: decideToxicity(scan.toxicity, config, false),
+      topics,
+      decision: decideToxicity(scan.toxicity!, config, false),
       saved: save,
     });
   });

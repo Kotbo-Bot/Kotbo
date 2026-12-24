@@ -4,9 +4,9 @@
  * numériques, sous-onglet dans l'URL.
  */
 
-export type TempVoiceSubTab = 'generators' | 'permissions' | 'panel' | 'active';
+export type TempVoiceSubTab = 'generators' | 'permissions' | 'panel' | 'active' | 'stats';
 
-export const TEMP_VOICE_SUB_TABS: readonly TempVoiceSubTab[] = ['generators', 'permissions', 'panel', 'active'];
+export const TEMP_VOICE_SUB_TABS: readonly TempVoiceSubTab[] = ['generators', 'permissions', 'panel', 'active', 'stats'];
 
 /**
  * Salons déjà pris par le principal et par les autres générateurs. Le serveur

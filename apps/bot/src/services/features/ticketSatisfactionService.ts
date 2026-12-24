@@ -18,6 +18,7 @@ import * as m from '../../lib/paraglide/messages.js';
 import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import { kotboEventBus } from '@kotbo/core';
 import { ticketGuildChannelId } from './ticketGuildChannel.js';
+import { notifyMany } from '../notifications/notifyService.js';
 
 type SatisfactionPerson = {
   userId: string;
@@ -27,6 +28,7 @@ type SatisfactionPerson = {
 };
 
 type SatisfactionReview = {
+  id?: string;
   rating: number;
   staffId: string | null;
   userId: string;
@@ -244,7 +246,7 @@ export async function recordSatisfaction(guildId: string, ticketId: string, user
       where: { id: ticketId },
       select: {
         claimedById: true, mode: true, staffServerGuildId: true, channelId: true, threadId: true,
-        ticketTypeLabel: true, reason: true, userId: true, username: true,
+        ticketTypeLabel: true, reason: true, userId: true, username: true, isAnonymous: true,
       },
     });
     const resolvedStaffId = staffId ?? ticket?.claimedById ?? undefined;
@@ -275,6 +277,7 @@ export async function recordSatisfaction(guildId: string, ticketId: string, user
         channelId: ticketGuildChannelId(ticket),
         ticketTypeLabel: ticket.ticketTypeLabel,
         subject: ticket.reason,
+        anonymous: ticket.isAnonymous,
         timestamp: Date.now(),
       });
     }
@@ -720,7 +723,7 @@ export async function getSatisfactionReviews(
   const [rowsRaw, total] = await Promise.all([
     prismaRead.ticketSatisfaction.findMany({
       where, orderBy, skip: offset, take: limit,
-      select: { rating: true, staffId: true, userId: true, comment: true, createdAt: true, ticketId: true },
+      select: { id: true, rating: true, staffId: true, userId: true, comment: true, createdAt: true, ticketId: true },
     }),
     prismaRead.ticketSatisfaction.count({ where }),
   ]);
@@ -737,6 +740,49 @@ export async function getSatisfactionReviews(
     offset,
     hasMore: offset + rows.length < total,
   };
+}
+
+/** Supprime un avis et, si possible, son message dans le salon des avis. Faux si l'avis n'existe pas sur ce serveur. */
+export async function deleteSatisfactionReview(client: Client, guildId: string, id: string): Promise<boolean> {
+  const row = await prisma.ticketSatisfaction.findFirst({
+    where: { id, guildId },
+    select: { reviewLogChannelId: true, reviewLogMessageId: true },
+  });
+  if (!row) return false;
+  if (row.reviewLogChannelId && row.reviewLogMessageId) {
+    const channel = await client.channels.fetch(row.reviewLogChannelId).catch(() => null);
+    if (channel?.isTextBased() && 'guildId' in channel && channel.guildId === guildId) {
+      await channel.messages.delete(row.reviewLogMessageId).catch(() => null);
+    }
+  }
+  await prisma.ticketSatisfaction.deleteMany({ where: { id, guildId } });
+  return true;
+}
+
+/** Prévient le propriétaire et les managers qu'un membre du staff demande la suppression d'un avis. */
+export async function requestSatisfactionReviewDeletion(client: Client, guildId: string, id: string, requesterId: string): Promise<boolean> {
+  const row = await prisma.ticketSatisfaction.findFirst({ where: { id, guildId }, select: { rating: true, ticketId: true } });
+  if (!row) return false;
+  const [guild, managers] = await Promise.all([
+    client.guilds.fetch(guildId).catch(() => null),
+    prisma.staffMember.findMany({
+      where: { guildId, grade: { in: ['Manager', 'Admin', 'Administrateur', 'Fondateur', 'Direction'] } },
+      select: { userId: true },
+    }).catch(() => []),
+  ]);
+  const recipients = new Set(managers.map((m) => m.userId));
+  if (guild?.ownerId) recipients.add(guild.ownerId);
+  recipients.delete(requesterId);
+  await notifyMany(recipients, {
+    guildId,
+    kind: 'tickets.review_deletion_request',
+    title: "Demande de suppression d'un avis",
+    message: `<@${requesterId}> demande la suppression de l'avis ${row.rating}/5 du ticket #${row.ticketId.slice(-6)}.`,
+    link: '/tickets',
+    actorId: requesterId,
+    dm: false,
+  });
+  return true;
 }
 
 export type SatisfactionLogConfig = {

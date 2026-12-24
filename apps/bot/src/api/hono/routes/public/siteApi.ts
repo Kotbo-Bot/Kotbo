@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import type { Context } from 'hono';
 import type { Client } from 'discord.js';
 import { isSiteModuleKey } from '@kotbo/shared';
+import { readCustomEventSettings } from '@kotbo/shared';
 import prisma from '../../../../utils/db.js';
 import { cache } from '../../../../utils/cache.js';
 import { logger } from '../../../../utils/logger.js';
@@ -11,6 +12,7 @@ import { optionalAuth } from '../../middleware/auth.js';
 import { pickLocale, buildSiteCtx, renderPageMain, renderCommentsSection, virtualDocument } from '../../../../services/site/sitePages.js';
 import { findModuleNode, renderBlock } from '../../../../services/site/blocks/index.js';
 import {
+  canReadSite,
   checkPageAccess,
   getPublishedPageById,
   getSiteById,
@@ -85,6 +87,14 @@ async function viewerFor(client: Client, c: Context, site: SiteRecord): Promise<
   return cache.wrap(`guild:${site.guildId}:site-viewer:${auth.userId}`, VIEWER_TTL_SECONDS, () => resolveSiteViewer(client, site.guildId, auth.userId));
 }
 
+/** Site des lectures du script (visiteur, pages réservées, blocs) ; les écritures restent sur `liveSite`. */
+async function readableSite(client: Client, c: Context): Promise<SiteRecord | null> {
+  const site = await getSiteById(c.req.param('siteId') ?? '');
+  if (!site) return null;
+  const reachable = await isSiteReachable(site);
+  return canReadSite(site, reachable, reachable ? null : await viewerFor(client, c, site)) ? site : null;
+}
+
 async function readBody(c: Context): Promise<Record<string, unknown>> {
   try {
     const body = await c.req.json();
@@ -128,7 +138,7 @@ export function createSiteApiRouter(client: Client): OpenAPIHono {
 
   // ── Visiteur ──────────────────────────────────────────────────────────────
   app.get('/api/site/:siteId/viewer', async (c) => {
-    const site = await liveSite(c);
+    const site = await readableSite(client, c);
     if (!site) return c.json({ error: 'Site introuvable' }, 404);
     const viewer = await viewerFor(client, c, site);
     // Première visite du jour d'un membre connecté : récompense et série.
@@ -197,7 +207,7 @@ export function createSiteApiRouter(client: Client): OpenAPIHono {
 
   // ── Page réservée ─────────────────────────────────────────────────────────
   app.get('/api/site/:siteId/pages/:pageId/content', async (c) => {
-    const site = await liveSite(c);
+    const site = await readableSite(client, c);
     const pageId = c.req.param('pageId');
     if (!site || !CUID.test(pageId)) return c.json({ error: 'Introuvable' }, 404);
     const page = await getPublishedPageById(site.id, pageId);
@@ -213,7 +223,7 @@ export function createSiteApiRouter(client: Client): OpenAPIHono {
 
   // ── Bloc rechargé ─────────────────────────────────────────────────────────
   app.get('/api/site/:siteId/blocks/:pageId/:index', async (c) => {
-    const site = await liveSite(c);
+    const site = await readableSite(client, c);
     if (!site) return c.json({ error: 'Introuvable' }, 404);
     if (rateLimited(`block:${clientIp(c)}`, 240, 60_000)) return c.json({ error: m.site_err_too_many({}, { locale: localeOf(c) }) }, 429);
     const viewer = await viewerFor(client, c, site);
@@ -328,6 +338,7 @@ export function createSiteApiRouter(client: Client): OpenAPIHono {
             const { tournamentRegistrationBlocker } = await import('../../../../services/features/tournament/tournamentService.js');
             if (readTournamentSettings(event.config).teamSize > 1 || (await tournamentRegistrationBlocker(event))) return c.json({ error: m.site_err_event_closed({}, o) }, 409);
           }
+          if (event.type === 'CUSTOM' && readCustomEventSettings(event.config).teamSize > 1) return c.json({ error: m.site_err_event_closed({}, o) }, 409);
           const created = await prisma.customEventRegistration
             .create({ data: { eventId: event.id, guildId, userId: viewer.userId, username: viewer.username, userTag: viewer.username } })
             .then(() => true)

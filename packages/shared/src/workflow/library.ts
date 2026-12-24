@@ -11,7 +11,7 @@
  * de graphe ne remonte à l'écran.
  */
 
-import { getNodeDef } from './catalog.js';
+import { getNodeDef, normalizeButtonKey } from './catalog.js';
 import type { PortDataType } from './types.js';
 import type { ConditionTest, ValueRef } from './recipe.js';
 
@@ -117,7 +117,7 @@ export function tokensOfType(triggerType: string, type: PortDataType): ContextTo
 // DÉCLENCHEURS
 // ============================================================================
 
-export type TriggerGroup = 'members' | 'messages' | 'voice' | 'moderation' | 'support' | 'feedback' | 'schedule' | 'community' | 'giveaways' | 'tournaments' | 'fun' | 'server';
+export type TriggerGroup = 'members' | 'messages' | 'voice' | 'moderation' | 'support' | 'feedback' | 'schedule' | 'community' | 'giveaways' | 'tournaments' | 'events' | 'shop' | 'staff' | 'streams' | 'fun' | 'server';
 
 export interface TriggerPresentation {
   type: string;
@@ -142,6 +142,10 @@ export const TRIGGER_GROUP_LABELS: Record<TriggerGroup, string> = {
   community: 'Clans et paris',
   giveaways: 'Concours',
   tournaments: 'Tournois',
+  events: 'Événements',
+  shop: 'Boutique',
+  staff: 'Staff et recrutement',
+  streams: 'Lives Twitch',
   fun: 'Mini-jeux',
   server: 'Structure du serveur',
 };
@@ -228,12 +232,28 @@ export const TRIGGER_LIBRARY: TriggerPresentation[] = [
     example: 'Prévenir le membre en privé de qui l\'a remercié et pourquoi.',
   },
   {
+    type: 'OnReputationMilestone',
+    sentence: 'Quand un membre atteint un palier de réputation',
+    short: 'Palier de réputation',
+    group: 'community',
+    icon: 'Heart',
+    example: "Donner un rôle de membre apprécié à 50 points.",
+  },
+  {
     type: 'OnMemberInvited',
     sentence: 'Quand un membre arrive par une invitation',
     short: 'Invitation',
     group: 'members',
     icon: 'UserPlus',
     example: "Remercier l'auteur de l'invitation et lui donner des pièces.",
+  },
+  {
+    type: 'OnInviteCreated',
+    sentence: 'Quand un membre crée une invitation',
+    short: 'Invitation créée',
+    group: 'members',
+    icon: 'Send',
+    example: 'Noter dans les logs qui invite, vers quel salon et pour combien de temps.',
   },
   {
     type: 'OnNicknameChanged',
@@ -260,6 +280,14 @@ export const TRIGGER_LIBRARY: TriggerPresentation[] = [
     example: 'Remercier publiquement le membre et lui donner un rôle de booster.',
   },
   {
+    type: 'OnMemberUnboost',
+    sentence: 'Quand un membre arrête de booster le serveur',
+    short: 'Fin de boost',
+    group: 'members',
+    icon: 'Sparkles',
+    example: 'Retirer le rôle de booster et ses avantages.',
+  },
+  {
     type: 'OnMemberTenure',
     sentence: 'Quand un membre atteint une ancienneté',
     short: 'Ancienneté',
@@ -274,6 +302,14 @@ export const TRIGGER_LIBRARY: TriggerPresentation[] = [
     group: 'members',
     icon: 'Clock',
     example: 'Relancer en privé après 30 jours de silence, ou retirer le rôle Actif.',
+  },
+  {
+    type: 'OnMessageMilestone',
+    sentence: 'Quand un membre atteint un nombre de messages',
+    short: 'Palier de messages',
+    group: 'members',
+    icon: 'TextBubble',
+    example: 'Féliciter le membre pour son millième message et lui donner un rôle.',
   },
   {
     type: 'OnMessageSend',
@@ -300,12 +336,36 @@ export const TRIGGER_LIBRARY: TriggerPresentation[] = [
     example: 'Retirer le rôle donné par la réaction.',
   },
   {
+    type: 'OnReactionMilestone',
+    sentence: 'Quand un message atteint un nombre de réactions',
+    short: 'Palier de réactions',
+    group: 'messages',
+    icon: 'Star',
+    example: "Épingler un message qui reçoit dix fois la même réaction.",
+  },
+  {
+    type: 'OnButtonClick',
+    sentence: 'Quand un membre clique sur un bouton',
+    short: 'Bouton',
+    group: 'messages',
+    icon: 'Plus',
+    example: 'Inscrire au tournoi qui clique sur « S\'inscrire » sous l\'annonce.',
+  },
+  {
     type: 'OnMessageEdit',
     sentence: 'Quand un message est modifié',
     short: 'Message modifié',
     group: 'messages',
     icon: 'Pen',
     example: 'Recopier l\'ancien et le nouveau texte dans le salon de logs.',
+  },
+  {
+    type: 'OnMessagePinned',
+    sentence: 'Quand un message est épinglé',
+    short: 'Message épinglé',
+    group: 'messages',
+    icon: 'Pin',
+    example: 'Relayer le message épinglé dans le salon des annonces importantes.',
   },
   {
     type: 'OnThreadCreated',
@@ -330,6 +390,22 @@ export const TRIGGER_LIBRARY: TriggerPresentation[] = [
     group: 'voice',
     icon: 'Mic',
     example: 'Récompenser les membres restés plus de trente minutes.',
+  },
+  {
+    type: 'OnVoiceMilestone',
+    sentence: "Quand un membre atteint un nombre d'heures en vocal",
+    short: 'Palier de vocal',
+    group: 'voice',
+    icon: 'Mic',
+    example: "Donner un rôle d'habitué du vocal après dix heures passées en salon.",
+  },
+  {
+    type: 'OnTempVoiceCreated',
+    sentence: 'Quand un membre ouvre un salon vocal temporaire',
+    short: 'Vocal temporaire',
+    group: 'voice',
+    icon: 'Mic',
+    example: "Envoyer au propriétaire un rappel des commandes de son salon.",
   },
   {
     type: 'OnVoiceMove',
@@ -370,6 +446,38 @@ export const TRIGGER_LIBRARY: TriggerPresentation[] = [
     group: 'support',
     icon: 'TextBubble',
     example: 'Donner des pièces au staff qui a pris le ticket en charge.',
+  },
+  {
+    type: 'OnTicketMessage',
+    sentence: "Quand quelqu'un écrit dans un ticket",
+    short: 'Message de ticket',
+    group: 'support',
+    icon: 'MessageSquare',
+    example: "Relancer le staff quand le membre répond dans son ticket.",
+  },
+  {
+    type: 'OnTicketClaimed',
+    sentence: 'Quand un ticket est pris en charge',
+    short: 'Ticket pris',
+    group: 'support',
+    icon: 'User',
+    example: "Prévenir le membre que quelqu'un s'occupe de sa demande.",
+  },
+  {
+    type: 'OnTicketUnclaimed',
+    sentence: 'Quand un ticket est rendu par le staff',
+    short: 'Ticket rendu',
+    group: 'support',
+    icon: 'User',
+    example: "Signaler au staff qu'un ticket attend de nouveau quelqu'un.",
+  },
+  {
+    type: 'OnTicketReopened',
+    sentence: 'Quand un ticket est rouvert',
+    short: 'Ticket rouvert',
+    group: 'support',
+    icon: 'Paper',
+    example: "Prévenir le staff qui avait pris le ticket qu'il est rouvert.",
   },
   {
     type: 'OnTicketRated',
@@ -468,12 +576,76 @@ export const TRIGGER_LIBRARY: TriggerPresentation[] = [
     example: 'Annoncer le nombre de participants dans le salon général.',
   },
   {
+    type: 'OnDropClaimed',
+    sentence: 'Quand un membre ramasse un drop',
+    short: 'Drop ramassé',
+    group: 'giveaways',
+    icon: 'Gift',
+    example: "Noter les gagnants de drops dans un salon de journal.",
+  },
+  {
     type: 'OnQuestCompleted',
     sentence: 'Quand un membre termine une quête',
     short: 'Quête terminée',
     group: 'community',
     icon: 'Trophy',
     example: 'Annoncer la réussite dans un salon et donner un rôle pour une quête précise.',
+  },
+  {
+    type: 'OnRaidFinished',
+    sentence: 'Quand un raid du jeu RPG se termine',
+    short: 'Raid terminé',
+    group: 'community',
+    icon: 'Swords',
+    example: 'Donner un rôle de vainqueur du raid de la semaine à chaque participant.',
+  },
+  {
+    type: 'OnDungeonCleared',
+    sentence: 'Quand un membre termine un donjon du jeu RPG',
+    short: 'Donjon terminé',
+    group: 'community',
+    icon: 'Trophy',
+    example: "Annoncer le premier vainqueur d'un donjon dans le salon du jeu.",
+  },
+  {
+    type: 'OnFishCaught',
+    sentence: 'Quand un membre pêche un poisson',
+    short: 'Poisson pêché',
+    group: 'community',
+    icon: 'Star',
+    example: "Annoncer les prises légendaires dans le salon du jeu.",
+  },
+  {
+    type: 'OnTowerClimbed',
+    sentence: 'Quand un membre atteint un étage de la tour',
+    short: 'Étage de la tour',
+    group: 'community',
+    icon: 'Trophy',
+    example: "Donner un rôle aux membres qui passent le dixième étage.",
+  },
+  {
+    type: 'OnCampaignChapter',
+    sentence: 'Quand un membre termine un chapitre de la campagne',
+    short: 'Chapitre terminé',
+    group: 'community',
+    icon: 'Paper',
+    example: "Féliciter le membre et lui donner un rôle quand il finit la campagne.",
+  },
+  {
+    type: 'OnGuildBuildingBuilt',
+    sentence: 'Quand une guilde construit un bâtiment',
+    short: 'Bâtiment construit',
+    group: 'community',
+    icon: 'Plus',
+    example: "Annoncer dans le salon du jeu le nouveau niveau du bâtiment.",
+  },
+  {
+    type: 'OnArenaDuel',
+    sentence: 'Quand un duel d\'arène se termine',
+    short: 'Duel d\'arène',
+    group: 'community',
+    icon: 'Swords',
+    example: "Annoncer les séries de cinq victoires d'affilée.",
   },
   {
     type: 'OnSeasonStarted',
@@ -524,6 +696,30 @@ export const TRIGGER_LIBRARY: TriggerPresentation[] = [
     example: 'Donner un rôle au gagnant du nombre mystère et l\'annoncer dans le salon général.',
   },
   {
+    type: 'OnCountingMilestone',
+    sentence: 'Quand le comptage atteint un nombre',
+    short: 'Comptage atteint',
+    group: 'fun',
+    icon: 'Trophy',
+    example: "Féliciter le salon et donner un rôle à celui qui écrit 1000.",
+  },
+  {
+    type: 'OnCountingBroken',
+    sentence: 'Quand une erreur casse le comptage',
+    short: 'Comptage cassé',
+    group: 'fun',
+    icon: 'AlertTriangle',
+    example: "Donner un rôle de fautif pour la journée à celui qui a cassé la série.",
+  },
+  {
+    type: 'OnConfessionPosted',
+    sentence: 'Quand une confession est publiée',
+    short: 'Confession',
+    group: 'fun',
+    icon: 'TextBubble',
+    example: "Ouvrir un fil sous chaque confession pour en discuter.",
+  },
+  {
     type: 'OnMessageDelete',
     sentence: 'Quand un message est supprimé',
     short: 'Message supprimé',
@@ -564,12 +760,28 @@ export const TRIGGER_LIBRARY: TriggerPresentation[] = [
     example: 'Journaliser le débannissement et noter la levée sur la fiche du membre.',
   },
   {
+    type: 'OnMemberTimedOut',
+    sentence: 'Quand un membre est exclu temporairement',
+    short: 'Exclusion posée',
+    group: 'moderation',
+    icon: 'Clock',
+    example: 'Prévenir le staff quand une exclusion est posée à la main depuis Discord.',
+  },
+  {
     type: 'OnChannelCreated',
     sentence: 'Quand un salon est créé',
     short: 'Salon créé',
     group: 'server',
     icon: 'MessageSquare',
     example: 'Prévenir le staff qu\'un salon vient d\'apparaître, utile contre les raids.',
+  },
+  {
+    type: 'OnChannelHealthAlert',
+    sentence: 'Quand la santé des salons signale un salon',
+    short: 'Alerte de santé',
+    group: 'server',
+    icon: 'HeartPulse',
+    example: 'Prévenir le staff dans un salon privé quand un salon est surchargé.',
   },
   {
     type: 'OnChannelDeleted',
@@ -595,6 +807,126 @@ export const TRIGGER_LIBRARY: TriggerPresentation[] = [
     icon: 'UserCross',
     example: 'Écrire dans les logs le nom du rôle supprimé.',
   },
+  {
+    type: 'OnLotteryTicketsBought',
+    sentence: 'Quand un membre prend des tickets de loterie',
+    short: 'Tickets pris',
+    group: 'giveaways',
+    icon: 'Coins',
+    example: 'Remercier le membre en privé et lui rappeler ses chances.',
+  },
+  {
+    type: 'OnLotteryWinner',
+    sentence: 'Quand un membre gagne une loterie',
+    short: 'Gagnant de loterie',
+    group: 'giveaways',
+    icon: 'Gift',
+    example: 'Donner le rôle Chanceux au gagnant et le féliciter dans le salon général.',
+  },
+  {
+    type: 'OnStreamStarted',
+    sentence: 'Quand un live Twitch commence',
+    short: 'Live lancé',
+    group: 'streams',
+    icon: 'Mic',
+    example: 'Ouvrir le salon de discussion du live et prévenir le rôle Viewers.',
+  },
+  {
+    type: 'OnStreamEnded',
+    sentence: 'Quand un live Twitch se termine',
+    short: 'Live terminé',
+    group: 'streams',
+    icon: 'Clock',
+    example: 'Fermer le salon du live et remercier les spectateurs.',
+  },
+  {
+    type: 'OnShopPurchase',
+    sentence: 'Quand un achat en boutique est livré',
+    short: 'Achat livré',
+    group: 'shop',
+    icon: 'Coins',
+    example: 'Remercier l\'acheteur et prévenir le staff pour une offre à remettre à la main.',
+  },
+  {
+    type: 'OnShopOrderRefused',
+    sentence: 'Quand le staff refuse une commande',
+    short: 'Commande refusée',
+    group: 'shop',
+    icon: 'UserCross',
+    example: 'Expliquer le refus au membre en privé, avec le motif.',
+  },
+  {
+    type: 'OnBanAppealSubmitted',
+    sentence: 'Quand un appel de sanction est déposé',
+    short: 'Appel déposé',
+    group: 'moderation',
+    icon: 'FileText',
+    example: 'Prévenir les modérateurs dans le salon du staff.',
+  },
+  {
+    type: 'OnBanAppealDecided',
+    sentence: 'Quand un appel de sanction est tranché',
+    short: 'Appel tranché',
+    group: 'moderation',
+    icon: 'Shield',
+    example: 'Noter la décision dans le salon de logs, avec le motif.',
+  },
+  {
+    type: 'OnCandidatureAccepted',
+    sentence: 'Quand un candidat est recruté',
+    short: 'Recrue',
+    group: 'staff',
+    icon: 'UserPlus',
+    example: 'Présenter la recrue dans le salon du staff et lui ouvrir un fil d\'accueil.',
+  },
+  {
+    type: 'OnCandidatureRejected',
+    sentence: 'Quand une candidature est refusée',
+    short: 'Candidature refusée',
+    group: 'staff',
+    icon: 'UserCross',
+    example: 'Retirer le rôle Candidat et garder une trace dans les logs.',
+  },
+  {
+    type: 'OnStaffAbsenceApproved',
+    sentence: 'Quand une absence du staff est validée',
+    short: 'Absence validée',
+    group: 'staff',
+    icon: 'Clock',
+    example: 'Retirer le rôle de garde et prévenir l\'équipe des dates.',
+  },
+  {
+    type: 'OnStaffAbsenceEnded',
+    sentence: 'Quand une absence du staff se termine',
+    short: 'Retour d\'absence',
+    group: 'staff',
+    icon: 'User',
+    example: 'Rendre le rôle de garde et souhaiter un bon retour.',
+  },
+  {
+    type: 'OnStaffTaskCompleted',
+    sentence: 'Quand une tâche du staff est terminée',
+    short: 'Tâche terminée',
+    group: 'staff',
+    icon: 'Flag',
+    example: "Remercier la personne dans le salon du staff.",
+  },
+  {
+    type: 'OnEventRegistered',
+    sentence: 'Quand un membre s\'inscrit à un événement',
+    short: 'Inscription',
+    group: 'events',
+    icon: 'Plus',
+    example: 'Donner le rôle Participant pour ouvrir le salon de l\'événement.',
+  },
+  {
+    type: 'OnEventPublished',
+    sentence: 'Quand un événement est publié',
+    short: 'Événement publié',
+    group: 'events',
+    icon: 'Send',
+    example: 'Relayer l\'annonce dans un autre salon et prévenir le staff animation.',
+  },
 ];
 
 export function getTrigger(type: string): TriggerPresentation | undefined {
@@ -609,10 +941,11 @@ export function getTrigger(type: string): TriggerPresentation | undefined {
  * Nature d'un champ, qui détermine le contrôle affiché.
  *
  * `richtext` est le seul champ libre : il accepte du texte et des jetons du
- * contexte. Tous les autres sont des choix fermés, ce qui rend une étape
- * invalide impossible à écrire.
+ * contexte. `lines` est un texte sur plusieurs lignes, sans jetons, relu par
+ * le bot (boutons d'un message). Tous les autres sont des choix fermés, ce qui
+ * rend une étape invalide impossible à écrire.
  */
-export type FieldKind = 'richtext' | 'number' | 'role' | 'roles' | 'channel' | 'member' | 'message' | 'color';
+export type FieldKind = 'richtext' | 'lines' | 'number' | 'role' | 'roles' | 'channel' | 'member' | 'message' | 'color';
 
 export interface ActionField {
   key: string;
@@ -656,6 +989,15 @@ export const ACTION_GROUP_LABELS: Record<ActionGroup, string> = {
 
 const MEMBER_FIELD: ActionField = { key: 'member', label: 'Membre', kind: 'member' };
 
+const BUTTONS_FIELD: ActionField = {
+  key: 'buttons',
+  label: 'Boutons',
+  kind: 'lines',
+  option: true,
+  optional: true,
+  placeholder: "Un par ligne : S'inscrire | inscription | Tu es inscrit !",
+};
+
 /** Nom d'une variable : rangé dans la configuration du nœud, jamais branché. */
 const VARIABLE_NAME_FIELD: ActionField = { key: 'name', label: 'Nom', kind: 'richtext', option: true, placeholder: 'points' };
 
@@ -682,6 +1024,7 @@ export const ACTION_LIBRARY: ActionPresentation[] = [
     fields: [
       { key: 'text', label: 'Message', kind: 'richtext', placeholder: 'Bienvenue {member.displayName} !' },
       { key: 'channel', label: 'Salon', kind: 'channel' },
+      BUTTONS_FIELD,
     ],
   },
   {
@@ -706,6 +1049,7 @@ export const ACTION_LIBRARY: ActionPresentation[] = [
       { key: 'description', label: 'Contenu', kind: 'richtext', placeholder: 'Passe lire le règlement.' },
       { key: 'channel', label: 'Salon', kind: 'channel' },
       { key: 'color', label: 'Couleur', kind: 'color', option: true, defaultValue: '#5865F2' },
+      BUTTONS_FIELD,
     ],
   },
   {
@@ -1064,6 +1408,16 @@ function userValue(test: ConditionTest): ValueRef {
 
 const ctx = (path: string): ValueRef => ({ from: 'context', path });
 
+/**
+ * Texte saisi ramené à la forme d'une clé de bouton, comme à l'envoi :
+ * « S'inscrire » retrouve « s-inscrire ». Un texte à jetons est laissé tel
+ * quel, sa valeur n'étant connue qu'à l'exécution.
+ */
+function asButtonKey(value: ValueRef): ValueRef {
+  if (value.from !== 'text' || value.template.includes('{')) return value;
+  return { from: 'text', template: normalizeButtonKey(value.template) };
+}
+
 /** Condition portée par un booléen du contexte. */
 function flag(key: string, path: string, sentence: string, negativeSentence: string, group: ConditionGroup = 'member'): ConditionPresentation {
   return { key, group, sentence, negativeSentence, requires: [path], build: () => ({ direct: ctx(path) }) };
@@ -1290,6 +1644,15 @@ export const CONDITION_LIBRARY: ConditionPresentation[] = [
     requires: ['emoji'],
     valueKind: 'richtext',
     build: (test) => ({ node: 'TextEquals', inputs: { a: ctx('emoji'), b: userValue(test) } }),
+  },
+  {
+    key: 'button.is',
+    sentence: 'la clé du bouton est {value}',
+    negativeSentence: 'la clé du bouton n\'est pas {value}',
+    group: 'context',
+    requires: ['button'],
+    valueKind: 'richtext',
+    build: (test) => ({ node: 'TextEquals', inputs: { a: ctx('button'), b: asButtonKey(userValue(test)) } }),
   },
   {
     key: 'sanction.is',

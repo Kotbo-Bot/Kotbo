@@ -1,6 +1,7 @@
 <script lang="ts">
+  import ChannelSelect from '../lib/components/ChannelSelect.svelte';
   import { onMount } from 'svelte';
-  import { CUSTOM_EVENT_MAX_ENTRIES, CUSTOM_EVENT_REMINDER_MINUTES, readCustomEventSettings } from '@kotbo/shared';
+  import { CUSTOM_EVENT_MAX_ENTRIES, CUSTOM_EVENT_MAX_TEAM_SIZE, CUSTOM_EVENT_REMINDER_MINUTES, readCustomEventSettings } from '@kotbo/shared';
   import { router } from 'tinro';
   import ModulePage from '../lib/components/ModulePage.svelte';
   import { Button, Callout, Field, FilterPills, SectionCard, SettingsRow, ToggleSwitch } from '../lib/components/ui';
@@ -30,7 +31,7 @@
     triggerValue: string;
     triggerStatus: string | null;
     // Saisonniers : réglages @kotbo/shared (AdventConfig, EggHuntConfig) dans le même champ.
-    config: { createDiscordEvent: boolean; sendEmbed: boolean; location: string; endTime: string; tournament?: TournamentSettings; maxEntries?: number; reminderMinutes?: number } & Record<string, unknown>;
+    config: { createDiscordEvent: boolean; sendEmbed: boolean; location: string; endTime: string; tournament?: TournamentSettings; maxEntries?: number; reminderMinutes?: number; teamSize?: number } & Record<string, unknown>;
     questions?: Question[];
     ctfChallenges?: CtfChallenge[];
   };
@@ -149,7 +150,8 @@
   function removeOption(q: number, o: number) {
     const question = event.questions[q];
     question.options = question.options.filter((_: unknown, i: number) => i !== o);
-    if (question.correctOptionIndex >= question.options.length) question.correctOptionIndex = 0;
+    if (o < question.correctOptionIndex) question.correctOptionIndex -= 1;
+    else if (o === question.correctOptionIndex) question.correctOptionIndex = 0;
   }
 
   // ── CTF ───────────────────────────────────────────────────────────────
@@ -308,10 +310,16 @@
         <SectionCard title={m.eve_section_announcement()} description={m.eve_section_announcement_desc()} icon="Megaphone" flush>
           <div class="divide-y divide-outline-variant">
             <SettingsRow label={m.eve_field_announcement_channel()} description={m.eve_announcement_channel_desc()} labelFor="ev-channel">
-              <select id="ev-channel" class="input w-full sm:w-72" bind:value={event.announcementChannelId}>
-                <option value={null}>{m.eve_channel_none()}</option>
-                {#each textChannels as c (c.id)}<option value={c.id}>#{c.name}</option>{/each}
-              </select>
+              <ChannelSelect
+                id="ev-channel"
+                class="w-full sm:w-72"
+                channels={textChannels}
+                bind:value={event.announcementChannelId}
+                nullable
+                noneLabel={m.eve_channel_none()}
+                placeholder={m.eve_channel_none()}
+                label={m.lg_select_channel_ph()}
+              />
             </SettingsRow>
             <SettingsRow label={m.eve_field_linked_form()} description={isTournament && tournament.teamSize > 1 ? m.tn_form_team_hint() : m.eve_linked_form_desc()} labelFor="ev-form">
               <select id="ev-form" class="input w-full sm:w-72" bind:value={event.formId}>
@@ -338,6 +346,9 @@
               <SettingsRow label={m.eve_field_max_entries()} description={m.eve_field_max_entries_desc()} labelFor="ev-max">
                 <input id="ev-max" class="input w-24" type="number" min="0" max={CUSTOM_EVENT_MAX_ENTRIES} bind:value={event.config.maxEntries} />
               </SettingsRow>
+              <SettingsRow label={m.eve_field_team_size()} description={m.eve_field_team_size_desc()} labelFor="ev-team">
+                <input id="ev-team" class="input w-24" type="number" min="1" max={CUSTOM_EVENT_MAX_TEAM_SIZE} bind:value={event.config.teamSize} />
+              </SettingsRow>
               <SettingsRow label={m.eve_field_reminder()} description={m.eve_field_reminder_desc()} labelFor="ev-reminder">
                 <select id="ev-reminder" class="input w-full sm:w-72" bind:value={event.config.reminderMinutes}>
                   <option value={0}>{m.eve_reminder_none()}</option>
@@ -357,10 +368,16 @@
         <SectionCard title={m.eve_section_launch()} description={m.eve_section_launch_desc()} icon="Play" flush>
           <div class="divide-y divide-outline-variant">
             <SettingsRow label={m.eve_field_game_channel()} description={m.eve_game_channel_desc()} labelFor="ev-game-channel">
-              <select id="ev-game-channel" class="input w-full sm:w-72" bind:value={event.channelId}>
-                <option value={null}>{m.eve_channel_pick()}</option>
-                {#each textChannels as c (c.id)}<option value={c.id}>#{c.name}</option>{/each}
-              </select>
+              <ChannelSelect
+                id="ev-game-channel"
+                class="w-full sm:w-72"
+                channels={textChannels}
+                bind:value={event.channelId}
+                nullable
+                noneLabel={m.eve_channel_pick()}
+                placeholder={m.eve_channel_pick()}
+                label={m.eve_channel_pick()}
+              />
             </SettingsRow>
             <SettingsRow label={m.eve_field_trigger_type()} labelFor="ev-trigger">
               <select id="ev-trigger" class="input w-full sm:w-72" bind:value={event.triggerType} onchange={() => (event.triggerValue = '')}>

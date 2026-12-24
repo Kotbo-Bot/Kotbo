@@ -5,7 +5,8 @@ import type { Client } from 'discord.js';
 import prisma from '../../../utils/db.js';
 import { resolveMemberAvatarUrl } from '../../../services/moderation/memberIdentityService.js';
 import { logger } from '../../../utils/logger.js';
-import { getOrCreateEconomyConfig, adminDeleteShopItem } from '../../../services/features/economyService.js';
+import { getOrCreateEconomyConfig, getRpgRules, adminDeleteShopItem } from '../../../services/features/economyService.js';
+import { fishRarityWeights } from '@kotbo/shared';
 import { getGuildName, pushAudit, resolveMemberFeatureAccess } from '../../shared.js';
 import {
   BestiaryError,
@@ -122,7 +123,7 @@ import {
   saveGuildFish,
   setGuildFishEnabled,
 } from '../../../services/features/rpg/rpgFishService.js';
-import { FISH_RARITY_WEIGHTS, type FishInput } from '../../../services/features/rpg/rpgFishCatalog.js';
+import { type FishInput } from '../../../services/features/rpg/rpgFishCatalog.js';
 import { isFishBookTier, type FishBookRewardInput } from '../../../services/features/rpg/rpgFishBook.js';
 import { getFishBookRewards, resetFishBookReward, saveFishBookReward } from '../../../services/features/rpg/rpgFishBookRewardService.js';
 import {
@@ -134,7 +135,7 @@ import {
   saveGuildDungeon,
   setGuildDungeonEnabled,
 } from '../../../services/features/rpg/rpgDungeonService.js';
-import { DUNGEON_FLOORS_MAX, DUNGEONS_PER_GUILD_MAX, type DungeonInput } from '../../../services/features/rpg/rpgDungeonPolicy.js';
+import { DUNGEON_FLOORS_MAX, type DungeonInput } from '../../../services/features/rpg/rpgDungeonPolicy.js';
 import {
   TowerError,
   deleteTowerReward,
@@ -301,7 +302,7 @@ export function createEconomyRouter(client: Client) {
     try {
       const titleId = c.req.param('titleId')!;
       const title = await prisma.rpgTitle.findUnique({ where: { id: titleId } });
-      if (!title || title.guildId !== guildId) {
+      if (!title || (title.guildId !== guildId && !(await prisma.rpgTitle.findFirst({ where: { id: titleId, guildId }, select: { id: true } })))) {
         return send(c, { error: 'Titre introuvable.' }, 404);
       }
 
@@ -837,7 +838,7 @@ export function createEconomyRouter(client: Client) {
       ]);
       const caught = new Map(catches.map((row) => [row.fishName, row._count._all]));
       return send(c, {
-        rarityWeights: FISH_RARITY_WEIGHTS,
+        rarityWeights: fishRarityWeights(await getRpgRules(guildId)),
         species: species.map((fish) => ({ ...fish, key: fishKey(fish), caught: caught.get(fish.name) ?? 0 })),
         rewards,
       });
@@ -928,7 +929,7 @@ export function createEconomyRouter(client: Client) {
           }
           : null,
       }));
-      return send(c, { dungeons: withFirstClear, bosses, limits: { floorsMax: DUNGEON_FLOORS_MAX, dungeonsMax: DUNGEONS_PER_GUILD_MAX } });
+      return send(c, { dungeons: withFirstClear, bosses, limits: { floorsMax: DUNGEON_FLOORS_MAX, dungeonsMax: (await getRpgRules(guildId)).dungeonsPerGuildMax } });
     } catch (err) {
       return rpgFailure(c, err, 'Erreur lors de la récupération des donjons.', DungeonError);
     }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChannelSelect from '../lib/components/ChannelSelect.svelte';
   import { m } from '../lib/i18n';
   import { onMount } from 'svelte';
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
@@ -397,34 +398,33 @@
                         ] as cfg}
                           <div>
                             <label for="config-{cfg.field}" class="block text-xs font-medium text-on-surface mb-1">{cfg.label}</label>
-                            <select
+                            <ChannelSelect
                               id="config-{cfg.field}"
+                              class="w-full"
+                              channels={staffChannels}
                               value={link[cfg.field as ConfigField] ?? ''}
-                              onchange={(e) => handleConfigChange(link.id, cfg.field, (e.target as HTMLSelectElement).value || null)}
-                              class="w-full px-3 py-2 rounded-lg bg-surface-container border border-field-border text-on-surface text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                            >
-                              <option value="">{m.common_none()}</option>
-                              {#each staffChannels as ch}
-                                <option value={ch.id}>#{ch.name}</option>
-                              {/each}
-                            </select>
+                              noneLabel={m.common_none()}
+                              placeholder={m.common_none()}
+                              label={m.lg_select_channel_ph()}
+                              onchange={(next: string) => handleConfigChange(link.id, cfg.field, next || null)}
+                            />
                             <p class="text-2xs text-on-surface-variant/40 mt-1">{cfg.hint}</p>
                           </div>
                         {/each}
 
                         <div>
                           <label for="recruitment-category" class="block text-xs font-medium text-on-surface mb-1">{m.staff_server_field_recruitment_category()}</label>
-                          <select
+                          <ChannelSelect
                             id="recruitment-category"
+                            class="w-full"
+                            channels={staffCategories.map((c) => ({ ...c, type: 'category' }))}
+                            categories={[]}
                             value={link.staffRecruitmentCategoryId ?? ''}
-                            onchange={(e) => handleConfigChange(link.id, 'staffRecruitmentCategoryId', (e.target as HTMLSelectElement).value || null)}
-                            class="w-full px-3 py-2 rounded-lg bg-surface-container border border-field-border text-on-surface text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                          >
-                            <option value="">{m.common_none()}</option>
-                            {#each staffCategories as cat}
-                              <option value={cat.id}>{cat.name}</option>
-                            {/each}
-                          </select>
+                            noneLabel={m.common_none()}
+                            placeholder={m.common_none()}
+                            label={m.lg_select_channel_ph()}
+                            onchange={(next: string) => handleConfigChange(link.id, 'staffRecruitmentCategoryId', next || null)}
+                          />
                           <p class="text-2xs text-on-surface-variant/40 mt-1">{m.staff_server_hint_recruitment_category()}</p>
                         </div>
                       </div>
@@ -525,16 +525,15 @@
 
           <div>
             <label for="new-main-log-channel-id" class="block text-sm font-medium text-on-surface mb-1.5">{m.staff_server_field_main_log()}</label>
-            <select
+            <ChannelSelect
               id="new-main-log-channel-id"
+              class="w-full"
+              {channels}
               bind:value={newMainLogChannelId}
-              class="w-full px-3 py-2 rounded-lg bg-surface-container border border-field-border text-on-surface text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              <option value="">{m.common_none()}</option>
-              {#each channels as ch}
-                <option value={ch.id}>#{ch.name}</option>
-              {/each}
-            </select>
+              noneLabel={m.common_none()}
+              placeholder={m.common_none()}
+              label={m.lg_select_channel_ph()}
+            />
           </div>
 
           <button

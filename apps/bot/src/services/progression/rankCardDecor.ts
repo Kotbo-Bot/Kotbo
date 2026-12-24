@@ -8,6 +8,7 @@ import {
   type RankCardBadgeIconId,
 } from '@kotbo/shared';
 import { logger } from '../../utils/logger.js';
+import { drawCandyCaneBar } from './rankCardCandyBar.js';
 
 type Gradient = ReturnType<SKRSContext2D['createLinearGradient']>;
 
@@ -145,6 +146,9 @@ export function drawRankCardPattern(ctx: SKRSContext2D, patternId: string, width
         ctx.fill();
       }
     }
+  } else if (patternId === 'garland') {
+    drawSnowfall(ctx, width, height);
+    drawGarland(ctx, width);
   } else if (patternId === 'circuit') {
     const random = seededRandom(23);
     ctx.lineWidth = 1.2;
@@ -180,6 +184,162 @@ function fillDisc(ctx: SKRSContext2D, cx: number, cy: number, radius: number, fi
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
   ctx.fillStyle = fill;
   ctx.fill();
+}
+
+function drawSnowflake(ctx: SKRSContext2D, x: number, y: number, size: number, alpha: number): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.strokeStyle = `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
+  ctx.lineWidth = 1.2;
+  ctx.lineCap = 'round';
+  for (let branch = 0; branch < 6; branch++) {
+    ctx.rotate(Math.PI / 3);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, -size);
+    ctx.moveTo(0, -size * 0.55);
+    ctx.lineTo(-size * 0.25, -size * 0.75);
+    ctx.moveTo(0, -size * 0.55);
+    ctx.lineTo(size * 0.25, -size * 0.75);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** Flocons fins partout, quelques cristaux à droite de l'avatar. */
+function drawSnowfall(ctx: SKRSContext2D, width: number, height: number): void {
+  const random = seededRandom(12);
+  for (let i = 0; i < 120; i++) {
+    ctx.fillStyle = `rgba(255, 255, 255, ${(0.08 + random() * 0.3).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(random() * width, random() * height, 0.7 + random() * 1.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (let i = 0; i < 9; i++) {
+    drawSnowflake(ctx, 260 + random() * (width - 300), 20 + random() * (height - 70), 5 + random() * 6, 0.12 + random() * 0.12);
+  }
+}
+
+const GARLAND_BULBS = ['#ef4444', '#facc15', '#22c55e', '#38bdf8'];
+const GARLAND_SPANS = 4;
+const GARLAND_SAG = 26;
+
+/** Guirlande lumineuse en festons le long du bord haut. */
+function drawGarland(ctx: SKRSContext2D, width: number): void {
+  const spanWidth = (width + 40) / GARLAND_SPANS;
+  let bulb = 0;
+  ctx.lineWidth = 2;
+  for (let span = 0; span < GARLAND_SPANS; span++) {
+    const x0 = -20 + span * spanWidth;
+    const x1 = x0 + spanWidth;
+    const midX = (x0 + x1) / 2;
+    const top = 4;
+    const low = top + GARLAND_SAG * 2;
+    ctx.strokeStyle = 'rgba(20, 40, 28, 0.95)';
+    ctx.beginPath();
+    ctx.moveTo(x0, top);
+    ctx.quadraticCurveTo(midX, low, x1, top);
+    ctx.stroke();
+    // Points de la courbe de Bézier quadratique, où pendent les ampoules.
+    for (let t = 0.12; t < 0.95; t += 0.152) {
+      const x = (1 - t) ** 2 * x0 + 2 * (1 - t) * t * midX + t ** 2 * x1;
+      const y = (1 - t) ** 2 * top + 2 * (1 - t) * t * low + t ** 2 * top;
+      const color = GARLAND_BULBS[bulb++ % GARLAND_BULBS.length];
+      ctx.save();
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.ellipse(x, y + 7, 3.6, 5.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = '#4b5563';
+      ctx.fillRect(x - 2.5, y, 5, 3);
+    }
+  }
+}
+
+const CANDY_STRIPES = 16;
+
+/** Anneau en sucre d'orge : rayures rouges sur blanc. */
+function drawCandyRing(ctx: SKRSContext2D, cx: number, cy: number, radius: number): void {
+  fillDisc(ctx, cx, cy, radius + 6, '#f8fafc');
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius + 6, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.fillStyle = '#dc2626';
+  for (let stripe = 0; stripe < CANDY_STRIPES; stripe++) {
+    const angle = (stripe * Math.PI * 2) / CANDY_STRIPES;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, radius + 8, angle, angle + Math.PI / CANDY_STRIPES);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// Bonnet en pixel art, dans les rouges du traîneau du dashboard. `X` est le
+// creux sous la pointe repliée, `L` le reflet, `G` l'ombre de la fourrure.
+const SANTA_HAT_PALETTE: Record<string, string> = {
+  R: '#d32f2f',
+  D: '#8e1b1b',
+  X: '#5a0f0f',
+  L: '#ef5350',
+  W: '#f5f5f5',
+  G: '#b0bec5',
+};
+const SANTA_HAT_OUTLINE = '#1a0505';
+const SANTA_HAT = [
+  '........LLRRRR............',
+  '......LLRRRRRRRRD.........',
+  '.....LRRRRRRRRRRRRDD......',
+  '....LRRRRRRRRRRRRRRRDD....',
+  '...LRRRRRRRRRRRDDDDRRRD...',
+  '...LRRRRRRRRRRDXXXXDDRRD..',
+  '..LRRRRRRRRRRRDXXXXXXDRD..',
+  '..LRRRRRRRRRRRRDXXXXXWWW..',
+  '.LRRRRRRRRRRRRRDXXXXWWWWW.',
+  '.LRRRRRRRRRRRRRRDXXXWWWGW.',
+  'WWWWWWWWWWWWWWWWWWW.WGGW..',
+  'WWWWWWWWWWWWWWWWWWWW.GG...',
+  'WGWWWGWWWWGWWWWGWWGW......',
+  '.GGGGGGGGGGGGGGGGGG.......',
+];
+const SANTA_HAT_PIXEL = 5;
+// La fourrure mord sur le haut de l'avatar, le pompon pend hors de l'anneau.
+const SANTA_HAT_OVERLAP = 36;
+const SANTA_HAT_SHIFT_X = 8;
+
+function isHatPixel(x: number, y: number): boolean {
+  const cell = SANTA_HAT[y]?.[x];
+  return cell !== undefined && cell !== '.';
+}
+
+function drawSantaHat(ctx: SKRSContext2D, cx: number, cy: number, radius: number): void {
+  const px = SANTA_HAT_PIXEL;
+  const columns = SANTA_HAT[0].length;
+  const x0 = Math.round(cx - (columns * px) / 2 + SANTA_HAT_SHIFT_X);
+  const y0 = Math.round(cy - radius - SANTA_HAT.length * px + SANTA_HAT_OVERLAP);
+
+  // Contour d'un pixel autour du dessin, comme le pixel art du dashboard.
+  ctx.fillStyle = SANTA_HAT_OUTLINE;
+  for (let y = -1; y <= SANTA_HAT.length; y++) {
+    for (let x = -1; x <= columns; x++) {
+      if (isHatPixel(x, y)) continue;
+      if (isHatPixel(x + 1, y) || isHatPixel(x - 1, y) || isHatPixel(x, y + 1) || isHatPixel(x, y - 1)) {
+        ctx.fillRect(x0 + x * px, y0 + y * px, px, px);
+      }
+    }
+  }
+  SANTA_HAT.forEach((row, y) => {
+    [...row].forEach((cell, x) => {
+      if (cell === '.') return;
+      ctx.fillStyle = SANTA_HAT_PALETTE[cell];
+      ctx.fillRect(x0 + x * px, y0 + y * px, px, px);
+    });
+  });
 }
 
 export type AvatarFrameGeometry = {
@@ -260,6 +420,9 @@ export function drawAvatarFrameBase(ctx: SKRSContext2D, frameId: string, frame: 
       fillDisc(ctx, cx, cy, radius + 4, accent);
       break;
     }
+    case 'santa_hat':
+      drawCandyRing(ctx, cx, cy, radius);
+      break;
     case 'prism': {
       const conic = ctx.createConicGradient(0, cx, cy);
       PRISM.forEach((color, index) => conic.addColorStop(index / (PRISM.length - 1), color));
@@ -295,6 +458,11 @@ export function drawAvatarFrameOverlay(ctx: SKRSContext2D, frameId: string, fram
       }
     }
     ctx.restore();
+    return;
+  }
+
+  if (frameId === 'santa_hat') {
+    drawSantaHat(ctx, cx, cy, radius);
     return;
   }
 
@@ -335,6 +503,11 @@ function roundRectPath(ctx: SKRSContext2D, x: number, y: number, width: number, 
 }
 
 export function drawProgressBar(ctx: SKRSContext2D, barStyleId: string, bar: ProgressBarGeometry): void {
+  if (barStyleId === 'candy_cane') {
+    drawCandyCaneBar(ctx, bar);
+    return;
+  }
+
   const { x, y, width, height, progress, accentStart, accentEnd } = bar;
   const radius = height / 2;
   const track = 'rgba(255, 255, 255, 0.06)';

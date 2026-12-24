@@ -12,8 +12,11 @@ import {
   MessageFlags,
   type ButtonInteraction,
 } from 'discord.js';
+import { kotboEventBus } from '@kotbo/core';
 import prisma from '../../utils/db.js';
+import { absenceTransitionEvent, type AbsenceStatusName } from './absenceTransitions.js';
 import { logger } from '../../utils/logger.js';
+import { announceTaskCompletion } from './staffTaskCompletion.js';
 import { joinFieldEntries, truncate } from '../../utils/embeds.js';
 import { broadcastDashboardStateChange } from '../../api/shared/sharding.js';
 import { notify, notifyMany } from '../notifications/notifyService.js';
@@ -50,10 +53,8 @@ export const getAbsences = async (guildId: string) => {
   // Fetch unique superior IDs (Discord IDs)
   const superiorUserIds = [...new Set(absences.map(a => a.superiorUserId).filter(Boolean))] as string[];
 
-  if (superiorUserIds.length === 0) return absences;
-
-  // Fetch superior staff members
-  const superiors = await prisma.staffMember.findMany({
+  // Pas de requête sans supérieur, mais la forme de la réponse reste la même.
+  const superiors = superiorUserIds.length === 0 ? [] : await prisma.staffMember.findMany({
     where: {
       guildId,
       userId: { in: superiorUserIds }
@@ -273,6 +274,31 @@ export const getAbsenceSuperiorCandidates = async (guildId: string, requesterUse
   });
 };
 
+/** Transmet aux workflows une absence qui vient d'être validée ou terminée. */
+async function publishAbsenceTransition(absenceId: string, previous: AbsenceStatusName | null, next: AbsenceStatusName): Promise<void> {
+  const kind = absenceTransitionEvent(previous, next);
+  if (!kind) return;
+  const absence = await prisma.staffAbsence.findUnique({ where: { id: absenceId }, include: { staffMember: { select: { userId: true } } } });
+  if (!absence) return;
+  const common = {
+    guildId: absence.guildId,
+    absenceId: absence.id,
+    userId: absence.staffMember.userId,
+    absenceType: absence.type,
+    reason: absence.reason,
+    timestamp: Date.now(),
+  };
+  if (kind === 'approved') {
+    kotboEventBus.publish('absence:approved', {
+      ...common,
+      startDate: absence.startDate.toISOString(),
+      endDate: absence.endDate?.toISOString() ?? null,
+    });
+  } else {
+    kotboEventBus.publish('absence:ended', common);
+  }
+}
+
 export const createAbsence = async (
   params: {
     guildId: string;
@@ -325,6 +351,9 @@ export const createAbsence = async (
       // Réglage « les absences doivent être validées » : en attente jusqu'à la décision.
       status: needsApproval ? 'PENDING' : 'ACKNOWLEDGED'
     }
+  });
+  await publishAbsenceTransition(absence.id, null, absence.status).catch((error) => {
+    logger.warn('StaffLeadership', `Absence ${absence.id} non transmise aux workflows: ${String(error)}`);
   });
 
   await sendAbsenceDiscordRelay({
@@ -463,6 +492,7 @@ export const updateAbsenceStatus = async (
   decisionNote?: string
 ) => {
   const now = new Date();
+  const before = await prisma.staffAbsence.findUnique({ where: { id, guildId }, select: { status: true } });
   const result = await prisma.staffAbsence.update({
     where: { id, guildId },
     data: {
@@ -474,6 +504,11 @@ export const updateAbsenceStatus = async (
       endedAt: status === 'ENDED' || status === 'CANCELED' ? now : null,
     }
   });
+  if (before) {
+    await publishAbsenceTransition(id, before.status, status).catch((error) => {
+      logger.warn('StaffLeadership', `Absence ${id} non transmise aux workflows: ${String(error)}`);
+    });
+  }
 
   // Notifier le demandeur
   const absence = await prisma.staffAbsence.findUnique({
@@ -535,7 +570,8 @@ export const closeAbsence = async (
   endedByUserId: string,
   closeNote?: string
 ) => {
-  return prisma.staffAbsence.update({
+  const before = await prisma.staffAbsence.findUnique({ where: { id: absenceId }, select: { status: true } });
+  const closed = await prisma.staffAbsence.update({
     where: { id: absenceId },
     data: {
       status: 'ENDED',
@@ -546,6 +582,12 @@ export const closeAbsence = async (
       decidedAt: new Date(),
     },
   });
+  if (before) {
+    await publishAbsenceTransition(absenceId, before.status, 'ENDED').catch((error) => {
+      logger.warn('StaffLeadership', `Absence ${absenceId} non transmise aux workflows: ${String(error)}`);
+    });
+  }
+  return closed;
 };
 
 export const getMeetings = async (guildId: string) => {
@@ -1095,9 +1137,16 @@ export const syncMeetingPresencesWithAbsences = async (client: Client, meetingId
 
 export const MANAGER_NOTE_CATEGORIES = ['NOTE', 'PRAISE', 'WARNING', 'FOLLOWUP'];
 
-export const getManagerNotes = async (guildId: string, staffUserId: string) => {
+/** Les appelants connaissent l'identifiant Discord ; la table attend celui de la fiche staff. */
+const staffIdOf = async (guildId: string, userId: string) => {
+  const member = await prisma.staffMember.findUnique({ where: { guildId_userId: { guildId, userId } }, select: { id: true } });
+  if (!member) throw new UserFacingError('Membre du staff introuvable');
+  return member.id;
+};
+
+export const getManagerNotes = async (guildId: string, userId: string) => {
   return prisma.staffManagerNote.findMany({
-    where: { guildId, staffUserId },
+    where: { guildId, staffUserId: await staffIdOf(guildId, userId) },
     include: { author: true },
     orderBy: { createdAt: 'desc' },
   });
@@ -1105,11 +1154,13 @@ export const getManagerNotes = async (guildId: string, staffUserId: string) => {
 
 export const createManagerNote = async (
   guildId: string,
-  staffUserId: string,
-  authorUserId: string,
+  targetDiscordId: string,
+  authorDiscordId: string,
   content: string,
   report: { title?: string; category?: string; warningId?: string } = {}
 ) => {
+  const staffUserId = await staffIdOf(guildId, targetDiscordId);
+  const authorUserId = await staffIdOf(guildId, authorDiscordId);
   const category = report.category ?? 'NOTE';
   if (!MANAGER_NOTE_CATEGORIES.includes(category)) throw new UserFacingError('Catégorie de rapport invalide.');
   if (report.warningId) {
@@ -1178,7 +1229,7 @@ export const getPolls = async (guildId: string) => {
     include: {
       options: { include: { _count: { select: { votes: true } } } },
       author: { select: { username: true, displayName: true } },
-      votes: { select: { staffUserId: true, optionId: true, weight: true, staffMember: { select: { userId: true } } } }
+      votes: { select: { staffUserId: true, optionId: true, staffMember: { select: { userId: true } } } }
     },
     orderBy: { createdAt: 'desc' },
   });
@@ -1336,7 +1387,8 @@ export const getStaffAlertsAndProgression = async (guildId: string) => {
       warnings: {
         where: { isActive: true }
       },
-      mentorReports: true
+      // Les rapports écrits sur la personne, pas ceux qu'elle rédige comme tuteur.
+      testingPeriods: { select: { reports: { select: { type: true } } } }
     }
   });
 
@@ -1345,8 +1397,9 @@ export const getStaffAlertsAndProgression = async (guildId: string) => {
     
     progressionScore -= member.warnings.length * 20;
 
-    const positiveReports = member.mentorReports.filter(r => r.type === 'POSITIVE').length;
-    const negativeReports = member.mentorReports.filter(r => r.type === 'NEGATIVE').length;
+    const reports = member.testingPeriods.flatMap(period => period.reports);
+    const positiveReports = reports.filter(r => r.type === 'POSITIVE').length;
+    const negativeReports = reports.filter(r => r.type === 'NEGATIVE').length;
     progressionScore += positiveReports * 10;
     progressionScore -= negativeReports * 15;
 
@@ -1929,6 +1982,8 @@ export const updateCall = async (
   if (data.title) updatePayload.title = data.title;
   if (data.description !== undefined) updatePayload.description = data.description;
   if (data.scheduledAt) updatePayload.scheduledAt = data.scheduledAt;
+  // Appel déplacé : il sera de nouveau annoncé à sa nouvelle heure.
+  if (data.scheduledAt && data.scheduledAt.getTime() !== existingCall.scheduledAt.getTime()) updatePayload.startNotifiedAt = null;
   if (data.endedAt) updatePayload.endedAt = data.endedAt;
   if (data.status) updatePayload.status = data.status;
 
@@ -2066,6 +2121,9 @@ export const createTask = async (
   const creatorId = creator?.id ?? fallbackCreatorStaffId;
   if (!creatorId) throw new Error("Le créateur n'est pas un membre du staff.");
 
+  const assignee = await prisma.staffMember.findFirst({ where: { id: assigneeStaffId, guildId }, select: { id: true } });
+  if (!assignee) throw new UserFacingError('Membre du staff introuvable');
+
   const task = await prisma.staffTask.create({
     data: {
       guildId,
@@ -2109,9 +2167,13 @@ export const updateTask = async (
     status?: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED';
     priority?: 'LOW' | 'MEDIUM' | 'HIGH';
     dueDate?: Date | null;
+    durationMinutes?: number;
     assigneeId?: string;
   }
 ) => {
+  const previous = data.status
+    ? await prisma.staffTask.findFirst({ where: { id, guildId }, select: { status: true } })
+    : null;
   const task = await prisma.staffTask.update({
     where: { id, guildId },
     data,
@@ -2120,6 +2182,7 @@ export const updateTask = async (
       creator: true
     }
   });
+  if (data.status) await announceTaskCompletion(task.id, previous?.status).catch((err) => logger.warn('StaffTasks', 'Fin de tâche non publiée :', err));
   await syncDoingListItemFromTask(task).catch((err) => logger.warn('StaffTasks', 'Carte de liste de suivi non mise à jour :', err));
   return task;
 };

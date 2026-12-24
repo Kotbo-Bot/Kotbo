@@ -29,7 +29,7 @@ const SUBJECT_FIELDS = [
 /** Listes de membres exportées : la source les interroge avec `has`. */
 const MEMBER_LIST_FIELDS = [
   'participants', 'winners', 'pendingWinners', 'upvoters', 'downvoters', 'teamMemberIds',
-  'kickedUserIds', 'reporterIds', 'progressionBlacklistUserIds', 'userIds', 'replacedUserIds',
+  'kickedUserIds', 'reporterIds', 'progressionBlacklistUserIds', 'userIds', 'replacedUserIds', 'pendingMemberIds',
 ];
 
 /** Listes de membres volontairement hors de l'export, avec leur raison. */
@@ -39,6 +39,7 @@ const EXCLUDED_MEMBER_LISTS: Record<string, string> = {
   'AnalyticsAlertRule.notifyUserIds': 'réglage du serveur, sans information sur la personne',
   'AnalyticsReportSchedule.userIds': 'réglage du serveur, sans information sur la personne',
   'CallPermissionConfig.allowedUserIds': 'réglage du serveur, sans information sur la personne',
+  'GuildInvite.allowedUserIds': "réglage de l'invitation par son créateur : la liste désigne d'autres membres, sans information sur eux",
   'PanelThread.trustedIds': 'réglage du fil par son propriétaire, sans information sur la personne',
   'PanelThread.bannedIds': 'réglage du fil par son propriétaire, sans information sur la personne',
   'AutoModConfig.antiBotBypassUsers': 'réglage du serveur, sans information sur la personne',

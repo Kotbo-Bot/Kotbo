@@ -1,6 +1,7 @@
 <script lang="ts">
+  import ChannelSelect from '../lib/components/ChannelSelect.svelte';
   import { explainDisabled } from '../lib/actions/explainDisabled';
-  import { channelDisplayName, exemptionOptions } from '../lib/channelUtils';
+  import { exemptionOptions } from '../lib/channelUtils';
   import { m } from '../lib/i18n';
   import { onMount, onDestroy, untrack } from 'svelte';
   import { router } from 'tinro';
@@ -122,6 +123,7 @@
     adminLockAction: 'BLOCK',
     adminLockSecurityRoleIds: [] as string[],
     adminLockNotifyChannelId: null as string | null,
+    adminLockStaffGrantAdmin: false,
 
     burstSuspendEnabled: false,
     burstSuspendFastLimit: 5,
@@ -159,7 +161,7 @@
     profanityEnabled: false, profanityPresetProfanity: true, profanityPresetSexual: true, profanityPresetSlurs: true, profanityAction: 'BLOCK', profanityAllowList: [], profanityTimeoutSec: 60,
     inviteFilterEnabled: false, inviteFilterAction: 'BLOCK', inviteFilterAllowedGuilds: [], inviteFilterTimeoutSec: 60,
     antiBotEnabled: false, antiBotAction: 'KICK', antiBotBypassUsers: [], antiBotRoleIds: [],
-    adminLockEnabled: false, adminLockAction: 'BLOCK', adminLockSecurityRoleIds: [], adminLockNotifyChannelId: null,
+    adminLockEnabled: false, adminLockAction: 'BLOCK', adminLockSecurityRoleIds: [], adminLockNotifyChannelId: null, adminLockStaffGrantAdmin: false,
     burstSuspendEnabled: false, burstSuspendFastLimit: 5, burstSuspendFastWindowSec: 1, burstSuspendSlowLimit: 10, burstSuspendSlowWindowSec: 60,
     bypassRoles: [], bypassChannels: []
   })));
@@ -1308,6 +1310,18 @@
             {m.am_adminlock_desc_before()}{m.am_adminlock_desc_after()}
           </p>
 
+          <div class="flex items-center justify-between gap-4">
+            <div>
+              <span class="text-xs font-semibold text-on-surface">{m.am_adminlock_staff_grant()}</span>
+              <p class="text-xs text-on-surface-variant">{m.am_adminlock_staff_grant_desc()}</p>
+            </div>
+            <ToggleSwitch
+              checked={config.adminLockStaffGrantAdmin}
+              onToggle={(v: boolean) => config.adminLockStaffGrantAdmin = v}
+              disabled={!isOwner}
+            />
+          </div>
+
           {#if config.adminLockEnabled}
             <div class="space-y-5 animate-in fade-in duration-300">
               <a href="/security/sanctions/admin-approval" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-primary/10 text-primary text-xs font-bold hover:bg-primary/20 transition-colors">
@@ -1358,17 +1372,17 @@
               <div class="space-y-1.5 pt-2 border-t border-outline-variant/10">
                 <label for="adminLockNotifyChannel" class="text-xs font-semibold text-on-surface-variant ml-2">{m.am_adminlock_notify_channel()}</label>
                 <p class="text-xs text-on-surface-variant ml-2 mb-1">{m.am_adminlock_notify_channel_desc()}</p>
-                <select
+                <ChannelSelect
                   id="adminLockNotifyChannel"
+                  class="w-full"
+                  channels={availableChannels}
                   bind:value={config.adminLockNotifyChannelId}
-                  class="w-full bg-surface-container-high/45 border border-field-border rounded-lg px-4 py-3 text-sm text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  nullable
+                  noneLabel={m.am_adminlock_default_log_channel()}
+                  placeholder={m.am_adminlock_default_log_channel()}
+                  label={m.lg_select_channel_ph()}
                   disabled={!isOwner}
-                >
-                  <option value={null}>{m.am_adminlock_default_log_channel()}</option>
-                  {#each availableChannels as c}
-                    <option value={c.id}># {channelDisplayName(c)}</option>
-                  {/each}
-                </select>
+                />
               </div>
 
               <!-- Anti-rafale -->

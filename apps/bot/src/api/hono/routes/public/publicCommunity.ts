@@ -10,7 +10,7 @@ import { normalizeLevelCurve, publicLotteryView, publicTournamentView, type Publ
 import prisma from '../../../../utils/db.js';
 import { logger } from '../../../../utils/logger.js';
 import { cache } from '../../../../utils/cache.js';
-import { publicGiveawaysRateLimiter, publicLevelingRateLimiter, publicLotteriesRateLimiter, publicTournamentsRateLimiter } from '../../../limiters.js';
+import { publicGiveawaysRateLimiter, publicLevelingRateLimiter, publicLotteriesRateLimiter, publicQuizRateLimiter, publicTournamentsRateLimiter } from '../../../limiters.js';
 import { isBrowserPageRequest, SCRAPE_REFUSED } from '../../../shared/scrapeGuard.js';
 import { getTournament } from '../../../../services/features/tournament/tournamentService.js';
 import { TOURNAMENTS_MODULE, loadTournament, withEntrantAvatars } from '../../../../services/features/tournaments/tournamentsService.js';
@@ -20,8 +20,10 @@ import { getMemberIdentities, resolveMemberAvatarUrl } from '../../../../service
 import { getGuildLadder } from '../../../../services/progression/ranked/rankedConfigService.js';
 import { getRankedLeaderboard } from '../../../../services/progression/ranked/rankedLeaderboardService.js';
 import { resolveDashboardAccess, resolveMemberFeatureAccess } from '../../../shared.js';
+import { evaluateGuildGate } from '../../../routes/dashboard/guildGate.js';
 import { sanitizePublicTheme } from '../../../../utils/publicTheme.js';
 import { SNOWFLAKE, authOf, fail, headersOf, readBody, send, underLimit } from './kit.js';
+import { createEvidenceShare, evidenceShareQuery } from '../../../../services/moderation/evidenceShare.js';
 
 /**
  * Giveaways terminés encore listés sur la page publique. Les concours en cours
@@ -595,7 +597,7 @@ export function createPublicCommunityRouter(client: Client): Hono {
     const eventId = c.req.param('eventId') ?? '';
     if (!SNOWFLAKE.test(guildId) || !SLUG.test(eventId)) return send(c, { error: 'Adresse de quiz invalide' }, 400);
     // Plafond large : toute une salle derrière la même IP rafraîchit toutes les 3 s.
-    if (!underLimit(c, publicTournamentsRateLimiter, 1200, 60_000)) return send(c, TOO_MANY, 429);
+    if (!underLimit(c, publicQuizRateLimiter, 1200, 60_000)) return send(c, TOO_MANY, 429);
     return { guildId, eventId };
   };
 
@@ -673,6 +675,41 @@ export function createPublicCommunityRouter(client: Client): Hono {
 
   // Délivre un lien signé aux ayants droit (staff du serveur OU participant du
   // ticket associé), sans exiger d'accès au dashboard.
+  // Le lien d'une preuve ne dit pas de quel serveur elle vient : on le lit sur le
+  // fichier, puis on applique la garde de la route dashboard équivalente.
+  router.get('/api/public/sanction-evidence/:fileId/access', async (c) => {
+    const fileId = c.req.param('fileId');
+    if (!/^[a-zA-Z0-9_-]+$/.test(fileId)) return send(c, { error: 'ID de fichier invalide' }, 400);
+
+    // Un lien de partage valide dispense de la connexion ; expiré, on retombe sur la garde habituelle.
+    const shared = evidenceShareQuery(fileId, c.req.query('share'));
+    const auth = shared ? null : await authOf(c);
+    if (!shared && !auth) return send(c, { error: 'Connectez-vous avec Discord pour voir cette preuve.' }, 401);
+
+    try {
+      const file = await prisma.sanctionEvidenceFile.findUnique({ where: { id: fileId }, select: { guildId: true, fileName: true, mimeType: true, size: true } });
+      if (!file) return send(c, { error: 'Fichier de preuve introuvable.' }, 404);
+      const meta = { fileName: file.fileName, mimeType: file.mimeType, size: file.size };
+      if (!auth) return send(c, { signedUrl: `/api/public/sanction-evidence/${fileId}?${shared}`, ...meta });
+
+      const parts = ['api', 'dashboard', 'guilds', file.guildId, 'sanctions', 'evidence-files', fileId, 'signed-url'];
+      const gate = await evaluateGuildGate(client, auth, parts, 'GET');
+      if (gate.denied) return send(c, { error: "Vous n'avez pas accès à cette preuve." }, 403);
+
+      const { generateEvidenceFileSignature } = await import('@kotbo/core');
+      const { expires, signature } = generateEvidenceFileSignature(fileId, 3600);
+      // Les métadonnées partent d'ici : le navigateur ne lit pas `Content-Disposition` d'une autre origine.
+      return send(c, {
+        signedUrl: `/api/public/sanction-evidence/${fileId}?expires=${expires}&sig=${signature}`,
+        share: createEvidenceShare(fileId),
+        ...meta,
+      });
+    } catch (err: unknown) {
+      logger.error('PublicAPI', `Error issuing evidence access for ${fileId}: ${err instanceof Error ? err.message : String(err)}`);
+      return send(c, { error: 'Erreur interne du serveur' }, 500);
+    }
+  });
+
   router.get('/api/public/transcripts/:transcriptId/access', async (c) => {
     const transcriptId = c.req.param('transcriptId');
     if (!/^[a-zA-Z0-9_-]+$/.test(transcriptId)) return send(c, { error: 'ID de transcription invalide' }, 400);

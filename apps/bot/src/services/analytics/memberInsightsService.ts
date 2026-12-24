@@ -213,8 +213,9 @@ async function computeActivity(
 
 async function computeRisk(guildId: string, userId: string, userIds: string[]): Promise<MemberRiskInsights> {
   const twelveMonthsAgo = new Date();
-  twelveMonthsAgo.setMonth(twelveMonthsAgo.getMonth() - 11);
+  // Le jour d'abord : reculer de 11 mois depuis un 31 déborde sur le mois suivant.
   twelveMonthsAgo.setDate(1);
+  twelveMonthsAgo.setMonth(twelveMonthsAgo.getMonth() - 11);
   twelveMonthsAgo.setHours(0, 0, 0, 0);
 
   const [guildConfig, warnCount, warnScore, sanctions, guildWarnAggregate, guildSanctionedMembers] = await Promise.all([

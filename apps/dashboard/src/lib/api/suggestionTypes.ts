@@ -28,6 +28,7 @@ export interface SuggestionConfig {
   categories: string[];
   /** Le staff voit qui a voté. */
   showVoters: boolean;
+  votersForModerators: boolean;
 }
 
 export interface SuggestionItem {

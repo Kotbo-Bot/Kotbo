@@ -77,7 +77,10 @@
   });
 
   function displayName(item: ActivityRankingItem): string {
-    if (kind === 'channels') return item.name ? `#${item.name}` : m.anx_channel_deleted();
+    if (kind === 'channels') {
+      if (!item.name) return m.anx_channel_deleted();
+      return item.ownerName ? m.anx_channel_owner({ name: `#${item.name}`, owner: item.ownerName }) : `#${item.name}`;
+    }
     return item.name ?? m.an_member_fallback();
   }
 

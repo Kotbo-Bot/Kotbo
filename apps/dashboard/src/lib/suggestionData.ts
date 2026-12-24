@@ -24,6 +24,7 @@ export const DEFAULT_SUGGESTION_CONFIG: SuggestionConfig = {
   rewardCoins: 0,
   categories: [],
   showVoters: false,
+  votersForModerators: false,
 };
 
 export type SuggestionQueueSort = 'score' | 'oldest' | 'recent';

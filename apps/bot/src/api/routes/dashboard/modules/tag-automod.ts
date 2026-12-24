@@ -339,6 +339,7 @@ export function createTagAutomodRouter(client: Client) {
     const limit = Math.min(100, Math.max(1, Number(c.req.query('limit')) || 50));
     const before = c.req.query('before');
     const tagGuildId = c.req.query('tagGuildId');
+    if (before && Number.isNaN(Date.parse(before))) return send(c, { error: 'Date invalide' }, 400);
     const events = await prisma.tagAutomodEvent.findMany({
       where: {
         guildId: c.req.param('guildId'),

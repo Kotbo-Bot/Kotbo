@@ -29,6 +29,7 @@ import {
   type ModalSubmitInteraction,
   type StringSelectMenuInteraction,
 } from 'discord.js';
+import { kotboEventBus } from '@kotbo/core';
 import * as m from '../../lib/paraglide/messages.js';
 import { getEffectiveLocale, resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import prisma from '../../utils/db.js';
@@ -486,6 +487,15 @@ export async function submitAppeal(
       logger.warn('BanAppeal', 'Could not backfill appeal item moderators:', err)
     );
   }
+
+  kotboEventBus.publish('ban-appeal:submitted', {
+    guildId,
+    appealId: appeal.id,
+    userId: user.id,
+    userTag: user.tag ?? user.id,
+    sanctionCount: appeal.sanctions.length,
+    timestamp: Date.now(),
+  });
 
   await postStaffEmbed(client, appeal, config).catch(err =>
     logger.error('BanAppeal', `Failed to post staff embed for appeal ${appeal.id}:`, err)
@@ -1297,6 +1307,16 @@ export async function decideAppeal(
   });
 
   await refreshStaffEmbed(client, updated);
+  kotboEventBus.publish('ban-appeal:decided', {
+    guildId: params.guildId,
+    appealId: appeal.id,
+    userId: appeal.userId,
+    userTag: appeal.userTag ?? appeal.userId,
+    staffId: params.staffUserId,
+    decision: params.decision,
+    reason: params.reason ?? '',
+    timestamp: Date.now(),
+  });
   return { ok: true as const, appeal: updated };
 }
 

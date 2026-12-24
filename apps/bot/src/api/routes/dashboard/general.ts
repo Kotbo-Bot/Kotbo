@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { Hono } from 'hono';
 import { Prisma } from '@prisma/client';
 import {
@@ -24,6 +25,7 @@ import { getGuildLanguageState, normalizeLocale } from '../../../utils/i18n.js';
 import { DEFAULT_TIMEZONE, isValidTimezone, listSupportedTimezones, normalizeTimezone } from '@kotbo/contracts';
 import { rerenderPersistentPanels } from '../../../services/core/panelRerenderService.js';
 import { dashboardAuth, fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
+import { decodePng } from '../../../services/studio/pngInput.js';
 import {
   canFinishOnboardingWithoutPayment,
   isOnboardingFeatureEnabled,
@@ -38,6 +40,8 @@ import { getGuildName, resolveAdminAccess, resolveDashboardAccess, getGuildState
  */
 const GUILD_EMOJI_MAX_BYTES = 256 * 1024;
 const GUILD_EMOJI_MIME_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+const GUILD_ROLE_ICON_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+const GUILD_STICKER_MAX_BYTES = 512 * 1024;
 
 /**
  * Fuseau de lecture choisi par un utilisateur, ou `null` pour « suivre le
@@ -587,6 +591,180 @@ export function createGuildGeneralRouter(client: Client) {
     }
   });
 
+  // GET|POST /api/dashboard/guilds/:guildId/stickers : places disponibles et ajout depuis le Studio.
+  router.on(['GET', 'POST'], `${base}/stickers`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId')!;
+    const access = c.var.effectiveAccess;
+    const guild = client.guilds.cache.get(guildId) ?? await client.guilds.fetch(guildId).catch(() => null) as Guild | null;
+    if (!guild) return send(c, { error: 'Serveur Discord introuvable' }, 404);
+    const canExpress = guild.members.me?.permissions.has(PermissionFlagsBits.ManageGuildExpressions) === true;
+    const state = async () => ({
+      used: (await guild.stickers.fetch()).size,
+      total: [5, 15, 30, 60][guild.premiumTier] ?? 5,
+      canUpload: access.canManageSettings && canExpress,
+    });
+
+    try {
+      if (c.req.method === 'GET') return send(c, await state());
+      if (!access.canManageSettings) return send(c, { error: 'Accès refusé' }, 403);
+
+      const body = await readBody<{ name?: string; tags?: string; data?: string }>(c);
+      const name = (body?.name ?? '').trim();
+      const tags = (body?.tags ?? '').trim();
+      if (name.length < 2 || name.length > 30 || tags.length < 2 || tags.length > 200) {
+        return send(c, { error: 'Nom (2 à 30 caractères) et emoji associé requis.' }, 400);
+      }
+      const png = decodePng(body?.data ?? '', GUILD_STICKER_MAX_BYTES);
+      if (!png) return send(c, { error: 'Sticker invalide : PNG de 512 Ko maximum.' }, 400);
+      if (!canExpress) return send(c, { error: "Le bot n'a pas la permission « Gérer les expressions » sur ce serveur." }, 403);
+
+      await guild.stickers.create({
+        file: { attachment: png, name: 'sticker.png' },
+        name,
+        tags,
+        reason: `Sticker ajouté depuis le dashboard par ${c.var.dashboardUser.userId}`,
+      });
+      return send(c, await state(), 201);
+    } catch (err) {
+      // Places saturées, emoji refusé : le message de Discord dit quoi faire.
+      const apiMessage = err instanceof DiscordAPIError ? err.message : null;
+      logger.error('GeneralAPI', `Error handling stickers for ${guildId}:`, err);
+      return send(c, { error: apiMessage ?? 'Erreur lors de la gestion des stickers' }, apiMessage ? 400 : 500);
+    }
+  });
+
+  // POST /api/dashboard/guilds/:guildId/studio/role-icon
+  //
+  // Le Studio fabrique l'icône ; cette route la pose sur un rôle. Discord ne
+  // l'accepte que sur un serveur qui a la fonctionnalité « icônes de rôle »
+  // (boost niveau 2) : on le dit avant de tenter, plutôt que de renvoyer une
+  // erreur d'API que personne ne saurait lire.
+  router.post(`${base}/studio/role-icon`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId')!;
+    const user = c.var.dashboardUser;
+    if (!c.var.effectiveAccess.canManageSettings) return send(c, { error: 'Accès refusé' }, 403);
+    const guild = client.guilds.cache.get(guildId) ?? await client.guilds.fetch(guildId).catch(() => null) as Guild | null;
+    if (!guild) return send(c, { error: 'Serveur Discord introuvable' }, 404);
+
+    const body = await readBody<{ roleId?: string; mimeType?: string; data?: string }>(c);
+    const roleId = (body?.roleId ?? '').trim();
+    const mimeType = (body?.mimeType ?? '').trim().toLowerCase();
+    if (!/^\d{17,20}$/.test(roleId) || !body?.data) return send(c, { error: 'roleId et data sont requis.' }, 400);
+    if (!GUILD_ROLE_ICON_MIME_TYPES.includes(mimeType)) return send(c, { error: 'Format non supporté. Utilisez PNG, JPEG ou WEBP.' }, 400);
+
+    const buffer = Buffer.from(body.data, 'base64');
+    if (buffer.length === 0) return send(c, { error: 'Image vide ou illisible.' }, 400);
+    if (buffer.length > GUILD_EMOJI_MAX_BYTES) return send(c, { error: `Image trop lourde : ${Math.round(GUILD_EMOJI_MAX_BYTES / 1024)} Ko maximum.` }, 413);
+
+    if (!guild.features.includes('ROLE_ICONS')) {
+      return send(c, { error: "Ce serveur n'a pas les icônes de rôle : Discord les réserve aux serveurs boostés niveau 2." }, 400);
+    }
+    if (!guild.members.me?.permissions.has(PermissionFlagsBits.ManageRoles)) {
+      return send(c, { error: "Le bot n'a pas la permission « Gérer les rôles » sur ce serveur." }, 403);
+    }
+    const role = guild.roles.cache.get(roleId) ?? await guild.roles.fetch(roleId).catch(() => null);
+    if (!role) return send(c, { error: 'Rôle introuvable.' }, 404);
+    if (!role.editable) return send(c, { error: "Ce rôle est géré par Discord ou placé au-dessus du rôle du bot : il ne peut pas être modifié." }, 400);
+
+    try {
+      await role.setIcon(buffer, `Icône de rôle posée depuis le Studio par ${user.userId}`);
+      return send(c, { ok: true, roleId: role.id, name: role.name });
+    } catch (err) {
+      const apiMessage = err instanceof DiscordAPIError ? err.message : null;
+      logger.error('GeneralAPI', `Error setting role icon for ${guildId}:`, err);
+      return send(c, { error: apiMessage ?? "Erreur lors de la pose de l'icône" }, apiMessage ? 400 : 500);
+    }
+  });
+
+  // POST /api/dashboard/guilds/:guildId/studio/role-color
+  router.post(`${base}/studio/role-color`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId')!;
+    if (!c.var.effectiveAccess.canManageSettings) return send(c, { error: 'Accès refusé' }, 403);
+    const guild = client.guilds.cache.get(guildId) ?? await client.guilds.fetch(guildId).catch(() => null) as Guild | null;
+    if (!guild) return send(c, { error: 'Serveur Discord introuvable' }, 404);
+
+    const body = await readBody<{ roleId?: string; color?: string }>(c);
+    const roleId = body?.roleId ?? '';
+    const color = body?.color ?? '';
+    if (!/^\d{17,20}$/.test(roleId) || !/^#[0-9a-f]{6}$/i.test(color)) return send(c, { error: 'roleId et color sont requis.' }, 400);
+    if (!guild.members.me?.permissions.has(PermissionFlagsBits.ManageRoles)) {
+      return send(c, { error: "Le bot n'a pas la permission « Gérer les rôles » sur ce serveur." }, 403);
+    }
+    const role = guild.roles.cache.get(roleId) ?? await guild.roles.fetch(roleId).catch(() => null);
+    if (!role) return send(c, { error: 'Rôle introuvable.' }, 404);
+    if (!role.editable) return send(c, { error: "Ce rôle est géré par Discord ou placé au-dessus du rôle du bot : il ne peut pas être modifié." }, 400);
+
+    try {
+      await role.edit({ colors: { primaryColor: parseInt(color.slice(1), 16) }, reason: `Couleur changée depuis le Studio par ${c.var.dashboardUser.userId}` });
+      return send(c, { ok: true });
+    } catch (err) {
+      const apiMessage = err instanceof DiscordAPIError ? err.message : null;
+      logger.error('GeneralAPI', `Error setting role color for ${guildId}:`, err);
+      return send(c, { error: apiMessage ?? 'Erreur lors du changement de couleur' }, apiMessage ? 400 : 500);
+    }
+  });
+
+  // POST /api/dashboard/guilds/:guildId/studio/channel-names
+  router.post(`${base}/studio/channel-names`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId')!;
+    if (!c.var.effectiveAccess.canManageSettings) return send(c, { error: 'Accès refusé' }, 403);
+    const guild = client.guilds.cache.get(guildId) ?? await client.guilds.fetch(guildId).catch(() => null) as Guild | null;
+    if (!guild) return send(c, { error: 'Serveur Discord introuvable' }, 404);
+
+    const body = await readBody<{ channels?: Array<{ id?: string; name?: string }> }>(c);
+    const list = Array.isArray(body?.channels) ? body.channels : [];
+    const valid = list.length > 0 && list.length <= 50
+      && list.every((item) => /^\d{17,20}$/.test(item?.id ?? '') && typeof item.name === 'string' && item.name.trim().length > 0 && item.name.length <= 100);
+    if (!valid) return send(c, { error: 'Liste de salons invalide : 1 à 50 salons nommés.' }, 400);
+    if (!guild.members.me?.permissions.has(PermissionFlagsBits.ManageChannels)) {
+      return send(c, { error: "Le bot n'a pas la permission « Gérer les salons » sur ce serveur." }, 403);
+    }
+
+    const failed: string[] = [];
+    for (const item of list as Array<{ id: string; name: string }>) {
+      // Le cache du serveur borne le renommage à ses propres salons.
+      const channel = guild.channels.cache.get(item.id);
+      if (!channel || channel.isThread()) {
+        failed.push(item.id);
+        continue;
+      }
+      // Discord limite à deux renommages par salon en dix minutes et fait alors patienter : on n'attend pas.
+      const renamed = await Promise.race([
+        channel.setName(item.name, `Renommé depuis le Studio par ${c.var.dashboardUser.userId}`).then(() => true, () => false),
+        new Promise<boolean>((resolve) => setTimeout(resolve, 8000, false)),
+      ]);
+      if (!renamed) failed.push(item.id);
+    }
+    return send(c, { failed });
+  });
+
+  // DELETE /api/dashboard/guilds/:guildId/emojis/:emojiId
+  //
+  // Le Studio crée plusieurs emojis d'un coup ; sans cette route, une tuile
+  // ratée ou un badge à refaire se supprimait uniquement depuis Discord.
+  router.delete(`${base}/emojis/:emojiId`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId')!;
+    const emojiId = c.req.param('emojiId')!;
+    const user = c.var.dashboardUser;
+    if (!c.var.effectiveAccess.canManageSettings) return send(c, { error: 'Accès refusé' }, 403);
+    if (!/^\d{17,20}$/.test(emojiId)) return send(c, { error: 'Identifiant invalide.' }, 400);
+    const guild = client.guilds.cache.get(guildId) ?? await client.guilds.fetch(guildId).catch(() => null) as Guild | null;
+    if (!guild) return send(c, { error: 'Serveur Discord introuvable' }, 404);
+    if (!guild.members.me?.permissions.has(PermissionFlagsBits.ManageGuildExpressions)) {
+      return send(c, { error: "Le bot n'a pas la permission « Gérer les expressions » sur ce serveur." }, 403);
+    }
+    const emoji = guild.emojis.cache.get(emojiId) ?? await guild.emojis.fetch(emojiId).catch(() => null);
+    if (!emoji) return send(c, { error: 'Emoji introuvable.' }, 404);
+    try {
+      await emoji.delete(`Emoji supprimé depuis le Studio par ${user.userId}`);
+      return send(c, { ok: true });
+    } catch (err) {
+      const apiMessage = err instanceof DiscordAPIError ? err.message : null;
+      logger.error('GeneralAPI', `Error deleting emoji for ${guildId}:`, err);
+      return send(c, { error: apiMessage ?? "Erreur lors de la suppression de l'emoji" }, apiMessage ? 400 : 500);
+    }
+  });
+
   router.get(`${base}/channels`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
     try {
@@ -901,7 +1079,7 @@ export function createGuildGeneralRouter(client: Client) {
         return send(c, { error: 'Preset introuvable ou accès refusé.' }, 404);
       }
       // Generate a unique share token
-      const shareToken = existing.shareToken ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
+      const shareToken = existing.shareToken ?? randomBytes(16).toString('base64url');
       const updated = await prisma.dashboardLayoutPreset.update({
         where: { id: presetId },
         data: { shareToken, isPublic: true }
@@ -926,9 +1104,21 @@ export function createGuildGeneralRouter(client: Client) {
         return send(c, { error: 'Preset introuvable ou accès refusé.' }, 404);
       }
       // Apply by updating user settings
+      // La ligne la plus récente fait foi pour l'apparence : une ligne neuve la reprend au lieu des défauts.
+      const previous = await prisma.dashboardUserSettings.findFirst({
+        where: { userId: user.userId },
+        orderBy: { updatedAt: 'desc' },
+        select: { themeId: true, customTheme: true, accentColor: true, sidebarBehavior: true, compactMode: true, timezone: true },
+      });
       await prisma.dashboardUserSettings.upsert({
         where: { guildId_userId: { guildId, userId: user.userId } },
-        create: { guildId, userId: user.userId, bentoLayout: preset.layout as Prisma.InputJsonValue },
+        create: {
+          ...previous,
+          customTheme: previous?.customTheme ?? Prisma.DbNull,
+          guildId,
+          userId: user.userId,
+          bentoLayout: preset.layout as Prisma.InputJsonValue,
+        },
         update: { bentoLayout: preset.layout as Prisma.InputJsonValue }
       });
       return send(c, { ok: true, layout: preset.layout });

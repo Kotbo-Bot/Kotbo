@@ -27,6 +27,9 @@ export function createAdminLockRouter(client: Client) {
   router.get(base, ...gate, async (c) => {
     try {
       const status = c.req.query('status') || undefined;
+      if (status && !['PENDING', 'APPROVED', 'REJECTED', 'EXPIRED'].includes(status)) {
+        return send(c, { error: 'Statut invalide' }, 400);
+      }
       const requests = await prisma.adminPermissionRequest.findMany({
         where: { guildId: c.req.param('guildId'), ...(status ? { status: status as never } : {}) },
         orderBy: { createdAt: 'desc' },

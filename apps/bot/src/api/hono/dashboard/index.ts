@@ -5,9 +5,7 @@
  * atteint quand aucune route Hono ne correspond.
  */
 import { Hono } from 'hono';
-import { compress } from 'hono/compress';
 import type { Client } from 'discord.js';
-import { localizeApiErrors } from '../../shared/apiErrorLocale.js';
 import { createMembersRouter } from '../../routes/dashboard/members.js';
 import { createGeneralistModulesRouter } from '../../routes/dashboard/generalistModules.js';
 import { createEconomyRouter } from '../../routes/dashboard/economy.js';
@@ -33,6 +31,7 @@ import { createRaidProtectionRouter } from '../../routes/dashboard/raidProtectio
 import { createChannelsManagementRouter } from '../../routes/dashboard/modules/channels-management.js';
 import { createTicketHelpdeskRouter } from '../../routes/dashboard/modules/ticketHelpdesk.js';
 import { createTicketsRouter } from '../../routes/dashboard/modules/tickets.js';
+import { createTranscriptsRouter } from '../../routes/dashboard/transcripts.js';
 import { createSanctionsRouter } from '../../routes/dashboard/modules/sanctions.js';
 import { createServerTemplateRouter } from '../../routes/dashboard/modules/server-template.js';
 import { createThreadPanelsRouter } from '../../routes/dashboard/modules/auto-thread-panels.js';
@@ -58,9 +57,12 @@ import { createRecruitmentFormsRouter } from '../../routes/dashboard/recruitment
 import { createMessageLogsRouter } from '../../routes/dashboard/messageLogs.js';
 import { createSuggestionsRouter } from '../../routes/dashboard/suggestions.js';
 import { createReputationRouter } from '../../routes/dashboard/reputation.js';
+import { createArchipelagoRouter } from '../../routes/dashboard/archipelago.js';
 import { createBirthdaysRouter } from '../../routes/dashboard/birthdays.js';
 import { createAbsencesRouter } from '../../routes/dashboard/leadership/absences.js';
 import { createMeetingsRouter } from '../../routes/dashboard/leadership/meetings.js';
+import { createDatePollsRouter } from '../../routes/dashboard/leadership/datePolls.js';
+import { createStaffAvailabilityRouter } from '../../routes/dashboard/leadership/staffAvailability.js';
 import { createCallsRouter } from '../../routes/dashboard/leadership/calls.js';
 import { createTasksRouter } from '../../routes/dashboard/leadership/tasks.js';
 import { createTestingPeriodsRouter } from '../../routes/dashboard/leadership/testingPeriods.js';
@@ -85,6 +87,7 @@ import { createAutomodSimulationRouter } from '../../routes/dashboard/automodSim
 import { createDiscordAutomodRouter } from '../../routes/dashboard/discordAutomod.js';
 import { createSetupRouter } from '../../routes/dashboard/setup.js';
 import { createLogsRouter } from '../../routes/dashboard/modules/logs.js';
+import { createLogsApiRouter } from '../../routes/dashboard/modules/logsApi.js';
 import { createNotificationsRouter } from '../../routes/dashboard/modules/notifications.js';
 import { createPresetsRouter } from '../../routes/dashboard/modules/presets.js';
 import { createModuleToggleRouter } from '../../routes/dashboard/modules/modules.js';
@@ -109,12 +112,6 @@ import { createMarketplaceRouter } from '../../routes/dashboard/marketplace.js';
 export function createDashboardRouter(client: Client) {
   const router = new Hono();
 
-  // L'ancien routeur compressait en gzip au-delà de 1 Ko : les listes du
-  // dashboard (membres, journaux, analytics) en dépendent.
-  router.use('/api/dashboard/*', compress({ threshold: 1024 }));
-  // Après la compression : elle doit recevoir le corps déjà traduit.
-  router.use('/api/dashboard/*', localizeApiErrors);
-
   router.route('/', createPredictionsRouter(client));
   router.route('/', createSatisfactionRouter(client));
   router.route('/', createMarketplaceRouter(client));
@@ -137,6 +134,7 @@ export function createDashboardRouter(client: Client) {
   router.route('/', createPresetsRouter(client));
   router.route('/', createNotificationsRouter(client));
   router.route('/', createLogsRouter(client));
+  router.route('/', createLogsApiRouter(client));
   router.route('/', createSetupRouter(client));
   router.route('/', createAutomodSimulationRouter(client));
   router.route('/', createDiscordAutomodRouter(client));
@@ -161,10 +159,13 @@ export function createDashboardRouter(client: Client) {
   router.route('/', createTestingPeriodsRouter(client));
   router.route('/', createTasksRouter(client));
   router.route('/', createCallsRouter(client));
+  router.route('/', createDatePollsRouter(client));
+  router.route('/', createStaffAvailabilityRouter(client));
   router.route('/', createMeetingsRouter(client));
   router.route('/', createAbsencesRouter(client));
   router.route('/', createReputationRouter(client));
   router.route('/', createBirthdaysRouter(client));
+  router.route('/', createArchipelagoRouter(client));
   router.route('/', createSuggestionsRouter(client));
   router.route('/', createMessageLogsRouter(client));
   router.route('/', createRecruitmentFormsRouter(client));
@@ -191,6 +192,7 @@ export function createDashboardRouter(client: Client) {
   router.route('/', createSanctionsRouter(client));
   router.route('/', createTicketHelpdeskRouter(client));
   router.route('/', createTicketsRouter(client));
+  router.route('/', createTranscriptsRouter(client));
   router.route('/', createChannelsManagementRouter(client));
   router.route('/', createRaidProtectionRouter(client));
   router.route('/', createVisionRouter(client));

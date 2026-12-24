@@ -17,6 +17,7 @@
   import ModulePage from '../lib/components/ModulePage.svelte';
   import RefreshButton from '../lib/components/RefreshButton.svelte';
   import ActionButton from '../lib/components/ActionButton.svelte';
+  import OriginBadge from '../lib/components/ui/OriginBadge.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
   import FormInput from '../lib/components/FormInput.svelte';
   import ReportRuleSelector from '../lib/components/sanctions/ReportRuleSelector.svelte';
@@ -40,6 +41,7 @@
   import { durationLabel, statusLabel, toDateTimeLocal, typeLabel } from '../lib/sanctions/formatters';
   import { DEFAULT_TIER_DURATION_SECONDS, MAX_TIER_REPEAT, actionPatch, groupTiers, patchGroup, removeGroup, resizeGroup, type TierLike } from '../lib/sanctions/tierGroups';
   import { filterAndSortSanctions, type SanctionFilters, type SortField, type SortOption, type Sanction } from '../lib/sanctions/filterSort';
+  import { collapseSanctionGroups } from '@kotbo/shared';
   import { toast } from '../lib/stores/toast.svelte';
   import { confirmDialog } from '../lib/stores/confirmDialog.svelte';
   import { downloadSingleSheetXlsx } from '../lib/xlsxExport';
@@ -748,7 +750,8 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
   });
 
   // Apply filters and sorting
-  const filteredAndSortedSanctions = $derived(filterAndSortSanctions(searchedSanctions, filters, sortOptions));
+  // Une sanction de groupe (comptes liés) tient sur une seule ligne ; les actions valent pour tout le groupe.
+  const filteredAndSortedSanctions = $derived(collapseSanctionGroups(filterAndSortSanctions(searchedSanctions, filters, sortOptions)));
 
   const selectedSanction = $derived(sanctions.find((entry) => entry.id === selectedSanctionId) || null);
   const selectedReport = $derived(sanctionReports.find((entry) => entry.sanctionId === selectedSanctionId) || null);
@@ -1348,6 +1351,13 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
                 >
                   @{entry.targetTag}
                 </button>
+                <div class="mt-1"><OriginBadge guildId={entry.originGuildId} /></div>
+                {#if entry.groupId}
+                  <span class="mt-1 block text-2xs font-semibold text-on-surface-variant"
+                    title={entry.groupTargets.map((t) => `@${t.tag ?? t.userId}`).join(', ')}>
+                    {m.sanction_group_badge()}{entry.groupTargets.length > 0 ? ` · ${m.sanction_group_more({ count: entry.groupTargets.length })}` : ''}
+                  </span>
+                {/if}
               </td>
               <td class="px-4 py-4 text-xs">
                 <button 

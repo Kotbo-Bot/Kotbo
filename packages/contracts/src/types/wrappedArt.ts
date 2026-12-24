@@ -81,10 +81,10 @@ export function drawWrappedLogo(ctx: WrappedCanvas, Path: PathCtor, x: number, y
   ctx.beginPath();
   ctx.roundRect(0, 0, 14, 80, 7);
   ctx.fill();
-  ctx.fill(new Path('M14 25C30 25 55 10 55 10S60 20 45 35C35 45 14 50 14 50Z'));
-  ctx.fill(new Path('M14 55C30 55 60 70 60 70S55 85 40 80C30 75 14 65 14 65Z'));
+  ctx.fill(new Path('M20 41C34 37 46 23 60 8C68 25 52 47 22 49C18 49 17 42 20 41Z'));
+  ctx.fill(new Path('M22 55C38 54 54 62 64 72C60 83 48 83 40 78C32 73 25 67 20 62C17 58 18 55 22 55Z'));
   ctx.beginPath();
-  ctx.arc(70, 40, 7, 0, Math.PI * 2);
+  ctx.arc(73, 40, 8, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 }

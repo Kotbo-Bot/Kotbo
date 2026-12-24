@@ -1,0 +1,222 @@
+import { describe, expect, mock, test } from 'bun:test';
+import type { APIButtonComponentWithCustomId } from 'discord.js';
+
+mock.module('../../utils/db.js', () => ({ default: {}, prisma: {}, prismaRead: {} }));
+
+const { ENCOUNTER_KINDS, SUPPLY_INTERVAL_MS, createProgress, createSailor, explorationPercent, islandAt } = await import('../../services/features/archipelago/archipelagoEngine');
+const { cellsWithin, generateSea, hexDistance, neighbors, townOf, whaleCell } = await import('../../services/features/archipelago/archipelagoMap');
+const { CARGO_MAX, DECORS, DECOR_SLOTS, NEW_SHIP, SHIP_LEVEL_MAX } = await import('../../services/features/archipelago/archipelagoShip');
+const { actionId, buildRulesView, clueTexts, decorComponents, encounterComponents, islandComponents, outcomeLines, parseArchipelagoRoute, riddleComponents, seaComponents, shipComponents, statusLines, townLines } = await import('../../services/features/archipelago/archipelagoPanel');
+const { SeededRng } = await import('../../utils/seededRng');
+type Island = ReturnType<typeof generateSea>['islands'][number];
+
+const sea = generateSea(42, 'SMALL');
+const progress = createProgress(sea);
+const NOW = Date.UTC(2026, 11, 22, 12);
+
+function game(over: Partial<ReturnType<typeof createSailor>> = {}) {
+  return {
+    seaNumber: 3,
+    version: 7,
+    sea,
+    progress,
+    percent: explorationPercent(sea, progress),
+    sailor: { ...createSailor(sea, NOW), ...over },
+    context: { now: NOW, dayKey: '2026-12-22', rng: new SeededRng(1) },
+    bonus: 0,
+  };
+}
+
+const buttons = (rows: ReturnType<typeof seaComponents>) =>
+  rows.flatMap((row) => row.toJSON().components) as APIButtonComponentWithCustomId[];
+
+function shoreOf(type: Island['type']): { island: Island; position: string } {
+  const island = sea.islands.find((entry) => entry.type === type)!;
+  const position = island.cells.flatMap((cell) => neighbors(cell)).find((cell) => sea.cells.has(cell) && islandAt(sea, cell)?.id === island.id)!;
+  return { island, position };
+}
+
+describe('boutons de L Archipel', () => {
+  test('un bouton d action se relit tel qu il a été écrit', () => {
+    for (const action of [{ kind: 'MOVE', direction: 5 }, { kind: 'SEARCH', daring: true }, { kind: 'SELL' }, { kind: 'GIVE' }, { kind: 'PHOTO' }, { kind: 'MEET', choice: 1 }, { kind: 'UPGRADE', part: 'hull' }, { kind: 'SAIL' }, { kind: 'PET', pet: 'PARROT' }, { kind: 'FIGHT' }, { kind: 'SOS' }, { kind: 'RESCUE' }, { kind: 'DIVE' }, ...DECORS.map((decor) => ({ kind: 'DECOR', decor }) as const)] as const) {
+      expect(parseArchipelagoRoute(actionId('u1', game(), action))).toEqual({ kind: 'act', ownerId: 'u1', seaNumber: 3, version: 7, action });
+    }
+  });
+
+  test('près de la baleine blanche, un bouton photo apparaît, éteint une fois la photo prise', () => {
+    const whale = whaleCell(sea, '2026-12-22');
+    const known = { ...progress, discovered: new Set(sea.cells.keys()) };
+    const read = (over = {}, seen = known) => buttons(seaComponents({ ...game({ position: whale, supplies: 0, ...over }), progress: seen }, 'u1', 'fr')).find((entry) => entry.custom_id.endsWith(':photo'));
+    expect(read()?.disabled).toBe(false);
+    expect(read({ photoDay: '2026-12-22' })?.disabled).toBe(true);
+    expect(read({}, progress)).toBeUndefined();
+  });
+
+  test('la ville propose de donner tant qu elle peut grandir, et dit ce qu il lui manque', () => {
+    const at = (townGifts: number) => ({ ...game({ cargo: ['GEM'] }), progress: { ...progress, townGifts } });
+    const labels = (townGifts: number) => buttons(islandComponents(at(townGifts), townOf(sea), 'u1', 'fr').rows).map((entry) => entry.custom_id.split(':').at(-1));
+    expect(labels(0)).toContain('give');
+    expect(labels(9999)).not.toContain('give');
+    expect([townLines(at(0), 'fr').length, townLines(at(4), 'fr').length, townLines(at(9999), 'fr').length]).toEqual([1, 2, 1]);
+  });
+
+  test('les règles tiennent dans un message, dans les deux langues', () => {
+    for (const locale of ['fr', 'en'] as const) {
+      const texts = JSON.stringify(buildRulesView('u1', locale, []).container!.toJSON()).length;
+      expect(texts).toBeLessThan(4000);
+    }
+  });
+
+  test('un bouton inconnu ou tronqué est ignoré', () => {
+    for (const id of ['arc:', 'arc:do:u1', 'arc:do:u1:1:x:sell', 'arc:do:u1:1:1:constructor', 'arc:sink:u1', 'twr:sea:u1']) {
+      expect(parseArchipelagoRoute(id)).toBeNull();
+    }
+  });
+
+  test('près du kraken, un bouton d attaque apparaît, éteint sans vivre, et sa zone est barrée', () => {
+    const near = cellsWithin(sea.lairs[0]!, 2).find((key) => hexDistance(key, sea.lairs[0]!) === 2)!;
+    const read = (over = {}) => buttons(seaComponents(game({ position: near, ...over }), 'u1', 'fr'));
+    const attack = (list: ReturnType<typeof read>) => list.find((entry) => entry.custom_id.endsWith(':fight'));
+    expect(attack(read())?.disabled).toBe(false);
+    expect(attack(read({ supplies: 0 }))?.disabled).toBe(true);
+    expect(attack(buttons(seaComponents(game(), 'u1', 'fr')))).toBeUndefined();
+    const barred = neighbors(near).findIndex((key) => hexDistance(key, sea.lairs[0]!) === 1);
+    expect(read().find((entry) => entry.custom_id.endsWith(`:m${barred}`))?.disabled).toBe(true);
+  });
+
+  test('chaque compagnon a son bouton, éteint s il est trop cher, allumé s il est déjà adopté', () => {
+    const pets = (over: object) => buttons(shipComponents(game(over), 'u1', 'fr')).filter((entry) => {
+      const route = parseArchipelagoRoute(entry.custom_id);
+      return route?.kind === 'act' && route.action.kind === 'PET';
+    });
+    expect(pets({ doubloons: 0 }).map((entry) => entry.disabled)).toEqual([true, true, true]);
+    const owner = pets({ doubloons: 0, ship: { ...NEW_SHIP, pets: ['CAT'], pet: 'CAT' } });
+    expect(owner.filter((entry) => !entry.disabled).length).toBe(1);
+  });
+
+  test('la mer propose six directions distinctes, sur des rangées que Discord accepte', () => {
+    const rows = seaComponents(game(), 'u1', 'fr');
+    expect(rows.length).toBeLessThanOrEqual(5);
+    for (const row of rows) expect(row.components.length).toBeLessThanOrEqual(5);
+    const ids = buttons(rows).map((entry) => entry.custom_id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.filter((id) => parseArchipelagoRoute(id)?.kind === 'act').length).toBe(6);
+  });
+
+  test('sans vivres, les directions restent visibles mais éteintes', () => {
+    const calm = [...sea.cells].find(([cell, content]) => content.kind === 'CALM'
+      && neighbors(cell).every((next) => sea.cells.get(next)?.kind !== 'CURRENT'))![0];
+    const rows = seaComponents(game({ position: calm, supplies: 0 }), 'u1', 'fr');
+    const moves = buttons(rows).filter((entry) => entry.custom_id.includes(':do:') && /:m\d$/.test(entry.custom_id));
+    expect(moves.every((entry) => entry.disabled)).toBe(true);
+  });
+
+  test('une île déjà visitée aujourd hui le dit au lieu de disparaître', () => {
+    const { island, position } = shoreOf('RUINS');
+    const { rows, refusals } = islandComponents(game({ position, visits: { [island.id]: '2026-12-22' } }), island, 'u1', 'fr');
+    const actions = buttons(rows).filter((entry) => entry.custom_id.includes(':do:'));
+    expect(actions.length).toBe(2);
+    expect(actions.every((entry) => entry.disabled)).toBe(true);
+    expect(refusals.length).toBe(1);
+  });
+});
+
+describe('rencontres et bateau', () => {
+  test('une rencontre propose deux réponses, et dit pourquoi l une est éteinte', () => {
+    for (const encounter of ENCOUNTER_KINDS) {
+      const { rows, refusals } = encounterComponents(game({ encounter, cargo: ['FRUIT'] }), encounter, 'u1', 'fr');
+      expect(buttons(rows).map((entry) => Boolean(entry.disabled))).toEqual([false, false]);
+      expect(refusals).toEqual([]);
+    }
+    const full = encounterComponents(game({ encounter: 'CASTAWAY', cargo: Array(CARGO_MAX).fill('FRUIT') }), 'CASTAWAY', 'u1', 'fr');
+    expect(buttons(full.rows).map((entry) => Boolean(entry.disabled))).toEqual([true, false]);
+    expect(full.refusals.length).toBe(1);
+  });
+
+  test('une amélioration trop chère ou au maximum est éteinte, les voiles restent libres', () => {
+    const states = (over: object, doubloons: number) => buttons(shipComponents(game({ doubloons, ship: { ...NEW_SHIP, ...over } }), 'u1', 'fr').slice(0, 1)).map((entry) => Boolean(entry.disabled));
+    expect(states({}, 0)).toEqual([true, true, true, false]);
+    expect(states({ hold: SHIP_LEVEL_MAX, hull: 1 }, 399)).toEqual([true, false, true, false]);
+  });
+});
+
+describe('entraide, décorations et énigme', () => {
+  const codes = (rows: ReturnType<typeof seaComponents>) => buttons(rows).filter((entry) => entry.custom_id.includes(':do:')).map((entry) => entry.custom_id.split(':').at(-1));
+
+  test('l appel à l aide n apparaît que sans vivre, le secours que près d un marin en détresse', () => {
+    expect(codes(seaComponents(game(), 'u1', 'fr'))).not.toContain('sos');
+    expect(codes(seaComponents(game({ supplies: 0 }), 'u1', 'fr'))).toContain('sos');
+    expect(codes(seaComponents(game(), 'u1', 'fr'))).not.toContain('rescue');
+    const near = { ...game(), progress: { ...progress, castaways: new Map([['lea', neighbors(sea.start)[0]]]) } };
+    expect(codes(seaComponents(near, 'u1', 'fr'))).toContain('rescue');
+  });
+
+  test('toutes les décorations tiennent sur les rangées de Discord, les trop chères éteintes', () => {
+    const rows = decorComponents(game({ doubloons: 0, ship: { ...NEW_SHIP, decors: ['STAR'] } }), 'u1', 'fr');
+    expect(rows.length).toBe(DECOR_SLOTS.length + 1);
+    expect(rows.length).toBeLessThanOrEqual(5);
+    expect(codes(rows)).toEqual(DECORS.map((decor) => decor.toLowerCase()));
+    expect(buttons(rows).filter((entry) => entry.custom_id.includes(':do:') && !entry.disabled).map((entry) => entry.custom_id.split(':').at(-1))).toEqual(['star']);
+  });
+
+  test('trois indices distincts, et plus de plongée une fois le trésor trouvé', () => {
+    expect(new Set(clueTexts(sea.riddle!, 'fr')).size).toBe(3);
+    expect(codes(riddleComponents(game(), 'u1', 'fr'))).toEqual(['dive']);
+    expect(codes(riddleComponents({ ...game(), progress: { ...progress, riddleBy: 'lea' } }, 'u1', 'fr'))).toEqual([]);
+  });
+});
+
+describe('état du marin', () => {
+  test('les vivres regagnés pendant une absence sont comptés sans attendre une action', () => {
+    const away = (hours: number) => statusLines(game({ supplies: 3, suppliesAt: NOW - hours * 3_600_000 }), 'fr')[0];
+    const perSupply = SUPPLY_INTERVAL_MS / 3_600_000;
+    expect(away(perSupply * 2 + 1)).toContain('5/12');
+    expect(away(perSupply * 2 + 1)).toContain('<t:');
+    expect(away(perSupply * 100)).toContain('12/12');
+    expect(away(perSupply * 100)).not.toContain('<t:');
+  });
+});
+
+describe('récit de l action', () => {
+  const quiet = { doubloons: 0, gained: [], lost: [], fragments: 0, supplies: 0, renown: 0, revealed: [], foundIslands: [], litIsland: null, lootedCell: null, meeting: null, sightedKraken: false, strike: null, rescued: null, dive: null, gifts: 0, townStage: null, photo: null };
+
+  test('une traversée calme ne raconte rien', () => {
+    expect(outcomeLines({ kind: 'MOVE', direction: 0 }, quiet, { sea }, 'fr')).toEqual([]);
+  });
+
+  test('un volcan raté sans rien perdre se dit quand même', () => {
+    expect(outcomeLines({ kind: 'CLIMB' }, quiet, { sea }, 'fr').length).toBe(1);
+  });
+
+  test('un don, une ville qui grandit et une photo se racontent', () => {
+    const given = outcomeLines({ kind: 'GIVE' }, { ...quiet, gifts: 5, renown: 20, townStage: 2 }, { sea }, 'fr');
+    expect(given.length).toBe(2);
+    expect(given.join()).toContain('Bourg');
+    const photo = (first: boolean) => outcomeLines({ kind: 'PHOTO' }, { ...quiet, renown: 10, photo: { day: '2026-12-22', first } }, { sea }, 'fr').join();
+    expect(photo(true)).not.toBe(photo(false));
+  });
+
+  test('une vente annonce la somme, et une île son nom', () => {
+    expect(outcomeLines({ kind: 'SELL' }, { ...quiet, doubloons: 84 }, { sea }, 'fr').join()).toContain('84** doublons');
+    expect(outcomeLines({ kind: 'MOVE', direction: 0 }, { ...quiet, foundIslands: [0] }, { sea }, 'fr').join()).toContain(sea.islands[0].name);
+  });
+
+  test('un butin de pirates qui ne tient pas en cale s explique', () => {
+    const won = { ...quiet, meeting: { encounter: 'PIRATES', choice: 0, won: true } } as const;
+    expect(outcomeLines({ kind: 'MEET', choice: 0 }, won, { sea }, 'fr').join()).toContain('cale est pleine');
+    expect(outcomeLines({ kind: 'MEET', choice: 0 }, { ...won, gained: ['PEARL'] }, { sea }, 'fr').join()).not.toContain('cale est pleine');
+  });
+
+  test('chaque issue d une rencontre a son récit, distinct des autres', () => {
+    const stories = new Set<string>();
+    for (const [encounter, choice, won] of [
+      ['BOTTLE', 0, true], ['BOTTLE', 0, false], ['BOTTLE', 1, true], ['MERCHANT', 0, true], ['MERCHANT', 1, true],
+      ['CASTAWAY', 0, true], ['CASTAWAY', 1, true], ['WHALE', 0, true], ['WHALE', 1, true], ['WHALE', 1, false],
+      ['PIRATES', 0, true], ['PIRATES', 0, false], ['PIRATES', 1, true],
+    ] as const) {
+      stories.add(outcomeLines({ kind: 'MEET', choice }, { ...quiet, meeting: { encounter, choice, won } }, { sea }, 'fr')[0]);
+    }
+    expect(stories.size).toBe(13);
+    expect(stories.has('')).toBe(false);
+  });
+});

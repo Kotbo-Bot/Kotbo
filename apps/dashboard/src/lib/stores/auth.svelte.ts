@@ -10,7 +10,9 @@ class AuthStore {
     user = $state<SessionUser | null>(null);
     member = $state<SessionMember | null>(null);
     guilds = $state<SessionGuild[]>([]);
-    selectedGuildId = $state(localStorage.getItem('kotbo_guild_id') || null);
+    // Le serveur mémorisé n'est repris que par `fetchGuilds`, une fois l'accès vérifié :
+    // l'exposer dès le chargement faisait partir des appels refusés en 403.
+    selectedGuildId = $state<string | null>(null);
     loading = $state(true);
     initialized = $state(false);
     private initialization: Promise<void> | null = null;
@@ -163,8 +165,10 @@ class AuthStore {
                     }
                     if (this.guilds.length === 0) {
                         this.clearGuildSelection();
-                    } else if (!this.selectedGuildId || !this.guilds.some((guild) => guild.id === this.selectedGuildId)) {
-                        this.setGuild(this.guilds[0].id);
+                    } else {
+                        const wanted = this.selectedGuildId ?? localStorage.getItem('kotbo_guild_id');
+                        const next = this.guilds.find((guild) => guild.id === wanted) ?? this.guilds[0];
+                        if (next.id !== this.selectedGuildId) this.setGuild(next.id);
                     }
                 }
             }

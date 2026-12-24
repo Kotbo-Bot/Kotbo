@@ -21,6 +21,8 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
   import RolePermissionSettings from '../lib/components/RolePermissionSettings.svelte';
   import RefreshButton from '../lib/components/RefreshButton.svelte';
   import ToggleSwitch from '../lib/components/ToggleSwitch.svelte';
+  import LinkedSanctionSettings, { defaultLinkedSanctions, readLinkedSanctions } from '../lib/components/security/LinkedSanctionSettings.svelte';
+  import LinkedGroupsPanel from '../lib/components/security/LinkedGroupsPanel.svelte';
   import SearchableSelect from '../lib/components/SearchableSelect.svelte';
   import LoadingHint from '../lib/components/LoadingHint.svelte';
   import Skeleton from '../lib/components/Skeleton.svelte';
@@ -120,6 +122,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
   let loading = $state(true);
   let error = $state('');
   let filterStatus = $state<'ALL' | 'PENDING' | 'VALIDATED' | 'REJECTED'>('ALL');
+  let reviewQueueShown = false;
 
   const filteredAccounts = $derived(
     Array.isArray(linkedAccounts)
@@ -133,6 +136,11 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
     try {
       const res = await fetchLinkedAccounts();
       linkedAccounts = res?.data ?? [];
+      // File de revue : à la première ouverture, les liens à confirmer passent devant.
+      if (!reviewQueueShown) {
+        reviewQueueShown = true;
+        if (linkedAccounts.some((a) => a.status === 'PENDING')) filterStatus = 'PENDING';
+      }
     }
     catch (err) { error = errorMessage(err) || m.da_error_load(); }
     finally { loading = false; }
@@ -172,6 +180,19 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
       if (reportModalDetection?.id === detection.id) loadingReportEvidence = false;
     }
   }
+
+  // Lien « Voir le rapport » de la fiche membre : ?report=<userId>.
+  $effect(() => {
+    void $router.url;
+    const userId = new URLSearchParams(window.location.search).get('report');
+    if (!userId || loadingDetections) return;
+    untrack(() => {
+      const detection = detections.find((d) => d.id === userId);
+      if (detection) openReport(detection);
+      else if (!detectionsError) toast.info(m.da_report_unavailable());
+      router.goto('/security/accounts/detections', true);
+    });
+  });
 
   const detectionStats = $derived({
     total: detections.length,
@@ -402,8 +423,8 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
     roleAccessByRole?: Array<{ roleId: string; canView: boolean; canModerate: boolean; canConfigure: boolean; canDelete: boolean }>;
   };
   let doubleAccountsConfig = $state<DoubleAccountsFeature | null>(null);
-  let workflowDraft = $state({ validationRoleId: '', sanctionRoleId: '', dsRoleId: '', autoDetectionEnabled: true });
-  let savedConfig = $state({ validationRoleId: '', sanctionRoleId: '', dsRoleId: '', autoDetectionEnabled: true });
+  let workflowDraft = $state({ validationRoleId: '', sanctionRoleId: '', dsRoleId: '', autoDetectionEnabled: true, linkedSanctions: defaultLinkedSanctions() });
+  let savedConfig = $state({ validationRoleId: '', sanctionRoleId: '', dsRoleId: '', autoDetectionEnabled: true, linkedSanctions: defaultLinkedSanctions() });
   const saveAction = createAsyncActionState();
 
   $effect(() => {
@@ -417,7 +438,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
           label: m.da_unsaved_label(),
           onSave: () => saveConfig(),
           onReset: () => {
-            workflowDraft = { validationRoleId: savedConfig.validationRoleId, sanctionRoleId: savedConfig.sanctionRoleId, dsRoleId: savedConfig.dsRoleId, autoDetectionEnabled: savedConfig.autoDetectionEnabled };
+            workflowDraft = JSON.parse(JSON.stringify(savedConfig));
           }
         });
       });
@@ -436,8 +457,8 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
         // `meta` et non `m` : ce nom masquait les messages i18n dans toute la
         // fonction, et le premier `m.xxx()` ajoute ici aurait lu la metadonnee.
         const meta = doubleAccountsConfig.metadata || {};
-        workflowDraft = { validationRoleId: meta.validationRoleId || '', sanctionRoleId: meta.sanctionRoleId || '', dsRoleId: meta.dsRoleId || '', autoDetectionEnabled: meta.autoDetectionEnabled ?? true };
-        savedConfig = { ...workflowDraft };
+        workflowDraft = { validationRoleId: meta.validationRoleId || '', sanctionRoleId: meta.sanctionRoleId || '', dsRoleId: meta.dsRoleId || '', autoDetectionEnabled: meta.autoDetectionEnabled ?? true, linkedSanctions: readLinkedSanctions(meta) };
+        savedConfig = JSON.parse(JSON.stringify(workflowDraft));
       }
     } catch {}
   }
@@ -1229,6 +1250,10 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
             onToggle={(v) => (workflowDraft.autoDetectionEnabled = v)}
           />
         </div>
+
+        <LinkedSanctionSettings bind:settings={workflowDraft.linkedSanctions} />
+
+        <LinkedGroupsPanel />
 
         <!-- Role permissions -->
         <div class="rounded-xl border border-outline-variant/10 bg-surface-container-low/30 p-5">

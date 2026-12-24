@@ -134,7 +134,10 @@ export function createBanAppealsRouter(client: Client) {
   router.get(`${base}/appeals`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
     try {
-      const status = c.req.query('status') as BanAppealStatus | undefined;
+      const status = (c.req.query('status') || undefined) as BanAppealStatus | undefined;
+      if (status && !['PENDING', 'NEEDS_INFO', 'ACCEPTED', 'DENIED', 'DENIED_PERMANENT'].includes(status)) {
+        return send(c, { error: 'Statut invalide' }, 400);
+      }
       const appeals = await getAppeals(guildId, status);
       return send(c, { appeals });
     } catch (err) {

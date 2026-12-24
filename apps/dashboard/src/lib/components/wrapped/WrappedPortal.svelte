@@ -18,6 +18,7 @@
 <script lang="ts">
   import { unsavedChanges } from '../../stores/unsavedChanges.svelte';
   import { wrappedPortal } from '../../stores/wrappedPortal';
+  import { m } from '../../i18n';
   import WrappedSticker from './WrappedSticker.svelte';
 
   // Étincelles fixes autour du sticker : pas de hasard, le rendu est le même à chaque fois.
@@ -62,6 +63,7 @@
         <div class="core">
           <span class="stamp"><WrappedSticker size={260} /></span>
           {#if show.title}<p>{show.title}</p>{/if}
+          <p class="wait">{m.wr_wait()}</p>
         </div>
       </div>
     </div>
@@ -161,6 +163,17 @@
     animation: rise 0.5s var(--out) calc(var(--go) + 0.25s) backwards;
   }
   @keyframes rise { from { opacity: 0; transform: translateY(24px); } }
+  p.wait {
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    background: linear-gradient(100deg, #fff 35%, #ffbeeb 45%, #aae1ff 55%, #fff 65%) 100% 0 / 280% 100%;
+    background-clip: text;
+    color: transparent;
+    animation: rise 0.6s var(--out) 3s backwards, shine 2.4s ease-in-out 3s infinite;
+  }
+  @keyframes shine { to { background-position: 0 0; } }
+  :global(.wr-lite) p.wait { background: none; color: #fff; }
 
   :global(.wr-lite) :is(.ring, .spark, .holo) { display: none; }
 </style>

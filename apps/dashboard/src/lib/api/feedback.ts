@@ -1,6 +1,7 @@
 /** Remontees d erreurs et feedback. */
 import { authStore } from '../stores/auth.svelte';
 import { API_BASE_URL, authorizedFetch } from './client';
+import { publicFetch } from './publicFetch';
 
 export async function reportDashboardError(errorData: {
   error: string;
@@ -17,7 +18,7 @@ export async function reportDashboardError(errorData: {
     headers.Authorization = `Bearer ${authStore.token}`;
   }
 
-  const response = await fetch(`${API_BASE_URL}/api/report-error`, {
+  const response = await publicFetch(`${API_BASE_URL}/api/report-error`, {
     method: 'POST',
     headers,
     body: JSON.stringify(errorData)
@@ -35,20 +36,23 @@ export async function reportFeedback(feedbackData: {
   message: string;
   url: string;
   guildId?: string | null;
-}) {
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    'Accept': 'application/json'
-  };
+}, files: File[] = []) {
+  const headers: Record<string, string> = { 'Accept': 'application/json' };
   if (authStore.token) {
     headers.Authorization = `Bearer ${authStore.token}`;
   }
 
-  const response = await fetch(`${API_BASE_URL}/api/report-feedback`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(feedbackData)
-  });
+  // Avec des fichiers : multipart, et le navigateur pose lui-même la frontière.
+  let body: string | FormData = JSON.stringify(feedbackData);
+  if (files.length > 0) {
+    body = new FormData();
+    for (const [key, value] of Object.entries(feedbackData)) if (value) body.append(key, value);
+    for (const file of files) body.append('files', file);
+  } else {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  const response = await publicFetch(`${API_BASE_URL}/api/report-feedback`, { method: 'POST', headers, body });
 
   if (!response.ok) {
     const err = await response.json().catch(() => ({}));
@@ -87,8 +91,15 @@ export interface FeedbackMessageEntry {
   createdAt: string;
 }
 
+export interface FeedbackAttachmentEntry {
+  id: string;
+  fileName: string;
+  sizeBytes: number;
+}
+
 export interface FeedbackDetail extends Omit<AdminFeedbackSummary, '_count'> {
   messages: FeedbackMessageEntry[];
+  attachments: FeedbackAttachmentEntry[];
 }
 
 type FetchInit = Parameters<typeof authorizedFetch>[1];
@@ -113,11 +124,25 @@ export const fetchFeedback = (id: string) => feedbackJson<{ feedback: FeedbackDe
 export const replyToFeedback = (id: string, content: string) =>
   feedbackJson<{ message: FeedbackMessageEntry }>(`/api/feedback/${id}/messages`, post({ content }));
 
+export async function downloadFeedbackAttachment(feedbackId: string, attachment: FeedbackAttachmentEntry) {
+  const response = await authorizedFetch(`${API_BASE_URL}/api/feedback/${feedbackId}/attachments/${attachment.id}`, { timeoutMs: 60_000 });
+  if (!response.ok) throw new Error(`Server error: ${response.status}`);
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = attachment.fileName;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 export const fetchAdminFeedbacks = (filters: { status?: string; type?: string } = {}) => {
   const params = new URLSearchParams();
   if (filters.status) params.set('status', filters.status);
   if (filters.type) params.set('type', filters.type);
   return feedbackJson<{ feedbacks: AdminFeedbackSummary[] }>(`/api/admin/feedback?${params.toString()}`);
 };
+export const setFeedbackStatusBulk = (ids: string[], status: FeedbackStatus) =>
+  feedbackJson<{ updated: number }>('/api/admin/feedback/bulk-status', post({ ids, status }));
+
 export const setFeedbackStatus = (id: string, status: FeedbackStatus, message?: string) =>
   feedbackJson<{ feedback: AdminFeedbackSummary }>(`/api/admin/feedback/${id}/status`, post({ status, message }));

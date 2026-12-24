@@ -41,9 +41,10 @@ import { JailNotConfiguredError, releaseJail } from '../../services/moderation/j
 import { applyProgressiveSanction, getOrCreateDefaultTables } from '../../services/moderation/sanctionTableService.js';
 import { sendBanAppealNotificationDM, sendPreActionAppealDM } from '../../services/moderation/banAppealService.js';
 import * as altAccountService from '../../services/moderation/altAccountService.js';
+import { runSanctionCleanup, type CleanupSanctionType } from '../../services/moderation/sanctionCleanupService.js';
 import { buildMemberCaseActionRow } from '../../services/moderation/memberCaseService.js';
 import { extractTrackingInfo, resolveModuleFromCommand, wrapModuleTracking } from '../../utils/moduleTracking.js';
-import { getEffectiveLocale, getCommandMetadata, plainMessage, type PlainMessageKey } from '../../utils/i18n.js';
+import { getEffectiveLocale, getCommandMetadata, localized, plainMessage, type PlainMessageKey } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
 import { logger } from '../../utils/logger.js';
@@ -123,7 +124,8 @@ const data = new SlashCommandBuilder()
       .setDescription(kickMeta.description)
       .setDescriptionLocalizations(kickMeta.descriptionLocalizations)
       .addUserOption((option) => option.setName('membre').setDescription(describe('b1_sanction_kick_opt_membre').en).setDescriptionLocalizations({ fr: describe('b1_sanction_kick_opt_membre').fr }).setRequired(true))
-      .addStringOption((option) => option.setName('raison').setDescription(describe('b1_sanction_kick_opt_raison').en).setDescriptionLocalizations({ fr: describe('b1_sanction_kick_opt_raison').fr }).setRequired(true)),
+      .addStringOption((option) => option.setName('raison').setDescription(describe('b1_sanction_kick_opt_raison').en).setDescriptionLocalizations({ fr: describe('b1_sanction_kick_opt_raison').fr }).setRequired(true))
+      .addBooleanOption((option) => localized(option, 'b1_opt_delete_invites')),
   )
   .addSubcommand((sub) =>
     sub
@@ -132,7 +134,8 @@ const data = new SlashCommandBuilder()
       .setDescription(banMeta.description)
       .setDescriptionLocalizations(banMeta.descriptionLocalizations)
       .addUserOption((option) => option.setName('membre').setDescription(describe('b1_sanction_ban_opt_membre').en).setDescriptionLocalizations({ fr: describe('b1_sanction_ban_opt_membre').fr }).setRequired(true))
-      .addStringOption((option) => option.setName('raison').setDescription(describe('b1_sanction_ban_opt_raison').en).setDescriptionLocalizations({ fr: describe('b1_sanction_ban_opt_raison').fr }).setRequired(true)),
+      .addStringOption((option) => option.setName('raison').setDescription(describe('b1_sanction_ban_opt_raison').en).setDescriptionLocalizations({ fr: describe('b1_sanction_ban_opt_raison').fr }).setRequired(true))
+      .addBooleanOption((option) => localized(option, 'b1_opt_delete_invites')),
   )
   .addSubcommand((sub) =>
     sub
@@ -142,7 +145,8 @@ const data = new SlashCommandBuilder()
       .setDescriptionLocalizations(tempbanMeta.descriptionLocalizations)
       .addUserOption((option) => option.setName('membre').setDescription(describe('b1_sanction_tempban_opt_membre').en).setDescriptionLocalizations({ fr: describe('b1_sanction_tempban_opt_membre').fr }).setRequired(true))
       .addStringOption((option) => option.setName('duree').setDescription(DURATION_HELP.en).setDescriptionLocalizations({ fr: DURATION_HELP.fr }).setRequired(true))
-      .addStringOption((option) => option.setName('raison').setDescription(describe('b1_sanction_tempban_opt_raison').en).setDescriptionLocalizations({ fr: describe('b1_sanction_tempban_opt_raison').fr }).setRequired(true)),
+      .addStringOption((option) => option.setName('raison').setDescription(describe('b1_sanction_tempban_opt_raison').en).setDescriptionLocalizations({ fr: describe('b1_sanction_tempban_opt_raison').fr }).setRequired(true))
+      .addBooleanOption((option) => localized(option, 'b1_opt_delete_invites')),
   )
   .addSubcommand((sub) =>
     sub
@@ -151,7 +155,8 @@ const data = new SlashCommandBuilder()
       .setDescription(softbanMeta.description)
       .setDescriptionLocalizations(softbanMeta.descriptionLocalizations)
       .addUserOption((option) => option.setName('membre').setDescription(describe('b1_sanction_softban_opt_membre').en).setDescriptionLocalizations({ fr: describe('b1_sanction_softban_opt_membre').fr }).setRequired(true))
-      .addStringOption((option) => option.setName('raison').setDescription(describe('b1_sanction_softban_opt_raison').en).setDescriptionLocalizations({ fr: describe('b1_sanction_softban_opt_raison').fr }).setRequired(true)),
+      .addStringOption((option) => option.setName('raison').setDescription(describe('b1_sanction_softban_opt_raison').en).setDescriptionLocalizations({ fr: describe('b1_sanction_softban_opt_raison').fr }).setRequired(true))
+      .addBooleanOption((option) => localized(option, 'b1_opt_delete_invites')),
   )
   .addSubcommand((sub) =>
     sub
@@ -161,7 +166,8 @@ const data = new SlashCommandBuilder()
       .setDescriptionLocalizations(jailMeta.descriptionLocalizations)
       .addUserOption((option) => option.setName('membre').setDescription(describe('b1_sanction_jail_opt_membre').en).setDescriptionLocalizations({ fr: describe('b1_sanction_jail_opt_membre').fr }).setRequired(true))
       .addStringOption((option) => option.setName('raison').setDescription(describe('b1_sanction_jail_opt_raison').en).setDescriptionLocalizations({ fr: describe('b1_sanction_jail_opt_raison').fr }).setRequired(true))
-      .addStringOption((option) => option.setName('duree').setDescription(describe('b1_sanction_jail_opt_duree').en).setDescriptionLocalizations({ fr: describe('b1_sanction_jail_opt_duree').fr }).setRequired(false)),
+      .addStringOption((option) => option.setName('duree').setDescription(describe('b1_sanction_jail_opt_duree').en).setDescriptionLocalizations({ fr: describe('b1_sanction_jail_opt_duree').fr }).setRequired(false))
+      .addBooleanOption((option) => localized(option, 'b1_opt_delete_invites')),
   )
   .addSubcommand((sub) =>
     sub
@@ -177,7 +183,8 @@ const data = new SlashCommandBuilder()
       .setNameLocalizations(listMeta.nameLocalizations)
       .setDescription(listMeta.description)
       .setDescriptionLocalizations(listMeta.descriptionLocalizations)
-      .addUserOption((option) => option.setName('membre').setDescription(describe('b1_sanction_list_opt_membre').en).setDescriptionLocalizations({ fr: describe('b1_sanction_list_opt_membre').fr }).setRequired(true)),
+      .addUserOption((option) => option.setName('membre').setDescription(describe('b1_sanction_list_opt_membre').en).setDescriptionLocalizations({ fr: describe('b1_sanction_list_opt_membre').fr }).setRequired(true))
+      .addBooleanOption((option) => localized(option, 'b1_opt_public')),
   )
   .addSubcommand((sub) =>
     sub
@@ -252,6 +259,20 @@ async function sendAppliedReport(interaction: ChatInputCommandInteraction<'cache
   await interaction
     .editReply({ embeds: [embed], components: [buildMemberCaseActionRow(targetUserId, locale)] })
     .catch(() => interaction.editReply({ embeds: [embed] }).catch(() => null));
+}
+
+/** Nettoyage après sanction (option delete-invites + réglage du serveur) et compte rendu dans l'embed. */
+async function addCleanupFields(
+  interaction: ChatInputCommandInteraction<'cached'>,
+  type: CleanupSanctionType,
+  userId: string,
+  embed: EmbedBuilder,
+  locale: Locale,
+) {
+  const forceInvites = interaction.options.getBoolean('delete-invites') ?? false;
+  const result = await runSanctionCleanup(interaction.guild, userId, type, { forceInvites });
+  if (forceInvites || result.invites) embed.addFields({ name: m.b1_invites_deleted({}, { locale }), value: String(result.invites), inline: true });
+  if (result.messages) embed.addFields({ name: m.b1_messages_deleted({}, { locale }), value: String(result.messages), inline: true });
 }
 
 async function notifyModeratorDashboardReportReminder(
@@ -349,7 +370,7 @@ function sanitizeReason(reason: string, locale: Locale = 'fr'): string {
   return trimmed.length > 180 ? `${trimmed.slice(0, 177)}...` : trimmed;
 }
 
-async function buildSanctionListView(guildId: string, targetUserId: string, targetLabel: string, pageIndex: number, locale: Locale = 'fr') {
+async function buildSanctionListView(guildId: string, targetUserId: string, targetLabel: string, pageIndex: number, locale: Locale = 'fr', canPublish = false) {
   const linkedUserIds = await altAccountService.getAllLinkedUserIds(guildId, targetUserId);
 
   const [listResult, typeBreakdown] = await Promise.all([
@@ -418,6 +439,9 @@ async function buildSanctionListView(guildId: string, targetUserId: string, targ
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(safePageIndex >= totalPages - 1 || finalList.total === 0),
   );
+  if (canPublish) {
+    row.addComponents(new ButtonBuilder().setCustomId('sanction:list:public').setLabel(m.b1_make_public({}, { locale })).setStyle(ButtonStyle.Primary));
+  }
 
   const caseRow = buildMemberCaseActionRow(targetUserId, locale);
 
@@ -446,7 +470,8 @@ async function execute(interaction: ChatInputCommandInteraction | UserContextMen
 async function executeInternal(interaction: ChatInputCommandInteraction | UserContextMenuCommandInteraction): Promise<void> {
   // Un ban enchaîne le MP d'appel, l'appel à Discord et l'écriture du dossier : bien
   // au-delà des trois secondes que Discord laisse pour répondre à une commande.
-  await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
+  const publicList = interaction.isChatInputCommand() && interaction.options.getSubcommand() === 'list' && (interaction.options.getBoolean('public') ?? false);
+  await interaction.deferReply(publicList ? {} : { flags: [MessageFlags.Ephemeral] });
   const locale = await getEffectiveLocale(interaction);
   if (!canModerate(interaction)) {
     await replyError(interaction, m.b1_server_required_title({}, { locale }), m.b1_server_required_desc({}, { locale }));
@@ -490,7 +515,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
   try {
     if (subcommand === 'list') {
       let currentPage = 0;
-      const view = await buildSanctionListView(interaction.guildId, targetUser.id, targetUser.tag, currentPage, locale);
+      const view = await buildSanctionListView(interaction.guildId, targetUser.id, targetUser.tag, currentPage, locale, !publicList);
       currentPage = view.pageIndex;
 
       const reply = await interaction.editReply({
@@ -512,13 +537,19 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
           return;
         }
 
+        if (buttonInteraction.customId === 'sanction:list:public') {
+          const shown = await buildSanctionListView(interaction.guildId, targetUser.id, targetUser.tag, currentPage, locale);
+          await buttonInteraction.reply({ embeds: [shown.embed], allowedMentions: { parse: [] } });
+          return;
+        }
+
         if (buttonInteraction.customId === 'sanction:list:prev') {
           currentPage = Math.max(0, currentPage - 1);
         } else if (buttonInteraction.customId === 'sanction:list:next') {
           currentPage += 1;
         }
 
-        const nextView = await buildSanctionListView(interaction.guildId, targetUser.id, targetUser.tag, currentPage, locale);
+        const nextView = await buildSanctionListView(interaction.guildId, targetUser.id, targetUser.tag, currentPage, locale, !publicList);
         currentPage = nextView.pageIndex;
 
         await buttonInteraction.update({ embeds: [nextView.embed], components: [nextView.row, nextView.caseRow] });
@@ -672,16 +703,13 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
         throw err;
       }
 
-      await interaction.editReply({
-        embeds: [
-          successEmbed(m.b1_jail_applied_title({}, { locale }), m.b1_jail_applied_desc({ user: `${targetUser}` }, { locale })).addFields(
-            { name: m.b1_duration({}, { locale }), value: durationMs ? formatDurationFr(durationMs, locale) : m.b1_jail_permanent({}, { locale }), inline: true },
-            { name: m.b1_reason({}, { locale }), value: reason, inline: false },
-            { name: m.b1_sanction_id({}, { locale }), value: sanction.id, inline: false },
-          ),
-        ],
-        components: [buildMemberCaseActionRow(targetUser.id, locale)],
-      });
+      const jailEmbed = successEmbed(m.b1_jail_applied_title({}, { locale }), m.b1_jail_applied_desc({ user: `${targetUser}` }, { locale })).addFields(
+        { name: m.b1_duration({}, { locale }), value: durationMs ? formatDurationFr(durationMs, locale) : m.b1_jail_permanent({}, { locale }), inline: true },
+        { name: m.b1_reason({}, { locale }), value: reason, inline: false },
+        { name: m.b1_sanction_id({}, { locale }), value: sanction.id, inline: false },
+      );
+      await addCleanupFields(interaction, 'JAIL', targetUser.id, jailEmbed, locale);
+      await interaction.editReply({ embeds: [jailEmbed], components: [buildMemberCaseActionRow(targetUser.id, locale)] });
 
       await notifyModeratorDashboardReportReminder(interaction, {
         sanctionId: sanction.id,
@@ -727,6 +755,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
 
       const embed = successEmbed(m.b1_kick_done_title({}, { locale }), m.b1_kick_done_desc({ user: targetUser.tag }, { locale })).addFields({ name: m.b1_reason({}, { locale }), value: reason });
       if (!sanction) embed.addFields({ name: m.b1_record_failed_title({}, { locale }), value: m.b1_record_failed_desc({}, { locale }) });
+      await addCleanupFields(interaction, 'KICK', targetUser.id, embed, locale);
       await sendAppliedReport(interaction, embed, targetUser.id, locale);
 
       if (sanction) {
@@ -755,6 +784,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
 
       const embed = successEmbed(m.b1_ban_done_title({}, { locale }), m.b1_ban_done_desc({ user: targetUser.tag }, { locale })).addFields({ name: m.b1_reason({}, { locale }), value: reason });
       if (!sanction) embed.addFields({ name: m.b1_record_failed_title({}, { locale }), value: m.b1_record_failed_desc({}, { locale }) });
+      await addCleanupFields(interaction, 'BAN', targetUser.id, embed, locale);
       await sendAppliedReport(interaction, embed, targetUser.id, locale);
 
       if (sanction) {
@@ -801,6 +831,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
       embed.addFields(sanction
         ? { name: m.b1_auto_unban({}, { locale }), value: `<t:${Math.floor((sanction.expiresAt?.getTime() ?? Date.now()) / 1000)}:F>`, inline: false }
         : { name: m.b1_record_failed_title({}, { locale }), value: m.b1_record_failed_tempban_desc({}, { locale }), inline: false });
+      await addCleanupFields(interaction, 'TEMP_BAN', targetUser.id, embed, locale);
       await sendAppliedReport(interaction, embed, targetUser.id, locale);
 
       if (sanction) {
@@ -857,6 +888,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
       embed.addFields(sanction
         ? { name: m.b1_sanction_id({}, { locale }), value: sanction.id, inline: false }
         : { name: m.b1_record_failed_title({}, { locale }), value: m.b1_record_failed_desc({}, { locale }), inline: false });
+      await addCleanupFields(interaction, 'SOFTBAN', targetUser.id, embed, locale);
       await sendAppliedReport(interaction, embed, targetUser.id, locale);
 
       if (sanction) {

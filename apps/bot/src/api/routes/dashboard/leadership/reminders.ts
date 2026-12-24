@@ -4,6 +4,7 @@ import { logger } from '../../../../utils/logger.js';
 import { fail, guildRoute, readBody, send } from '../../../hono/dashboard/kit.js';
 import { errorMessage } from '@kotbo/shared';
 import { publicErrorMessage } from '../../../../utils/publicError.js';
+import { parseReminderRepeat } from '../../../../services/staff/reminderRepeat.js';
 
 export function createRemindersRouter(client: Client) {
   const router = new Hono();
@@ -31,6 +32,7 @@ export function createRemindersRouter(client: Client) {
       const body = await readBody<{
         message: string;
         targetTime: string;
+        repeat?: string | null;
         channelId?: string | null;
         taskId?: string | null;
         callId?: string | null;
@@ -46,6 +48,11 @@ export function createRemindersRouter(client: Client) {
         return send(c, { error: 'La date/heure du rappel doit être dans le futur et valide' }, 400);
       }
 
+      const repeat = parseReminderRepeat(body.repeat);
+      if (body.repeat && !repeat) {
+        return send(c, { error: 'La répétition doit valoir daily, weekly ou monthly' }, 400);
+      }
+
       const { createReminder } = await import('../../../../services/staff/reminderService.js');
       const reminder = await createReminder({
         guildId,
@@ -53,6 +60,7 @@ export function createRemindersRouter(client: Client) {
         channelId: body.channelId,
         message: body.message,
         targetTime: targetTimeDate,
+        repeat,
         taskId: body.taskId,
         callId: body.callId,
         meetingId: body.meetingId
@@ -70,7 +78,7 @@ export function createRemindersRouter(client: Client) {
     const reminderId = c.req.param('reminderId');
     try {
       const { deleteReminder } = await import('../../../../services/staff/reminderService.js');
-      await deleteReminder(reminderId, user.userId);
+      await deleteReminder(reminderId, user.userId, c.req.param('guildId'));
       return send(c, { ok: true });
     } catch (err) {
       logger.error('RemindersAPI', 'Error deleting reminder:', err);

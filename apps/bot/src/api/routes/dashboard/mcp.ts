@@ -7,6 +7,8 @@ import { createMcpKey, getMcpKeys, deactivateMcpKey, findActiveMcpKeyById } from
 import type { McpKeyPermission } from '@prisma/client';
 import { fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
 import { getCachedFeatureAccess } from './featureGate.js';
+import prisma from '../../../utils/db.js';
+import { MCP_TONE_MAX } from '../../mcp/guides.js';
 
 const VALID_PERMISSIONS: McpKeyPermission[] = [
   'READ_STATS',
@@ -50,6 +52,25 @@ export function createMcpKeysRouter(client: Client) {
 
   router.get(`${base}/mcp-logs`, ...gate, (c) => send(c, { logs: getMcpConnectionLogs(c.req.param('guildId')) }));
 
+  router.get(`${base}/mcp-tone`, ...gate, async (c) => {
+    const guild = await prisma.guild.findUnique({ where: { id: c.req.param('guildId') }, select: { mcpTone: true } });
+    return send(c, { tone: guild?.mcpTone ?? '', max: MCP_TONE_MAX });
+  });
+
+  router.put(`${base}/mcp-tone`, ...gate, async (c) => {
+    try {
+      const body = await readBody<{ tone?: string }>(c);
+      if (typeof body?.tone !== 'string' || body.tone.length > MCP_TONE_MAX) {
+        return send(c, { error: `Texte requis (${MCP_TONE_MAX} caractères au plus).` }, 400);
+      }
+      const tone = body.tone.trim();
+      await prisma.guild.update({ where: { id: c.req.param('guildId') }, data: { mcpTone: tone || null } });
+      return send(c, { tone, max: MCP_TONE_MAX });
+    } catch (error) {
+      return fail(c, error, "Erreur lors de l'enregistrement du ton", 'MCPKeyRoutes');
+    }
+  });
+
   router.get(`${base}/mcp-keys`, ...gate, async (c) => {
     try {
       return send(c, await getMcpKeys(c.req.param('guildId')));
@@ -64,6 +85,10 @@ export function createMcpKeysRouter(client: Client) {
       const body = await readBody<{ name?: string; permissions?: string[] }>(c);
       if (!body?.name || typeof body.name !== 'string' || !body.name.trim()) {
         return send(c, { error: 'Le champ "name" est requis.' }, 400);
+      }
+
+      if (body.permissions !== undefined && !Array.isArray(body.permissions)) {
+        return send(c, { error: 'Permissions invalides' }, 400);
       }
 
       const permissions: McpKeyPermission[] = (body.permissions ?? ['READ_STATS', 'READ_MEMBERS', 'READ_SANCTIONS'])

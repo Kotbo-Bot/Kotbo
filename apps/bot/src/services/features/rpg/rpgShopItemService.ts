@@ -143,7 +143,7 @@ export async function saveGuildShopItem(
   }
   // Le catalogue global est partagé par tous les serveurs : sans ce contrôle, une requête
   // forgée modifiait l'objet de tout le monde.
-  if (existing && existing.guildId !== guildId) {
+  if (existing && (existing.guildId !== guildId && !(await prisma.rpgItem.findFirst({ where: { id: targetId, guildId }, select: { id: true } })))) {
     throw new ShopItemError('Vous ne pouvez modifier que les objets spécifiques à votre serveur.', 403);
   }
 

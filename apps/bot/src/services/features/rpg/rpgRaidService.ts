@@ -15,9 +15,10 @@ import type { Client, GuildMember } from 'discord.js';
 import type { Prisma } from '@prisma/client';
 import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
+import { kotboEventBus } from '@kotbo/core';
 import { resolveGuildLocale } from '../../../utils/i18n.js';
 import * as m from '../../../lib/paraglide/messages.js';
-import { awardRpgGuildXp, checkLevelUp, getOrCreateEconomyConfig, getOrCreateRpgProfile } from '../economyService.js';
+import { awardRpgGuildXp, checkLevelUp, getOrCreateEconomyConfig, getOrCreateRpgProfile, getRpgRules } from '../economyService.js';
 import { loadEffectiveStats } from '../combatService.js';
 import { loadAvailableSkills } from '../combatService.js';
 import { resolveGuildTimezone } from '../../../utils/timezone.js';
@@ -157,7 +158,7 @@ export async function saveGuildRaidBoss(guildId: string, input: RaidBossInput, b
 
   const existing = await prisma.rpgRaidBoss.findUnique({ where: { id: bossId }, select: { guildId: true, name: true } });
   if (!existing) throw new RaidError('Boss de raid introuvable.', 404);
-  if (existing.guildId !== guildId) throw new RaidError('Ce boss appartient à un autre serveur.', 403);
+  if ((existing.guildId !== guildId && !(await prisma.rpgRaidBoss.findFirst({ where: { id: bossId, guildId }, select: { id: true } })))) throw new RaidError('Ce boss appartient à un autre serveur.', 403);
 
   const boss = await prisma.rpgRaidBoss.update({ where: { id: bossId }, data: payload });
 
@@ -177,7 +178,7 @@ export async function saveGuildRaidBoss(guildId: string, input: RaidBossInput, b
 export async function deleteGuildRaidBoss(guildId: string, bossId: string) {
   const existing = await prisma.rpgRaidBoss.findUnique({ where: { id: bossId }, select: { guildId: true, name: true } });
   if (!existing) throw new RaidError('Boss de raid introuvable.', 404);
-  if (existing.guildId !== guildId) throw new RaidError('Ce boss appartient à un autre serveur.', 403);
+  if ((existing.guildId !== guildId && !(await prisma.rpgRaidBoss.findFirst({ where: { id: bossId, guildId }, select: { id: true } })))) throw new RaidError('Ce boss appartient à un autre serveur.', 403);
 
   // Les raids passés gardent leur instantané : la relation est mise à null, pas en cascade,
   // pour qu'un palmarès ne disparaisse pas avec la fiche qui l'a produit.
@@ -837,6 +838,7 @@ async function rewardTeam(
   raid: {
     id: string;
     guildId: string;
+    bossName: string;
     teamMode: string;
     xpReward: number;
     coinReward: number;
@@ -884,12 +886,15 @@ async function rewardTeam(
     healthCap: raid.healthCap,
   }) * ratio);
 
-  const xpShares = splitRaidRewards(assaults, envelope(raid.xpReward));
-  const coinShares = splitRaidRewards(assaults, envelope(raid.coinReward));
+  // Part égale lue au versement, comme le reste du réglage de l'économie : elle ne change que
+  // la répartition entre les membres, pas ce que l'équipe touche en tout.
+  const equalShare = (await getRpgRules(raid.guildId)).raidEqualSharePct / 100;
+  const xpShares = splitRaidRewards(assaults, envelope(raid.xpReward), equalShare);
+  const coinShares = splitRaidRewards(assaults, envelope(raid.coinReward), equalShare);
   // Les points d'équipe vont au clan en mode clan, et à la guilde du jeu sinon : la même
   // enveloppe réglée sur le raid sert dans les deux cas, la seule différence étant qui est
   // crédité au bout.
-  const pointShares = splitRaidRewards(assaults, envelope(raid.clanPoints));
+  const pointShares = splitRaidRewards(assaults, envelope(raid.clanPoints), equalShare);
 
   for (const [userId, xp] of xpShares) {
     const coins = coinShares.get(userId) ?? 0;
@@ -901,6 +906,15 @@ async function rewardTeam(
         data: { xp: { increment: xp }, balance: { increment: coins } },
       });
       await checkLevelUp(raid.guildId, userId);
+      kotboEventBus.publish('rpg:raid-rewarded', {
+        guildId: raid.guildId,
+        userId,
+        bossName: raid.bossName,
+        victory: options.victory,
+        xp,
+        coins,
+        timestamp: Date.now(),
+      });
     } catch (error) {
       logger.error('RpgRaid', `Récompense non versée à ${userId} sur ${raid.guildId}:`, error);
     }

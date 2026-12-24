@@ -41,10 +41,10 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
-  import { swipeable } from './swipe';
   import { Button, Callout, FilterPills } from '../ui';
   import Papicon from '../Papicon.svelte';
   import MetricTabs from './MetricTabs.svelte';
+  import MetricHero from './MetricHero.svelte';
   import TimeSeriesChart, { type ChartMarker, type ChartMode } from './TimeSeriesChart.svelte';
   import { m, dateLocale } from '../../i18n';
   import { toast } from '../../stores/toast.svelte';
@@ -139,11 +139,6 @@
 
   const metric = $derived(metrics.find((mt) => mt.id === active) ?? metrics[0]!);
   const phone = new MediaQuery('max-width: 639px');
-  const swipe = $derived({
-    index: metrics.indexOf(metric),
-    count: metrics.length,
-    onselect: (i: number) => onchange(metrics[i]!.id),
-  });
   // Le choix « empilé » est retenu d'un écran à l'autre : sans ventilation, on retombe sur la courbe.
   const stacked = $derived((view === 'stack-channel' || view === 'stack-category') && Boolean(metric.breakdown));
 
@@ -499,29 +494,7 @@
 
 <section class="chart-card" aria-busy={busy}>
   {#if phone.current}
-    <!-- Une mesure à la fois : on la choisit, ou on balaie le grand chiffre. -->
-    <div class="hero-rail" role="radiogroup" aria-label={m.anx_metrics_label()}>
-      {#each metrics as item (item.id)}
-        <button type="button" role="radio" class="hero-rail__btn" aria-checked={item.id === metric.id} onclick={() => onchange(item.id)}>{item.short ?? item.label}</button>
-      {/each}
-    </div>
-    <div class="hero-clip">
-      {#key metric.id}
-        <div class="hero" use:swipeable={swipe}>
-          <span class="hero__value">{metric.value}</span>
-          <span class="hero__label">{metric.label} · {days === 1 ? m.an_period_24h() : m.anx_hero_days({ count: days })}</span>
-          {#if metric.delta !== undefined && metric.delta !== null}
-            {@const flat = Math.abs(metric.delta) < 0.05}
-            <span class="hero__delta hero__delta--pill {flat ? '' : (metric.delta > 0) !== Boolean(metric.invert) ? 'text-success' : 'text-error'}">
-              {flat ? '=' : metric.delta > 0 ? '▲' : '▼'}
-              {m.anx_hero_delta({ delta: `${fmtNumber(Math.round(Math.abs(metric.delta) * 10) / 10)} %` })}
-            </span>
-          {:else if compare && metric.previous !== undefined}
-            <span class="hero__delta">{m.anx_previous_period({ value: metric.previous })}</span>
-          {/if}
-        </div>
-      {/key}
-    </div>
+    <MetricHero {metrics} active={metric.id} {onchange} {days} {compare} label={m.anx_metrics_label()} rail />
   {:else}
     <MetricTabs {metrics} {active} {onchange} {compare} label={m.anx_metrics_label()} />
   {/if}
@@ -942,79 +915,6 @@
     color: var(--color-error);
     background: var(--color-surface-container);
   }
-  .hero-rail {
-    display: flex;
-    gap: 0.125rem;
-    padding: 0.1875rem;
-    border-radius: 1.25rem;
-    background: var(--color-surface-container);
-  }
-
-  .hero-rail__btn {
-    flex: 1 1 0;
-    min-width: 0;
-    min-height: 2.25rem;
-    padding: 0 0.25rem;
-    border-radius: 999px;
-    font-size: 0.8125rem;
-    line-height: 1.15;
-    color: var(--color-on-surface-variant);
-    transition: background-color 250ms ease;
-  }
-
-  .hero-rail__btn[aria-checked='true'] {
-    background: var(--color-surface-container-highest, var(--color-surface-container-high));
-    font-weight: 600;
-    color: var(--color-on-surface);
-  }
-
-  .hero-clip {
-    overflow-x: clip;
-  }
-
-  .hero {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 0.125rem;
-    animation: hero-in 350ms cubic-bezier(0.32, 0.72, 0, 1);
-  }
-
-  @keyframes hero-in {
-    from {
-      opacity: 0;
-      transform: translateX(2rem);
-    }
-  }
-
-  .hero__value {
-    font-size: 3rem;
-    font-weight: 700;
-    line-height: 1.1;
-    font-variant-numeric: tabular-nums;
-    color: var(--color-on-surface);
-  }
-
-  .hero__label,
-  .hero__delta {
-    font-size: 0.8125rem;
-    color: var(--color-on-surface-variant);
-  }
-
-  .hero__delta--pill {
-    margin-top: 0.25rem;
-    padding: 0.25rem 0.75rem;
-    border-radius: 999px;
-    background: color-mix(in srgb, currentColor 12%, transparent);
-    font-weight: 600;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .hero {
-      animation: none;
-    }
-  }
-
   /* Téléphone : le pas suit la période et les chiffres sont déjà au-dessus ; restent les affichages puis les calques. */
   @media (max-width: 639px) {
     .chart-card__toolbar > :global(:first-child),

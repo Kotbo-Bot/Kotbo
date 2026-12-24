@@ -17,7 +17,8 @@ const db = {
   $queryRaw: mock(async (strings: TemplateStringsArray) => {
     const sql = sqlOf(strings);
     if (sql.includes('AS active')) return [activity];
-    if (sql.includes('WITH t AS')) return [{ total: 80, ahead: 2 }];
+    // 80 membres classés, dont 2 loin devant.
+    if (sql.includes('AS v FROM member_daily_stats')) return Array.from({ length: 80 }, (_, i) => ({ v: i < 2 ? 1_000_000 : 1 }));
     return [];
   }),
   memberDailyStat: { findMany: mock(async () => days) },

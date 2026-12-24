@@ -24,6 +24,7 @@ import {
 import {
   applyKotboGuildIdentity,
   applyOwnBotProfile,
+  describeConfigChanges,
   parseDataImage,
   presenceFrom,
 } from '../../../services/system/customBotProfile.js';
@@ -364,7 +365,9 @@ export function createCustomBotRouter(client: Client) {
         if (instance) sendIpc(client, { type: 'custom-instance-presence', instanceId: instance.id, presence: presenceFrom(config) });
       }
 
-      audit(guildId, user, 'Mise à jour Custom Bot', 'Mise à jour de la configuration du bot personnalisé.');
+      const changes = describeConfigChanges(before, updateData);
+      const refused = profileErrors.length > 0 ? [`Refusé par Discord : ${profileErrors.join(', ')}`] : [];
+      audit(guildId, user, 'Mise à jour Custom Bot', [...changes, ...refused].join(' | ') || 'Enregistrement sans modification.');
       return send(c, { allowed: true, config: serializeConfig(config), profileErrors });
     } catch (err) {
       if (err instanceof SecretBoxUnavailableError) {

@@ -9,7 +9,7 @@
 -->
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import { m } from '../../i18n';
+  import { m, getLocale } from '../../i18n';
   import { channelDisplayName } from '../../channelUtils';
   import { guide } from '../../stores/guide.svelte';
   import { dashboardStore } from '../../stores/dashboard.svelte';
@@ -41,6 +41,9 @@
   import SettingsNav, { type NavItem, type NavSpace } from './settings/SettingsNav.svelte';
   import SettingsStatusBar, { type Essential } from './settings/SettingsStatusBar.svelte';
   import TicketTypeEditor, { type TicketTypeDraft, type TypeEditorDefaults } from './settings/TicketTypeEditor.svelte';
+  import TranscriptStoragePanel from './TranscriptStoragePanel.svelte';
+  import TicketGithubPanel from './TicketGithubPanel.svelte';
+  import TicketAiKeyPanel from './TicketAiKeyPanel.svelte';
 
   let {
     refreshToken = 0,
@@ -75,8 +78,47 @@
   let ticketReplyProfiles = $state<{ id: string; name: string; avatarUrl: string | null }[]>([]);
   let ticketOverclaimPermission = $state('ANY');
   let ticketAutoClaimOnReply = $state(false);
+  let ticketAutoAssignEnabled = $state(false);
   let ticketInactivityEnabled = $state(false);
   let ticketInactivityHours = $state(24);
+  let ticketInactivityCloseEnabled = $state(false);
+  let ticketInactivityCloseHours = $state(24);
+  type SupportSlot = { day: number; from: string; to: string };
+  let ticketSupportHours = $state<SupportSlot[]>([]);
+  let ticketOutOfHoursMode = $state<'NOTICE' | 'BLOCK'>('NOTICE');
+  let ticketOutOfHoursMessage = $state('');
+  let ticketAiEnabled = $state(false);
+  let ticketKbSuggestEnabled = $state(false);
+  let ticketAiAutoReplyEnabled = $state(false);
+  let aiHasKey = $state(false);
+  // Lundi d'abord ; le 4 janvier 2026 est un dimanche, `day` 0.
+  const weekDays = [1, 2, 3, 4, 5, 6, 0];
+  const dayLabel = (day: number) =>
+    new Intl.DateTimeFormat(getLocale(), { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, 0, 4 + day)));
+  const slotOf = (day: number) => ticketSupportHours.find((s) => s.day === day);
+  function toggleDay(day: number, open: boolean) {
+    ticketSupportHours = open
+      ? [...ticketSupportHours, { day, from: '09:00', to: '18:00' }].sort((a, b) => a.day - b.day)
+      : ticketSupportHours.filter((s) => s.day !== day);
+  }
+  function setSlot(day: number, key: 'from' | 'to', value: string) {
+    if (value) ticketSupportHours = ticketSupportHours.map((s) => (s.day === day ? { ...s, [key]: value } : s));
+  }
+
+  const panelTemplates = [
+    { id: 'support', label: m.tkh_tpl_support, title: m.tkh_tpl_support_title, desc: m.tkh_tpl_support_desc, button: m.tkh_tpl_support_button, color: '#5865F2' },
+    { id: 'report', label: m.tkh_tpl_report, title: m.tkh_tpl_report_title, desc: m.tkh_tpl_report_desc, button: m.tkh_tpl_report_button, color: '#ED4245' },
+    { id: 'recruit', label: m.tkh_tpl_recruit, title: m.tkh_tpl_recruit_title, desc: m.tkh_tpl_recruit_desc, button: m.tkh_tpl_recruit_button, color: '#57F287' },
+    { id: 'shop', label: m.tkh_tpl_shop, title: m.tkh_tpl_shop_title, desc: m.tkh_tpl_shop_desc, button: m.tkh_tpl_shop_button, color: '#FEE75C' },
+  ];
+  function applyPanelTemplate(id: string) {
+    const template = panelTemplates.find((t) => t.id === id);
+    if (!template) return;
+    ticketEmbedTitle = template.title();
+    ticketEmbedDesc = template.desc();
+    ticketEmbedButtonText = template.button();
+    ticketEmbedColor = template.color;
+  }
   let ticketStaffReminderEnabled = $state(false);
   let ticketStaffReminderMinutes = $state(60);
   let ticketStaffReminderTarget = $state('TICKET');
@@ -90,9 +132,15 @@
   let ticketLockUntilClaim = $state(false);
   let ticketApprovalEnabled = $state(false);
   let ticketApprovalChannelId = $state('');
+  let ticketApprovalsRequired = $state(1);
   let ticketArchiveCategoryId = $state('');
   let ticketArchiveKeepOpenerView = $state(false);
+  let ticketTranscriptEnd = $state<'DELETION' | 'CLOSE'>('DELETION');
+  let ticketTranscriptSkipClosed = $state(false);
+  let ticketTranscriptDmOpener = $state(true);
+  let ticketTranscriptDmStaff = $state(true);
   let ticketHistoryPanelEnabled = $state(true);
+  let ticketPanelShowTypes = $state(true);
   let ticketSelfReopenEnabled = $state(true);
   let ticketSelfDeleteEnabled = $state(false);
   // ── Quotas tickets : chaque interrupteur commande, la valeur est un seuil.
@@ -111,6 +159,8 @@
   // Objectifs de service, en minutes et en heures ; vide = pas d'objectif.
   let ticketSlaFirstResponseMinutes = $state<number | null>(null);
   let ticketSlaResolutionHours = $state<number | null>(null);
+  let ticketSlaAlertsEnabled = $state(false);
+  let ticketSlaEscalatePriority = $state(true);
   // Avertissement d'enregistrement montré avant la création d'un ticket.
   let ticketRecordingNoticeEnabled = $state(true);
   let ticketRecordingNoticeSeconds = $state(10);
@@ -135,9 +185,9 @@
 
   // ─── Navigation ────────────────────────────────────────────────────────────
   type SectionId =
-    | 'channels' | 'gatekeeping' | 'quotas' | 'sla' | 'inactivity'
+    | 'channels' | 'gatekeeping' | 'quotas' | 'sla' | 'inactivity' | 'hours' | 'ai' | 'kb'
     | 'embed' | 'welcome' | 'recording' | 'satisfaction'
-    | 'archive' | 'external' | 'types';
+    | 'archive' | 'storage' | 'github' | 'external' | 'types';
 
   let activeSection = $state<SectionId>('channels');
   /** Écrans étroits : la liste des sections, puis la section choisie. */
@@ -191,8 +241,17 @@
     ticketReplyProfiles,
     ticketOverclaimPermission,
     ticketAutoClaimOnReply,
+    ticketAutoAssignEnabled,
     ticketInactivityEnabled,
     ticketInactivityHours,
+    ticketInactivityCloseEnabled,
+    ticketInactivityCloseHours,
+    ticketSupportHours,
+    ticketOutOfHoursMode,
+    ticketOutOfHoursMessage,
+    ticketAiEnabled,
+    ticketKbSuggestEnabled,
+    ticketAiAutoReplyEnabled,
     ticketInactivityMessage,
     ticketStaffReminderEnabled,
     ticketStaffReminderMinutes,
@@ -206,9 +265,15 @@
     ticketLockUntilClaim,
     ticketApprovalEnabled,
     ticketApprovalChannelId,
+    ticketApprovalsRequired,
     ticketArchiveCategoryId,
     ticketArchiveKeepOpenerView,
+    ticketTranscriptEnd,
+    ticketTranscriptSkipClosed,
+    ticketTranscriptDmOpener,
+    ticketTranscriptDmStaff,
     ticketHistoryPanelEnabled,
+    ticketPanelShowTypes,
     ticketSelfReopenEnabled,
     ticketSelfDeleteEnabled,
     ticketQuotaOpenEnabled,
@@ -225,6 +290,8 @@
     ticketQuotaReopenMax,
     ticketSlaFirstResponseMinutes,
     ticketSlaResolutionHours,
+    ticketSlaAlertsEnabled,
+    ticketSlaEscalatePriority,
     ticketRecordingNoticeEnabled,
     ticketRecordingNoticeSeconds,
     ticketRecordingNoticeText,
@@ -277,8 +344,17 @@
     ticketReplyProfiles = savedSettingsConfig.ticketReplyProfiles.map((p) => ({ ...p }));
     ticketOverclaimPermission = savedSettingsConfig.ticketOverclaimPermission;
     ticketAutoClaimOnReply = savedSettingsConfig.ticketAutoClaimOnReply;
+    ticketAutoAssignEnabled = savedSettingsConfig.ticketAutoAssignEnabled;
     ticketInactivityEnabled = savedSettingsConfig.ticketInactivityEnabled;
     ticketInactivityHours = savedSettingsConfig.ticketInactivityHours;
+    ticketInactivityCloseEnabled = savedSettingsConfig.ticketInactivityCloseEnabled;
+    ticketInactivityCloseHours = savedSettingsConfig.ticketInactivityCloseHours;
+    ticketSupportHours = savedSettingsConfig.ticketSupportHours.map((s: SupportSlot) => ({ ...s }));
+    ticketOutOfHoursMode = savedSettingsConfig.ticketOutOfHoursMode;
+    ticketOutOfHoursMessage = savedSettingsConfig.ticketOutOfHoursMessage;
+    ticketAiEnabled = savedSettingsConfig.ticketAiEnabled;
+    ticketKbSuggestEnabled = savedSettingsConfig.ticketKbSuggestEnabled;
+    ticketAiAutoReplyEnabled = savedSettingsConfig.ticketAiAutoReplyEnabled;
     ticketInactivityMessage = savedSettingsConfig.ticketInactivityMessage;
     ticketStaffReminderEnabled = savedSettingsConfig.ticketStaffReminderEnabled;
     ticketStaffReminderMinutes = savedSettingsConfig.ticketStaffReminderMinutes;
@@ -292,9 +368,15 @@
     ticketLockUntilClaim = savedSettingsConfig.ticketLockUntilClaim;
     ticketApprovalEnabled = savedSettingsConfig.ticketApprovalEnabled;
     ticketApprovalChannelId = savedSettingsConfig.ticketApprovalChannelId;
+    ticketApprovalsRequired = savedSettingsConfig.ticketApprovalsRequired;
     ticketArchiveCategoryId = savedSettingsConfig.ticketArchiveCategoryId;
     ticketArchiveKeepOpenerView = savedSettingsConfig.ticketArchiveKeepOpenerView;
+    ticketTranscriptEnd = savedSettingsConfig.ticketTranscriptEnd;
+    ticketTranscriptSkipClosed = savedSettingsConfig.ticketTranscriptSkipClosed;
+    ticketTranscriptDmOpener = savedSettingsConfig.ticketTranscriptDmOpener;
+    ticketTranscriptDmStaff = savedSettingsConfig.ticketTranscriptDmStaff;
     ticketHistoryPanelEnabled = savedSettingsConfig.ticketHistoryPanelEnabled;
+    ticketPanelShowTypes = savedSettingsConfig.ticketPanelShowTypes;
     ticketSelfReopenEnabled = savedSettingsConfig.ticketSelfReopenEnabled;
     ticketSelfDeleteEnabled = savedSettingsConfig.ticketSelfDeleteEnabled;
     ticketQuotaOpenEnabled = savedSettingsConfig.ticketQuotaOpenEnabled;
@@ -323,6 +405,8 @@
     ticketWelcomeFooter = savedSettingsConfig.ticketWelcomeFooter;
     ticketSlaFirstResponseMinutes = savedSettingsConfig.ticketSlaFirstResponseMinutes ?? null;
     ticketSlaResolutionHours = savedSettingsConfig.ticketSlaResolutionHours ?? null;
+    ticketSlaAlertsEnabled = savedSettingsConfig.ticketSlaAlertsEnabled;
+    ticketSlaEscalatePriority = savedSettingsConfig.ticketSlaEscalatePriority;
     ticketRecordingNoticeEnabled = savedSettingsConfig.ticketRecordingNoticeEnabled;
     ticketRecordingNoticeSeconds = savedSettingsConfig.ticketRecordingNoticeSeconds;
     ticketRecordingNoticeText = savedSettingsConfig.ticketRecordingNoticeText;
@@ -405,6 +489,8 @@
         style: field.style,
         required: field.required !== false,
         choices: field.style === 'SELECT' || field.style === 'RADIO' ? parseChoices(field.choicesString) : [],
+        // Une condition incomplète (question visée sans réponse choisie) équivaut à aucune condition.
+        showIf: field.showIfField && field.showIfValue ? { fieldId: field.showIfField, equals: [field.showIfValue] } : null,
       })),
     }));
   }
@@ -427,7 +513,7 @@
   type RawTicketType = Partial<Omit<TicketTypeDraft, 'lockUntilClaim' | 'requireApproval' | 'formCustomFields'>> & {
     lockUntilClaim?: unknown;
     requireApproval?: unknown;
-    formCustomFields?: Partial<TicketTypeDraft['formCustomFields'][number]>[];
+    formCustomFields?: (Partial<TicketTypeDraft['formCustomFields'][number]> & { showIf?: { fieldId: string; equals: string[] } | null })[];
   };
 
   /** Réponse de GET /tickets/config. */
@@ -471,6 +557,7 @@
       quotaPeriodMax: null,
       quotaReopenMax: null,
       formEnabled: true,
+      webEnabled: true,
       formCustomFields: [] as Array<{
         id: string;
         label: string;
@@ -479,6 +566,8 @@
         required: boolean;
         choices?: string[];
         choicesString?: string;
+        showIfField?: string;
+        showIfValue?: string;
       }>
     };
   }
@@ -522,6 +611,7 @@
           quotaPeriodMax: item.quotaPeriodMax ?? null,
           quotaReopenMax: item.quotaReopenMax ?? null,
           formEnabled: item.formEnabled !== undefined ? item.formEnabled : true,
+          webEnabled: item.webEnabled !== false,
           formCustomFields: Array.isArray(item.formCustomFields)
             ? item.formCustomFields.map((f, fieldIndex) => ({
                 // Un identifiant vide ferait doublon dans le modal Discord,
@@ -533,6 +623,8 @@
                 required: f.required !== false,
                 choices: Array.isArray(f.choices) ? f.choices : [],
                 choicesString: Array.isArray(f.choices) ? f.choices.join(', ') : '',
+                showIfField: f.showIf?.fieldId ?? '',
+                showIfValue: f.showIf?.equals?.[0] ?? '',
               }))
             : [],
         }));
@@ -646,9 +738,18 @@
     ticketReplyProfiles = Array.isArray(config.ticketReplyProfiles) ? config.ticketReplyProfiles.map((p) => ({ ...p })) : [];
     ticketOverclaimPermission = config.ticketOverclaimPermission || 'ANY';
     ticketAutoClaimOnReply = config.ticketAutoClaimOnReply === true;
+    ticketAutoAssignEnabled = config.ticketAutoAssignEnabled === true;
     ticketInactivityEnabled = config.ticketInactivityEnabled !== undefined ? config.ticketInactivityEnabled : false;
     ticketInactivityHours = config.ticketInactivityHours !== undefined ? config.ticketInactivityHours : 24;
     ticketInactivityMessage = config.ticketInactivityMessage || '';
+    ticketInactivityCloseEnabled = config.ticketInactivityCloseEnabled === true;
+    ticketInactivityCloseHours = config.ticketInactivityCloseHours ?? 24;
+    ticketSupportHours = Array.isArray(config.ticketSupportHours) ? config.ticketSupportHours : [];
+    ticketOutOfHoursMode = config.ticketOutOfHoursMode === 'BLOCK' ? 'BLOCK' : 'NOTICE';
+    ticketOutOfHoursMessage = config.ticketOutOfHoursMessage || '';
+    ticketAiEnabled = config.ticketAiEnabled === true;
+    ticketKbSuggestEnabled = config.ticketKbSuggestEnabled === true;
+    ticketAiAutoReplyEnabled = config.ticketAiAutoReplyEnabled === true;
     ticketStaffReminderEnabled = config.ticketStaffReminderEnabled === true;
     ticketStaffReminderMinutes = config.ticketStaffReminderMinutes ?? 60;
     ticketStaffReminderTarget = config.ticketStaffReminderTarget ?? 'TICKET';
@@ -662,11 +763,18 @@
     ticketLockUntilClaim = config.ticketLockUntilClaim === true;
     ticketApprovalEnabled = config.ticketApprovalEnabled === true;
     ticketApprovalChannelId = config.ticketApprovalChannelId || '';
+    ticketApprovalsRequired = Number(config.ticketApprovalsRequired) || 1;
     ticketArchiveCategoryId = config.ticketArchiveCategoryId || '';
     ticketArchiveKeepOpenerView = config.ticketArchiveKeepOpenerView === true;
+    ticketTranscriptEnd = config.ticketTranscriptEnd === 'CLOSE' ? 'CLOSE' : 'DELETION';
+    ticketTranscriptSkipClosed = config.ticketTranscriptSkipClosed === true;
+    // Envoyés par défaut côté serveur : `!== false` pour une config lue avant migration.
+    ticketTranscriptDmOpener = config.ticketTranscriptDmOpener !== false;
+    ticketTranscriptDmStaff = config.ticketTranscriptDmStaff !== false;
     // Actifs par defaut cote serveur : `!== false` pour qu'une config lue
     // avant migration ne les affiche pas eteints.
     ticketHistoryPanelEnabled = config.ticketHistoryPanelEnabled !== false;
+    ticketPanelShowTypes = config.ticketPanelShowTypes !== false;
     ticketSelfReopenEnabled = config.ticketSelfReopenEnabled !== false;
     ticketSelfDeleteEnabled = config.ticketSelfDeleteEnabled === true;
     ticketQuotaOpenEnabled = config.ticketQuotaOpenEnabled === true;
@@ -683,6 +791,8 @@
     ticketQuotaReopenMax = config.ticketQuotaReopenMax ?? 3;
     ticketSlaFirstResponseMinutes = config.ticketSlaFirstResponseMinutes ?? null;
     ticketSlaResolutionHours = config.ticketSlaResolutionHours ?? null;
+    ticketSlaAlertsEnabled = config.ticketSlaAlertsEnabled === true;
+    ticketSlaEscalatePriority = config.ticketSlaEscalatePriority !== false;
     // Actif par défaut côté serveur : `!== false`, comme l'historique.
     ticketRecordingNoticeEnabled = config.ticketRecordingNoticeEnabled !== false;
     ticketRecordingNoticeSeconds = config.ticketRecordingNoticeSeconds ?? 10;
@@ -759,9 +869,15 @@
           ticketLockUntilClaim,
           ticketApprovalEnabled,
           ticketApprovalChannelId,
+          ticketApprovalsRequired,
           ticketArchiveCategoryId,
           ticketArchiveKeepOpenerView,
+          ticketTranscriptEnd,
+          ticketTranscriptSkipClosed,
+          ticketTranscriptDmOpener,
+          ticketTranscriptDmStaff,
           ticketHistoryPanelEnabled,
+          ticketPanelShowTypes,
           ticketSelfReopenEnabled,
           ticketSelfDeleteEnabled,
           ticketQuotaOpenEnabled,
@@ -778,6 +894,8 @@
           ticketQuotaReopenMax,
           ticketSlaFirstResponseMinutes: ticketSlaFirstResponseMinutes || null,
           ticketSlaResolutionHours: ticketSlaResolutionHours || null,
+          ticketSlaAlertsEnabled,
+          ticketSlaEscalatePriority,
           ticketRecordingNoticeEnabled,
           ticketRecordingNoticeSeconds,
           ticketRecordingNoticeText: ticketRecordingNoticeText.trim() || null,
@@ -791,8 +909,17 @@
           ticketReplyProfiles: ticketReplyProfiles.filter((p) => p.name.trim()),
           ticketOverclaimPermission,
           ticketAutoClaimOnReply,
+          ticketAutoAssignEnabled,
           ticketInactivityEnabled,
           ticketInactivityHours,
+          ticketInactivityCloseEnabled,
+          ticketInactivityCloseHours,
+          ticketSupportHours,
+          ticketOutOfHoursMode,
+          ticketOutOfHoursMessage,
+          ticketAiEnabled,
+          ticketKbSuggestEnabled,
+          ticketAiAutoReplyEnabled,
           ticketInactivityMessage,
           ticketStaffReminderEnabled,
           ticketStaffReminderMinutes,
@@ -860,18 +987,25 @@
   // Send Panel to Discord
   async function sendEmbedPanel() {
     if (!(await confirmDialog.ask({ title: m.e1_tickets_confirm_panel_title(), description: m.e1_tickets_confirm_panel_desc(), confirmLabel: m.e1_tickets_confirm_panel_btn() }))) return;
-    await sendEmbedAction.run(async () => {
-      const res = await dashboardFetch(`/tickets/config/send-embed`, {
-        method: 'POST'
-        });
-      if (!res.ok) throw new Error(m.e1_tickets_err_send_panel());
-      return true;
-    }, { successMessage: m.e1_tickets_panel_sent() });
+    await publishPanel();
   }
 
-  /** Panneau réservé à un type : le bot lit la configuration enregistrée. */
+  /** Panneau réservé à un type. */
   async function sendTypePanel(typeId: string) {
-    await sendEmbedAction.run(async () => {
+    await publishPanel(typeId);
+  }
+
+  /**
+   * Le bot publie la configuration enregistrée : sans enregistrer d'abord, le
+   * panneau part dans l'ancien salon, ou nulle part.
+   */
+  async function publishPanel(typeId?: string) {
+    const dirty = JSON.stringify($state.snapshot(currentSettings)) !== JSON.stringify(savedSettingsConfig);
+    if (dirty && !(await saveSettings())) {
+      if (saveAction.state.error) toast.error(saveAction.state.error);
+      return;
+    }
+    const ok = await sendEmbedAction.run(async () => {
       const res = await dashboardFetch(`/tickets/config/send-embed`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -880,6 +1014,8 @@
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || m.e1_tickets_err_send_panel());
       return true;
     }, { successMessage: m.e1_tickets_panel_sent() });
+    // Aucun InlineFeedback sur cette page : sans ce relais, l'échec est muet.
+    if (!ok) toast.error(sendEmbedAction.state.error || m.e1_tickets_err_send_panel());
   }
 
   // Serveur staff lié - pour l'option "ticket interne"
@@ -939,6 +1075,9 @@
         { id: 'quotas', icon: 'sliders', label: m.tq_title(), badge: quotaBadge },
         { id: 'sla', icon: 'clock', label: m.th_sla_section_title(), badge: ticketSlaFirstResponseMinutes || ticketSlaResolutionHours ? activeBadge : undefined },
         { id: 'inactivity', icon: 'bell', label: m.e1_tickets_sec_inactivity_title(), badge: ticketInactivityEnabled || ticketStaffReminderEnabled ? activeBadge : undefined },
+        { id: 'hours', icon: 'clock', label: m.tkh_section_title(), badge: ticketSupportHours.length > 0 ? activeBadge : undefined },
+        { id: 'ai', icon: 'sparkles', label: m.tkai_section_title(), badge: ticketAiEnabled || ticketAiAutoReplyEnabled ? activeBadge : undefined },
+        { id: 'kb', icon: 'file-text', label: m.kbl_section_title(), badge: ticketKbSuggestEnabled ? activeBadge : undefined },
       ],
     },
     {
@@ -956,6 +1095,8 @@
       label: m.tkc2_space_beyond(),
       items: [
         { id: 'archive', icon: 'archive', label: m.e1_tickets_cfg_archive_title(), badge: ticketArchiveCategoryId || ticketHistoryPanelEnabled ? activeBadge : undefined },
+        { id: 'storage', icon: 'archive', label: m.tks_section_title() },
+        { id: 'github', icon: 'link', label: m.tkgh_section_title() },
         { id: 'external', icon: 'link', label: m.tkc2_external_title(), badge: ticketWebFormEnabled || ticketInboundEmailEnabled ? activeBadge : undefined },
       ],
     },
@@ -1065,6 +1206,9 @@
                   <ListRow label={m.e1_tickets_autoclaim_label()} description={m.e1_tickets_autoclaim_desc()}>
                     <ToggleSwitch checked={ticketAutoClaimOnReply} onToggle={(v) => (ticketAutoClaimOnReply = v)} ariaLabel={m.e1_tickets_autoclaim_label()} />
                   </ListRow>
+                  <ListRow label={m.tkaa_label()} description={m.tkaa_desc()}>
+                    <ToggleSwitch checked={ticketAutoAssignEnabled} onToggle={(v) => (ticketAutoAssignEnabled = v)} ariaLabel={m.tkaa_label()} />
+                  </ListRow>
                 </ListGroup>
 
                 <ListGroup title={m.tickets_reply_profiles()} footer={m.tickets_reply_profiles_hint()}>
@@ -1103,6 +1247,13 @@
                 <ListRow stacked label={m.e1_tickets_approval_channel()} description={m.e1_tickets_approval_channel_hint()}>
                   <SearchableSelect bind:value={ticketApprovalChannelId} options={channelOptions} placeholder={m.e1_tickets_approval_channel_ph()} className="w-full" />
                   {@render missing(ticketApprovalChannelId, discordChannels)}
+                </ListRow>
+                <ListRow label={m.tkap_required_label()} description={m.tkap_required_desc()}>
+                  <FormSelect id="tkc-approvals-required" ariaLabel={m.tkap_required_label()} value={String(ticketApprovalsRequired)} onchange={(e) => (ticketApprovalsRequired = Number((e.currentTarget as HTMLSelectElement).value))} className="w-40">
+                    <option value="1">{m.tkap_option_one()}</option>
+                    <option value="2">{m.tkap_option_n({ count: 2 })}</option>
+                    <option value="3">{m.tkap_option_n({ count: 3 })}</option>
+                  </FormSelect>
                 </ListRow>
               {/if}
             </ListGroup>
@@ -1165,6 +1316,18 @@
                 </div>
               </ListRow>
             </ListGroup>
+            {#if ticketSlaFirstResponseMinutes || ticketSlaResolutionHours}
+              <ListGroup title={m.tksla_group()}>
+                <ListRow label={m.tksla_enable()} description={m.tksla_enable_desc()}>
+                  <ToggleSwitch checked={ticketSlaAlertsEnabled} onToggle={(v) => (ticketSlaAlertsEnabled = v)} ariaLabel={m.tksla_enable()} />
+                </ListRow>
+                {#if ticketSlaAlertsEnabled}
+                  <ListRow label={m.tksla_escalate()} description={m.tksla_escalate_desc()}>
+                    <ToggleSwitch checked={ticketSlaEscalatePriority} onToggle={(v) => (ticketSlaEscalatePriority = v)} ariaLabel={m.tksla_escalate()} />
+                  </ListRow>
+                {/if}
+              </ListGroup>
+            {/if}
           {:else if activeSection === 'inactivity'}
             {@render head(m.e1_tickets_sec_inactivity_title(), m.e1_tickets_sec_inactivity_desc(), ticketInactivityEnabled || ticketStaffReminderEnabled ? m.e1_tickets_active_badge() : '')}
             <ListGroup title={m.tkc2_group_member_reminder()}>
@@ -1176,6 +1339,12 @@
                 <ListRow stacked label={m.e1_tickets_inactivity_message_label()}>
                   <FormTextarea id="tkc-inactivity-message" ariaLabel={m.e1_tickets_inactivity_message_label()} bind:value={ticketInactivityMessage} placeholder={m.e1_tickets_inactivity_ph({ user: '{user}' })} className="w-full h-20" />
                 </ListRow>
+                <ListRow label={m.tkr_close_enable()} description={m.tkr_close_desc()}>
+                  <ToggleSwitch checked={ticketInactivityCloseEnabled} onToggle={(v) => (ticketInactivityCloseEnabled = v)} ariaLabel={m.tkr_close_enable()} />
+                </ListRow>
+                {#if ticketInactivityCloseEnabled}
+                  {@render numberRow(m.tkr_close_delay(), 'tkc-inactivity-close-hours', ticketInactivityCloseHours, (v) => (ticketInactivityCloseHours = v), 1, 168, m.tkc2_unit_h())}
+                {/if}
               {/if}
             </ListGroup>
             <ListGroup title={m.tkc2_group_staff_reminder()}>
@@ -1198,8 +1367,63 @@
                 {/if}
               {/if}
             </ListGroup>
+          {:else if activeSection === 'hours'}
+            {@render head(m.tkh_section_title(), m.tkh_section_desc(), ticketSupportHours.length > 0 ? m.e1_tickets_active_badge() : '')}
+            <ListGroup title={m.tkh_group_days()}>
+              {#each weekDays as day (day)}
+                {@const slot = slotOf(day)}
+                <ListRow label={dayLabel(day)}>
+                  <div class="flex flex-wrap items-center gap-2">
+                    {#if slot}
+                      <input type="time" class="input w-28" aria-label={m.tkh_from({ day: dayLabel(day) })} value={slot.from} onchange={(e) => setSlot(day, 'from', e.currentTarget.value)} />
+                      <input type="time" class="input w-28" aria-label={m.tkh_to({ day: dayLabel(day) })} value={slot.to} onchange={(e) => setSlot(day, 'to', e.currentTarget.value)} />
+                    {/if}
+                    <ToggleSwitch checked={!!slot} onToggle={(v) => toggleDay(day, v)} ariaLabel={m.tkh_open_day({ day: dayLabel(day) })} />
+                  </div>
+                </ListRow>
+              {/each}
+            </ListGroup>
+            {#if ticketSupportHours.length > 0}
+              <ListGroup title={m.tkh_group_outside()}>
+                <ListRow label={m.tkh_mode_label()} description={m.tkh_mode_desc()}>
+                  <FormSelect id="tkc-hours-mode" ariaLabel={m.tkh_mode_label()} bind:value={ticketOutOfHoursMode} className="w-64">
+                    <option value="NOTICE">{m.tkh_mode_notice()}</option>
+                    <option value="BLOCK">{m.tkh_mode_block()}</option>
+                  </FormSelect>
+                </ListRow>
+                <ListRow stacked label={m.tkh_message_label()} description={m.tkh_message_desc({ next: '{next}', relative: '{relative}' })}>
+                  <FormTextarea id="tkc-hours-message" ariaLabel={m.tkh_message_label()} bind:value={ticketOutOfHoursMessage} placeholder={m.tkh_message_ph({ next: '{next}', relative: '{relative}' })} className="w-full h-24" />
+                </ListRow>
+              </ListGroup>
+            {/if}
+          {:else if activeSection === 'ai'}
+            {@render head(m.tkai_section_title(), m.tkai_section_desc(), ticketAiEnabled || ticketAiAutoReplyEnabled ? m.e1_tickets_active_badge() : '')}
+            <ListGroup>
+              <ListRow label={m.tkai_enable()} description={m.tkai_enable_desc()}>
+                <ToggleSwitch checked={ticketAiEnabled} onToggle={(v) => (ticketAiEnabled = v)} ariaLabel={m.tkai_enable()} />
+              </ListRow>
+            </ListGroup>
+            <TicketAiKeyPanel bind:hasKey={aiHasKey} onremoved={() => (ticketAiAutoReplyEnabled = false)} />
+            <ListGroup title={m.tkai_auto_group()}>
+              <ListRow label={m.tkai_auto_enable()} description={aiHasKey ? m.tkai_auto_enable_desc() : m.tkai_auto_needs_key()}>
+                <ToggleSwitch checked={ticketAiAutoReplyEnabled && aiHasKey} disabled={!aiHasKey} onToggle={(v) => (ticketAiAutoReplyEnabled = v)} ariaLabel={m.tkai_auto_enable()} />
+              </ListRow>
+            </ListGroup>
+          {:else if activeSection === 'kb'}
+            {@render head(m.kbl_section_title(), m.kbl_section_desc(), ticketKbSuggestEnabled ? m.e1_tickets_active_badge() : '')}
+            <ListGroup>
+              <ListRow label={m.kbl_suggest_enable()} description={m.kbl_suggest_desc()}>
+                <ToggleSwitch checked={ticketKbSuggestEnabled} onToggle={(v) => (ticketKbSuggestEnabled = v)} ariaLabel={m.kbl_suggest_enable()} />
+              </ListRow>
+            </ListGroup>
           {:else if activeSection === 'embed'}
             {@render head(m.e1_tickets_sec_embed_title(), m.e1_tickets_sec_embed_desc())}
+            <div class="mb-4 flex flex-wrap items-center gap-2">
+              <span class="text-xs text-on-surface-variant">{m.tkh_tpl_label()}</span>
+              {#each panelTemplates as template (template.id)}
+                <button type="button" class="btn btn-secondary btn-sm" onclick={() => applyPanelTemplate(template.id)}>{template.label()}</button>
+              {/each}
+            </div>
             <div class="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
               <div class={formCardClass}>
                 <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -1258,12 +1482,20 @@
                     {ticketEmbedType === 'BUTTONS' ? m.e1_tickets_interaction_buttons_desc() : m.e1_tickets_interaction_dropdown_desc()}
                   </span>
                 </div>
+                <div class="flex items-center justify-between gap-4">
+                  <div>
+                    <span class={labelClass}>{m.tkp_show_types()}</span>
+                    <span class="block text-2xs text-on-surface-variant">{m.tkp_show_types_desc()}</span>
+                  </div>
+                  <ToggleSwitch checked={ticketPanelShowTypes} onToggle={(v) => (ticketPanelShowTypes = v)} ariaLabel={m.tkp_show_types()} />
+                </div>
               </div>
               <div class="xl:sticky xl:top-20 xl:self-start">
                 <span class={labelClass}>{m.tk_preview()}</span>
                 <DiscordEmbedPreview
                   title={ticketEmbedTitle || m.e1_tickets_default_embed_title()}
-                  body={ticketEmbedDesc || m.e1_tickets_default_embed_desc()}
+                  body={(ticketEmbedDesc || m.e1_tickets_default_embed_desc()) +
+                    (ticketPanelShowTypes ? '\n\n' + ticketTypes.map((t) => `${t.emoji || '📩'} **${t.label}** - ${t.description ?? ''}`).join('\n') : '')}
                   color={ticketEmbedColor || '#5865F2'}
                   footer={ticketEmbedFooter || undefined}
                   image={ticketEmbedImage}
@@ -1369,6 +1601,36 @@
                 </ListRow>
               {/if}
             </ListGroup>
+          {:else if activeSection === 'github'}
+            {@render head(m.tkgh_section_title(), m.tkgh_section_desc())}
+            <TicketGithubPanel />
+          {:else if activeSection === 'storage'}
+            {@render head(m.tks_section_title(), m.tks_section_desc())}
+            <ListGroup title={m.tkt_group_range()}>
+              <ListRow stacked label={m.tkt_end_label()} description={m.tkt_end_desc()}>
+                <Segmented
+                  label={m.tkt_end_label()}
+                  options={[
+                    { value: 'DELETION', label: m.tkt_end_deletion() },
+                    { value: 'CLOSE', label: m.tkt_end_close() },
+                  ]}
+                  value={ticketTranscriptEnd}
+                  onchange={(v) => (ticketTranscriptEnd = v)}
+                />
+              </ListRow>
+              <ListRow label={m.tkt_skip_closed()} description={m.tkt_skip_closed_desc()}>
+                <ToggleSwitch checked={ticketTranscriptSkipClosed} onToggle={(v) => (ticketTranscriptSkipClosed = v)} ariaLabel={m.tkt_skip_closed()} />
+              </ListRow>
+            </ListGroup>
+            <ListGroup title={m.tkt_group_dm()} footer={m.tkt_dm_footer()}>
+              <ListRow label={m.tkt_dm_opener()} description={m.tkt_dm_opener_desc()}>
+                <ToggleSwitch checked={ticketTranscriptDmOpener} onToggle={(v) => (ticketTranscriptDmOpener = v)} ariaLabel={m.tkt_dm_opener()} />
+              </ListRow>
+              <ListRow label={m.tkt_dm_staff()} description={m.tkt_dm_staff_desc()}>
+                <ToggleSwitch checked={ticketTranscriptDmStaff} onToggle={(v) => (ticketTranscriptDmStaff = v)} ariaLabel={m.tkt_dm_staff()} />
+              </ListRow>
+            </ListGroup>
+            <TranscriptStoragePanel />
           {:else if activeSection === 'archive'}
             {@render head(m.e1_tickets_cfg_archive_title(), m.e1_tickets_cfg_archive_desc(), ticketArchiveCategoryId || ticketHistoryPanelEnabled ? m.e1_tickets_active_badge() : '')}
             <ListGroup title={m.tkc2_group_archive()}>
@@ -1408,6 +1670,17 @@
                 {@render copyRow(m.tkc2_web_link(), webFormUrl, m.toast_link_copied())}
               {/if}
             </ListGroup>
+            {#if ticketWebFormEnabled}
+              <ListGroup title={m.tkc2_web_types()}>
+                {#each ticketTypes as ticketType (ticketType.id)}
+                  <!-- Un type réservé à des rôles n'est jamais proposé à un visiteur anonyme. -->
+                  {@const restricted = ticketType.openerRoleIds.length > 0}
+                  <ListRow label={ticketType.label} description={restricted ? m.tkc2_web_type_restricted() : undefined}>
+                    <ToggleSwitch checked={!restricted && ticketType.webEnabled} disabled={restricted} onToggle={(v) => (ticketType.webEnabled = v)} ariaLabel={ticketType.label} />
+                  </ListRow>
+                {/each}
+              </ListGroup>
+            {/if}
             <ListGroup title={m.tkc2_group_email()}>
               <ListRow label={m.tkc2_email_enable()} description={m.tkc2_email_enable_desc()}>
                 <ToggleSwitch checked={ticketInboundEmailEnabled} onToggle={(v) => (ticketInboundEmailEnabled = v)} ariaLabel={m.tkc2_email_enable()} />

@@ -1,7 +1,9 @@
 <!--
   Habillage saisonnier : quelques décorations qui tombent lentement, très
-  discrètes, en décembre, autour de Pâques et à Halloween. Purement décoratif
-  (aria-hidden, aucun clic intercepté) ; rien quand le lecteur a coupé
+  discrètes, en décembre, autour de Pâques et à Halloween ; en hiver, un père
+  Noël en traîneau (seasonal/SantaSleigh) et, au réveillon, des feux d'artifice
+  (seasonal/Fireworks). Purement décoratif (aria-hidden ; seul le traîneau
+  prend le clic) ; rien quand le lecteur a coupé
   l'habillage, les animations, ou demande moins de mouvement.
   À la première apparition d'une saison, un liseré propose de les désactiver.
 -->
@@ -10,6 +12,8 @@
   import { userPrefs } from '../stores/userPreferences.svelte';
   import { prefersReducedMotion } from '../stores/media.svelte';
   import { m } from '../i18n';
+  import SantaSleigh from './seasonal/SantaSleigh.svelte';
+  import Fireworks from './seasonal/Fireworks.svelte';
 
   const GLYPHS = { winter: ['❄', '❅', '❆'], easter: ['🥚', '🌷', '🐣'], halloween: ['🎃', '🦇', '🍂'] } as const;
   const COUNT = 14;
@@ -44,6 +48,10 @@
         style="left:{flake.left}%; font-size:{flake.size}px; animation-duration:{flake.duration}s; animation-delay:{flake.delay}s; --drift:{flake.drift}px"
       >{GLYPHS[season][i % GLYPHS[season].length]}</span>
     {/each}
+    {#if season === 'winter'}
+      <SantaSleigh />
+      <Fireworks />
+    {/if}
   </div>
   {#if !noticeSeen}
     <div

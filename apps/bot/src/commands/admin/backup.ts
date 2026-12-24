@@ -12,8 +12,9 @@ import { extractTrackingInfo, resolveModuleFromCommand } from '../../utils/modul
 import { separator, v2Message } from '@arcscord/components';
 import { fetchExternal } from '../../utils/http.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
-import * as m from '../../lib/paraglide/messages.js';
+import { isHiddenChannel } from '../../utils/hiddenChannel.js';
 import { getEffectiveLocale } from '../../utils/i18n.js';
+import * as m from '../../lib/paraglide/messages.js';
 
 const MAX_BACKUPS_PER_GUILD = 3;
 
@@ -191,6 +192,8 @@ async function handleCreate(
     createdByTag: interaction.user.discriminator ?? '0000',
   });
 
+  const hidden = (backup.data as unknown as BackupData).channels.filter(isHiddenChannel).length;
+
   await interaction.editReply(v2Message(
     kotboContainer({
       color: 'success',
@@ -209,6 +212,7 @@ async function handleCreate(
           `${E.arrow} ${m.x1_backup_stat_config({count: countKotboConfigRows((backup.data as unknown as BackupData).kotbo)}, { locale })}`,
           `${E.arrow} ${m.x1_backup_stat_size({size: (backup.sizeBytes / 1024).toFixed(2)}, { locale })}`,
         ].join('\n'),
+        ...(hidden ? [separator({ divider: true, spacing: 'small' }), `${E.warning} ${m.backup_hidden_channels({ count: hidden }, { locale })}`] : []),
       ],
     }),
   ));

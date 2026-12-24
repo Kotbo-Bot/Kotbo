@@ -1,5 +1,5 @@
 /**
- * Lecture et purge du journal des erreurs non rattrapées du bot (`BotErrorLog`).
+ * Lecture et purge du journal des erreurs du bot (`BotErrorLog`, alimenté par `utils/errorCapture`).
  *
  * Une même panne se répète à chaque message ou à chaque tour de cron : la
  * liste brute des cinquante dernières lignes montrait cinquante fois la même
@@ -11,6 +11,7 @@
  * dans une URL.
  */
 import prisma from '../../utils/db.js';
+import { errorFingerprint, errorStatus, type ErrorStatus } from './errorResolutionService.js';
 
 export interface ErrorGroupKey {
   message: string;
@@ -23,6 +24,9 @@ export interface ErrorGroup extends ErrorGroupKey {
   count: number;
   firstAt: Date;
   lastAt: Date;
+  status: ErrorStatus;
+  /** Version dans laquelle le groupe a été déclaré corrigé. */
+  fixedIn: string | null;
 }
 
 const MAX_GROUPS = 100;
@@ -47,18 +51,51 @@ export async function listErrorGroups(): Promise<ErrorGroup[]> {
     take: MAX_GROUPS,
   });
 
+  const resolutions = await prisma.botErrorResolution.findMany({
+    where: { fingerprint: { in: rows.map((row) => errorFingerprint(row)) } },
+  });
+  const resolutionOf = new Map(resolutions.map((resolution) => [resolution.fingerprint, resolution]));
+
   // Un groupe a toujours au moins une ligne : sans identifiant ni date, il ne
   // serait plus désignable, et le purger viderait tout le journal.
-  return rows.flatMap((row) => (row._max.id && row._min.createdAt && row._max.createdAt
-    ? [{
-        id: row._max.id,
-        message: row.message,
-        source: row.source,
-        count: row._count._all,
-        firstAt: row._min.createdAt,
-        lastAt: row._max.createdAt,
-      }]
-    : []));
+  return rows.flatMap((row) => {
+    if (!row._max.id || !row._min.createdAt || !row._max.createdAt) return [];
+    const resolution = resolutionOf.get(errorFingerprint(row));
+    return [{
+      id: row._max.id,
+      message: row.message,
+      source: row.source,
+      count: row._count._all,
+      firstAt: row._min.createdAt,
+      lastAt: row._max.createdAt,
+      status: errorStatus(row._max.createdAt, resolution?.resolvedAt ?? null),
+      fixedIn: resolution?.version ?? null,
+    }];
+  });
+}
+
+const STATS_SOURCES = 6;
+
+/** Erreurs par jour et par source sur la durée conservée, et groupes apparus depuis le démarrage. */
+export async function getErrorStats() {
+  const startedAt = new Date(Date.now() - process.uptime() * 1000);
+  const [days, sources, fresh] = await Promise.all([
+    prisma.$queryRaw<{ date: string; count: number }[]>`
+      SELECT to_char("createdAt", 'YYYY-MM-DD') AS date, count(*)::int AS count
+      FROM bot_error_logs GROUP BY 1 ORDER BY 1`,
+    prisma.botErrorLog.groupBy({ by: ['source'], _count: { _all: true }, orderBy: { _count: { source: 'desc' } }, take: STATS_SOURCES }),
+    prisma.botErrorLog.groupBy({
+      by: ['message', 'source'],
+      having: { createdAt: { _min: { gte: startedAt } } },
+      orderBy: { message: 'asc' },
+    }),
+  ]);
+  return {
+    days,
+    sources: sources.map((row) => ({ source: row.source, count: row._count._all })),
+    newSinceStart: fresh.length,
+    startedAt,
+  };
 }
 
 /** Message et source du groupe auquel appartient la ligne, ou `null` si elle a été purgée. */

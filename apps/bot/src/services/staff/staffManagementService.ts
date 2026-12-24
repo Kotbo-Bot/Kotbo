@@ -9,13 +9,14 @@ import crypto from 'node:crypto';
 import { notify, notifyMany } from '../notifications/notifyService.js';
 import { getClient } from '../../utils/client.js';
 import { logger } from '../../utils/logger.js';
-import { isAutoGrantableRoleId } from '../../utils/adminLockPermissions.js';
+import { isAutoGrantableRoleId, isStaffGradeGrantable } from '../../utils/adminLockPermissions.js';
 import * as altAccountService from '../moderation/altAccountService.js';
 import { fetchAllMembers } from '../../utils/discord.js';
 import { PermissionFlagsBits, type GuildMember } from 'discord.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
 import { isStaffSeparatorStyle } from '@kotbo/shared';
 import { UserFacingError } from '../../utils/userFacingError.js';
+import { planStaffRoles } from './staffGradeRoles.js';
 import { resolveGuildLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 
@@ -91,16 +92,32 @@ const resolveStaffMemberId = async (guildId: string, staffIdentifier: string) =>
   return null;
 };
 
+/**
+ * Faut-il garder le grade déjà enregistré plutôt que celui déduit des rôles Discord ?
+ * Oui s'il est strictement plus haut (grade posé à la main). Non s'il est lié à un rôle
+ * Discord que le membre ne porte plus : il est périmé, même à niveau égal ou supérieur.
+ */
+const keepExistingGrade = (
+  existing: { level: number; discordRoleId: string | null } | undefined,
+  newLevel: number,
+  roleIds: Set<string>,
+) => {
+  if (!existing) return false;
+  if (existing.discordRoleId && !roleIds.has(existing.discordRoleId)) return false;
+  return newLevel <= existing.level;
+};
+
 const resolveHierarchyMembershipsFromDiscordRoles = async (guildId: string, userId: string) => {
   const client = getClient();
   const discordGuild = client.guilds.cache.get(guildId) ?? await client.guilds.fetch(guildId).catch(() => null);
-  if (!discordGuild) return [];
+  const none = { memberships: [] as { hierarchyId: string; grade: string }[], roleIds: new Set<string>() };
+  if (!discordGuild) return none;
 
   const discordMember = await discordGuild.members.fetch(userId).catch(() => null);
-  if (!discordMember) return [];
+  if (!discordMember) return none;
 
   const roleIds = new Set(discordMember.roles.cache.map((role) => role.id));
-  if (roleIds.size === 0) return [];
+  if (roleIds.size === 0) return none;
 
   const staffRoles = await prisma.staffRole.findMany({
     where: {
@@ -122,7 +139,7 @@ const resolveHierarchyMembershipsFromDiscordRoles = async (guildId: string, user
     }
   }
 
-  return [...membershipsByHierarchy.entries()].map(([hierarchyId, grade]) => ({ hierarchyId, grade }));
+  return { memberships: [...membershipsByHierarchy.entries()].map(([hierarchyId, grade]) => ({ hierarchyId, grade })), roleIds };
 };
 
 const resolveHierarchyAssignmentForGrade = async (guildId: string, grade: string, hierarchyId?: string | null, hierarchyGrade?: string | null) => {
@@ -155,7 +172,7 @@ const resolveHierarchyAssignmentForGrade = async (guildId: string, grade: string
 };
 
 export const syncStaffHierarchyMembership = async (guildId: string, userId: string) => {
-  const [staffMember, memberships] = await Promise.all([
+  const [staffMember, { memberships, roleIds }] = await Promise.all([
     prisma.staffMember.findUnique({
       where: { guildId_userId: { guildId, userId } },
       select: { id: true },
@@ -175,18 +192,18 @@ export const syncStaffHierarchyMembership = async (guildId: string, userId: stri
 
   const staffRoles = await prisma.staffRole.findMany({
     where: { guildId, enabled: true, hierarchyId: { in: memberships.map((m) => m.hierarchyId) } },
-    select: { name: true, hierarchyId: true, level: true },
+    select: { name: true, hierarchyId: true, level: true, discordRoleId: true },
   });
-  const roleLevelMap = new Map(staffRoles.map((r) => [`${r.hierarchyId}:${r.name}`, r.level]));
+  const roleMap = new Map(staffRoles.map((r) => [`${r.hierarchyId}:${r.name}`, r]));
 
   let updated = 0;
   await Promise.all(memberships.map(async (membership) => {
     const existingGrade = existingGradeMap.get(membership.hierarchyId);
     if (existingGrade) {
-      const existingLevel = roleLevelMap.get(`${membership.hierarchyId}:${existingGrade}`) ?? 0;
-      const newLevel = roleLevelMap.get(`${membership.hierarchyId}:${membership.grade}`) ?? 0;
+      const existing = roleMap.get(`${membership.hierarchyId}:${existingGrade}`);
+      const newLevel = roleMap.get(`${membership.hierarchyId}:${membership.grade}`)?.level ?? 0;
       // Ne pas écraser un grade manuellement défini qui est supérieur au grade Discord
-      if (newLevel <= existingLevel) return;
+      if (keepExistingGrade(existing && { level: existing.level, discordRoleId: existing.discordRoleId }, newLevel, roleIds)) return;
     }
 
     await upsertHierarchyGradeRow(staffMember.id, membership.hierarchyId, membership.grade);
@@ -249,7 +266,7 @@ export const syncStaffHierarchyMemberships = async (guildId: string) => {
     return { updated: 0, scanned: staffMembers.length };
   }
 
-  const roleLevelMap = new Map(hierarchyRoles.map((r) => [`${r.hierarchyId}:${r.name}`, r.level]));
+  const roleMap = new Map(hierarchyRoles.map((r) => [`${r.hierarchyId}:${r.name}`, r]));
   const existingGrades = await prisma.staffMemberHierarchyGrade.findMany({
     where: { staffMemberId: { in: staffMembers.map((m) => m.id) } },
     select: { staffMemberId: true, hierarchyId: true, grade: true },
@@ -279,10 +296,10 @@ export const syncStaffHierarchyMemberships = async (guildId: string) => {
       const existingGrade = existingGradeMap.get(`${staffMember.id}:${hierarchyId}`);
       if (existingGrade === grade) continue;
       if (existingGrade) {
-        const existingLevel = roleLevelMap.get(`${hierarchyId}:${existingGrade}`) ?? 0;
-        const newLevel = roleLevelMap.get(`${hierarchyId}:${grade}`) ?? 0;
+        const existing = roleMap.get(`${hierarchyId}:${existingGrade}`);
+        const newLevel = roleMap.get(`${hierarchyId}:${grade}`)?.level ?? 0;
         // Ne pas écraser un grade manuellement défini qui est supérieur au grade Discord
-        if (newLevel <= existingLevel) continue;
+        if (keepExistingGrade(existing, newLevel, roleIds)) continue;
       }
       pendingUpserts.push({ staffMemberId: staffMember.id, hierarchyId, grade });
     }
@@ -337,7 +354,7 @@ export const syncStaffDiscordRoles = async (
   try {
     const client = getClient();
     const [guildConfig, staffRoles, staffHierarchies, staffMember] = await Promise.all([
-      prisma.guild.findUnique({ where: { id: guildId } }),
+      prisma.guild.findUnique({ where: { id: guildId }, include: { autoModConfig: { select: { adminLockStaffGrantAdmin: true } } } }),
       prisma.staffRole.findMany({ where: { guildId, enabled: true } }),
       prisma.staffHierarchy.findMany({ where: { guildId }, select: { id: true, enabled: true, poleRoleId: true, isStaff: true } }),
       prisma.staffMember.findUnique({
@@ -367,84 +384,29 @@ export const syncStaffDiscordRoles = async (
       return;
     }
 
-    const sameName = staffRoles.filter(r => r.name.toLowerCase() === gradeName.toLowerCase());
-    // Homonymes entre hiérarchies : on prend celui de la hiérarchie demandée, jamais le premier venu.
-    const targetStaffRole = sameName.find(r => hierarchyId && r.hierarchyId === hierarchyId)
-      ?? (sameName.length === 1 ? sameName[0] : undefined);
-    const targetRoleId = targetStaffRole?.discordRoleId;
-
-    const memberHierarchyIds = new Set((staffMember?.hierarchyGrades ?? []).map(g => g.hierarchyId));
-    if (hierarchyId) memberHierarchyIds.add(hierarchyId);
-    const targetPoleRoleIds = new Set(
-      staffHierarchies
-        .filter(h => h.enabled && h.poleRoleId && memberHierarchyIds.has(h.id))
-        .map(h => h.poleRoleId!)
-    );
-
-    // Un pôle hors staff (bénévoles) ne donne ni rôle staff ni rôle d'essai.
-    const offStaff = new Set(staffHierarchies.filter(h => !h.isStaff).map(h => h.id));
-    const isStaffPerson = !offStaff.has(targetStaffRole?.hierarchyId ?? '')
-      || (staffMember?.hierarchyGrades ?? []).some(g => !offStaff.has(g.hierarchyId));
-    // Grades hors staff tenus en parallèle d'un grade staff (ou l'inverse) : leur rôle reste.
-    const parallelRoleIds = (staffMember?.hierarchyGrades ?? [])
-      .filter(g => offStaff.has(g.hierarchyId) && g.hierarchyId !== targetStaffRole?.hierarchyId)
-      .map(g => staffRoles.find(r => r.hierarchyId === g.hierarchyId && r.name === g.grade)?.discordRoleId)
-      .filter((id): id is string => !!id);
-
-    // Roles to add
-    const rolesToAdd: string[] = [...parallelRoleIds];
-    if (targetRoleId) rolesToAdd.push(targetRoleId);
-    if (isStaffPerson && guildConfig.baseStaffRoleId) rolesToAdd.push(guildConfig.baseStaffRoleId);
-    for (const poleRoleId of targetPoleRoleIds) {
-      if (!rolesToAdd.includes(poleRoleId)) rolesToAdd.push(poleRoleId);
-    }
-
-    // If grade is a test grade (contains 'test' or 'helper' case insensitive), add testStaffRoleId
-    const isTestGrade = gradeName.toLowerCase().includes('test') || gradeName.toLowerCase().includes('helper');
-    if (isStaffPerson && isTestGrade && guildConfig.testStaffRoleId) {
-      rolesToAdd.push(guildConfig.testStaffRoleId);
-    }
-
-    // Roles to remove
-    const rolesToRemove: string[] = [];
+    const { add: rolesToAdd, remove: rolesToRemove } = planStaffRoles({
+      gradeName,
+      hierarchyId,
+      memberGrades: staffMember?.hierarchyGrades ?? [],
+      staffRoles,
+      hierarchies: staffHierarchies,
+      baseStaffRoleId: guildConfig.baseStaffRoleId,
+      testStaffRoleId: guildConfig.testStaffRoleId,
+      formerStaffRoleId: guildConfig.formerStaffRoleId,
+    });
     
-    // Remove other grade-specific roles
-    for (const r of staffRoles) {
-      if (r.discordRoleId && r.discordRoleId !== targetRoleId && !targetPoleRoleIds.has(r.discordRoleId) && !parallelRoleIds.includes(r.discordRoleId)) {
-        rolesToRemove.push(r.discordRoleId);
-      }
-    }
-
-    // Retirer les rôles de pôle des hiérarchies dont le membre ne fait plus partie
-    for (const h of staffHierarchies) {
-      if (h.poleRoleId && !targetPoleRoleIds.has(h.poleRoleId) && (!targetRoleId || h.poleRoleId !== targetRoleId)) {
-        rolesToRemove.push(h.poleRoleId);
-      }
-    }
-
-    // If it's not a test grade anymore, remove testStaffRoleId
-    if ((!isTestGrade || !isStaffPerson) && guildConfig.testStaffRoleId) {
-      rolesToRemove.push(guildConfig.testStaffRoleId);
-    }
-    if (!isStaffPerson && guildConfig.baseStaffRoleId) rolesToRemove.push(guildConfig.baseStaffRoleId);
-
-    // De retour dans le staff : il n'est plus « ancien staff »
-    if (isStaffPerson && guildConfig.formerStaffRoleId) rolesToRemove.push(guildConfig.formerStaffRoleId);
-
     // Filter out roles that member already has / doesn't have to avoid unnecessary Discord API calls
     const currentRoleIds = discordMember.roles.cache.map(r => r.id);
     const finalRolesToRemove = rolesToRemove.filter(id => currentRoleIds.includes(id));
-    const finalRolesToAdd = rolesToAdd.filter(id => !currentRoleIds.includes(id) && isAutoGrantableRoleId(discordMember.guild, id));
+    // Un rôle Administrateur n'est donné que si le propriétaire l'a activé dans l'Admin Lock.
+    const grantAdmin = guildConfig.autoModConfig?.adminLockStaffGrantAdmin === true;
+    const finalRolesToAdd = rolesToAdd.filter(id => !currentRoleIds.includes(id) && isStaffGradeGrantable(discordMember.guild, id, grantAdmin));
 
-    if (finalRolesToRemove.length > 0) {
-      await discordMember.roles.remove(finalRolesToRemove).catch(err => {
-        logger.error('StaffManagement', `Erreur retrait rôles pour ${userId}: ${err.message}`);
-      });
-    }
-
-    if (finalRolesToAdd.length > 0) {
-      await discordMember.roles.add(finalRolesToAdd).catch(err => {
-        logger.error('StaffManagement', `Erreur ajout rôles pour ${userId}: ${err.message}`);
+    // Un seul appel : un ajout après retrait repart du cache et remettrait les rôles retirés.
+    if (finalRolesToRemove.length > 0 || finalRolesToAdd.length > 0) {
+      const next = [...currentRoleIds.filter(id => !finalRolesToRemove.includes(id)), ...finalRolesToAdd];
+      await discordMember.roles.set(next).catch(err => {
+        logger.error('StaffManagement', `Erreur mise à jour des rôles pour ${userId}: ${err.message}`);
       });
     }
 
@@ -1156,6 +1118,13 @@ export const endTestingPeriod = async (
     },
     include: { reports: true, staffMember: true },
   });
+
+  // Le rôle « staff test » suit le grade (nom en test/helper) : sans passage au grade visé, il restait.
+  if (status === 'PASSED' && updated.targetGrade && updated.staffMember && updated.staffMember.grade !== updated.targetGrade) {
+    await updateStaffGrade(updated.guildId, updated.staffMember.userId, updated.targetGrade).catch((err) => {
+      logger.error('StaffManagement', `Passage au grade ${updated.targetGrade} impossible après la période de test : ${err instanceof Error ? err.message : err}`);
+    });
+  }
 
   if (updated.staffMember) {
     const isPassed = status === 'PASSED';
@@ -1987,9 +1956,15 @@ export const updateStaffRole = async (
   });
   if (!role) return null;
 
+  if (data.hierarchyId && !(await prisma.staffHierarchy.findFirst({ where: { id: data.hierarchyId, guildId }, select: { id: true } }))) {
+    throw new UserFacingError('Hiérarchie introuvable sur ce serveur');
+  }
+
+  // Champs choisis un à un : le corps de la requête arrive tel quel.
+  const { name, level, discordRoleId, color, hierarchyId, isResponsable, sortOrder, clearanceLevelId } = data;
   const updated = await prisma.staffRole.update({
     where: { id: roleId },
-    data,
+    data: { name, level, discordRoleId, color, hierarchyId, isResponsable, sortOrder, clearanceLevelId },
   });
 
   // Le grade change de pôle : ses membres le suivent. Un membre déjà présent

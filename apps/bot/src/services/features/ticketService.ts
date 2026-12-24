@@ -6,6 +6,12 @@ import type { ColorResolvable, GuildTextBasedChannel, MessageComponentInteractio
 import { AuditLogEvent } from 'discord.js';
 import { type Client, type APIInteractionGuildMember, type ButtonInteraction, type ModalSubmitInteraction, type StringSelectMenuInteraction, TextChannel, ChannelType, PermissionFlagsBits, PermissionsBitField, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, LabelBuilder, TextInputBuilder, TextInputStyle, MessageFlags, ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, SeparatorSpacingSize, type Guild, type GuildMember, type ThreadChannel, Message, ComponentType } from 'discord.js';
 import { kotboEventBus } from '@kotbo/core';
+import { buildOpeningSuggestion, takePendingOpening } from './ticketKbService.js';
+import { formatSupportHours, outOfHoursNotice, outOfHoursRefusal } from './ticketSupportHours.js';
+import { notPausedWhere, RESET_AUTOMATIONS } from './ticketCloseRequestService.js';
+import { approvalsComplete, normalizeApprovalsRequired } from './ticketHelpdesk.js';
+import { fieldVisible } from './ticketTypeInput.js';
+import { panelDescriptionRoom, publishTicketPanel } from './ticketPanelPublish.js';
 import { ticketGuildChannelId } from './ticketGuildChannel.js';
 import { ensureBotCanPost } from '../../utils/channelAccess.js';
 import prisma from '../../utils/db.js';
@@ -17,6 +23,7 @@ import { broadcastDashboardStateChange } from '../../api/shared/sharding.js';
 import { COLORS, COLORS_RAW, successEmbed, errorEmbed, v2 } from '../../utils/embeds.js';
 import { resolveEmojiShortcodes } from '../../utils/emojis.js';
 import { generateTranscript } from './transcriptService.js';
+import { ticketTranscriptFilter, transcriptDmRecipients, withClosedSpan } from './ticketTranscriptOptions.js';
 import { beginTicketOpening, endTicketOpening, showRecordingNotice } from './ticketRecordingNotice.js';
 import { resolveExecutor } from '../analytics/auditDiffService.js';
 import { buildMemberCasePanel } from '../moderation/memberCaseService.js';
@@ -104,6 +111,8 @@ export type TicketFormField = {
   required?: boolean;
   placeholder?: string;
   choices?: string[];
+  /** Question posée seulement si la réponse à `fieldId` (menu ou boutons plus haut) est l'une de `equals`. */
+  showIf?: { fieldId: string; equals: string[] } | null;
   // Les questions personnalisees ecrivent `maxLength`, les champs d'un type `max_length`.
   maxLength?: number;
   minLength?: number;
@@ -263,6 +272,15 @@ async function refuseIfQuotaExceeded(
   guildId: string,
   userId: string,
 ): Promise<boolean> {
+  // Hors horaires : refusé avant le formulaire, sauf pour un administrateur.
+  if (!(interaction.member as GuildMember | null)?.permissions.has(PermissionFlagsBits.Administrator)) {
+    const refusal = outOfHoursRefusal(guildConfig, await resolveGuildLocale(guildId, interaction.guild?.preferredLocale ?? null));
+    if (refusal) {
+      await interaction.reply({ content: refusal, flags: [MessageFlags.Ephemeral] });
+      return true;
+    }
+  }
+
   const quotas = resolveTicketQuotas(guildConfig, ticketType);
   const verdict = await checkMemberTicketQuota({ guildId, userId, quotas });
   if (verdict.ok) return false;
@@ -553,48 +571,6 @@ export function ticketDefaultTexts(locale: BotLocale) {
   };
 }
 
-/**
- * Les panneaux d'ouverture deja en place dans le salon, retires avant le notre.
- *
- * Reprendre un serveur habite, c'est presque toujours reprendre un salon de
- * tickets qui en porte deja un - celui du bot qu'on remplace. Sans ce menage,
- * le salon finissait avec deux panneaux empiles : l'ancien, dont les boutons ne
- * repondent plus une fois l'autre bot parti, et le notre en dessous. Les
- * membres cliquaient sur le premier.
- *
- * Trois garde-fous, parce qu'on efface chez quelqu'un d'autre : seuls les
- * messages de bots sont regardes - jamais ceux d'un humain, quoi qu'ils
- * contiennent -, il leur faut des composants pour compter comme un panneau, ce
- * qui laisse tranquille une annonce ou un embed de presentation, et le nombre
- * comme la fenetre de lecture sont bornes. Un echec ne fait rien echouer : un
- * panneau en trop se supprime a la main, un panneau jamais publie ne se
- * rattrape pas.
- */
-async function clearPreviousTicketPanels(channel: TextChannel): Promise<number> {
-  const SCAN = 50;
-  const MAX_DELETIONS = 10;
-
-  const recent = await channel.messages.fetch({ limit: SCAN }).catch(() => null);
-  if (!recent) return 0;
-
-  const panels = [...recent.values()]
-    .filter((message) => message.author?.bot && message.components.length > 0)
-    .slice(0, MAX_DELETIONS);
-
-  let removed = 0;
-  for (const message of panels) {
-    // Supprimer le message d'un autre bot demande « Gerer les messages ». Sans
-    // la permission, on garde le sien et on publie quand meme.
-    const done = await message.delete().then(() => true).catch(() => false);
-    if (done) removed += 1;
-  }
-
-  if (removed > 0) {
-    logger.info('Ticket', `${removed} ancien(s) panneau(x) retire(s) de #${channel.name} (${channel.guild.id})`);
-  }
-  return removed;
-}
-
 export async function sendTicketSetupEmbed(client: Client, guildId: string, typeId?: string): Promise<void> {
   const guildConfig = await prisma.guild.findUnique({ where: { id: guildId } });
   const ownType = typeId && guildConfig
@@ -605,7 +581,7 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string, type
   }
   const panelChannelId = ownType?.panelChannelId ?? guildConfig?.ticketChannelId;
   if (!guildConfig || !panelChannelId) {
-    throw new Error("Le salon d'embed des tickets n'est pas configuré.");
+    throw new UserFacingError("Le salon d'embed des tickets n'est pas configuré.");
   }
 
   // Repli sur un appel REST : le cache peut ne pas porter un salon cree a
@@ -618,7 +594,7 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string, type
     ?? await client.channels.fetch(panelChannelId).catch(() => null);
   // Le salon doit être sur ce serveur : l'identifiant vient du formulaire.
   if (!channel || !channel.isTextBased() || channel.isDMBased() || channel.guildId !== guildId) {
-    throw new Error("Le salon d'embed des tickets est introuvable ou n'est pas un salon textuel.");
+    throw new UserFacingError("Le salon d'embed des tickets est introuvable ou n'est pas un salon textuel.");
   }
 
   const colorHex = ownType?.embedColor || guildConfig.ticketEmbedColor || '#5865F2';
@@ -653,35 +629,39 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string, type
 
   const title = resolveEmojiShortcodes(ownType ? ownType.panelTitle || ownType.label : panelTitle);
   let desc = resolveEmojiShortcodes(ownType ? ownType.panelDesc || ownType.description || panelDesc : panelDesc);
-  if (!ownType && ticketTypes.length > 0) {
+  if (!ownType && ticketTypes.length > 0 && guildConfig.ticketPanelShowTypes !== false) {
     desc += `\n\n${m.panel_tickets_types_heading({}, { locale })}\n`;
     ticketTypes.forEach(t => {
       desc += `${t.emoji || '📩'} **${t.label}** - ${t.description}\n`;
     });
   }
 
+  // Les horaires gardent leur place même quand la description est longue.
+  const hours = formatSupportHours(guildConfig, locale);
+  const hoursBlock = hours ? `\n\n${hours}` : '';
+  const panelFooter = ownType?.embedFooter || guildConfig.ticketEmbedFooter;
+  const footerText = panelFooter
+    ? resolveEmojiShortcodes(panelFooter).substring(0, 2048)
+    : m.panel_tickets_default_footer({}, { locale });
+  const authorName = resolveEmojiShortcodes(guildConfig.ticketEmbedAuthorName).substring(0, 256);
+  const descRoom = panelDescriptionRoom([title.substring(0, 256), authorName, footerText, hoursBlock]);
   const embed = new EmbedBuilder()
     .setTitle(title.substring(0, 256))
-    .setDescription(desc.substring(0, 4000))
+    .setDescription(`${desc.substring(0, descRoom)}${hoursBlock}`)
+    .setFooter({ text: footerText })
     .setColor(color);
 
   const panelThumbnail = ownType?.embedThumbnail || guildConfig.ticketEmbedThumbnail;
   const panelImage = ownType?.embedImage || guildConfig.ticketEmbedImage;
-  const panelFooter = ownType?.embedFooter || guildConfig.ticketEmbedFooter;
   if (panelThumbnail) {
     embed.setThumbnail(panelThumbnail);
   }
   if (panelImage) {
     embed.setImage(panelImage);
   }
-  if (panelFooter) {
-    embed.setFooter({ text: resolveEmojiShortcodes(panelFooter).substring(0, 2048) });
-  } else {
-    embed.setFooter({ text: m.panel_tickets_default_footer({}, { locale }) });
-  }
-  if (guildConfig.ticketEmbedAuthorName) {
+  if (authorName) {
     embed.setAuthor({
-      name: resolveEmojiShortcodes(guildConfig.ticketEmbedAuthorName).substring(0, 256),
+      name: authorName,
       iconURL: guildConfig.ticketEmbedAuthorIcon || undefined
     });
   }
@@ -699,7 +679,7 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string, type
           label: type.label.slice(0, 80),
           description: type.description?.slice(0, 100) || undefined,
           value: type.id,
-          emoji: type.emoji || undefined,
+          emoji: resolveEmojiShortcodes(type.emoji) || undefined,
         }))
       );
 
@@ -711,7 +691,7 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string, type
       .setCustomId(`ticket:open_modal:${type.id}`)
       .setLabel(type.label.slice(0, 80))
       .setStyle(resolveButtonStyle(type.buttonStyle))
-      .setEmoji(type.emoji || '📩'));
+      .setEmoji(resolveEmojiShortcodes(type.emoji) || '📩'));
 
     for (let index = 0; index < buttons.length; index += 5) {
       container.addActionRowComponents(
@@ -735,13 +715,15 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string, type
     );
   }
 
-  // Avant l'envoi, pas apres : publier puis nettoyer laisserait, si la
-  // suppression echoue, le nouveau panneau sous l'ancien - l'ordre exact qu'on
-  // cherche a eviter.
-  // Un panneau de type s'ajoute : il ne retire pas ceux déjà publiés dans le salon.
-  if (!ownType && channel instanceof TextChannel) await clearPreviousTicketPanels(channel);
-
-  await channel.send(v2(container));
+  const payload = v2(container);
+  // Un panneau de type s'ajoute : il ne remplace pas ceux déjà publiés dans le salon.
+  if (!ownType && channel instanceof TextChannel) {
+    const typePanelIds = new Set(ticketTypes.filter((type) => type.panelChannelId === channel.id).map((type) => type.id));
+    const removed = await publishTicketPanel(channel, payload, typePanelIds);
+    if (removed > 0) logger.info('Ticket', `${removed} ancien(s) panneau(x) remplacé(s) dans #${channel.name} (${guildId})`);
+  } else {
+    await channel.send(payload);
+  }
   logger.success('Ticket', `Embed d'ouverture envoyé avec succès dans #${channel.name} (${guildId})`);
 }
 
@@ -777,9 +759,10 @@ function buildTicketWelcomeContainer(
   const welcomeColorHex = ticketType.embedColor || guildConfig.ticketWelcomeColor || '#5865F2';
   const color = typeof welcomeColorHex === 'string' ? parseInt(welcomeColorHex.replace('#', ''), 16) : COLORS_RAW.primary;
 
+  const notice = outOfHoursNotice(guildConfig, locale);
   const embed = new EmbedBuilder()
     .setTitle(title.substring(0, 256))
-    .setDescription(desc.substring(0, 4000))
+    .setDescription(notice ? `${desc.substring(0, 3998 - notice.length)}\n\n${notice}` : desc.substring(0, 4000))
     .setColor(color);
 
   if (footerText) {
@@ -1640,6 +1623,25 @@ export async function handleTicketButton(client: Client, customId: string, inter
     return;
   }
 
+  // 1 ter bis. Base de connaissances : le membre a lu les articles proposes.
+  if (customId.startsWith('ticket:kbres:') || customId.startsWith('ticket:kbopen:')) {
+    const locale = await resolveGuildLocale(guildId, guild.preferredLocale);
+    const pending = await takePendingOpening(guildId, user.id, customId.split(':')[2] ?? '');
+    if (!pending) {
+      await interaction.update({ content: m.tkb_expired({}, { locale }), embeds: [], components: [] });
+      return;
+    }
+    if (customId.startsWith('ticket:kbres:')) {
+      await prisma.ticketKbArticle.updateMany({ where: { id: { in: pending.articleIds } }, data: { resolvedCount: { increment: 1 } } });
+      await interaction.update({ content: m.tkb_solved_thanks({}, { locale }), embeds: [], components: [] });
+      return;
+    }
+    // Le salon, le quota et la liste noire se revérifient à la création : l'attente a pu changer la donne.
+    await interaction.update({ content: m.tkb_opening({}, { locale }), embeds: [], components: [] });
+    await executeTicketCreation(client, interaction, resolveTicketPanelType(guildConfig, pending.typeId), pending.reason, pending.description);
+    return;
+  }
+
   // 1 ter. Macros : selecteur ephemere des reponses pre-ecrites du serveur.
   if (customId.startsWith('ticket:macros:')) {
     await showMacroPicker(interaction, customId.split(':')[2] ?? '', member as GuildMember, guildConfig);
@@ -1683,6 +1685,19 @@ export async function handleTicketButton(client: Client, customId: string, inter
       where: { guildId, name: staff.grade, enabled: true }
     });
     return role ? role.level : 0;
+  }
+
+  // 1 quater. Demande de fermeture : réponse de l'auteur (ou du staff).
+  if (action === 'closereq_accept' || action === 'closereq_keep') {
+    const { handleCloseRequestButton } = await import('./ticketCloseRequestService.js');
+    await handleCloseRequestButton(client, interaction, action, ticket, canManageTicket(member as GuildMember, guildConfig, ticket));
+    return;
+  }
+
+  if (action === 'aisolved' || action === 'aihuman') {
+    const { handleAutoReplyButton } = await import('./ticketAutoReplyService.js');
+    await handleAutoReplyButton(client, interaction, action, ticket, guildConfig, canManageTicket(member as GuildMember, guildConfig, ticket));
+    return;
   }
 
   // 2. Action: Claim
@@ -1874,7 +1889,7 @@ export async function handleTicketButton(client: Client, customId: string, inter
 
     try {
       const result = await approvePendingTicket(client, guild, guildConfig, ticket, { id: user.id, username: user.username });
-      await interaction.editReply({ content: m.y3_ticket_approved_reply({ message: result.userMessage }, { locale }) });
+      await interaction.editReply({ content: result.complete ? m.y3_ticket_approved_reply({ message: result.userMessage }, { locale }) : result.userMessage });
     } catch (err) {
       await interaction.editReply({ content: approvalErrorMessage(err, locale) });
     }
@@ -1979,6 +1994,7 @@ export async function handleTicketButton(client: Client, customId: string, inter
         closedById: null,
         closedByName: null,
         closedAt: null,
+        closedSpans: withClosedSpan(ticket),
         archivedById: null,
         archivedByName: null,
         archivedAt: null,
@@ -2163,7 +2179,7 @@ export async function handleTicketButton(client: Client, customId: string, inter
 
     try {
       // 1. Générer la transcription
-      const transcriptData = await generateTranscript(ticketChannel);
+      const transcriptData = await generateTranscript(ticketChannel, ticketTranscriptFilter(ticket, guildConfig), 'ticket');
 
       // 2. Enregistrer la transcription et fermer le ticket en BDD
       await prisma.ticket.update({
@@ -2181,14 +2197,10 @@ export async function handleTicketButton(client: Client, customId: string, inter
       
       await logTicketEvent(client, guildConfig, 'DELETED', ticket, user, publicLink);
 
-      // 4. Envoyer en MP aux personnes concernées (créateur, staff claim, staff close, staff delete) sans doublons
-      const usersToDm = new Set<string>();
-      if (ticket.userId) usersToDm.add(ticket.userId);
-      if (ticket.claimedById) usersToDm.add(ticket.claimedById);
-      if (ticket.closedById) usersToDm.add(ticket.closedById);
-      if (user.id) usersToDm.add(user.id);
-      
-      await notifyMany(usersToDm, {
+      // 4. Envoyer en MP selon les réglages (créateur, staff claim / close / delete), sans doublons
+      const usersToDm = transcriptDmRecipients(ticket, guildConfig, user.id);
+
+      if (usersToDm.size > 0) await notifyMany(usersToDm, {
         guildId: guild.id,
         kind: 'tickets.update',
         title: m.y3_ticket_transcript_dm_title({}, { locale }),
@@ -2253,6 +2265,12 @@ type TicketWorkspaceResult = {
  * Annoncer un identifiant introuvable cote guilde ferait echouer les abonnes
  * qui le resolvent.
  */
+/** Attribution automatique à l'ouverture, si le serveur l'a activée. Une panne ne doit jamais empêcher le ticket d'exister. */
+async function autoAssign(client: Client, ticket: Ticket): Promise<void> {
+  const { autoAssignTicket } = await import('./ticketAutoAssignService.js');
+  await autoAssignTicket(client, ticket).catch((err: unknown) => logger.error('Ticket', `Attribution automatique impossible (${ticket.id})`, err));
+}
+
 function publishTicketCreated(ticket: Ticket, channelId: string | null): void {
   kotboEventBus.publish('ticket:created', {
     guildId: ticket.guildId,
@@ -2263,9 +2281,63 @@ function publishTicketCreated(ticket: Ticket, channelId: string | null): void {
     ticketTypeId: ticket.ticketTypeId,
     ticketTypeLabel: ticket.ticketTypeLabel,
     subject: ticket.reason,
+    anonymous: ticket.isAnonymous,
     timestamp: Date.now(),
   });
   broadcastDashboardStateChange(ticket.guildId, 'tickets_updated');
+}
+
+const LIFECYCLE_EVENTS = {
+  CLAIMED: 'ticket:claimed',
+  REOPENED: 'ticket:reopened',
+  DELETED: 'ticket:deleted',
+  ARCHIVED: 'ticket:archived',
+  UNCLAIMED: 'ticket:unclaimed',
+  UPDATED: 'ticket:updated',
+  TRANSFERRED: 'ticket:updated',
+  RENAMED: 'ticket:updated',
+} as const;
+
+/** Relaie aux abonnés (webhooks sortants, workflows) les changements d'état que `logTicketEvent` journalise. */
+export function publishTicketLifecycle(action: string, ticket: Record<string, unknown>, actorId: string): void {
+  const event = LIFECYCLE_EVENTS[action as keyof typeof LIFECYCLE_EVENTS];
+  if (!event || typeof ticket.guildId !== 'string') return;
+  const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+  kotboEventBus.publish(event, {
+    guildId: ticket.guildId,
+    ticketId: String(ticket.id),
+    userId: str(ticket.userId) ?? '',
+    userTag: str(ticket.username) ?? '',
+    actorId,
+    claimedById: str(ticket.claimedById),
+    channelId: ticketGuildChannelId(ticket as unknown as Ticket),
+    ticketTypeId: str(ticket.ticketTypeId),
+    ticketTypeLabel: str(ticket.ticketTypeLabel),
+    subject: str(ticket.reason) ?? '',
+    anonymous: ticket.isAnonymous === true,
+    priority: str(ticket.priority) ?? undefined,
+    tags: Array.isArray(ticket.tags) ? (ticket.tags as string[]) : undefined,
+    timestamp: Date.now(),
+  });
+}
+
+/** `ticket.updated` pour un appelant qui n'a que l'identifiant : relit le ticket après l'écriture. */
+export async function publishTicketUpdated(ticketId: string, actorId: string): Promise<void> {
+  const ticket = await prisma.ticket.findUnique({ where: { id: ticketId } });
+  if (ticket) publishTicketLifecycle('UPDATED', { ...ticket }, actorId);
+}
+
+export function publishTicketMessage(ticket: Ticket, messageId: string, authorId: string): void {
+  kotboEventBus.publish('ticket:message', {
+    guildId: ticket.guildId,
+    ticketId: ticket.id,
+    messageId,
+    authorId,
+    userId: ticket.userId,
+    anonymous: ticket.isAnonymous,
+    channelId: ticketGuildChannelId(ticket),
+    timestamp: Date.now(),
+  });
 }
 
 /**
@@ -2511,9 +2583,11 @@ async function buildTicketWorkspace(
     if (staffMention) await thread.send({ content: staffMention, allowedMentions: { roles: roles.ping } });
     await thread.send({ embeds: [staffEmbed], components: [row] });
 
+    const notice = outOfHoursNotice(guildConfig, locale);
+    const dmNotice = notice ? `\n\n${notice}` : '';
     const dmEmbed = new EmbedBuilder()
       .setTitle(m.y3_ticket_dm_opened_title({ guild: guild.name }, { locale }))
-      .setDescription(m.y3_ticket_dm_opened_body({ reason, description }, { locale }))
+      .setDescription(`${m.y3_ticket_dm_opened_body({ reason, description }, { locale })}${dmNotice}`)
       .setColor(color)
       .setTimestamp()
       .setFooter({ text: `Kotbo · Ticket ID: ${ticket.id}` });
@@ -2528,6 +2602,7 @@ async function buildTicketWorkspace(
     await logTicketEvent(client, guildConfig, 'OPENED', ticket, user);
     await handleTicketTrigger(guildId, user.id, ticketType.id, reason, description, client, ticket.id);
     publishTicketCreated(ticket, null);
+    await autoAssign(client, ticket);
 
     client.users.fetch(user.id).then(dmUser => {
       if (dmUser) setupInteractiveTicketQuestions(client, dmUser, user.id, ticketType, guildConfig).catch(console.error);
@@ -2611,6 +2686,7 @@ async function buildTicketWorkspace(
     await logTicketEvent(client, guildConfig, 'OPENED', ticket, user);
     await handleTicketTrigger(guildId, user.id, ticketType.id, reason, description, client, ticket.id);
     publishTicketCreated(ticket, thread.id);
+    await autoAssign(client, ticket);
 
     if (!lockUntilClaim) {
       setupInteractiveTicketQuestions(client, thread, user.id, ticketType, guildConfig).catch(console.error);
@@ -2749,6 +2825,7 @@ async function buildTicketWorkspace(
     await logTicketEvent(client, guildConfig, 'OPENED', ticket, user);
     await handleTicketTrigger(guildId, user.id, ticketType.id, reason, description, client, ticket.id);
     publishTicketCreated(ticket, onStaffServer ? null : ticketChannel.id);
+    await autoAssign(client, ticket);
 
     // Les questions interactives attendent des reponses de l'auteur : les
     // poser dans un salon verrouille ne ferait qu'accumuler des expirations.
@@ -2817,6 +2894,7 @@ export async function createPendingTicketRequest(
   params: Omit<TicketWorkspaceParams, 'existingTicketId'>,
 ): Promise<TicketWorkspaceResult> {
   const { guild, user, ticketType, guildConfig, reason, description, locale } = params;
+  const approvalsRequired = normalizeApprovalsRequired(guildConfig.ticketApprovalsRequired);
 
   const reviewChannelId = guildConfig.ticketApprovalChannelId || guildConfig.ticketLogChannelId;
   const reviewChannel = reviewChannelId
@@ -2851,7 +2929,7 @@ export async function createPendingTicketRequest(
 
   const message = await reviewChannel.send({
     content: roleMentions(roles.ping) ?? undefined,
-    embeds: [buildTicketReviewEmbed(ticket, locale)],
+    embeds: [buildTicketReviewEmbed(ticket, locale, { by: [], required: approvalsRequired })],
     components: [
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder().setCustomId(`ticket:approve:${ticket.id}`).setLabel(m.y3_ticket_btn_approve({}, { locale })).setStyle(ButtonStyle.Success).setEmoji('✅'),
@@ -2914,9 +2992,31 @@ export async function approvePendingTicket(
   guildConfig: GuildConfig,
   ticket: Ticket,
   reviewer: { id: string; username: string },
-): Promise<{ userMessage: string; ticketId: string | null }> {
+): Promise<{ userMessage: string; ticketId: string | null; complete: boolean }> {
   const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
   if (ticket.status !== 'PENDING') throw new TicketReviewError(m.y3_ticket_already_handled({}, { locale }));
+
+  // Plusieurs accords exigés : chacun s'ajoute à la liste, le dernier déclenche la création.
+  const required = normalizeApprovalsRequired(guildConfig.ticketApprovalsRequired);
+  if (required > 1) {
+    const { count } = await prisma.ticket.updateMany({
+      where: { id: ticket.id, status: 'PENDING', NOT: { approvedBy: { has: reviewer.id } } },
+      data: { approvedBy: { push: reviewer.id } },
+    });
+    if (count !== 1) {
+      const current = await prisma.ticket.findUnique({ where: { id: ticket.id }, select: { status: true, approvedBy: true } });
+      throw new TicketReviewError(current?.status === 'PENDING' && current.approvedBy.includes(reviewer.id)
+        ? m.tka_review_already_approved({}, { locale })
+        : m.y3_ticket_already_handled({}, { locale }));
+    }
+    // Relue après l'écriture : deux validateurs simultanés voient chacun les deux accords, aucun ne croit être l'avant-dernier.
+    const { approvedBy } = (await prisma.ticket.findUnique({ where: { id: ticket.id }, select: { approvedBy: true } })) ?? { approvedBy: [] };
+    if (!approvalsComplete(approvedBy, required)) {
+      await refreshReviewProgress(client, ticket, approvedBy, required, locale);
+      return { userMessage: m.tka_review_recorded({ count: approvedBy.length, required }, { locale }), ticketId: null, complete: false };
+    }
+  }
+
   if (!(await reservePendingTicket(ticket.id, reviewer))) throw new TicketReviewError(m.y3_ticket_already_handled({}, { locale }));
 
   const ticketType = resolveTicketPanelType(guildConfig, ticket.ticketTypeId, locale);
@@ -2957,7 +3057,22 @@ export async function approvePendingTicket(
   }).catch(() => null);
 
   broadcastDashboardStateChange(guild.id, 'tickets_updated');
-  return { userMessage: result.userMessage, ticketId: result.ticketId };
+  return { userMessage: result.userMessage, ticketId: result.ticketId, complete: true };
+}
+
+/** Met à jour le compteur d'accords sur la carte de validation, boutons et mentions inchangés. */
+async function refreshReviewProgress(
+  client: Client,
+  ticket: { id: string; reviewChannelId: string | null; reviewMessageId: string | null; userId: string; username: string; reason: string; description: string; ticketTypeLabel: string | null },
+  approvedBy: string[],
+  required: number,
+  locale: BotLocale,
+): Promise<void> {
+  if (!ticket.reviewChannelId || !ticket.reviewMessageId) return;
+  const channel = await client.channels.fetch(ticket.reviewChannelId).catch(() => null);
+  if (!channel || !(channel instanceof TextChannel)) return;
+  const message = await channel.messages.fetch(ticket.reviewMessageId).catch(() => null);
+  await message?.edit({ embeds: [buildTicketReviewEmbed(ticket, locale, { by: approvedBy, required })], allowedMentions: { parse: [] } }).catch(() => null);
 }
 
 /** Refuse une demande de ticket en attente et prévient le membre en MP. */
@@ -3036,8 +3151,8 @@ function buildTicketReviewEmbed(ticket: {
   reason: string;
   description: string;
   ticketTypeLabel: string | null;
-}, locale: BotLocale): EmbedBuilder {
-  return new EmbedBuilder()
+}, locale: BotLocale, approvals?: { by: string[]; required: number }): EmbedBuilder {
+  const embed = new EmbedBuilder()
     .setTitle(m.y3_ticket_card_pending_title({}, { locale }))
     .setDescription(m.y3_ticket_card_pending_desc({ id: ticket.userId, user: ticket.username }, { locale }))
     .setColor(COLORS.warning as ColorResolvable)
@@ -3048,6 +3163,11 @@ function buildTicketReviewEmbed(ticket: {
     ])
     .setTimestamp()
     .setFooter({ text: `Kotbo · Ticket ID: ${ticket.id}` });
+  // Une seule validation exigée : la carte reste celle d'avant.
+  if (approvals && approvals.required > 1) {
+    embed.addFields([{ name: m.tka_review_progress_title({ count: approvals.by.length, required: approvals.required }), value: approvals.by.map((id) => `<@${id}>`).join(', ') || '-' }]);
+  }
+  return embed;
 }
 
 /**
@@ -3085,6 +3205,12 @@ export async function executeTicketCreation(
   const opener = await guild.members.fetch(user.id).catch(() => null);
   if (!opener?.permissions.has(PermissionFlagsBits.Administrator) && !canOpenTicketType(guildConfig, ticketType.id, [...(opener?.roles.cache.keys() ?? [])])) {
     await interaction.editReply({ content: m.y3_ticket_opener_refusal({}, { locale }) });
+    return null;
+  }
+
+  const refusal = opener?.permissions.has(PermissionFlagsBits.Administrator) ? null : outOfHoursRefusal(guildConfig, locale);
+  if (refusal) {
+    await interaction.editReply({ content: refusal });
     return null;
   }
 
@@ -3303,6 +3429,17 @@ export async function handleTicketModalSubmit(client: Client, customId: string, 
         reason = interaction.fields.getTextInputValue('reason') || 'Ticket';
         description = interaction.fields.getTextInputValue('description') || m.y3_ticket_no_desc({}, { locale });
       }
+    }
+
+    // Avant de déranger l'équipe : des articles peuvent déjà répondre à la question.
+    const suggestion = await buildOpeningSuggestion({
+      guildId, userId: interaction.user.id, enabled: guildConfig.ticketKbSuggestEnabled === true,
+      typeId: ticketType.id, reason, description,
+      locale: await resolveGuildLocale(guildId, interaction.guild?.preferredLocale ?? null),
+    });
+    if (suggestion) {
+      await interaction.editReply(suggestion);
+      return;
     }
 
     await executeTicketCreation(client, interaction, ticketType, reason, description);
@@ -3524,6 +3661,7 @@ export async function relayDmToThread(client: Client, message: Message): Promise
     // Le message du membre arrive par MP : le relais est signé du bot, le
     // suivi du tour de parole ne le verrait pas passer.
     await prisma.ticket.update({ where: { id: ticket.id }, data: { lastMemberMessageAt: message.createdAt } }).catch(() => null);
+    publishTicketMessage(ticket, message.id, message.author.id);
 
     await message.react('✅').catch(() => null);
   } catch (err) {
@@ -3606,12 +3744,19 @@ export async function recordTicketTurn(message: Message): Promise<void> {
   const inTicket = { OR: [{ channelId: message.channelId }, { threadId: message.channelId }] };
   await prisma.ticket.updateMany({
     where: { guildId: message.guildId, userId: message.author.id, ...inTicket },
-    data: { lastMemberMessageAt: message.createdAt },
+    // Un message de l'auteur vaut réponse à une demande de fermeture en attente : elle tombe.
+    data: {
+      lastMemberMessageAt: message.createdAt,
+      closeRequestedAt: null, closeRequestedById: null, closeRequestReason: null,
+      closeRequestAutoHours: null, closeRequestMessageId: null,
+    },
   });
   await prisma.ticket.updateMany({
     where: { guildId: message.guildId, userId: { not: message.author.id }, status: { in: ['OPEN', 'CLAIMED'] }, ...inTicket },
     data: { lastStaffMessageAt: message.createdAt },
   });
+  const ticket = await prisma.ticket.findFirst({ where: { guildId: message.guildId, ...inTicket } });
+  if (ticket) publishTicketMessage(ticket, message.id, message.author.id);
 }
 
 export async function autoClaimTicketOnStaffMessage(client: Client, message: Message): Promise<void> {
@@ -3699,7 +3844,7 @@ export async function logTicketEvent(
   client: Client,
   guildConfig: Record<string, unknown>,
   action: 'OPENED' | 'CLAIMED' | 'CLOSED' | 'REOPENED' | 'DELETED' | 'RENAMED'
-    | 'ARCHIVED' | 'UNARCHIVED' | 'LOCKED' | 'UNLOCKED',
+    | 'ARCHIVED' | 'UNARCHIVED' | 'LOCKED' | 'UNLOCKED' | 'TRANSFERRED',
   ticket: Record<string, unknown>,
   executor: { id: string; username?: string; tag?: string },
   transcriptLink?: string,
@@ -3717,6 +3862,7 @@ export async function logTicketEvent(
 ): Promise<void> {
   if (ticket?.guildId && typeof ticket.guildId === 'string') {
     broadcastDashboardStateChange(ticket.guildId, 'tickets_updated');
+    publishTicketLifecycle(action, ticket, executor.id);
   }
 
   const logChannelId = typeof guildConfig.ticketLogChannelId === 'string' ? guildConfig.ticketLogChannelId : null;
@@ -3846,6 +3992,19 @@ export async function logTicketEvent(
           { name: m.y3_ticket_f_unlocked_by({}, { locale }), value: `<@${executor.id}>`, inline: true },
         ]);
       break;
+
+    case 'TRANSFERRED': {
+      const locale = await resolveGuildLocale(String(ticket.guildId), 'preferredLocale' in source ? source.preferredLocale : null);
+      embed
+        .setTitle(m.tkx_log_title({}, { locale }))
+        .setDescription(m.tkx_log_desc({ channel: `<#${ticket.channelId}>`, actor: `<@${executor.id}>` }, { locale }))
+        .setColor(COLORS.primary as ColorResolvable)
+        .addFields([
+          { name: m.tkx_log_field_creator({}, { locale }), value: `<@${ticket.userId}>`, inline: true },
+          { name: m.tkx_log_field_transfer({}, { locale }), value: transcriptLink || '-', inline: true },
+        ]);
+      break;
+    }
 
     case 'RENAMED':
       embed
@@ -3985,7 +4144,8 @@ export async function closeTicket(
       status: 'CLOSED',
       closedById: closedByUserId,
       closedByName: closedByUsername,
-      closedAt: new Date()
+      closedAt: new Date(),
+      ...RESET_AUTOMATIONS,
     }
   });
   const updatedTicket = await prisma.ticket.findUnique({ where: { id: ticketId } });
@@ -4080,6 +4240,7 @@ export async function closeTicket(
     ticketTypeLabel: updatedTicket.ticketTypeLabel,
     subject: updatedTicket.reason,
     openedAt: updatedTicket.createdAt.getTime(),
+    anonymous: updatedTicket.isAnonymous,
     timestamp: Date.now(),
   });
 
@@ -4163,6 +4324,8 @@ export async function checkTicketInactivity(client: Client): Promise<void> {
         id: true,
         ticketInactivityHours: true,
         ticketInactivityMessage: true,
+        ticketInactivityCloseEnabled: true,
+        ticketInactivityCloseHours: true,
       },
     });
 
@@ -4177,6 +4340,8 @@ export async function checkTicketInactivity(client: Client): Promise<void> {
           status: { in: ['OPEN', 'CLAIMED'] },
           channelId: { not: null },
           inactivityAlertSent: false,
+          // Un ticket en pause n'est pas relancé.
+          ...notPausedWhere(),
         },
       });
 
@@ -4248,7 +4413,11 @@ export async function checkTicketInactivity(client: Client): Promise<void> {
           // createur — or c'est precisement ce que le rappel jamais recu ne l'a pas
           // pousse a ecrire. Le ticket restait muet des deux cotes.
           const sent = await channel
-            .send({ content: formattedMessage })
+            .send({
+              content: guildConfig.ticketInactivityCloseEnabled
+                ? `${formattedMessage}\n${m.tkr_inactivity_notice({ hours: guildConfig.ticketInactivityCloseHours }, { locale })}`
+                : formattedMessage,
+            })
             .then(() => true)
             .catch((sendError: unknown) => {
               const code = (sendError as { code?: unknown } | null)?.code;
@@ -4268,7 +4437,7 @@ export async function checkTicketInactivity(client: Client): Promise<void> {
             inactivityUnreachableReported.delete(ticket.id);
             await prisma.ticket.update({
               where: { id: ticket.id },
-              data: { inactivityAlertSent: true },
+              data: { inactivityAlertSent: true, inactivityAlertAt: new Date() },
             });
 
             logger.info('Ticket', `Alerte d'inactivité envoyée dans le ticket ${ticket.id} (${ticket.channelId})`);
@@ -4300,7 +4469,10 @@ async function setupInteractiveTicketQuestions(
   if (postFields.length === 0) return;
   const locale = await ticketLocale(client, guildConfig.id);
 
+  // Réponses déjà données : elles décident des questions suivantes.
+  const answers: Record<string, string> = {};
   for (const f of postFields) {
+    if (!fieldVisible(f, answers)) continue;
     try {
       if (f.style === 'SELECT') {
         const choices = Array.isArray(f.choices) ? f.choices : [];
@@ -4322,6 +4494,7 @@ async function setupInteractiveTicketQuestions(
 
         if (collected && collected.isStringSelectMenu()) {
           const value = collected.values[0];
+          if (value) answers[f.id] = value;
           await collected.update({
             content: `✅ **${f.label}** : **${value}**`,
             components: []
@@ -4354,6 +4527,7 @@ async function setupInteractiveTicketQuestions(
 
         if (collected && collected.isButton()) {
           const clickedLabel = choices[parseInt(collected.customId.split(':')[4])];
+          if (clickedLabel) answers[f.id] = clickedLabel;
           await collected.update({
             content: `✅ **${f.label}** : **${clickedLabel}**`,
             components: []

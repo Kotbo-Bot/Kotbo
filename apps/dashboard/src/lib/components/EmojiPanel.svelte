@@ -41,15 +41,16 @@
     /** Affiche « Retirer » quand une valeur est choisie. */
     onclear,
     onclose,
+    /** Remplit la hauteur et la largeur du parent au lieu du format liste déroulante. */
+    fill = false,
   }: {
     value?: string;
     format?: 'mention' | 'id';
     onpick: (value: string) => void;
     onclear?: () => void;
     onclose?: () => void;
+    fill?: boolean;
   } = $props();
-
-  const COLUMNS = 8;
 
   let search = $state('');
   let view = $state<'browse' | 'upload'>('browse');
@@ -168,9 +169,12 @@
 
   // Flèches : gauche/droite d'une case, haut/bas d'une ligne, dans l'ordre affiché.
   function handleGridKeydown(event: KeyboardEvent) {
-    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: COLUMNS, ArrowUp: -COLUMNS }[event.key];
     const cell = cellOf(event);
-    if (!step || !cell) return;
+    if (!cell?.parentElement) return;
+    // Le nombre de colonnes suit la largeur : on le lit sur la grille affichée.
+    const columns = getComputedStyle(cell.parentElement).gridTemplateColumns.split(' ').length;
+    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: columns, ArrowUp: -columns }[event.key];
+    if (!step) return;
     event.preventDefault();
     const all = cells();
     const index = all.indexOf(cell as HTMLButtonElement) + step;
@@ -289,7 +293,7 @@
 {/snippet}
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="emoji-panel flex min-h-0 flex-col" role="dialog" aria-label={m.d1_emoji_open_picker()} tabindex="-1" onkeydown={handleKeydown}>
+<div class="emoji-panel flex min-h-0 flex-col" class:fill class:flex-1={fill} role="dialog" aria-label={m.d1_emoji_open_picker()} tabindex="-1" onkeydown={handleKeydown}>
   {#if view === 'upload'}
     <div class="flex items-center gap-2 border-b border-outline-variant px-3 py-2">
       <Button size="sm" variant="ghost" icon="arrow-left" onclick={() => (view = 'browse')}>{m.common_back()}</Button>
@@ -371,7 +375,7 @@
 
     <div
       bind:this={scrollEl}
-      class="relative h-72 min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2 select-none"
+      class="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2 select-none {fill ? '' : 'h-72'}"
       onscroll={syncActiveSection}
       onclick={handleGridClick}
       onmouseover={handleGridHover}
@@ -426,6 +430,9 @@
               {#if serverEmojis.length === 0}
                 <p class="px-1 pt-1 text-xs text-on-surface-variant">{m.d1_emoji_server_empty()}</p>
               {/if}
+              {#if emojiSet?.canUpload}
+                <a class="block px-1 pt-1 text-xs text-primary underline" href="/studio">{m.studio_open_from_picker()}</a>
+              {/if}
             {/if}
           </section>
         {/if}
@@ -473,6 +480,10 @@
     display: grid;
     grid-template-columns: repeat(8, minmax(0, 1fr));
     gap: 0.125rem;
+  }
+
+  .fill .emoji-grid {
+    grid-template-columns: repeat(auto-fill, minmax(3rem, 1fr));
   }
 
   .emoji-heading {

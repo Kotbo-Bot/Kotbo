@@ -21,6 +21,10 @@
   const guildName = $derived(env.guild?.name ?? '');
   const fmt = (n: number) => new Intl.NumberFormat(env.locale).format(n);
   const MEDALS = ['🥇', '🥈', '🥉'];
+  const trophyLabel = (key: string) => ({
+    markdown: m.wr_s_tr_markdown(), mentions: m.wr_s_tr_mentions(), replies: m.wr_s_tr_replies(), commands: m.wr_s_tr_commands(),
+    gifs: m.wr_s_tr_gifs(), links: m.wr_s_tr_links(), roleChanges: m.wr_s_tr_role_changes(), mostRoles: m.wr_s_tr_most_roles(),
+  }[key] ?? '');
 </script>
 
 {#if item.id === 'intro'}
@@ -125,6 +129,29 @@
   <Lead>{m.wr_s_ro_lead({ role: d.top[0]?.name ?? '' })}</Lead>
   {#if d.top[0]}<Hero value={d.top[0].count} unit={m.wr_s_ro_unit()} d={1} mode="m" />{/if}
   <Fill d={2} rows={d.top.map((r) => ({ label: r.name, value: r.count, color: r.color }))} />
+{:else if item.id === 'trophiesTalk'}
+  {@const d = as('trophiesTalk')}
+  <Lead>{m.wr_s_tr_talk_lead()}</Lead>
+  <Stack d={1} cards={d.items.map((t) => ({ big: fmt(t.count), title: t.person.displayName ?? '—', sub: trophyLabel(t.key) }))} />
+{:else if item.id === 'trophiesShare'}
+  {@const d = as('trophiesShare')}
+  <Lead>{m.wr_s_tr_share_lead()}</Lead>
+  <Stack d={1} cards={d.items.map((t) => ({ big: fmt(t.count), title: t.person.displayName ?? '—', sub: trophyLabel(t.key) }))} />
+{:else if item.id === 'unusedAssets'}
+  {@const d = as('unusedAssets')}
+  {@const never = d.emojis.never + d.stickers.never}
+  <div class="coll r" style="--d:0">
+    {#each d.emojis.sample.slice(0, 4) as e, i (e.id)}<span style="--rot:{[-8, 6, -4, 9][i % 4]}deg"><span class="ce" aria-hidden="true"><Emoji value={e.id} /></span></span>{/each}
+  </div>
+  <Lead d={1}>{m.wr_s_un_lead({ guild: guildName })}</Lead>
+  <Hero value={never} unit={m.wr_s_un_unit()} d={2} mode="m" />
+  <Lead d={3}>{m.wr_s_un_after()}</Lead>
+  {#if d.emojis.lonely || d.stickers.lonely}
+    <Stack d={4} cards={[
+      ...(d.emojis.lonely ? [{ big: '1', title: d.emojis.lonely.name, sub: m.wr_s_un_lonely_emoji() }] : []),
+      ...(d.stickers.lonely ? [{ big: '1', title: d.stickers.lonely.name, sub: m.wr_s_un_lonely_sticker() }] : []),
+    ]} />
+  {/if}
 {:else if item.id === 'staffSummary'}
   {@const d = as('staffSummary')}
   <Lead>{m.wr_s_st_lead()}</Lead>

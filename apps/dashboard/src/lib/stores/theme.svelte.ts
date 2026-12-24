@@ -1,4 +1,10 @@
 import { m } from '../i18n';
+import { buildCustomSurfaceVars, type CustomThemeColors } from '../customTheme';
+import type { DashboardSeason } from '@kotbo/shared';
+import { isThemeInSeason, themeInSeasonOr } from '../utils/themeSeason';
+
+export { buildCustomSurfaceVars, type CustomThemeColors };
+
 export type ThemeId =
   | 'light'
   | 'dark'
@@ -9,6 +15,8 @@ export type ThemeId =
   | 'amoled'
   | 'lavender'
   | 'ocean'
+  | 'christmas'
+  | 'snow'
   | 'custom';
 
 export type ThemeMode = 'light' | 'dark';
@@ -20,6 +28,10 @@ export interface ThemePreset {
   icon: string;
   preview: { bg: string; surface: string; text: string };
   vars?: Record<string, string>;
+  /** Thème de saison : proposé seulement pendant cette saison du dashboard. */
+  season?: DashboardSeason;
+  /** Accent imposé par le thème, à la place de celui choisi par l'utilisateur. */
+  accent?: AccentVars;
 }
 
 // Surface-only vars keys (no primary/secondary/tertiary - those come from accent)
@@ -207,7 +219,89 @@ export const THEME_PRESETS: ThemePreset[] = [
       '--surface-selection': 'rgba(2, 132, 199, 0.08)',
     },
   },
+  {
+    id: 'christmas',
+    get label() { return m.thx_christmas(); },
+    mode: 'dark',
+    icon: 'moon',
+    season: 'winter',
+    preview: { bg: '#0d1f17', surface: '#1a3629', text: '#f3efe6' },
+    vars: {
+      '--background': '#0d1f17',
+      '--surface': '#0d1f17',
+      '--on-background': '#f3efe6',
+      '--on-surface': '#f3efe6',
+      '--surface-container-lowest': '#091811',
+      '--surface-container-low': '#11261c',
+      '--surface-container': '#132a20',
+      '--surface-container-high': '#1a3629',
+      '--surface-container-highest': '#224434',
+      '--on-surface-variant': '#b9c7bd',
+      '--outline': '#5f7a6b',
+      '--outline-variant': '#2c4a3b',
+      '--surface-hover': 'rgba(255, 255, 255, 0.04)',
+      '--surface-selection': 'rgba(224, 176, 48, 0.10)',
+    },
+    accent: {
+      '--primary-color': '#ef5350',
+      '--on-primary-color': '#3b0a0a',
+      '--primary-container-color': '#7f1d1d',
+      '--on-primary-container-color': '#fecaca',
+      '--secondary-color': '#e0b030',
+      '--secondary-container-color': '#5c4410',
+      '--on-secondary-container-color': '#fdecc0',
+      '--tertiary-color': '#66bb6a',
+      '--tertiary-container-color': '#1b4d2b',
+      '--on-tertiary-container-color': '#c8e6c9',
+    },
+  },
+  {
+    id: 'snow',
+    get label() { return m.thx_snow(); },
+    mode: 'light',
+    icon: 'sun',
+    season: 'winter',
+    preview: { bg: '#f7fafc', surface: '#e8f0f5', text: '#1b2a33' },
+    vars: {
+      '--background': '#f7fafc',
+      '--surface': '#f7fafc',
+      '--on-background': '#1b2a33',
+      '--on-surface': '#1b2a33',
+      '--surface-container-lowest': '#ffffff',
+      '--surface-container-low': '#f1f6f9',
+      '--surface-container': '#e8f0f5',
+      '--surface-container-high': '#d6e3ec',
+      '--surface-container-highest': '#c3d4e0',
+      '--on-surface-variant': '#4a5d6a',
+      '--outline': '#768a98',
+      '--outline-variant': '#c9d8e2',
+      '--surface-hover': 'rgba(198, 40, 40, 0.04)',
+      '--surface-selection': 'rgba(46, 125, 50, 0.08)',
+    },
+    accent: {
+      '--primary-color': '#c62828',
+      '--on-primary-color': '#ffffff',
+      '--primary-container-color': '#ffebee',
+      '--on-primary-container-color': '#7f1d1d',
+      '--secondary-color': '#2e7d32',
+      '--secondary-container-color': '#c8e6c9',
+      '--on-secondary-container-color': '#1b5e20',
+      '--tertiary-color': '#a16207',
+      '--tertiary-container-color': '#fef3c7',
+      '--on-tertiary-container-color': '#713f12',
+    },
+  },
 ];
+
+/** Thèmes à proposer aujourd'hui : ceux de saison n'apparaissent que pendant leur saison. */
+export function availableThemePresets(now = new Date()): ThemePreset[] {
+  return THEME_PRESETS.filter((preset) => isThemeInSeason(preset.season, now));
+}
+
+/** Un thème de saison choisi plus tôt cède la place au thème de base de son mode. */
+function inSeason(id: ThemeId): ThemeId {
+  return themeInSeasonOr(id, THEME_PRESETS, new Date());
+}
 
 // ─── Accent color system ────────────────────────────────────────────
 
@@ -393,14 +487,6 @@ export const ACCENT_COLORS: Record<AccentColorId, { hex: string; light: AccentVa
 
 // ─── Custom theme ───────────────────────────────────────────────────
 
-export interface CustomThemeColors {
-  background: string;
-  surface: string;
-  text: string;
-  surfaceContainer: string;
-  mode: ThemeMode;
-}
-
 const DEFAULT_CUSTOM_COLORS: CustomThemeColors = {
   background: '#09090b',
   surface: '#1c1c1f',
@@ -408,54 +494,6 @@ const DEFAULT_CUSTOM_COLORS: CustomThemeColors = {
   surfaceContainer: '#27272a',
   mode: 'dark',
 };
-
-function hexToRgb(hex: string): { r: number; g: number; b: number } | null {
-  const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-  if (!m) return null;
-  return { r: parseInt(m[1], 16), g: parseInt(m[2], 16), b: parseInt(m[3], 16) };
-}
-
-function lighten(hex: string, amount: number): string {
-  const rgb = hexToRgb(hex);
-  if (!rgb) return hex;
-  const r = Math.min(255, Math.round(rgb.r + (255 - rgb.r) * amount));
-  const g = Math.min(255, Math.round(rgb.g + (255 - rgb.g) * amount));
-  const b = Math.min(255, Math.round(rgb.b + (255 - rgb.b) * amount));
-  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
-}
-
-function darken(hex: string, amount: number): string {
-  const rgb = hexToRgb(hex);
-  if (!rgb) return hex;
-  const r = Math.max(0, Math.round(rgb.r * (1 - amount)));
-  const g = Math.max(0, Math.round(rgb.g * (1 - amount)));
-  const b = Math.max(0, Math.round(rgb.b * (1 - amount)));
-  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
-}
-
-export function buildCustomSurfaceVars(colors: CustomThemeColors): Record<string, string> {
-  const isDark = colors.mode === 'dark';
-  const mix = isDark ? lighten : darken;
-  const textSecondary = isDark ? darken(colors.text, 0.35) : lighten(colors.text, 0.35);
-  const outline = isDark ? lighten(colors.background, 0.25) : darken(colors.background, 0.25);
-
-  return {
-    '--background': colors.background,
-    '--surface': colors.background,
-    '--on-background': colors.text,
-    '--on-surface': colors.text,
-    '--surface-container-lowest': isDark ? lighten(colors.background, 0.04) : '#ffffff',
-    '--surface-container-low': isDark ? lighten(colors.background, 0.02) : darken(colors.background, 0.02),
-    '--surface-container': colors.surfaceContainer,
-    '--surface-container-high': mix(colors.surfaceContainer, 0.15),
-    '--surface-container-highest': mix(colors.surfaceContainer, 0.35),
-    '--on-surface-variant': textSecondary,
-    '--outline': outline,
-    '--outline-variant': isDark ? lighten(colors.background, 0.1) : darken(colors.background, 0.1),
-    '--surface-hover': isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.03)',
-    '--surface-selection': isDark ? 'rgba(129,140,248,0.08)' : 'rgba(99,102,241,0.06)',
-  };
-}
 
 // ─── Store ──────────────────────────────────────────────────────────
 
@@ -472,7 +510,7 @@ function createThemeStore() {
   const savedId = (typeof localStorage !== 'undefined' ? localStorage.getItem(THEME_KEY) : null) as ThemeId | null;
 
   const initialThemeId: ThemeId =
-    savedId && (THEME_PRESETS.some(p => p.id === savedId) || savedId === 'custom') ? savedId : 'dark';
+    savedId && (THEME_PRESETS.some(p => p.id === savedId) || savedId === 'custom') ? inSeason(savedId) : 'dark';
 
   let themeId = $state<ThemeId>(initialThemeId);
   let customColors = $state<CustomThemeColors>(loadCustomColors());
@@ -484,7 +522,10 @@ function createThemeStore() {
     try {
       if (typeof localStorage === 'undefined') return fallback;
       const raw = localStorage.getItem(PREFERRED_KEY);
-      if (raw) return { ...fallback, ...JSON.parse(raw) };
+      if (raw) {
+        const saved: Record<ThemeMode, ThemeId> = { ...fallback, ...JSON.parse(raw) };
+        return { light: inSeason(saved.light), dark: inSeason(saved.dark) };
+      }
     } catch { /* ignore */ }
     return fallback;
   }
@@ -512,7 +553,8 @@ function createThemeStore() {
     return mode === 'dark' ? 'dark' : 'light';
   }
 
-  function applyThemeId(id: ThemeId) {
+  function applyThemeId(requested: ThemeId) {
+    const id = inSeason(requested);
     themeId = id;
     rememberPreferred(id);
     try {
@@ -573,7 +615,7 @@ function createThemeStore() {
     const accent = ACCENT_COLORS[currentAccent];
     if (!accent) return;
 
-    const vars = mode === 'dark' ? accent.dark : accent.light;
+    const vars = THEME_PRESETS.find(p => p.id === themeId)?.accent ?? (mode === 'dark' ? accent.dark : accent.light);
     for (const [key, value] of Object.entries(vars)) {
       document.documentElement.style.setProperty(key, value);
     }

@@ -224,6 +224,17 @@ export const RANK_CARD_ACHIEVEMENTS: RankCardAchievement[] = [
     threshold: 1,
     revocable: false,
   },
+  {
+    id: 'sleigh_catcher',
+    label: { fr: 'Lutin du traîneau', en: 'Sleigh elf' },
+    description: { fr: 'Attraper le traîneau du Père Noël sur le dashboard.', en: "Catch Santa's sleigh on the dashboard." },
+    title: { fr: 'Lutin du traîneau', en: 'Sleigh elf' },
+    tier: 'legendary',
+    icon: 'gift',
+    metric: 'secret',
+    threshold: 1,
+    revocable: false,
+  },
 ];
 
 const ACHIEVEMENTS_BY_ID = new Map(RANK_CARD_ACHIEVEMENTS.map((achievement) => [achievement.id, achievement]));
@@ -241,9 +252,23 @@ export function isManualRankCardAchievement(achievement: RankCardAchievement): b
   return achievement.metric === 'manual';
 }
 
+/** Débloqué par un geste caché du dashboard : invisible tant qu'il n'est pas acquis. */
+export function isSecretRankCardAchievement(achievement: RankCardAchievement): boolean {
+  return achievement.metric === 'secret';
+}
+
+/**
+ * Le pass des administrateurs Kotbo ouvre tout ce qu'une métrique peut
+ * atteindre. Ni les succès manuels ni les secrets : ils récompensent un geste
+ * que le statut ne remplace pas.
+ */
+export function opensWithStaffPass(achievement: RankCardAchievement): boolean {
+  return !isManualRankCardAchievement(achievement) && !isSecretRankCardAchievement(achievement);
+}
+
 /** Succès atteints par les métriques courantes, dans l'ordre du catalogue. */
 export function rankCardAchievementsFromMetrics(metrics: Partial<RankCardAchievementMetrics>): RankCardAchievement[] {
-  return RANK_CARD_ACHIEVEMENTS.filter((achievement) => !isManualRankCardAchievement(achievement)
+  return RANK_CARD_ACHIEVEMENTS.filter((achievement) => opensWithStaffPass(achievement)
     && (metrics[achievement.metric] ?? 0) >= achievement.threshold);
 }
 
@@ -253,6 +278,15 @@ export function rankCardAchievementsFromMetrics(metrics: Partial<RankCardAchieve
  */
 export function rankCardBadgeImageUrl(image: string): string {
   return `/rank-badges/${image}.png`;
+}
+
+/**
+ * Faux pour un élément lié à un succès secret pas encore acquis : il n'est pas
+ * montré verrouillé, il n'est pas montré du tout.
+ */
+export function isRankCardItemVisible(unlockedBy: string | undefined, unlocked: ReadonlySet<string>): boolean {
+  const achievement = unlockedBy ? getRankCardAchievement(unlockedBy) : null;
+  return !achievement || !isSecretRankCardAchievement(achievement) || unlocked.has(achievement.id);
 }
 
 /** Vrai quand l'élément est ouvert à tous ou que son succès est acquis. */

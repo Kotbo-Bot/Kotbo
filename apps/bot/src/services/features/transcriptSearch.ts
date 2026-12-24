@@ -43,8 +43,9 @@ export function findHits(data: Pick<TranscriptDataV1, 'messages' | 'authors'>, q
   const messages = found.slice(0, CONTENT_SEARCH_MAX_MESSAGES);
   const authors: Record<string, TranscriptAuthor> = {};
   for (const message of messages) {
-    const author = data.authors?.[message.author.id];
-    if (author) authors[message.author.id] = author;
+    const authorId = message.author?.id;
+    const author = authorId ? data.authors?.[authorId] : undefined;
+    if (authorId && author) authors[authorId] = author;
   }
   return { total: found.length, messages, authors };
 }

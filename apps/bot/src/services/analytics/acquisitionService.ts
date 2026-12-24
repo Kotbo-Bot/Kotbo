@@ -388,7 +388,11 @@ const dashboardOpenSeen = new Set<string>();
 export function trackDashboardOpen(guildId: string): void {
   if (dashboardOpenSeen.has(guildId)) return;
   dashboardOpenSeen.add(guildId);
-  void recordAcquisitionStep({ step: 'dashboard_first_open', guildId });
+  // Après un redémarrage l'ensemble est vide : la base dit si l'événement existe déjà.
+  void (async () => {
+    const known = await prisma.acquisitionEvent.findFirst({ where: { step: 'dashboard_first_open', guildId }, select: { id: true } });
+    if (!known) await recordAcquisitionStep({ step: 'dashboard_first_open', guildId });
+  })().catch((error) => logger.warn('Acquisition', `Ouverture du dashboard non vérifiée pour ${guildId}: ${String(error)}`));
 }
 
 /**

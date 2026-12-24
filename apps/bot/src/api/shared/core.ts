@@ -1,3 +1,4 @@
+import type { AutoRejectRules } from '@kotbo/shared';
 import { staffOnly } from '../../services/staff/staffScope.js';
 import { type IncomingMessage, ServerResponse } from 'node:http';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -519,7 +520,7 @@ export type DashboardState = {
   funPunitiveMode: boolean;
   recruitmentCategoryId: string;
   recruitmentLogChannelId: string;
-  recruitmentAutoRejectEnabled: boolean;
+  recruitmentAutoReject: AutoRejectRules;
   modules: ModuleItem[];
   /** Etat brut de chaque module, pour le filtrage de la navigation. */
   moduleStates: Record<string, boolean>;
@@ -527,7 +528,7 @@ export type DashboardState = {
   discordVoiceChannels: DashboardChannel[];
   discordCategories: DashboardChannel[];
   discordRoles: DashboardRole[];
-  /** Roles Discord rattaches a la hierarchie staff, role moderateur inclus. */
+  /** Roles Discord rattaches a la hierarchie staff ; roles moderateur, staff de base et essai inclus. */
   staffRoleIds: string[];
   moderatorRoleId: string;
   sanctionAlertChannelId: string;
@@ -610,12 +611,6 @@ export const DEFAULT_SEVERITY_BY_MODULE: Array<{ module: string; level: Severity
 
 export const DEFAULT_MESSAGE_TEMPLATE =
   '🔔 {titre}\n\n{resume}\n\nSource: {source}\nAuteur: {auteur}\n\nPublié automatiquement par Kotbo.';
-
-export const recruitmentAutoRejectEnabledByGuild = new Map<string, boolean>();
-
-export const isRecruitmentAutoRejectEnabled = (guildId: string) => {
-  return recruitmentAutoRejectEnabledByGuild.get(guildId) ?? true;
-};
 
 export const makeId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 export const nowIso = () => new Date().toISOString();
@@ -1280,7 +1275,7 @@ const auditUserWithId = (user: string): string => {
   return actor && user === (actor.username ?? `User${actor.userId}`) ? `${user} (${actor.userId})` : user;
 };
 
-export const pushAudit = async (guildId: string, entry: Omit<AuditEntry, 'id' | 'dateIso' | 'source'>) => {
+export const pushAudit = async (guildId: string, entry: Omit<AuditEntry, 'id' | 'dateIso' | 'source' | 'sensitive'>) => {
   await prisma.dashboardAuditLog.create({
     data: {
       guildId,
@@ -1296,7 +1291,7 @@ export const pushAudit = async (guildId: string, entry: Omit<AuditEntry, 'id' | 
   });
 };
 
-export const safePushAudit = async (guildId: string, entry: Omit<AuditEntry, 'id' | 'dateIso' | 'source'>, context: string) => {
+export const safePushAudit = async (guildId: string, entry: Omit<AuditEntry, 'id' | 'dateIso' | 'source' | 'sensitive'>, context: string) => {
   try {
     await pushAudit(guildId, entry);
   } catch (err) {

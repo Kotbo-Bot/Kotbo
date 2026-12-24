@@ -159,8 +159,21 @@ function hydrateSession(id: string, stored: StoredSession): DashboardSession {
   };
 }
 
-export async function getDashboardSession(sessionId: string | null): Promise<DashboardSession | null> {
-  if (!sessionId) return null;
+// Discord n'accepte un jeton de renouvellement qu'une fois : des requêtes simultanées se partagent la lecture.
+// shortcut: partage par processus ; un verrou Redis s'impose si l'API en compte plusieurs.
+const pending = new Map<string, Promise<DashboardSession | null>>();
+
+export function getDashboardSession(sessionId: string | null): Promise<DashboardSession | null> {
+  if (!sessionId) return Promise.resolve(null);
+  let read = pending.get(sessionId);
+  if (!read) {
+    read = readDashboardSession(sessionId).finally(() => pending.delete(sessionId));
+    pending.set(sessionId, read);
+  }
+  return read;
+}
+
+async function readDashboardSession(sessionId: string): Promise<DashboardSession | null> {
   const redis = getSessionRedis();
   if (!redis) return null;
 

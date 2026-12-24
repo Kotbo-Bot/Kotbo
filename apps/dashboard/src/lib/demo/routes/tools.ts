@@ -5,6 +5,7 @@
  * c'est pour cela que le repli générique de la démo laissait les pages vides
  * même après une création.
  */
+import type { RestorePreview } from '@kotbo/contracts';
 import { route } from '../backend';
 import { demoDb, demoId } from '../db';
 import { row } from '../model';
@@ -152,6 +153,18 @@ export function registerToolsRoutes(): void {
     backups.save([backup, ...backups.all()]);
     return backup;
   });
+  route('GET', `${G}/backups/:backupId/restore-preview`, (): RestorePreview => ({
+    roles: { created: ['Animateur'], updated: [{ name: 'Modérateur', changes: ['color', 'permissions'] }] },
+    channels: { created: ['soirées-jeux'], updated: [{ name: 'discussion', restoredName: 'général', changes: ['name', 'topic'] }] },
+    emojis: ['kotbo_salut'],
+    stickers: [],
+    members: 128,
+    messages: 0,
+    modules: [
+      { module: 'leveling', settings: 3, created: 1, updated: 0 },
+      { module: 'tickets', settings: 2, created: 0, updated: 0 },
+    ],
+  }));
   route('POST', `${G}/backups/:backupId/restore`, () => ({ success: true }));
   route('DELETE', `${G}/backups/:backupId`, ({ params }) => {
     backups.save(backups.all().filter((b) => b.id !== params.backupId));
@@ -213,6 +226,12 @@ export function registerToolsRoutes(): void {
   });
 
   const keys = list('mcp-keys', mcpSeed);
+  let mcpTone = '';
+  route('GET', `${G}/mcp-tone`, () => ({ tone: mcpTone, max: 1000 }));
+  route('PUT', `${G}/mcp-tone`, ({ body }) => {
+    mcpTone = String((body as { tone?: string } | undefined)?.tone ?? '').trim();
+    return { tone: mcpTone, max: 1000 };
+  });
   route('GET', `${G}/mcp-keys`, () => keys.all().filter((k) => k.isActive));
   route('POST', `${G}/mcp-keys`, ({ body }) => {
     if (!body?.name?.trim()) return new Response(JSON.stringify({ error: 'Le champ "name" est requis.' }), { status: 400 });

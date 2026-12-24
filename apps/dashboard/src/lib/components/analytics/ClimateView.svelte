@@ -10,7 +10,7 @@
 <script lang="ts">
   import UserDisplay from '../UserDisplay.svelte';
   import { untrack } from 'svelte';
-  import { Button, Callout, SectionCard } from '../ui';
+  import { Button, Callout, SectionCard, Segmented } from '../ui';
   import ActivityChartCard, { type ChartMetric } from './ActivityChartCard.svelte';
   import MetricTabs, { type MetricTab } from './MetricTabs.svelte';
   import TimeSeriesChart from './TimeSeriesChart.svelte';
@@ -23,7 +23,7 @@
   import { analyticsAnnotations } from './annotations.svelte';
   import { analyticsFilters as filters, relativeDelta } from './analyticsFilters.svelte';
   import { fmtNumber, fmtPct, shortDate, SERIES } from './analyticsFormat';
-  import { EMOTION_COLORS, EMOTION_ORDER, emotionLabel, kindLabel, statusLabel } from '../aegis/aegisFormat';
+  import { EMOTION_COLORS, EMOTION_ORDER, emotionLabel, kindLabel, statusLabel, topicLabel } from '../aegis/aegisFormat';
 
   const { onOpenMember }: { onOpenMember?: (userId: string, name: string) => void } = $props();
 
@@ -35,9 +35,13 @@
     untrack(() => analyticsAnnotations.load(period));
   });
 
-  const noData = $derived(!!data && data.current.analyzed === 0 && data.previous.analyzed === 0);
+  const noData = $derived(
+    !!data && data.current.analyzed === 0 && data.previous.analyzed === 0 && data.current.emotionAnalyzed === 0 && data.topics.classified === 0,
+  );
   const fmtPts = (v: number) => fmtNumber(Math.round(v * 10) / 10);
 
+  /** Un modèle, une vue : toxicité, émotions et sujets ne se mélangent pas. */
+  let view = $state<'toxicity' | 'emotions' | 'topics'>('toxicity');
   let active = $state('toxicRate');
   const metrics: ChartMetric[] = $derived(
     data
@@ -97,7 +101,6 @@
   const tiles: MetricTab[] = $derived(
     data
       ? [
-          { id: 'dominant', label: m.aegis_metric_dominant(), value: emotionLabel(data.current.dominant) },
           { id: 'severe', label: m.aegis_zone_auto(), value: fmtNumber(data.current.severe), delta: relativeDelta(data.current.severe, data.previous.severe), invert: true },
           { id: 'detections', label: m.aegis_detections_title(), value: fmtNumber(data.detections.total) },
           {
@@ -182,6 +185,18 @@
     {:else if noData}
       <Callout variant="info" title={m.aegis_climate_empty_title()}>{m.aegis_climate_empty_desc()}</Callout>
     {:else}
+      <Segmented
+        label={m.aegis_view_label()}
+        options={[
+          { value: 'toxicity', label: m.aegis_view_toxicity() },
+          { value: 'emotions', label: m.aegis_view_emotions() },
+          { value: 'topics', label: m.aegis_view_topics() },
+        ]}
+        value={view}
+        onchange={(v) => (view = v)}
+      />
+
+      {#if view === 'toxicity'}
       <ActivityChartCard
         {metrics}
         {active}
@@ -201,28 +216,6 @@
         forecastAllowed={false}
       />
       <MetricTabs metrics={tiles} active="" onchange={() => {}} compare={filters.compare} label={m.anx_tab_climate()} interactive={false} />
-
-      <div class="climate-grid">
-        <SectionCard title={m.aegis_emotions_title()} description={m.aegis_emotions_desc()}>
-          <TimeSeriesChart labels={data.daily.map((d) => shortDate(d.dateKey))} mode="stacked" stacks={emotionStacks} format={fmtNumber} height={240} />
-        </SectionCard>
-        <SectionCard title={m.aegis_emotion_mix_title()}>
-          <div class="mix" role="img" aria-label={emotionMix.map((e) => `${emotionLabel(e.emotion)} ${fmtPct(e.share)}`).join(', ')}>
-            {#each emotionMix as e (e.emotion)}
-              {#if e.share > 0}<span style="width: {e.share}%; background: {EMOTION_COLORS[e.emotion]};"></span>{/if}
-            {/each}
-          </div>
-          <ul class="mix-legend">
-            {#each emotionMix as e (e.emotion)}
-              <li>
-                <span class="dot" style="background: {EMOTION_COLORS[e.emotion as AegisEmotion]};" aria-hidden="true"></span>
-                <span class="mix-legend__label">{emotionLabel(e.emotion)}</span>
-                <span class="mix-legend__value tabular-nums">{fmtPct(e.share)}</span>
-              </li>
-            {/each}
-          </ul>
-        </SectionCard>
-      </div>
 
       <SectionCard title={m.aegis_heatmap_title()} description={m.aegis_heatmap_desc()}>
         <div class="hm-wrap">
@@ -257,7 +250,6 @@
                 <th scope="col" class="num">{m.aegis_col_toxic()}</th>
                 <th scope="col" class="num">{m.aegis_col_rate()}</th>
                 <th scope="col" class="num">{m.aegis_col_avg()}</th>
-                <th scope="col">{m.aegis_col_mood()}</th>
                 <th scope="col"><span class="sr-only">{m.aegis_col_trend()}</span></th>
               </tr>
             </thead>
@@ -271,11 +263,6 @@
                   <td class="num">{fmtNumber(c.toxic)} <span class="text-on-surface-variant">/ {fmtNumber(c.analyzed)}</span></td>
                   <td class="num {c.toxicRate !== null && c.toxicRate >= 5 ? 'text-error' : ''}">{c.toxicRate === null ? '—' : fmtPct(c.toxicRate)}</td>
                   <td class="num">{c.avgToxicity === null ? '—' : fmtPts(c.avgToxicity)}</td>
-                  <td>
-                    {#if c.dominant}
-                      <span class="mood"><span class="dot" style="background: {EMOTION_COLORS[c.dominant]};" aria-hidden="true"></span>{emotionLabel(c.dominant)}</span>
-                    {:else}—{/if}
-                  </td>
                   <td><Sparkline values={c.spark} width={64} height={18} fill={false} color="var(--color-error)" /></td>
                 </tr>
               {/each}
@@ -310,6 +297,104 @@
           </div>
         </SectionCard>
       </div>
+      {:else if view === 'emotions'}
+      <div class="climate-grid">
+        <SectionCard title={m.aegis_emotions_title()} description={m.aegis_emotions_desc()}>
+          <TimeSeriesChart labels={data.daily.map((d) => shortDate(d.dateKey))} mode="stacked" stacks={emotionStacks} format={fmtNumber} height={240} />
+        </SectionCard>
+        <SectionCard title={m.aegis_emotion_mix_title()}>
+          <div class="mix" role="img" aria-label={emotionMix.map((e) => `${emotionLabel(e.emotion)} ${fmtPct(e.share)}`).join(', ')}>
+            {#each emotionMix as e (e.emotion)}
+              {#if e.share > 0}<span style="width: {e.share}%; background: {EMOTION_COLORS[e.emotion]};"></span>{/if}
+            {/each}
+          </div>
+          <ul class="mix-legend">
+            {#each emotionMix as e (e.emotion)}
+              <li>
+                <span class="dot" style="background: {EMOTION_COLORS[e.emotion as AegisEmotion]};" aria-hidden="true"></span>
+                <span class="mix-legend__label">{emotionLabel(e.emotion)}</span>
+                <span class="mix-legend__value tabular-nums">{fmtPct(e.share)}</span>
+              </li>
+            {/each}
+          </ul>
+        </SectionCard>
+      </div>
+
+      <SectionCard title={m.aegis_channels_title()} flush>
+        <div class="table-wrap">
+          <table class="data-table" aria-label={m.aegis_channels_title()}>
+            <thead>
+              <tr>
+                <th scope="col">{m.aegis_col_channel()}</th>
+                <th scope="col">{m.aegis_col_mood()}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each data.channels.filter((c) => c.dominant) as c (c.channelId)}
+                <tr>
+                  <th scope="row"><span class="ch-name">#{c.name ?? m.aegis_unknown_channel()}</span></th>
+                  <td><span class="mood"><span class="dot" style="background: {EMOTION_COLORS[c.dominant!]};" aria-hidden="true"></span>{emotionLabel(c.dominant)}</span></td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      </SectionCard>
+
+      {:else}
+      <SectionCard title={m.aegis_topics_title()} description={m.aegis_topics_desc()} flush>
+        {#if data.topics.items.length === 0}
+          <p class="px-4 py-4 text-body-sm text-on-surface-variant">{m.aegis_topics_empty()}</p>
+        {:else}
+          <div class="table-wrap">
+            <table class="data-table" aria-label={m.aegis_topics_title()}>
+              <thead>
+                <tr>
+                  <th scope="col">{m.aegis_col_topic()}</th>
+                  <th scope="col" class="num">{m.aegis_col_messages()}</th>
+                  <th scope="col" class="num">{m.aegis_col_share()}</th>
+                  <th scope="col" class="num">{m.aegis_col_change()}</th>
+                  <th scope="col"><span class="sr-only">{m.aegis_col_trend()}</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each data.topics.items as t (t.topic)}
+                  {@const change = t.share !== null && t.previousShare !== null ? Math.round((t.share - t.previousShare) * 10) / 10 : null}
+                  <tr>
+                    <th scope="row">{topicLabel(t.topic)}</th>
+                    <td class="num">{fmtNumber(t.messages)}</td>
+                    <td class="num">{t.share === null ? '—' : fmtPct(t.share)}</td>
+                    <td class="num">{change === null ? '—' : m.aegis_topics_points({ value: `${change > 0 ? '+' : ''}${fmtNumber(change)}` })}</td>
+                    <td><Sparkline values={t.spark} width={64} height={18} fill={false} color={SERIES[0]} /></td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        {/if}
+      </SectionCard>
+
+      <SectionCard title={m.aegis_channels_title()} flush>
+        <div class="table-wrap">
+          <table class="data-table" aria-label={m.aegis_channels_title()}>
+            <thead>
+              <tr>
+                <th scope="col">{m.aegis_col_channel()}</th>
+                <th scope="col">{m.aegis_col_topic()}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each data.topics.channels as c (c.channelId)}
+                <tr>
+                  <th scope="row"><span class="ch-name">#{c.name ?? m.aegis_unknown_channel()}</span></th>
+                  <td>{topicLabel(c.topic)}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      </SectionCard>
+      {/if}
     {/if}
   </div>
 {/if}

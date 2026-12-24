@@ -1,5 +1,7 @@
 // En mode AUTO, l'alerte d'un split ou d'un archivage naît APPLIED : l'analyse
-// suivante ne doit ni rejouer l'action ni réarchiver le salon.
+// suivante ne doit ni rejouer l'action ni réarchiver le salon. Un salon archivé
+// par Kotbo se restaure tel qu'il était avant l'archivage. Le récap part le
+// jour choisi, et « Appliquer » une alerte fait vraiment l'action.
 import { afterEach, beforeEach, describe, expect, mock, setSystemTime, test } from 'bun:test';
 import path from 'node:path';
 import { ChannelType, Collection, type Client } from 'discord.js';
@@ -17,10 +19,12 @@ const T0 = new Date('2026-11-20T03:00:00.000Z').getTime();
 type ConfigRow = Record<string, unknown> & { guildId: string; analysisPeriodDays: number; archiveCategoryId: string | null };
 type StatRow = { guildId: string; channelId: string; dateKey: string; messagesCount: number; uniqueAuthors: number };
 type AlertRow = Record<string, unknown> & { id: string; createdAt: Date };
+type ArchiveRow = Record<string, unknown> & { guildId: string; channelId: string; restoredAt: Date | null };
 
 let config: ConfigRow;
 let stats: StatRow[] = [];
 let alerts: AlertRow[] = [];
+let archives: ArchiveRow[] = [];
 
 function compare(field: unknown, op: string, bound: unknown): boolean {
   if (field === null || field === undefined) return false;
@@ -66,6 +70,40 @@ const prismaMock = {
       alerts.push(row);
       return row;
     }),
+    updateMany: mock(async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+      const rows = alerts.filter((row) => matches(row, where));
+      for (const row of rows) Object.assign(row, data);
+      return { count: rows.length };
+    }),
+  },
+  channelHealthArchive: {
+    findFirst: mock(async ({ where }: { where: Record<string, unknown> }) =>
+      archives.find((row) => matches(row, where)) ?? null),
+    findMany: mock(async ({ where }: { where: Record<string, unknown> }) =>
+      archives.filter((row) => matches(row, where))),
+    upsert: mock(async ({ where, create, update }: {
+      where: { guildId_channelId: { guildId: string; channelId: string } };
+      create: ArchiveRow;
+      update: Record<string, unknown>;
+    }) => {
+      const key = where.guildId_channelId;
+      const row = archives.find((archive) => archive.guildId === key.guildId && archive.channelId === key.channelId);
+      if (row) return Object.assign(row, update);
+      // Valeurs par défaut du schéma, comme le ferait Prisma.
+      const created = { ...create, restoredAt: create.restoredAt ?? null, restoredBy: create.restoredBy ?? null };
+      archives.push(created);
+      return created;
+    }),
+    updateMany: mock(async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+      const rows = archives.filter((row) => matches(row, where));
+      for (const row of rows) Object.assign(row, data);
+      return { count: rows.length };
+    }),
+    deleteMany: mock(async ({ where }: { where: Record<string, unknown> }) => {
+      const before = archives.length;
+      archives = archives.filter((row) => !matches(row, where));
+      return { count: before - archives.length };
+    }),
   },
   guild: { findUnique: mock(async () => ({ id: GUILD_ID, timezone: 'UTC' })) },
 };
@@ -80,7 +118,12 @@ function mockerModule(relatif: string, overrides: Record<string, unknown>): void
 mockerModule('../../utils/db', { default: prismaMock, prisma: prismaMock, prismaRead: prismaMock });
 mockerModule('../../services/core/moduleGate', { isModuleEnabled: mock(async () => true) });
 
-const { analyzeGuildChannelHealth, runChannelHealthAnalysis } = await import('../../services/analytics/channelHealthService.js');
+const {
+  analyzeGuildChannelHealth,
+  runChannelHealthAnalysis,
+  restoreArchivedChannel,
+  applyHealthAlert,
+} = await import('../../services/analytics/channelHealthService.js');
 
 type FakeTextChannel = {
   id: string;
@@ -88,8 +131,11 @@ type FakeTextChannel = {
   type: ChannelType;
   parentId: string | null;
   parent: unknown;
+  position: number;
   permissionOverwrites: { cache: Collection<string, unknown>; edit: ReturnType<typeof mock> };
   setParent: ReturnType<typeof mock>;
+  edit: ReturnType<typeof mock>;
+  setPosition: ReturnType<typeof mock>;
   send: ReturnType<typeof mock>;
 };
 
@@ -105,9 +151,18 @@ function textChannel(id: string, name: string, parentId: string): FakeTextChanne
     type: ChannelType.GuildText,
     parentId,
     parent: null,
+    position: 0,
     permissionOverwrites: { cache: new Collection(), edit: mock(async () => undefined) },
     setParent: mock(async (categoryId: string) => {
       channel.parentId = categoryId;
+      return channel;
+    }),
+    edit: mock(async (options: { parent?: string | null }) => {
+      if (options.parent !== undefined) channel.parentId = options.parent;
+      return channel;
+    }),
+    setPosition: mock(async (position: number) => {
+      channel.position = position;
       return channel;
     }),
     send: mock(async () => ({})),
@@ -115,9 +170,17 @@ function textChannel(id: string, name: string, parentId: string): FakeTextChanne
   return channel;
 }
 
+const STAFF_ROLE_ID = '400000000000000001';
+let roles: Collection<string, unknown>;
+
 const guild = {
   id: GUILD_ID,
-  roles: { everyone: { id: GUILD_ID } },
+  roles: {
+    everyone: { id: GUILD_ID },
+    get cache() {
+      return roles;
+    },
+  },
   channels: {
     get cache() {
       return channels;
@@ -178,7 +241,9 @@ beforeEach(() => {
     splitNameTemplate: '{name}-{number}',
   };
   alerts = [];
+  archives = [];
   createdChannels = [];
+  roles = new Collection<string, unknown>([[GUILD_ID, { id: GUILD_ID }], [STAFF_ROLE_ID, { id: STAFF_ROLE_ID }]]);
   guild.channels.create.mockClear();
   deadChannel = textChannel(DEAD_CHANNEL_ID, 'vieux-salon', GENERAL_CATEGORY_ID);
   busyChannel = textChannel(BUSY_CHANNEL_ID, 'discussion', GENERAL_CATEGORY_ID);
@@ -261,5 +326,228 @@ describe('moyenne journalière d\'auteurs uniques', () => {
     const summary = await analyzeGuildChannelHealth(client, GUILD_ID);
 
     expect(summary?.channels[0]).toMatchObject({ uniqueUsersAvg: 10, status: 'OVERLOADED' });
+  });
+});
+
+/** Un salon rangé dans « Général », lisible par tous, écrit seulement par le staff. */
+function giveOriginalPlace(channel: FakeTextChannel): void {
+  channel.position = 5;
+  channel.permissionOverwrites.cache.set(GUILD_ID, { id: GUILD_ID, type: 0, allow: { bitfield: 0n }, deny: { bitfield: 2048n } });
+  channel.permissionOverwrites.cache.set(STAFF_ROLE_ID, { id: STAFF_ROLE_ID, type: 0, allow: { bitfield: 2048n }, deny: { bitfield: 0n } });
+}
+
+describe('restauration d\'un salon archivé', () => {
+  test('l\'archivage garde la catégorie, la place et les permissions d\'origine', async () => {
+    giveOriginalPlace(deadChannel);
+    stats = week(DEAD_CHANNEL_ID, 0, 0);
+
+    await runChannelHealthAnalysis(client);
+
+    expect(archives).toHaveLength(1);
+    expect(archives[0]).toMatchObject({
+      guildId: GUILD_ID,
+      channelId: DEAD_CHANNEL_ID,
+      channelName: 'vieux-salon',
+      previousParentId: GENERAL_CATEGORY_ID,
+      previousPosition: 5,
+      restoredAt: null,
+    });
+    expect(archives[0].permissionOverwrites).toEqual([
+      { id: GUILD_ID, type: 0, allow: '0', deny: '2048' },
+      { id: STAFF_ROLE_ID, type: 0, allow: '2048', deny: '0' },
+    ]);
+  });
+
+  test('restaurer remet le salon à sa place, avec ses permissions d\'avant', async () => {
+    giveOriginalPlace(deadChannel);
+    stats = week(DEAD_CHANNEL_ID, 0, 0);
+    await runChannelHealthAnalysis(client);
+
+    const result = await restoreArchivedChannel(client, GUILD_ID, DEAD_CHANNEL_ID, 'staff-1');
+
+    expect(result).toBe('restored');
+    expect(deadChannel.edit).toHaveBeenCalledTimes(1);
+    expect(deadChannel.edit.mock.calls[0][0]).toMatchObject({
+      parent: GENERAL_CATEGORY_ID,
+      lockPermissions: false,
+      permissionOverwrites: [
+        { id: GUILD_ID, type: 0, allow: 0n, deny: 2048n },
+        { id: STAFF_ROLE_ID, type: 0, allow: 2048n, deny: 0n },
+      ],
+    });
+    expect(deadChannel.edit.mock.calls[0][0]).not.toHaveProperty('position');
+    expect(deadChannel.setPosition.mock.calls[0][0]).toBe(5);
+    expect(deadChannel.parentId).toBe(GENERAL_CATEGORY_ID);
+    expect(deadChannel.send).toHaveBeenCalledTimes(2);
+    expect(archives[0]).toMatchObject({ restoredBy: 'staff-1' });
+    expect(archives[0].restoredAt).toBeInstanceOf(Date);
+  });
+
+  test('si sa catégorie d\'origine a disparu, le salon revient hors catégorie', async () => {
+    stats = week(DEAD_CHANNEL_ID, 0, 0);
+    await runChannelHealthAnalysis(client);
+    channels.delete(GENERAL_CATEGORY_ID);
+
+    expect(await restoreArchivedChannel(client, GUILD_ID, DEAD_CHANNEL_ID, 'staff-1')).toBe('restored');
+    expect(deadChannel.edit.mock.calls[0][0]).toMatchObject({ parent: null });
+  });
+
+  test('un salon que Kotbo n\'a pas archivé, ou déjà restauré, ne se restaure pas', async () => {
+    expect(await restoreArchivedChannel(client, GUILD_ID, BUSY_CHANNEL_ID, 'staff-1')).toBe('not_found');
+
+    stats = week(DEAD_CHANNEL_ID, 0, 0);
+    await runChannelHealthAnalysis(client);
+    expect(await restoreArchivedChannel(client, '111111111111111111', DEAD_CHANNEL_ID, 'staff-1')).toBe('not_found');
+    expect(await restoreArchivedChannel(client, GUILD_ID, DEAD_CHANNEL_ID, 'staff-1')).toBe('restored');
+    expect(await restoreArchivedChannel(client, GUILD_ID, DEAD_CHANNEL_ID, 'staff-1')).toBe('not_found');
+    expect(deadChannel.edit).toHaveBeenCalledTimes(1);
+  });
+
+  test('si Discord refuse le déplacement, le salon ne figure pas parmi les archivés', async () => {
+    deadChannel.setParent.mockImplementationOnce(async () => {
+      throw new Error('Missing Permissions');
+    });
+    stats = week(DEAD_CHANNEL_ID, 0, 0);
+
+    await runChannelHealthAnalysis(client);
+
+    expect(deadChannel.parentId).toBe(GENERAL_CATEGORY_ID);
+    expect(archives).toHaveLength(0);
+  });
+
+  test('un salon supprimé depuis l\'archivage sort de la liste des archives', async () => {
+    stats = week(DEAD_CHANNEL_ID, 0, 0);
+    await runChannelHealthAnalysis(client);
+    channels.delete(DEAD_CHANNEL_ID);
+
+    expect(await restoreArchivedChannel(client, GUILD_ID, DEAD_CHANNEL_ID, 'staff-1')).toBe('channel_gone');
+    expect(archives).toHaveLength(0);
+  });
+
+  test('un salon restauré n\'est pas réarchivé pendant une période d\'analyse', async () => {
+    stats = week(DEAD_CHANNEL_ID, 0, 0);
+    archives = [{
+      guildId: GUILD_ID,
+      channelId: DEAD_CHANNEL_ID,
+      restoredAt: new Date(T0 - 3 * DAY_MS),
+    }];
+
+    await runChannelHealthAnalysis(client);
+
+    expect(deadChannel.parentId).toBe(GENERAL_CATEGORY_ID);
+    expect(alerts).toHaveLength(0);
+  });
+
+  test('passé une période d\'analyse après la restauration, le salon peut de nouveau être archivé', async () => {
+    stats = week(DEAD_CHANNEL_ID, 0, 0);
+    archives = [{
+      guildId: GUILD_ID,
+      channelId: DEAD_CHANNEL_ID,
+      restoredAt: new Date(T0 - 15 * DAY_MS),
+    }];
+
+    await runChannelHealthAnalysis(client);
+
+    expect(deadChannel.parentId).toBe(ARCHIVE_CATEGORY_ID);
+    expect(archives[0].restoredAt).toBeNull();
+  });
+});
+
+describe('récap hebdomadaire', () => {
+  const ALERT_CHANNEL_ID = '200000000000000009';
+  // T0 tombe un vendredi (5), le serveur est en UTC.
+  const FRIDAY = 5;
+  let alertChannel: FakeTextChannel;
+
+  beforeEach(() => {
+    alertChannel = textChannel(ALERT_CHANNEL_ID, 'alertes', GENERAL_CATEGORY_ID);
+    channels.set(ALERT_CHANNEL_ID, alertChannel);
+    config.alertChannelId = ALERT_CHANNEL_ID;
+    config.archiveMode = 'NOTIFY';
+    stats = week(DEAD_CHANNEL_ID, 0, 0);
+  });
+
+  test('il part le jour choisi', async () => {
+    Object.assign(config, { weeklyDigestEnabled: true, weeklyDigestDay: FRIDAY });
+
+    await runChannelHealthAnalysis(client);
+
+    expect(alertChannel.send).toHaveBeenCalledTimes(1);
+  });
+
+  test('les autres jours, l\'analyse tourne sans récap', async () => {
+    Object.assign(config, { weeklyDigestEnabled: true, weeklyDigestDay: 1 });
+
+    await runChannelHealthAnalysis(client);
+
+    expect(alertChannel.send).not.toHaveBeenCalled();
+    expect(alerts).toHaveLength(1);
+  });
+
+  test('désactivé, il ne part jamais', async () => {
+    Object.assign(config, { weeklyDigestEnabled: false, weeklyDigestDay: FRIDAY });
+
+    await runChannelHealthAnalysis(client);
+
+    expect(alertChannel.send).not.toHaveBeenCalled();
+  });
+});
+
+describe('appliquer une alerte', () => {
+  function pendingAlert(type: string, channelId: string): AlertRow {
+    const row: AlertRow = {
+      id: `alerte-${type}`,
+      guildId: GUILD_ID,
+      channelId,
+      type,
+      status: 'PENDING',
+      createdAt: new Date(T0),
+    };
+    alerts.push(row);
+    return row;
+  }
+
+  test('appliquer une suggestion d\'archivage archive le salon', async () => {
+    const alert = pendingAlert('ARCHIVE_SUGGESTED', DEAD_CHANNEL_ID);
+
+    expect(await applyHealthAlert(client, GUILD_ID, alert.id, 'staff-1')).toBe('applied');
+
+    expect(deadChannel.parentId).toBe(ARCHIVE_CATEGORY_ID);
+    expect(alert).toMatchObject({ status: 'APPLIED', resolvedBy: 'staff-1' });
+    expect(alert.resolvedAt).toBeInstanceOf(Date);
+  });
+
+  test('appliquer une suggestion de découpage crée le salon et le retient', async () => {
+    const alert = pendingAlert('SPLIT_SUGGESTED', BUSY_CHANNEL_ID);
+
+    expect(await applyHealthAlert(client, GUILD_ID, alert.id, 'staff-1')).toBe('applied');
+
+    expect(createdChannels).toHaveLength(1);
+    expect(alert).toMatchObject({ status: 'APPLIED', resultChannelId: '3000000000000001' });
+  });
+
+  test('si l\'action échoue, l\'alerte reste à traiter', async () => {
+    const alert = pendingAlert('ARCHIVE_SUGGESTED', DEAD_CHANNEL_ID);
+    channels.delete(DEAD_CHANNEL_ID);
+
+    expect(await applyHealthAlert(client, GUILD_ID, alert.id, 'staff-1')).toBe('failed');
+
+    expect(alert).toMatchObject({ status: 'PENDING', resolvedBy: null, resolvedAt: null });
+  });
+
+  test('une alerte déjà traitée ne relance pas l\'action', async () => {
+    const alert = pendingAlert('SPLIT_SUGGESTED', BUSY_CHANNEL_ID);
+
+    await applyHealthAlert(client, GUILD_ID, alert.id, 'staff-1');
+    expect(await applyHealthAlert(client, GUILD_ID, alert.id, 'staff-1')).toBe('not_pending');
+
+    expect(createdChannels).toHaveLength(1);
+  });
+
+  test('l\'alerte d\'un autre serveur est introuvable', async () => {
+    const alert = pendingAlert('ARCHIVE_SUGGESTED', DEAD_CHANNEL_ID);
+
+    expect(await applyHealthAlert(client, '111111111111111111', alert.id, 'staff-1')).toBe('not_found');
+    expect(deadChannel.parentId).toBe(GENERAL_CATEGORY_ID);
   });
 });

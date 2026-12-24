@@ -176,7 +176,8 @@ export function createSocialFollowsRouter(client: Client) {
           liveMessage: body.liveMessage || null,
         },
         update: {
-          streamerId,
+          // Twitch muet : on garde l'identifiant déjà connu.
+          streamerId: streamerId ?? undefined,
           discordChannelId: body.discordChannelId || null,
           mention: normalizeRoleMention(body.mention),
           liveMessage: body.liveMessage || null,

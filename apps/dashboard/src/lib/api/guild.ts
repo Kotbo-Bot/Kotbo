@@ -425,6 +425,74 @@ export async function uploadGuildEmoji(
   return result as GuildEmojiSet;
 }
 
+/** Supprime un emoji du serveur (une tuile ratée, un badge à refaire). */
+export async function deleteGuildEmoji(emojiId: string, guildId = authStore.selectedGuildId): Promise<boolean> {
+  return dashboardMutation(`/emojis/${emojiId}`, { method: 'DELETE', guildId, errorContext: 'API Error (Delete Emoji):' });
+}
+
+/**
+ * Pose une image sur un rôle comme icône. L'erreur du serveur (pas de boost
+ * niveau 2, rôle hors de portée du bot) s'affiche telle quelle : c'est elle
+ * qui dit quoi faire.
+ */
+export async function setRoleIcon(roleId: string, image: Blob, guildId = authStore.selectedGuildId): Promise<boolean> {
+  const result = await dashboardRequest('/studio/role-icon', {
+    method: 'POST',
+    payload: { roleId, mimeType: image.type, data: await readFileAsBase64(image) },
+    guildId,
+    errorContext: 'API Error (Role Icon):',
+  });
+  return !!result;
+}
+
+export type GuildStickerSet = { used: number; total: number; canUpload: boolean };
+
+export async function fetchGuildStickers(guildId = authStore.selectedGuildId): Promise<GuildStickerSet | null> {
+  return dashboardRequest('/stickers', { guildId, silent: true, errorContext: 'API Error (Guild Stickers):' });
+}
+
+/** Ajoute un sticker PNG au serveur ; l'erreur de l'API dit quoi corriger. */
+export async function uploadGuildSticker(
+  image: Blob,
+  name: string,
+  tags: string,
+  guildId = authStore.selectedGuildId,
+): Promise<GuildStickerSet> {
+  const result = await dashboardRequest('/stickers', {
+    method: 'POST',
+    payload: { name, tags, data: await readFileAsBase64(image) },
+    guildId,
+    silent: true,
+    errorContext: 'API Error (Guild Sticker Upload):',
+  });
+  if (!result) throw new Error(m.studio_failed());
+  return result as GuildStickerSet;
+}
+
+export async function setRoleColor(roleId: string, color: string, guildId = authStore.selectedGuildId): Promise<boolean> {
+  const result = await dashboardRequest('/studio/role-color', {
+    method: 'POST',
+    payload: { roleId, color },
+    guildId,
+    errorContext: 'API Error (Role Color):',
+  });
+  return !!result;
+}
+
+/** Renomme des salons ; rend ceux que Discord a refusés, ou `null` si la requête a échoué. */
+export async function renameChannels(
+  channels: Array<{ id: string; name: string }>,
+  guildId = authStore.selectedGuildId,
+): Promise<string[] | null> {
+  const result = await dashboardRequest('/studio/channel-names', {
+    method: 'POST',
+    payload: { channels },
+    guildId,
+    errorContext: 'API Error (Channel Names):',
+  });
+  return (result as { failed?: string[] } | null)?.failed ?? null;
+}
+
 /** Ramène un nom de fichier ou une saisie libre à ce que Discord accepte. */
 export function sanitizeEmojiName(raw: string): string {
   return raw
@@ -438,7 +506,7 @@ export function sanitizeEmojiName(raw: string): string {
     .slice(0, 32);
 }
 
-function readFileAsBase64(file: File): Promise<string> {
+function readFileAsBase64(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {

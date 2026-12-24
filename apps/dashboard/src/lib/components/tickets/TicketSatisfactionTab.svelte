@@ -9,7 +9,9 @@
   import { focusSearchOnShortcut } from '../../searchShortcut';
   import { m, dateLocale } from '../../i18n';
   import { toast } from '../../stores/toast.svelte';
-  import { fetchSatisfactionData, fetchSatisfactionReviews, fetchSatisfactionTrend } from '../../api';
+  import { deleteSatisfactionReview, fetchSatisfactionData, fetchSatisfactionReviews, fetchSatisfactionTrend, requestSatisfactionReviewDeletion } from '../../api';
+  import { dashboardStore } from '../../stores/dashboard.svelte';
+  import { confirmDialog } from '../../stores/confirmDialog.svelte';
   import { guardedLinkClick } from '../../navigationGuard';
   import { Button, EmptyState, FilterPills, SectionCard, type FilterOption } from '../ui';
   import FormSelect from '../FormSelect.svelte';
@@ -36,6 +38,7 @@
 
   type Person = { userId: string; username?: string | null; displayName?: string | null; avatarUrl?: string | null };
   type Review = {
+    id?: string;
     rating: number;
     staffId: string | null;
     userId: string;
@@ -262,6 +265,28 @@
     return rtf.format(Math.round(hours / 24), 'day');
   }
 
+  // Admin par défaut ; les autres demandent la suppression (le serveur revérifie).
+  const canDeleteReviews = $derived(dashboardStore.state.access?.canManageSettings === true);
+
+  async function removeReview(review: Review) {
+    if (!review.id) return;
+    if (canDeleteReviews) {
+      if (!(await confirmDialog.danger(m.tks2_review_delete_title(), m.tks2_review_delete_desc(), m.common_delete()))) return;
+    }
+    try {
+      if (canDeleteReviews) {
+        await deleteSatisfactionReview(review.id);
+        toast.success(m.tks2_review_deleted());
+        void loadFeed(false);
+      } else {
+        await requestSatisfactionReviewDeletion(review.id);
+        toast.success(m.tks2_review_request_sent());
+      }
+    } catch {
+      toast.error(m.tks2_review_action_failed());
+    }
+  }
+
   const RING = 2 * Math.PI * 34;
   const maxCount = $derived(Math.max(1, ...(overview?.global.distribution.map((d) => d.count) ?? [1])));
 </script>
@@ -292,6 +317,11 @@
           <a class="sat-ticket" href="/tickets?ticket={review.ticketId}" onclick={(e) => guardedLinkClick(e, `/tickets?ticket=${review.ticketId}`)}>
             {m.tks2_view_ticket()}<Papicon icon="arrow-right" size={12} />
           </a>
+          {#if review.id}
+            <button type="button" class="sat-ticket sat-delete ml-3" onclick={() => removeReview(review)}>
+              {canDeleteReviews ? m.tks2_review_delete() : m.tks2_review_request_delete()}
+            </button>
+          {/if}
         </div>
       </li>
     {/each}
@@ -341,7 +371,7 @@
   {#if loading && !overview}
     <AnalyticsSkeleton />
   {:else if !overview || (overview.global.totalResponses === 0 && overview.byStaff.length === 0)}
-    <EmptyState icon="smile" title={m.e1_tickets_sat_empty()} description={m.tks2_empty_desc()} />
+    <EmptyState icon="smile" title={m.e1_tickets_sat_empty()} description={m.tks2_empty_desc()} reason="accumulating" />
   {:else}
     <div class="grid gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
       <!-- Note moyenne et répartition : chaque ligne filtre le fil d'avis. -->
@@ -539,6 +569,7 @@
   .sat-comment { margin: 0.3rem 0 0; font-size: 0.85rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--on-surface); }
   .sat-ticket { display: inline-flex; align-items: center; gap: 0.25rem; margin-top: 0.3rem; font-size: 0.72rem; font-weight: 600; color: var(--on-surface-variant); }
   .sat-ticket:hover { color: var(--primary-color); }
+  .sat-delete:hover { color: var(--color-error); }
 
   @keyframes sat-in { from { opacity: 0; transform: translateY(4px); } }
   @media (prefers-reduced-motion: reduce) {

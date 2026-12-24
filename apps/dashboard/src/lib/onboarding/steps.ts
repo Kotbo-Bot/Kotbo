@@ -91,7 +91,7 @@ export const STEPS: StepDefinition[] = [
   { key: 'migration-findings', label: () => m.onb_step_migration_findings(), icon: 'download', phase: 'discovery', track: null, requires: 'existing', optional: true, layout: 'centered' },
   { key: 'tracks', label: () => m.onb_step_tracks(), icon: 'sparkles', phase: 'discovery', track: null, requires: null, optional: false, layout: 'centered' },
 
-  { key: 'theme', label: () => 'Sa vocation', icon: 'compass', phase: 'setup', track: null, requires: null, optional: false, layout: 'split' },
+  { key: 'theme', label: () => m.onb_step_theme(), icon: 'compass', phase: 'setup', track: null, requires: null, optional: false, layout: 'split' },
 
   { key: 'tickets', label: () => m.obs_support(), icon: 'inbox', phase: 'build', track: 'tickets', requires: null, optional: true, layout: 'split' },
 

@@ -1,4 +1,5 @@
 import { ticketAccessRoleIds } from './ticketRoles.js';
+import { RESET_AUTOMATIONS } from './ticketCloseRequestService.js';
 import type { Ticket } from '@prisma/client';
 import type { ColorResolvable, OverwriteResolvable } from 'discord.js';
 import {
@@ -17,6 +18,7 @@ import { COLORS } from '../../utils/embeds.js';
 import { broadcastDashboardStateChange } from '../../api/shared/sharding.js';
 import { generateTranscript, type ParsedTranscriptMessage } from './transcriptService.js';
 import { loadTranscriptMessages } from './transcriptReader.js';
+import { ticketTranscriptFilter } from './ticketTranscriptOptions.js';
 import { resolveReopenMax } from './ticketQuotaService.js';
 import { plainMessage, resolveGuildLocale, type BotLocale, type PlainMessageKey } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
@@ -218,7 +220,7 @@ export async function archiveTicket(
     // La transcription est refaite a l'archivage : le salon a pu vivre apres sa
     // fermeture, et une archive doit refleter son dernier etat.
     try {
-      const transcript = await generateTranscript(channel);
+      const transcript = await generateTranscript(channel, ticketTranscriptFilter(ticket, guildConfig), 'ticket');
       transcriptId = transcript.id;
     } catch (err) {
       logger.error('Ticket', `Archivage : transcription impossible pour ${ticketId}:`, err);
@@ -346,6 +348,7 @@ export async function unarchiveTicket(
     data: {
       status: 'CLOSED',
       archivedById: null,
+      ...RESET_AUTOMATIONS,
       archivedByName: null,
       archivedAt: null,
       archivedFromCategoryId: null,
@@ -518,6 +521,7 @@ export async function restoreTicketFromTranscript(
     data: {
       channelId: ticketChannel.id,
       status: 'OPEN',
+      ...RESET_AUTOMATIONS,
       restoreCount: (ticket.restoreCount ?? 0) + 1,
       lastRestoredAt: new Date(),
       claimedById: null,

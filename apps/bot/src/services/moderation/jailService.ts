@@ -26,10 +26,12 @@ import type { RaidProtectionConfig } from '@prisma/client';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { getRaidProtectionConfig, upsertRaidProtectionConfig } from './raidProtectionService.js';
+import { hasJailLock, lockedNickname } from './jailNickname.js';
+import { LocalizedError } from '../../utils/userFacingError.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 
-export type JailSource = 'MANUAL' | 'SERVER_TAG' | 'ACCOUNT_AGE' | 'DISCORD_QUARANTINE' | 'HONEYPOT' | 'VISION' | 'TAG_AUTOMOD';
+export type JailSource = 'MANUAL' | 'SERVER_TAG' | 'ACCOUNT_AGE' | 'DISCORD_QUARANTINE' | 'HONEYPOT' | 'VISION' | 'TAG_AUTOMOD' | 'LINKED_ACCOUNT';
 
 export class JailNotConfiguredError extends Error {
   constructor() {
@@ -162,10 +164,16 @@ export async function imprison(params: {
   const role = await getJailRole(member.guild);
   if (!role) throw new JailNotConfiguredError();
 
+  // Vérifié avant d'agir : sinon Discord refuse avec une erreur que le
+  // modérateur ne peut pas lire, ou le membre perd ses rôles sans le Jail.
+  if (!role.editable || !member.manageable) throw new LocalizedError((locale) => m.b1_jail_role_unmanageable({}, { locale }));
+
   const config = await getRaidProtectionConfig(member.guild.id);
   const existing = await prisma.memberJail.findUnique({
     where: { guildId_userId: { guildId: member.guild.id, userId: member.id } },
   });
+
+  await ensureJailChannelAccess(member.guild, role, config?.jailChannelId ?? null);
 
   const stripped = existing ? existing.roleIds : config?.jailStripRoles === false ? [] : strippableRoles(member, role.id);
 
@@ -173,6 +181,15 @@ export async function imprison(params: {
   // fenêtre où le membre a les deux, et une demande de modification par rôle.
   const keep = member.roles.cache.filter((r) => r.id !== member.guild.id && !stripped.includes(r.id)).map((r) => r.id);
   await member.roles.set([...new Set([...keep, role.id])], params.auditReason);
+
+  // Le rôle Jail ne coupe pas une conversation vocale déjà en cours.
+  if (member.voice.channelId) {
+    await member.voice.disconnect(params.auditReason).catch((err) =>
+      logger.debug('Jail', `Déconnexion vocale impossible pour ${member.id} (${member.guild.id}): ${String(err)}`)
+    );
+  }
+
+  const nickLock = existing?.nickLocked || !config?.jailNicknameLock ? null : await lockNickname(member, params.auditReason);
 
   await prisma.memberJail.upsert({
     where: { guildId_userId: { guildId: member.guild.id, userId: member.id } },
@@ -184,14 +201,52 @@ export async function imprison(params: {
       reason: params.reason,
       releaseAt: params.releaseAt,
       sanctionId: params.sanctionId ?? null,
+      ...(nickLock ?? {}),
     },
     update: {
       source: params.source,
       reason: params.reason,
       releaseAt: params.releaseAt,
       ...(params.sanctionId ? { sanctionId: params.sanctionId } : {}),
+      ...(nickLock ?? {}),
     },
   });
+}
+
+/** Le salon de quarantaine doit rester visible du rôle Jail : sinon le membre ne voit plus rien du tout. */
+async function ensureJailChannelAccess(guild: Guild, role: Role, jailChannelId: string | null): Promise<void> {
+  const channel = jailChannelId ? guild.channels.cache.get(jailChannelId) : null;
+  if (!channel || channel.permissionsFor(role)?.has(PermissionFlagsBits.ViewChannel)) return;
+  await applyJailOverwrite(channel, role.id, channel.id).catch((err) =>
+    logger.warn('Jail', `Salon de quarantaine ${channel.id} inaccessible au rôle Jail (${guild.id}): ${String(err)}`)
+  );
+}
+
+/**
+ * Pose le cadenas dans le pseudo. Sans le droit de renommer (propriétaire,
+ * membre au-dessus du bot, permission absente), la quarantaine s'applique
+ * quand même, sans cadenas.
+ */
+async function lockNickname(member: GuildMember, auditReason: string): Promise<{ nickLocked: true; nickBefore: string | null } | null> {
+  if (hasJailLock(member.nickname)) return null;
+  const me = member.guild.members.me;
+  if (!member.manageable || !me?.permissions.has(PermissionFlagsBits.ManageNicknames)) return null;
+  const nickBefore = member.nickname;
+  try {
+    await member.setNickname(lockedNickname(member.displayName), auditReason);
+    return { nickLocked: true, nickBefore };
+  } catch (err) {
+    logger.debug('Jail', `Cadenas non posé sur ${member.id} (${member.guild.id}): ${String(err)}`);
+    return null;
+  }
+}
+
+/** Retire le cadenas, sauf si le membre a changé de pseudo entre-temps. */
+async function unlockNickname(member: GuildMember, nickBefore: string | null, auditReason: string): Promise<void> {
+  if (!hasJailLock(member.nickname)) return;
+  await member.setNickname(nickBefore, auditReason).catch((err) =>
+    logger.debug('Jail', `Cadenas non retiré pour ${member.id} (${member.guild.id}): ${String(err)}`)
+  );
 }
 
 export async function attachSanctionToJail(guildId: string, userId: string, sanctionId: string): Promise<void> {
@@ -233,6 +288,7 @@ export async function releaseJail(
       await member.roles
         .set([...new Set([...next, ...restorable])], opts.auditReason ?? m.x7_jail_reason_release({}, { locale: await resolveGuildLocale(guildId, guild.preferredLocale) }))
         .catch((err) => logger.warn('Jail', `Rôles non rendus à ${userId} (${guildId}): ${String(err)}`));
+      if (jail.nickLocked) await unlockNickname(member, jail.nickBefore, opts.auditReason ?? 'Kotbo Jail : levée de la quarantaine');
     }
   }
 
@@ -247,6 +303,15 @@ export async function releaseJail(
     },
     data: { status: SanctionStatus.RESOLVED, resolvedAt: new Date(), nextActionAt: null, resolutionNote: opts.note },
   });
+
+  // Quarantaine de groupe (comptes liés) : sortir l'un sort les autres.
+  if (jail.sanctionId) {
+    const sanction = await prisma.sanction.findUnique({ where: { id: jail.sanctionId }, select: { groupId: true } });
+    if (sanction?.groupId) {
+      const { liftSanctionGroup } = await import('./linkedSanctionService.js');
+      await liftSanctionGroup(client, guildId, sanction.groupId, opts.note).catch(() => null);
+    }
+  }
   return true;
 }
 
@@ -284,6 +349,10 @@ export async function reapplyJailOnJoin(member: GuildMember): Promise<boolean> {
   await member.roles.add(role, m.x7_jail_reason_rejoin({}, { locale: await resolveGuildLocale(member.guild.id, member.guild.preferredLocale) })).catch((err) =>
     logger.warn('Jail', `Rôle Jail non reposé à ${member.id} (${member.guild.id}): ${String(err)}`)
   );
+  // Le surnom est perdu au départ : le cadenas est reposé, le surnom d'avant reste celui noté.
+  if (jail.nickLocked && member.manageable) {
+    await member.setNickname(lockedNickname(member.displayName), 'Kotbo Jail : quarantaine toujours active au retour').catch(() => null);
+  }
   return true;
 }
 

@@ -37,6 +37,7 @@ import {
   kindFromStatus,
   parseRetryAfter,
 } from './errors';
+import { API_BASE_URL } from './base';
 
 export {
   DashboardApiError,
@@ -44,7 +45,7 @@ export {
   type ApiErrorKind,
 } from './errors';
 
-const envApiUrl = (import.meta.env.VITE_API_URL ?? '').trim().replace(/\/$/, '');
+export { API_BASE_URL };
 
 function getBrowserOrigin() {
   if (typeof window !== 'undefined') {
@@ -53,25 +54,6 @@ function getBrowserOrigin() {
   return '';
 }
 
-/**
- * Sur le domaine perso d'un serveur (panel.monserveur.fr), Traefik sert l'API
- * sous /api du même domaine : on l'appelle là, sinon le cookie de session
- * serait un cookie tiers que Safari et Firefox refusent.
- */
-function resolveApiBase(): string {
-  if (!envApiUrl || typeof window === 'undefined') return envApiUrl;
-  try {
-    const site = (host: string) => host.split('.').slice(-2).join('.');
-    const page = window.location.hostname;
-    const isLocal = page === 'localhost' || page === '127.0.0.1';
-    if (!isLocal && site(page) !== site(new URL(envApiUrl).hostname)) return '';
-  } catch {
-    // VITE_API_URL mal formée : on garde la valeur du build.
-  }
-  return envApiUrl;
-}
-
-export const API_BASE_URL = resolveApiBase();
 const wsBaseUrl = API_BASE_URL
   ? API_BASE_URL.replace(/^http/i, 'ws')
   : getBrowserOrigin().replace(/^http/i, 'ws');
@@ -90,7 +72,7 @@ const DEFAULT_TIMEOUT_MS = 20_000;
 
 /** Certaines routes agregent et calculent : elles ont droit a plus de temps. */
 const SLOW_ROUTE_TIMEOUT_MS = 45_000;
-const SLOW_ROUTE_HINTS = ['/analytics', '/stats', '/export', '/backfill', '/audit'];
+const SLOW_ROUTE_HINTS = ['/analytics', '/stats', '/export', '/backfill', '/audit', '/api/user/wrapped'];
 
 /** Methodes rejouables sans risque : les repeter ne change rien au serveur. */
 const IDEMPOTENT_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);

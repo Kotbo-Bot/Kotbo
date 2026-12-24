@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { createCanvas, GlobalFonts, loadImage, type Image, type SKRSContext2D } from '@napi-rs/canvas';
 import { logger } from '../../utils/logger.js';
 import { readSiteAsset } from './siteUploads.js';
+import { encodeCanvas } from '../../utils/canvasEncode.js';
 
 export const CARD_WIDTH = 1200;
 export const CARD_HEIGHT = 630;
@@ -228,7 +229,7 @@ export async function renderServerCard(input: ServerCardInput): Promise<Buffer> 
   }
 
   footer(ctx, input.url, input.cta, input.accent, input.onAccent);
-  return canvas.toBuffer('image/png');
+  return encodeCanvas(canvas, 'png');
 }
 
 export interface MemberCardInput {
@@ -287,7 +288,7 @@ export async function renderMemberCard(input: MemberCardInput): Promise<Buffer> 
   });
 
   footer(ctx, input.url, input.cta, input.accent, input.onAccent);
-  return canvas.toBuffer('image/png');
+  return encodeCanvas(canvas, 'png');
 }
 
 // ─── Cache ──────────────────────────────────────────────────────────────────

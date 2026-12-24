@@ -9,6 +9,7 @@
   import { createAsyncActionState } from '../lib/asyncAction.svelte';
   import { confirmDialog } from '../lib/stores/confirmDialog.svelte';
   import ModulePage from '../lib/components/ModulePage.svelte';
+  import ActivityRolesPanel from '../lib/components/ActivityRolesPanel.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
   import InlineFeedback from '../lib/components/InlineFeedback.svelte';
   import SearchableSelect from '../lib/components/SearchableSelect.svelte';
@@ -537,6 +538,8 @@
 >
   <InlineFeedback state={actionState} />
 
+  <ActivityRolesPanel canEdit={canManageSettings} />
+
   {#if loading}
     <div class="space-y-4">
       <Skeleton height="100px" radius="2rem" />
@@ -885,7 +888,7 @@
                       bind:value={opt.emoji}
                       placeholder="+"
                       aria-label={m.reaction_roles_field_emoji()}
-                      class="w-full min-w-0 bg-surface-container rounded-lg px-3 py-2 text-xs text-on-surface border border-field-border focus:ring-2 focus:ring-primary/30 focus:outline-none transition-all"
+                      class="input min-w-0 text-xs"
                       disabled={!canManageSettings}
                     />
                     <EmojiPicker bind:value={opt.emoji} disabled={!canManageSettings} />
@@ -898,7 +901,7 @@
                     placeholder={roleNameOf(opt) || m.reaction_roles_field_label_ph()}
                     maxlength={BUTTON_LABEL_MAX_LENGTH}
                     aria-label={m.reaction_roles_field_label()}
-                    class="w-full bg-surface-container rounded-lg px-3 py-2 text-xs text-on-surface border border-field-border focus:ring-2 focus:ring-primary/30 focus:outline-none transition-all"
+                    class="input text-xs"
                     disabled={!canManageSettings}
                   />
 
@@ -931,7 +934,6 @@
                         bind:value={opt.roleId}
                         options={availableRoles.map(r => ({ id: r.id, name: `@${r.name}` }))}
                         placeholder={m.reaction_roles_select_role_ph()}
-                        className="w-full rounded-lg bg-surface-container px-3 py-2 text-xs text-on-surface focus:ring-2 focus:ring-primary/30 transition-all"
                         disabled={!canManageSettings}
                       />
                       {#if blockerOf(opt.roleId)}
@@ -986,7 +988,7 @@
                 type="text"
                 bind:value={formTitle}
                 placeholder={m.reaction_roles_field_title_ph()}
-                class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none"
+                class="input"
                 required
                 disabled={!canManageSettings}
               />
@@ -998,7 +1000,6 @@
                 bind:value={formChannelId}
                 options={availableChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))}
                 placeholder={m.announcements_select_channel_placeholder()}
-                className="w-full bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all"
                 disabled={!canManageSettings}
               />
             </div>
@@ -1015,7 +1016,7 @@
               rows="2"
               maxlength={MENU_DESCRIPTION_MAX}
               placeholder={previewSubtitle}
-              class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/30 transition-all text-on-surface focus:outline-none resize-y"
+              class="input resize-y"
               disabled={!canManageSettings}
             ></textarea>
             <p class="text-2xs text-on-surface-variant">{m.reaction_roles_field_description_hint()}</p>

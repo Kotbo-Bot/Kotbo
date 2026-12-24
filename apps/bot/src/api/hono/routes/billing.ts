@@ -56,7 +56,7 @@ import { LIVE_STATUSES } from '../../../services/billing/entitlingStatuses.js';
 import { forgetCard, getPaymentAlert } from '../../../services/billing/paymentAlertService.js';
 import { recordBillingConsent } from '../../../services/billing/consentService.js';
 import { getGuildPlan } from '../../../services/system/planService.js';
-import { invalidateNetworkScope } from '../../../services/network/networkScope.js';
+import { invalidateNetworkScope, SYNC_GROUPS } from '../../../services/network/networkScope.js';
 import { mergeGuildIntoPrimary } from '../../../services/network/networkMergeService.js';
 import {
   recordFailedInvoice,
@@ -1012,6 +1012,7 @@ export function createBillingRouter(client: Client): OpenAPIHono {
                 name: g?.name ?? m.guildId,
                 iconUrl: g?.iconURL({ size: 64, extension: 'png' }) ?? null,
                 role: m.role,
+                localGroups: m.localGroups,
                 addedAt: m.addedAt.toISOString(),
               };
             }),
@@ -1115,6 +1116,39 @@ export function createBillingRouter(client: Client): OpenAPIHono {
     invalidateNetworkScope();
 
     return c.json({ ok: true, mode, merge }, 201);
+  });
+
+  // Ce qu'un serveur rattaché partage avec le principal, groupe par groupe.
+  router.patch(`${GUARDED}/network/guilds/:targetGuildId`, async (c) => {
+    const guildId = c.req.param('guildId')!;
+    const targetGuildId = c.req.param('targetGuildId')!;
+    const raw = await c.req.json().catch(() => ({})) as { group?: string; synced?: boolean; mode?: string };
+    const group = raw.group ?? '';
+    if (!Object.hasOwn(SYNC_GROUPS, group) || typeof raw.synced !== 'boolean') {
+      return c.json({ error: 'Réglage de synchronisation invalide.' }, 400);
+    }
+    const membership = await prisma.guildNetworkMember.findFirst({ where: { guildId } });
+    if (!membership) return c.json({ error: 'Réseau introuvable.' }, 404);
+    if (membership.role !== 'PRIMARY') return c.json({ error: PRIMARY_ONLY }, 403);
+    const target = await prisma.guildNetworkMember.findFirst({
+      where: { networkId: membership.networkId, guildId: targetGuildId, role: 'MEMBER' },
+    });
+    if (!target) return c.json({ error: 'Réseau introuvable.' }, 404);
+    if (!(await resolveDashboardAccess(client, targetGuildId, c.var.auth.userId)).canManageSettings) {
+      return c.json({ error: 'Vous devez administrer le serveur à rattacher.' }, 403);
+    }
+
+    // La fusion précède le réglage : ensuite, la redirection s'applique. Elle est irréversible.
+    const merge = raw.synced && raw.mode === 'merge' && target.localGroups.includes(group)
+      ? await mergeGuildIntoPrimary(targetGuildId, guildId, SYNC_GROUPS[group])
+      : null;
+    const others = target.localGroups.filter((g) => g !== group);
+    await prisma.guildNetworkMember.update({
+      where: { id: target.id },
+      data: { localGroups: raw.synced ? others : [...others, group] },
+    });
+    invalidateNetworkScope();
+    return c.json({ ok: true, merge });
   });
 
   router.delete(`${GUARDED}/network/guilds/:targetGuildId`, async (c) => {

@@ -214,15 +214,26 @@ export function registerMembersRoutes(): void {
     const q = (query.get('q') ?? '').trim().toLowerCase();
     const page = Math.max(1, parseInt(query.get('page') ?? '1', 10) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(query.get('limit') ?? '24', 10) || 24));
-    const roleId = query.get('roleId');
+    const role = query.get('role');
+    const joinedWithinDays = Number(query.get('joinedWithinDays')) || 0;
+    const inactiveDays = Number(query.get('inactiveDays')) || 0;
     const sort = query.get('sort') ?? 'lastSeenAt';
 
     let list = [...MEMBERS];
     if (q) {
       list = list.filter((m) => m.username.toLowerCase().includes(q) || m.displayName.toLowerCase().includes(q));
     }
-    if (roleId) {
-      list = list.filter((m) => m.roles.includes(roleId));
+    if (role === 'none') {
+      list = list.filter((m) => m.roles.length === 0);
+    } else if (role) {
+      list = list.filter((m) => m.roles.includes(role));
+    }
+    if (joinedWithinDays) {
+      list = list.filter((m) => m.joinedMinutesAgo <= joinedWithinDays * 24 * 60);
+    }
+    // Les membres de la demo sont tous passes dans les dernieres heures.
+    if (inactiveDays) {
+      list = [];
     }
 
     if (sort === 'messageCount') {
@@ -238,7 +249,19 @@ export function registerMembersRoutes(): void {
     const offset = (page - 1) * limit;
     const paged = list.slice(offset, offset + limit);
 
+    // Mêmes règles que l'API : sanctions actives non archivées, avertissements de 30 jours, note.
+    const sanctions = demoDb.get<SanctionItem[]>('sanctions', sanctionsSeed);
+    const notes = demoDb.get<Record<string, string>>('member-notes', () => ({}));
+    const markerOf = (userId: string) => {
+      const own = sanctions.filter((s) => s.targetUserId === userId && !s.archivedAt);
+      const activeSanctions = own.filter((s) => s.status === 'ACTIVE' && ['TIMEOUT', 'TEMP_BAN', 'BAN'].includes(s.type)).length;
+      const recentWarns = own.filter((s) => s.type === 'WARN' && new Date(s.createdAt) > new Date(ago(30 * DAY))).length;
+      const hasNote = Boolean(notes[userId]?.trim());
+      return activeSanctions || recentWarns || hasNote ? { activeSanctions, recentWarns, hasNote } : undefined;
+    };
+
     const members = paged.map((m) => ({
+      moderation: markerOf(m.id),
       id: m.id,
       username: m.username,
       displayName: m.displayName,
@@ -399,6 +422,12 @@ export function registerMembersRoutes(): void {
     return response;
   });
 
+  /** Jour du calendrier (AAAA-MM-JJ) dans `days` jours. */
+  const dayIn = (days: number) => {
+    const date = new Date(Date.now() + days * 86_400_000);
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  };
+
   // GET /api/dashboard/guilds/:id/members/:userId/summary
   route('GET', '/api/dashboard/guilds/:id/members/:userId/summary', ({ params }) => {
     const person = MEMBERS.find((p) => p.id === params.userId) || MEMBERS[0];
@@ -413,6 +442,10 @@ export function registerMembersRoutes(): void {
         community: { suggestions: 0, forms: 0, giveawayWins: 0 },
         joins: 1,
         signals: sanctionCount > 0 ? [{ key: 'sanctions', label: `${sanctionCount} sanction(s)`, tone: 'warning', count: sanctionCount }] : [],
+        keyDates: [
+          { kind: 'join_anniversary', on: dayIn(12), inDays: 12, years: 2 },
+          { kind: 'birthday', on: dayIn(40), inDays: 40 },
+        ],
       },
       insights: null,
       climate: null,
@@ -435,6 +468,18 @@ export function registerMembersRoutes(): void {
       tone: 'neutral' as const,
     }));
     return { items, nextBefore: null };
+  });
+
+  // POST /api/dashboard/guilds/:id/members/bulk-roles
+  route('POST', '/api/dashboard/guilds/:id/members/bulk-roles', ({ body }) => {
+    const userIds: string[] = Array.isArray(body?.userIds) ? body.userIds : [];
+    const people = userIds.map((id) => MEMBERS.find((p) => p.id === id)).filter((p): p is DemoPerson => Boolean(p));
+    const roleId = String(body?.roleId ?? '');
+    const changed = people.filter((p) => p.roles.includes(roleId) === (body?.action === 'remove'));
+    for (const person of changed) {
+      person.roles = body?.action === 'remove' ? person.roles.filter((id) => id !== roleId) : [...person.roles, roleId];
+    }
+    return { ok: true, done: changed.length, skipped: userIds.length - changed.length, failed: 0 };
   });
 
   // POST /api/dashboard/guilds/:id/members/:userId/actions
@@ -475,6 +520,7 @@ export function registerMembersRoutes(): void {
         module: 'Sanctions',
         eventType: 'Manuel',
         source: 'dashboard' as const,
+        sensitive: actionType === 'BAN' || actionType === 'KICK',
         details: `${person.displayName} : ${reason}`,
         dateIso: new Date().toISOString(),
         channelId: null,

@@ -10,22 +10,18 @@
  * depuis Discord comme d'habitude, et le site relit le salon.
  */
 
+import { outOfHoursRefusal } from '../features/ticketSupportHours.js';
+import { resolveGuildLocale } from '../../utils/i18n.js';
+import { openTicketForUser, type OpenTicketError } from '../features/ticketActionsService.js';
+export type { OpenTicketError };
 import { canOpenTicketType } from '../features/ticketRoles.js';
 import { EmbedBuilder, type Client, type Guild, type Message } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
-import { resolveGuildLocale } from '../../utils/i18n.js';
-import * as m from '../../lib/paraglide/messages.js';
 import {
-  createPendingTicketRequest,
-  createTicketWorkspace,
-  findActiveTicketBlacklist,
   listTicketPanelTypes,
-  resolveRequireApproval,
-  resolveTicketPanelType,
 } from '../features/ticketService.js';
-import { beginTicketOpening, endTicketOpening } from '../features/ticketRecordingNotice.js';
-import { ACTIVE_TICKET_STATUSES, checkMemberTicketQuota, resolveTicketQuotas } from '../features/ticketQuotaService.js';
+import { ACTIVE_TICKET_STATUSES, } from '../features/ticketQuotaService.js';
 import type { SiteViewer } from './siteService.js';
 import { linkSiteTicket } from './siteNotifyService.js';
 
@@ -53,50 +49,24 @@ export async function listSiteTicketTypes(guildId: string): Promise<SiteTicketTy
   }));
 }
 
-export type OpenTicketError = 'blacklisted' | 'quota' | 'pending' | 'busy' | 'failed';
-
 export async function openTicketFromSite(
   client: Client,
   guild: Guild,
   viewer: SiteViewer,
   input: { typeId: string | null; subject: string; message: string },
 ): Promise<{ ok: true; ticketId: string } | { ok: false; error: OpenTicketError; detail?: string }> {
-  const guildConfig = await prisma.guild.findUnique({ where: { id: guild.id } });
-  if (!guildConfig) return { ok: false, error: 'failed' };
-  const configRecord = guildConfig as unknown as Record<string, unknown>;
-
-  const blacklisted = await findActiveTicketBlacklist(guild.id, viewer.userId);
-  if (blacklisted) return { ok: false, error: 'blacklisted', detail: blacklisted.reason ?? undefined };
-
-  const ticketType = resolveTicketPanelType(configRecord, input.typeId);
-  const member = await guild.members.fetch(viewer.userId).catch(() => null);
-  if (!canOpenTicketType(configRecord, ticketType.id, [...(member?.roles.cache.keys() ?? [])])) return { ok: false, error: 'failed', detail: m.x9_site_ticket_type_restricted({}, { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) }) };
-  const verdict = await checkMemberTicketQuota({ guildId: guild.id, userId: viewer.userId, quotas: resolveTicketQuotas(configRecord, ticketType) });
-  if (!verdict.ok) return { ok: false, error: verdict.kind !== 'COOLDOWN' && verdict.kind !== 'PERIOD' && verdict.blocking?.status === 'PENDING' ? 'pending' : 'quota' };
-
-  if (!beginTicketOpening(guild.id, viewer.userId)) return { ok: false, error: 'busy' };
-  try {
-    const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
-    const params = {
-      guild,
-      user: { id: viewer.userId, username: viewer.username },
-      ticketType,
-      guildConfig,
-      reason: input.subject,
-      description: `${input.message}\n\n-# ${SITE_RELAY_FOOTER}`,
-      locale,
-    };
-    const result = resolveRequireApproval(ticketType, configRecord)
-      ? await createPendingTicketRequest(client, params)
-      : await createTicketWorkspace(client, params);
+  const config = await prisma.guild.findUnique({ where: { id: guild.id } });
+  const refusal = config && outOfHoursRefusal(config, await resolveGuildLocale(guild.id, guild.preferredLocale));
+  if (refusal) return { ok: false, error: 'failed', detail: refusal };
+  const result = await openTicketForUser(client, guild, { id: viewer.userId, username: viewer.username }, {
+    typeId: input.typeId,
+    subject: input.subject,
+    description: `${input.message}\n\n-# ${SITE_RELAY_FOOTER}`,
+  });
+  if (result.ok) {
     await linkSiteTicket(guild.id, viewer.userId, result.ticketId).catch((err: unknown) => logger.warn('Site', 'Lien du ticket du site non enregistré :', err));
-    return { ok: true, ticketId: result.ticketId };
-  } catch (err) {
-    logger.error('Site', `Ouverture de ticket depuis le site impossible sur ${guild.id} :`, err);
-    return { ok: false, error: 'failed', detail: err instanceof Error && err.message.startsWith('❌') ? err.message : undefined };
-  } finally {
-    endTicketOpening(guild.id, viewer.userId);
   }
+  return result;
 }
 
 export interface SiteTicketSummary {

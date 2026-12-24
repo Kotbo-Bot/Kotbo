@@ -146,6 +146,7 @@ export function createMessageLogsRouter(client: Client) {
             messageLoggingRetentionDays: true,
             messageLoggingIgnoredChannels: true,
             messageLoggingStatus: true,
+            messageCacheEnabled: true,
           },
         }),
       ]);
@@ -155,6 +156,7 @@ export function createMessageLogsRouter(client: Client) {
         retentionDays: config?.messageLoggingRetentionDays ?? 90,
         ignoredChannels: config?.messageLoggingIgnoredChannels ?? [],
         status: config?.messageLoggingStatus ?? null,
+        cacheEnabled: config?.messageCacheEnabled ?? false,
       });
     } catch (err) {
       logger.error('MessageLogsAPI', 'Erreur lors de la récupération des statistiques:', err);
@@ -173,9 +175,11 @@ export function createMessageLogsRouter(client: Client) {
         enabled?: boolean;
         retentionDays?: number;
         ignoredChannels?: string[];
+        cacheEnabled?: boolean;
       }>(c);
       const data: Record<string, unknown> = {};
       if (typeof body?.enabled === 'boolean') data.messageLoggingEnabled = body.enabled;
+      if (typeof body?.cacheEnabled === 'boolean') data.messageCacheEnabled = body.cacheEnabled;
       if (typeof body?.retentionDays === 'number' && Number.isFinite(body.retentionDays)) {
         data.messageLoggingRetentionDays = Math.min(Math.max(Math.floor(body.retentionDays), 0), 3650);
       }
@@ -193,12 +197,17 @@ export function createMessageLogsRouter(client: Client) {
           messageLoggingRetentionDays: true,
           messageLoggingIgnoredChannels: true,
           messageLoggingStatus: true,
+          messageCacheEnabled: true,
         },
       });
 
       // `getCachedGuild` sert les écouteurs de messages : sans purge, la liste
       // des salons ignorés ne prendrait effet qu'à l'expiration du cache.
       await cache.invalidateGuild(guildId);
+      if (body?.cacheEnabled === false) {
+        const { forgetSnipes } = await import('../../../services/moderation/messageSnipeCache.js');
+        forgetSnipes(guildId);
+      }
 
       if (body?.enabled === true) {
         const { startMessageLoggingBackfill } = await import('../../../services/features/messageLoggingScraperService.js');
@@ -210,6 +219,7 @@ export function createMessageLogsRouter(client: Client) {
         retentionDays: updated.messageLoggingRetentionDays,
         ignoredChannels: updated.messageLoggingIgnoredChannels,
         status: updated.messageLoggingStatus,
+        cacheEnabled: updated.messageCacheEnabled,
       });
     } catch (err) {
       logger.error('MessageLogsAPI', 'Erreur lors de la mise à jour de la configuration:', err);
@@ -230,7 +240,9 @@ export function createMessageLogsRouter(client: Client) {
       if (channelId) where.channelId = channelId;
       if (before) {
         const d = new Date(before);
-        if (!isNaN(d.getTime())) where.createdAt = { lt: d };
+        // Une date illisible ignorée ne laisserait que le serveur : tout serait effacé.
+        if (isNaN(d.getTime())) return send(c, { error: 'Date de fenêtre invalide' }, 400);
+        where.createdAt = { lt: d };
       }
       // Guard against wiping the entire guild by accident: require at least one filter.
       if (!channelId && !before) {

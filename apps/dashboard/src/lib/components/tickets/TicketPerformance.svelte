@@ -13,7 +13,7 @@
   import AnalyticsSkeleton from '../analytics/AnalyticsSkeleton.svelte';
   import MetricHero from '../analytics/MetricHero.svelte';
   import MetricTabs, { type MetricTab } from '../analytics/MetricTabs.svelte';
-  import Popover from '../analytics/Popover.svelte';
+  import { AdaptivePopover } from '@kotbo/ui';
   import BarList from '../analytics/BarList.svelte';
   import { fmtDuration, fmtNumber, fmtPct, shortDate, SERIES } from '../analytics/analyticsFormat';
   import { analyticsFilters, relativeDelta } from '../analytics/analyticsFilters.svelte';
@@ -168,7 +168,7 @@
 <div class="flex flex-col gap-4">
   <!-- La barre de contrôles d'Analytics : un menu de période, la comparaison, puis la plage couverte. -->
   <div class="flex flex-wrap items-center gap-3">
-    <Popover label={periodLabel} align="left">
+    <AdaptivePopover label={periodLabel} align="start">
       {#snippet children()}
         <div class="flex flex-col gap-3 p-1">
           <FilterPills label={m.th_period()} options={periodOptions} value={period} onchange={(value) => (period = value)} />
@@ -183,7 +183,7 @@
           </Button>
         </div>
       {/snippet}
-    </Popover>
+    </AdaptivePopover>
     {#if rangeText}<span class="text-body-sm text-on-surface-variant">{rangeText}</span>{/if}
   </div>
 

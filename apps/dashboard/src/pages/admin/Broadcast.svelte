@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ChannelSelect from '../../lib/components/ChannelSelect.svelte';
+  import FormColorPicker from '../../lib/components/FormColorPicker.svelte';
   import { explainDisabled } from "../../lib/actions/explainDisabled";
   import { m, dateLocale } from "../../lib/i18n";
   /**
@@ -794,6 +796,7 @@
       pollEnabled = false;
       feedbackEnabled = false;
     }
+    pollClosesAt = "";
     scheduleEnabled = false;
     activeTab = "compose";
     toast.success(m.abc_content_loaded());
@@ -1528,12 +1531,7 @@
                   >Couleur de la barre</label
                 >
                 <div class="flex items-center gap-2 flex-wrap">
-                  <input
-                    id="bc-color"
-                    type="color"
-                    bind:value={color}
-                    class="w-10 h-10 rounded-xl border border-outline-variant/25 bg-transparent cursor-pointer"
-                  />
+                  <FormColorPicker id="bc-color" compact bind:value={color} />
                   <input
                     aria-label="Couleur de la barre (code hexadécimal)"
                     bind:value={color}
@@ -2227,17 +2225,15 @@
               <option value={g.id}>{g.name}</option>
             {/each}
           </select>
-          <select
+          <ChannelSelect
+            class="w-full"
+            channels={sourceAnnouncementChannelsEn.map((c) => ({ id: c.id, name: c.category ? `${c.name} · ${c.category}` : c.name }))}
+            categories={[]}
             bind:value={sourceChannelIdEn}
-            aria-label="Salon d'annonces EN"
+            placeholder="— Sélectionner un salon d'annonces —"
+            label="Salon d'annonces EN"
             disabled={savingSourceEn || !sourceGuildIdEn}
-            class="w-full h-9 px-2.5 rounded-lg bg-surface-container-low/70 border border-field-border text-xs text-on-surface focus:outline-none focus:border-primary/60 disabled:opacity-50"
-          >
-            <option value="">— Sélectionner un salon d'annonces —</option>
-            {#each sourceAnnouncementChannelsEn as ch (ch.id)}
-              <option value={ch.id}>#{ch.name}{ch.category ? ` · ${ch.category}` : ""}</option>
-            {/each}
-          </select>
+          />
         </div>
         <div class="mt-3 flex flex-wrap items-center gap-2">
           <Button
@@ -2294,19 +2290,15 @@
               class="block text-xs font-semibold text-on-surface-variant mb-1"
               >Salon d'annonces</label
             >
-            <select
-              id="source-channel-select"
+            <ChannelSelect
+              class="w-full"
+              channels={sourceAnnouncementChannels.map((c) => ({ id: c.id, name: c.category ? `${c.name} · ${c.category}` : c.name }))}
+              categories={[]}
               bind:value={sourceChannelId}
+              placeholder="— Sélectionner un salon d'annonces —"
+              label="Salon d'annonces"
               disabled={savingSource || !sourceGuildId}
-              class="w-full h-9 px-2.5 rounded-lg bg-surface-container-low/70 border border-field-border text-xs text-on-surface focus:outline-none focus:border-primary/60 disabled:opacity-50"
-            >
-              <option value="">— Sélectionner un salon d'annonces —</option>
-              {#each sourceAnnouncementChannels as ch (ch.id)}
-                <option value={ch.id}
-                  >#{ch.name}{ch.category ? ` · ${ch.category}` : ""}</option
-                >
-              {/each}
-            </select>
+            />
           </div>
         </div>
 
@@ -2455,26 +2447,17 @@
                   </button>
                 {/if}
               </div>
-              <select
-                aria-label={`Salon de diffusion pour ${guild.name}`}
+              <ChannelSelect
+                class="mt-1.5 w-full"
+                channels={guild.channels.map((c) => ({ id: c.id, name: c.category ? `${c.name} · ${c.category}` : c.name }))}
+                categories={[]}
                 value={guild.broadcastChannelId ?? ""}
+                noneLabel="- Aucun (repli automatique) -"
+                placeholder="- Aucun (repli automatique) -"
+                label={`Salon de diffusion pour ${guild.name}`}
                 disabled={savingChannel === guild.id}
-                onchange={(event) =>
-                  saveChannelFor(
-                    guild,
-                    (event.currentTarget as HTMLSelectElement).value || null,
-                  )}
-                class="mt-1.5 w-full h-8 px-2 rounded-lg bg-surface-container-low/70 border border-field-border text-xs text-on-surface focus:outline-none focus:border-primary/60 disabled:opacity-50"
-              >
-                <option value="">- Aucun (repli automatique) -</option>
-                {#each guild.channels as channel (channel.id)}
-                  <option value={channel.id}
-                    >#{channel.name}{channel.category
-                      ? ` · ${channel.category}`
-                      : ""}</option
-                  >
-                {/each}
-              </select>
+                onchange={(next: string) => saveChannelFor(guild, next || null)}
+              />
             </div>
           </div>
         {/each}

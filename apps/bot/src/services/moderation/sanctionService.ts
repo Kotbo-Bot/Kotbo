@@ -9,14 +9,15 @@ import { COLORS } from '../../utils/embeds.js';
 import { notifyDashboardSanctionReportRequired } from '../../api/dashboardApi.js';
 import { broadcastDashboardStateChange } from '../../api/shared/sharding.js';
 import { notify, notifyMany } from '../notifications/notifyService.js';
-import * as altAccountService from './altAccountService.js';
+import { propagateToLinkedAccounts } from './linkedSanctionService.js';
 import { getMissingReportReminderActions, type MissingReportReminderState } from './sanctionReportReminderPolicy.js';
 import { archiveScoreFilter } from './sanctionArchiveService.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
+import { LocalizedError } from '../../utils/userFacingError.js';
+import * as m from '../../lib/paraglide/messages.js';
 import { attachSanctionToJail, imprison, processJailReleases, type JailSource } from './jailService.js';
 import { REMINDER_WEIGHT, normalizeWarnWeight } from './warnWeight.js';
 import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
-import * as m from '../../lib/paraglide/messages.js';
 
 const MAX_DISCORD_TIMEOUT_MS = 27 * 24 * 60 * 60 * 1000;
 const RENEWAL_BUFFER_MS = 60 * 1000;
@@ -495,7 +496,7 @@ async function notifyStaffOfSanction(guildId: string, sanction: SanctionNotifica
 
 /**
  * Notifie le staff une seule fois pour une sanction propagée sur plusieurs comptes liés (DC),
- * au lieu d'une notification par compte synchronisé (cf. altAccountService.synchronizeSanction).
+ * au lieu d'une notification par compte synchronisé (cf. linkedSanctionService.propagateToLinkedAccounts).
  */
 export async function notifyStaffOfSyncedSanction(
   guildId: string,
@@ -594,6 +595,8 @@ export async function registerWarnSanction(params: {
   client?: Client;
   isSync?: boolean;
   evidenceLinks?: string[];
+  /** Sanction de groupe (comptes liés) à laquelle cette copie appartient. */
+  groupId?: string;
   /** Poids du warn (1 = léger, 2 = normal, 3 = grave). Utilisé par le score pondéré. */
   weight?: number;
 }) {
@@ -616,6 +619,7 @@ export async function registerWarnSanction(params: {
       moderatorUserId: params.moderator.id,
       moderatorTag: params.moderator.tag,
       reason: params.reason,
+      groupId: params.groupId,
       weight: normalizeWarnWeight(params.weight),
       resolvedAt: new Date(),
       resolutionNote: 'Avertissement enregistré.'
@@ -665,15 +669,7 @@ export async function registerWarnSanction(params: {
 
   if (params.client && !params.isSync) {
     void propagateSanction(params.client, params.guildId, sanction).catch(() => null);
-    void altAccountService.synchronizeSanction({
-      client: params.client,
-      guildId: params.guildId,
-      originalUserId: params.target.id,
-      type: SanctionType.WARN,
-      moderator: params.moderator,
-      reason: params.reason,
-      evidenceLinks: params.evidenceLinks
-    }).catch(() => null);
+    void propagateToLinkedAccounts({ client: params.client, sanction, evidenceLinks: params.evidenceLinks }).catch(() => null);
 
     // Déclencher la vérification automatique si le seuil de warns est atteint.
     // Centralisé ici pour couvrir tous les warns (commande, automod, tableaux…).
@@ -707,6 +703,8 @@ export async function registerKickSanction(params: {
   client?: Client;
   isSync?: boolean;
   evidenceLinks?: string[];
+  /** Sanction de groupe (comptes liés) à laquelle cette copie appartient. */
+  groupId?: string;
 }) {
   const existing = await findRecentSanction({
     guildId: params.guildId,
@@ -727,6 +725,7 @@ export async function registerKickSanction(params: {
       moderatorUserId: params.moderator.id,
       moderatorTag: params.moderator.tag,
       reason: params.reason,
+      groupId: params.groupId,
       resolvedAt: new Date(),
       resolutionNote: 'Exclusion exécutée.'
     }
@@ -762,15 +761,7 @@ export async function registerKickSanction(params: {
 
   if (params.client && !params.isSync) {
     void propagateSanction(params.client, params.guildId, sanction).catch(() => null);
-    void altAccountService.synchronizeSanction({
-      client: params.client,
-      guildId: params.guildId,
-      originalUserId: params.target.id,
-      type: SanctionType.KICK,
-      moderator: params.moderator,
-      reason: params.reason,
-      evidenceLinks: params.evidenceLinks
-    }).catch(() => null);
+    void propagateToLinkedAccounts({ client: params.client, sanction, evidenceLinks: params.evidenceLinks }).catch(() => null);
   }
 
   return sanction;
@@ -785,6 +776,8 @@ export async function registerBanSanction(params: {
   client?: Client;
   isSync?: boolean;
   evidenceLinks?: string[];
+  /** Sanction de groupe (comptes liés) à laquelle cette copie appartient. */
+  groupId?: string;
 }) {
   const isTemporary = Boolean(params.temporaryDurationMs && params.temporaryDurationMs > 0);
   const sanctionType = isTemporary ? SanctionType.TEMP_BAN : SanctionType.BAN;
@@ -827,6 +820,7 @@ export async function registerBanSanction(params: {
       moderatorUserId: params.moderator.id,
       moderatorTag: params.moderator.tag,
       reason: params.reason,
+      groupId: params.groupId,
       durationSeconds: isTemporary ? Math.floor((params.temporaryDurationMs as number) / 1000) : null,
       expiresAt,
       nextActionAt: expiresAt,
@@ -865,16 +859,7 @@ export async function registerBanSanction(params: {
 
   if (params.client && !params.isSync) {
     void propagateSanction(params.client, params.guildId, sanction).catch(() => null);
-    void altAccountService.synchronizeSanction({
-      client: params.client,
-      guildId: params.guildId,
-      originalUserId: params.target.id,
-      type: sanctionType,
-      moderator: params.moderator,
-      reason: params.reason,
-      durationMs: params.temporaryDurationMs,
-      evidenceLinks: params.evidenceLinks
-    }).catch(() => null);
+    void propagateToLinkedAccounts({ client: params.client, sanction, evidenceLinks: params.evidenceLinks }).catch(() => null);
   }
 
   return sanction;
@@ -888,6 +873,8 @@ export async function registerSoftbanSanction(params: {
   client?: Client;
   isSync?: boolean;
   evidenceLinks?: string[];
+  /** Sanction de groupe (comptes liés) à laquelle cette copie appartient. */
+  groupId?: string;
 }) {
   const existing = await findRecentSanction({
     guildId: params.guildId,
@@ -908,6 +895,7 @@ export async function registerSoftbanSanction(params: {
       moderatorUserId: params.moderator.id,
       moderatorTag: params.moderator.tag,
       reason: params.reason,
+      groupId: params.groupId,
       resolvedAt: new Date(),
       resolutionNote: 'Softban exécuté (ban puis déban immédiat).'
     }
@@ -943,15 +931,7 @@ export async function registerSoftbanSanction(params: {
 
   if (params.client && !params.isSync) {
     void propagateSanction(params.client, params.guildId, sanction).catch(() => null);
-    void altAccountService.synchronizeSanction({
-      client: params.client,
-      guildId: params.guildId,
-      originalUserId: params.target.id,
-      type: SanctionType.SOFTBAN,
-      moderator: params.moderator,
-      reason: params.reason,
-      evidenceLinks: params.evidenceLinks
-    }).catch(() => null);
+    void propagateToLinkedAccounts({ client: params.client, sanction, evidenceLinks: params.evidenceLinks }).catch(() => null);
   }
 
   return sanction;
@@ -967,6 +947,8 @@ export async function registerTimeoutSanction(params: {
   client?: Client;
   isSync?: boolean;
   evidenceLinks?: string[];
+  /** Sanction de groupe (comptes liés) à laquelle cette copie appartient. */
+  groupId?: string;
 }) {
   const existing = await findRecentSanction({
     guildId: params.guildId,
@@ -976,6 +958,8 @@ export async function registerTimeoutSanction(params: {
   });
 
   if (existing) return existing;
+  // Permission Exclure temporairement et hiérarchie vérifiées avant l'appel à Discord.
+  if (!params.member.moderatable) throw new LocalizedError((locale) => m.b1_cannot_timeout_member({}, { locale }));
 
   const now = new Date();
   const expiresAt = new Date(now.getTime() + params.durationMs);
@@ -993,6 +977,7 @@ export async function registerTimeoutSanction(params: {
       moderatorUserId: params.moderator.id,
       moderatorTag: params.moderator.tag,
       reason: params.reason,
+      groupId: params.groupId,
       durationSeconds: Math.floor(params.durationMs / 1000),
       expiresAt,
       nextActionAt: nextRenewalAt(now, chunkMs),
@@ -1030,16 +1015,7 @@ export async function registerTimeoutSanction(params: {
 
   if (params.client && !params.isSync) {
     void propagateSanction(params.client, params.guildId, sanction).catch(() => null);
-    void altAccountService.synchronizeSanction({
-      client: params.client,
-      guildId: params.guildId,
-      originalUserId: params.target.id,
-      type: SanctionType.TIMEOUT,
-      moderator: params.moderator,
-      reason: params.reason,
-      durationMs: params.durationMs,
-      evidenceLinks: params.evidenceLinks
-    }).catch(() => null);
+    void propagateToLinkedAccounts({ client: params.client, sanction, evidenceLinks: params.evidenceLinks }).catch(() => null);
   }
 
   if (!params.isSync) notifyAppealableSanction(params.client, sanction);
@@ -1063,6 +1039,8 @@ export async function registerJailSanction(params: {
   source?: JailSource;
   client?: Client;
   evidenceLinks?: string[];
+  isSync?: boolean;
+  groupId?: string;
 }) {
   const existing = await findRecentSanction({
     guildId: params.guildId,
@@ -1100,6 +1078,7 @@ export async function registerJailSanction(params: {
       moderatorUserId: params.moderator.id,
       moderatorTag: params.moderator.tag,
       reason: params.reason,
+      groupId: params.groupId,
       durationSeconds: params.durationMs ? Math.floor(params.durationMs / 1000) : null,
       expiresAt,
       resolutionNote: expiresAt ? 'Quarantaine active.' : 'Quarantaine permanente.',
@@ -1128,8 +1107,15 @@ export async function registerJailSanction(params: {
   await emitSanctionReportReminder(
     reportReminderPayload(sanction, { evidenceLinks: params.evidenceLinks }),
   );
-  void notifyStaffOfSanction(params.guildId, sanction).catch(() => null);
-  notifyAppealableSanction(params.client, sanction);
+  if (!params.isSync) {
+    void notifyStaffOfSanction(params.guildId, sanction).catch(() => null);
+    notifyAppealableSanction(params.client, sanction);
+  }
+  // Seule une quarantaine décidée par le staff suit les comptes liés : celles
+  // posées par un filtre (profil, tag, âge du compte) visent un compte précis.
+  if (params.client && !params.isSync && (params.source ?? 'MANUAL') === 'MANUAL') {
+    void propagateToLinkedAccounts({ client: params.client, sanction, evidenceLinks: params.evidenceLinks }).catch(() => null);
+  }
 
   return sanction;
 }
@@ -1585,6 +1571,10 @@ export interface ListedSanction {
   archiveReason: string | null;
   /** false = contestation verrouillée par le staff. */
   appealable: boolean;
+  /** Sanction de groupe (comptes liés) : id de la sanction d'origine. */
+  groupId: string | null;
+  targetUserId: string;
+  targetTag: string | null;
 }
 
 /**
@@ -1648,6 +1638,9 @@ export async function listSanctionsByMember(params: {
         archivedAt: true,
         archiveReason: true,
         appealable: true,
+        groupId: true,
+        targetUserId: true,
+        targetTag: true,
       },
     }),
   ]);

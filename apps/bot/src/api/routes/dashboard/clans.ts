@@ -244,9 +244,16 @@ export function createClansRouter(client: Client) {
       }
       // La durée de la saison sert de gabarit pour toutes les suivantes : une fin
       // antérieure au début enchaînerait des saisons déjà expirées.
-      if (updateData.clanSeasonStartsAt && updateData.clanSeasonEndsAt
-        && updateData.clanSeasonEndsAt.getTime() <= updateData.clanSeasonStartsAt.getTime()) {
-        return send(c, { error: 'La date de fin de saison doit être postérieure à la date de début.' }, 400);
+      if (updateData.clanSeasonStartsAt !== undefined || updateData.clanSeasonEndsAt !== undefined) {
+        // Une seule des deux dates envoyée : l'autre reste celle en base.
+        const stored = updateData.clanSeasonStartsAt !== undefined && updateData.clanSeasonEndsAt !== undefined
+          ? null
+          : await prisma.guild.findUnique({ where: { id: guildId }, select: { clanSeasonStartsAt: true, clanSeasonEndsAt: true } });
+        const startsAt = updateData.clanSeasonStartsAt !== undefined ? updateData.clanSeasonStartsAt : stored?.clanSeasonStartsAt;
+        const endsAt = updateData.clanSeasonEndsAt !== undefined ? updateData.clanSeasonEndsAt : stored?.clanSeasonEndsAt;
+        if (startsAt && endsAt && new Date(endsAt as Date).getTime() <= new Date(startsAt as Date).getTime()) {
+          return send(c, { error: 'La date de fin de saison doit être postérieure à la date de début.' }, 400);
+        }
       }
 
       // Réglages de l'onglet Paris. Les bornes viennent de `@kotbo/shared` pour
@@ -502,7 +509,10 @@ export function createClansRouter(client: Client) {
 
       // Vérifier l'existence du rôle sur Discord
       const discordGuild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
-      if (discordGuild && !discordGuild.roles.cache.has(body.roleId)) {
+      if (!discordGuild) {
+        return send(c, { error: 'Serveur introuvable sur Discord.' }, 400);
+      }
+      if (!discordGuild.roles.cache.has(body.roleId)) {
         return send(c, { error: "Le rôle sélectionné n'existe pas sur Discord." }, 400);
       }
 
@@ -552,6 +562,15 @@ export function createClansRouter(client: Client) {
     if (RESERVED_SUBACTIONS.has(subAction)) return send(c, { error: 'Route introuvable' }, 404);
     try {
       const clanId = subAction;
+
+      // Une mise garde le clan du parieur : sans lui, gain et remboursement se perdent.
+      const openBet = await prisma.clanBetParticipant.findFirst({
+        where: { clanId, status: { not: 'DECLINED' }, bet: { guildId, status: { in: ['PENDING', 'LOCKED', 'ACTIVE'] } } },
+        select: { id: true },
+      });
+      if (openBet) {
+        return send(c, { error: 'Ce clan a des paris ouverts : tranchez-les ou annulez-les avant de le supprimer.' }, 409);
+      }
 
       const deletedClan = await prisma.clan.delete({
         where: { id: clanId, guildId },
@@ -1110,13 +1129,13 @@ export function createClansRouter(client: Client) {
         return send(c, { success: true, remaining: engaged, cleared: 0 });
       }
 
-      if (engaged > 0) {
-        await prisma.clanPointDebt.update({
-          where: { guildId_userId: { guildId, userId } },
-          data: { amount: engaged },
-        });
-      } else {
-        await prisma.clanPointDebt.deleteMany({ where: { guildId, userId } });
+      // Écriture conditionnée au montant lu : un pari qui bouge la dette entre-temps n'est pas écrasé.
+      const unchanged = { guildId, userId, amount: existing.amount };
+      const { count } = engaged > 0
+        ? await prisma.clanPointDebt.updateMany({ where: unchanged, data: { amount: engaged } })
+        : await prisma.clanPointDebt.deleteMany({ where: unchanged });
+      if (count === 0) {
+        return send(c, { error: 'La dette vient de changer, réessayez.' }, 409);
       }
 
       await pushAudit(guildId, {

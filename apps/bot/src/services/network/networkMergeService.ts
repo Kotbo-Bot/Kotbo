@@ -136,12 +136,12 @@ const COMBINERS: Record<string, (from: string, primary: string) => Promise<numbe
  * shortcut: seuls les niveaux et profils s'additionnent ; ajouter ici un autre
  * modèle dès qu'un doublon de compteurs d'un autre type apparaît dans `kept`.
  */
-export async function mergeGuildIntoPrimary(fromGuildId: string, primaryGuildId: string): Promise<MergeReport> {
+export async function mergeGuildIntoPrimary(fromGuildId: string, primaryGuildId: string, only?: readonly string[]): Promise<MergeReport> {
   const report: MergeReport = { moved: 0, combined: 0, kept: [], skipped: [] };
   const indexes = await uniqueIndexesByTable();
   const models = Prisma.dmmf.datamodel.models
     .filter((m) => m.fields.some((f) => f.name === 'guildId' && f.kind === 'scalar'))
-    .filter((m) => isSynced(m.name));
+    .filter((m) => isSynced(m.name) && (!only || only.includes(m.name)));
 
   for (const model of models) {
     const table = model.dbName ?? model.name;

@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * Journal des erreurs non rattrapées du bot.
+   * Journal des erreurs du bot (tout ce qui sort en erreur dans la console).
    *
    * Une même panne se répète à chaque message : la liste brute des cinquante
    * dernières lignes la montrait cinquante fois et masquait les autres. Les
@@ -14,12 +14,18 @@
     clearBotErrors,
     fetchBotErrorGroups,
     fetchBotErrorOccurrences,
+    fetchBotErrorStats,
+    setBotErrorResolved,
+    type BotErrorStats,
     type BotErrorGroup,
     type BotErrorOccurrence,
   } from '../../api';
   import Papicon from '../Papicon.svelte';
   import AdminBadge from './AdminBadge.svelte';
   import AdminCard from './AdminCard.svelte';
+  import AdminBarList from './AdminBarList.svelte';
+  import TimeSeriesChart from '../analytics/TimeSeriesChart.svelte';
+  import { SERIES, shortDate } from '../analytics/analyticsFormat';
   import { Button } from '../ui';
   import { formatRelative } from '../staff/format';
   import { m } from '../../i18n';
@@ -28,6 +34,7 @@
   let groups = $state<BotErrorGroup[]>([]);
   let loading = $state(true);
   let loadError = $state<string | null>(null);
+  let stats = $state<BotErrorStats | null>(null);
 
   /** Groupe déplié et ses occurrences déjà chargées. */
   let openId = $state<string | null>(null);
@@ -43,7 +50,10 @@
     loading = true;
     loadError = null;
     try {
-      groups = (await fetchBotErrorGroups()).groups;
+      // La courbe est un plus : son échec ne doit pas masquer la liste.
+      const [list, figures] = await Promise.all([fetchBotErrorGroups(), fetchBotErrorStats().catch(() => null)]);
+      groups = list.groups;
+      stats = figures;
     } catch (err) {
       loadError = errorMessage(err);
     } finally {
@@ -90,6 +100,15 @@
     }
   }
 
+  async function setResolved(group: BotErrorGroup, resolved: boolean) {
+    try {
+      await setBotErrorResolved(group.id, resolved);
+      await load();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  }
+
   function formatFull(iso: string): string {
     return new Date(iso).toLocaleString('fr-FR', {
       day: '2-digit', month: '2-digit', year: 'numeric',
@@ -127,6 +146,29 @@
     </div>
   </div>
 
+  {#if stats && stats.days.length > 0}
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <AdminCard
+        title="Erreurs par jour"
+        description="{stats.newSinceStart} nouveau{stats.newSinceStart > 1 ? 'x' : ''} groupe{stats.newSinceStart > 1 ? 's' : ''} depuis le démarrage du {formatFull(stats.startedAt)}"
+        class="lg:col-span-2"
+      >
+        <TimeSeriesChart
+          labels={stats.days.map((day) => shortDate(day.date))}
+          mode="bar"
+          main={{ label: 'Erreurs', values: stats.days.map((day) => day.count), color: SERIES[3] }}
+          format={(v) => String(Math.round(v))}
+        />
+      </AdminCard>
+      <AdminCard title="Par source">
+        <AdminBarList
+          items={stats.sources.map((row) => ({ key: row.source ?? '-', label: row.source ?? m.d7_unknown(), value: row.count }))}
+          formatValue={String}
+        />
+      </AdminCard>
+    </div>
+  {/if}
+
   <AdminCard padded={false}>
     <div class="p-3 sm:p-4">
     {#if loading}
@@ -157,11 +199,22 @@
                   <span class="block font-mono text-body-sm text-error line-clamp-2 wrap-break-word">{group.message}</span>
                   <span class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-on-surface-variant">
                     <span class="text-warning">{group.source || m.d7_unknown()}</span>
+                    {#if group.status === 'resolved'}<span class="text-success">corrigée en {group.fixedIn}</span>{/if}
+                    {#if group.status === 'regressed'}<span class="font-semibold text-error">revenue depuis la {group.fixedIn}</span>{/if}
                     <span>dernière {formatRelative(group.lastAt)}</span>
                     {#if group.count > 1}<span>première {formatRelative(group.firstAt)}</span>{/if}
                   </span>
                 </span>
                 <AdminBadge label={`× ${group.count}`} tone={group.count >= 10 ? 'danger' : 'warning'} size="sm" />
+              </button>
+              <button
+                type="button"
+                onclick={() => setResolved(group, group.status !== 'resolved')}
+                class="mt-1.5 p-2 rounded-lg text-on-surface-variant hover:text-success hover:bg-success/10"
+                aria-label={group.status === 'resolved' ? 'Rouvrir cette erreur' : 'Marquer cette erreur corrigée'}
+                title={group.status === 'resolved' ? 'Rouvrir' : 'Marquer corrigée (après le déploiement du correctif)'}
+              >
+                <Papicon icon={group.status === 'resolved' ? 'RefreshCw' : 'Check'} size={14} />
               </button>
               <button
                 type="button"
@@ -178,7 +231,11 @@
               <div id={`bot-error-${group.id}`} class="ml-9 mr-2 mb-3 space-y-3">
                 {#each occurrences.items as occurrence (occurrence.id)}
                   <div class="rounded-xl bg-[#0d1117] border border-white/5 p-3">
-                    <p class="text-xs text-white/50 mb-2">{formatFull(occurrence.createdAt)}</p>
+                    <p class="text-xs text-white/50 mb-2">
+                      {formatFull(occurrence.createdAt)}
+                      {#if occurrence.guildId}· <a class="underline" href="/admin/servers/{occurrence.guildId}">serveur {occurrence.guildId}</a>{/if}
+                      {#if occurrence.userId}· utilisateur {occurrence.userId}{/if}
+                    </p>
                     <pre class="font-mono text-xs text-white/80 whitespace-pre-wrap wrap-break-word max-h-64 overflow-y-auto">{occurrence.stack || occurrence.message}</pre>
                   </div>
                 {/each}

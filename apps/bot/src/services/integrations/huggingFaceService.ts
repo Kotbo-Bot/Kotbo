@@ -138,7 +138,9 @@ export async function huggingFaceTargetExists(
     const org = await hubGet(`/api/organizations/${encodeURIComponent(target)}/overview`, fetchImpl);
     return org.ok;
   }
-  return (await hubGet(`/api/${API_SEGMENT[kind]}/${target}`, fetchImpl)).ok;
+  // `HF_TOKEN` voit des dépôts privés : ils ne doivent pas être annoncés dans un salon.
+  const repo = await hubGet<{ private?: boolean }>(`/api/${API_SEGMENT[kind]}/${target}`, fetchImpl);
+  return repo.ok && repo.data.private !== true;
 }
 
 // ==================== MESSAGES ====================

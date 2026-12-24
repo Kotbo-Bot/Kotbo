@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FormColorPicker from '../FormColorPicker.svelte';
   /**
    * Verification d'identite (OAuth du multi-comptes), partagee entre
    * Securite > Multi-comptes et la page Reglement. Charge et enregistre seule
@@ -10,6 +11,8 @@
   import { authStore } from '../../stores/auth.svelte';
   import { dashboardStore } from '../../stores/dashboard.svelte';
   import { toast } from '../../stores/toast.svelte';
+  import { API_BASE_URL } from '../../api/base';
+  import { publicFetch } from '../../api/publicFetch';
   import { fetchVerificationConfig, updateVerificationConfig, updateModuleStatus } from '../../api';
   import Papicon from '../Papicon.svelte';
   import Button from '../ui/Button.svelte';
@@ -134,7 +137,7 @@
     if (!verifConfig?.verificationChannelId || !authStore.selectedGuildId) return;
     deployingEmbed = true;
     try {
-      const res = await fetch(`${(import.meta.env.VITE_API_URL ?? '').trim().replace(/\/$/, '')}/api/verify/${authStore.selectedGuildId}/deploy`, {
+      const res = await publicFetch(`${API_BASE_URL}/api/verify/${authStore.selectedGuildId}/deploy`, {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${authStore.token}` },
         body: JSON.stringify({ channelId: verifConfig.verificationChannelId }),
       });
@@ -239,7 +242,7 @@
         <label class="space-y-1.5">
           <span class="text-xs font-medium text-on-surface-variant/40">{m.da_color()}</span>
           <div class="flex items-center gap-2">
-            <input type="color" bind:value={verifConfig.verificationEmbedColor} class="h-9.5 w-9.5 rounded-lg border border-outline-variant/10 bg-transparent cursor-pointer shrink-0" />
+            <FormColorPicker compact ariaLabel={m.da_color()} bind:value={verifConfig.verificationEmbedColor} />
             <input type="text" bind:value={verifConfig.verificationEmbedColor} maxlength="7" class="flex-1 rounded-lg border border-field-border bg-surface-container-high/40 px-3 py-2.5 text-sm font-mono" />
           </div>
         </label>

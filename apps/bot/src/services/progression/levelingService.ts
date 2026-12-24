@@ -15,6 +15,7 @@ import {
   MAX_XP,
   clampXp,
   computeClanLevelUpPoints,
+  effectiveXpMultiplier,
   grantedWithinDailyCap,
   levelFromXp,
   normalizeLevelCurve,
@@ -37,6 +38,7 @@ import {
 import { creditRpFromXp } from './ranked/rankedService.js';
 import { visiblePresenceStatus } from '../core/presencePrivacyService.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
+import { getMemberXpBoostMultiplier } from './xpBoostService.js';
 import { kotboEventBus } from '@kotbo/core';
 import prisma, { prismaRead } from '../../utils/db.js';
 import { upsertRetryingRace } from '../../utils/upsertRetry.js';
@@ -47,6 +49,7 @@ import { type BotLocale, resolveGuildLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { trackMemberGain } from '../analytics/analyticsService.js';
 import { withoutCoinGain } from '../analytics/coinGainTracking.js';
+import { encodeCanvas } from '../../utils/canvasEncode.js';
 
 // Cooldown map: key is "guildId:userId", value is timestamp when cooldown expires
 const xpCooldowns = new Map<string, number>();
@@ -670,18 +673,8 @@ export async function handleTextXp(guildId: string, userId: string, client: Clie
     xpCooldowns.delete(cooldownKey);
     xpCooldowns.set(cooldownKey, now + (config.cooldownSeconds * 1000));
 
-    // Calculer le multiplicateur d'XP par rôle
-    let multiplier = 1.0;
-    if (config.xpMultipliers && typeof config.xpMultipliers === 'object') {
-      const multipliers = config.xpMultipliers as Record<string, number>;
-      for (const [roleId, multValue] of Object.entries(multipliers)) {
-        if (member.roles.cache.has(roleId)) {
-          if (multValue > multiplier) {
-            multiplier = multValue;
-          }
-        }
-      }
-    }
+    // Meilleur multiplicateur de rôle, multiplié par le boost d'XP en cours
+    const multiplier = effectiveXpMultiplier(member.roles.cache.keys(), config.xpMultipliers, await getMemberXpBoostMultiplier(guildId, userId).catch(() => 1));
 
     // Bonus selon la longueur du message (plus le message est long, plus le gain est élevé)
     const lengthFactor = computeLengthBonusFactor(
@@ -1270,15 +1263,15 @@ async function processLevelUp(
  * Récupère le rang, l'XP et le niveau d'un membre
  */
 export async function getMemberRankData(guildId: string, userId: string) {
-  const levels = await prisma.memberLevel.findMany({
-    where: { guildId },
-    orderBy: { xp: 'desc' },
+  // Deux requêtes indexées au lieu de charger tout le classement du serveur à
+  // chaque /rank. À XP égal, les ex æquo partagent le meilleur rang (avant :
+  // ordre arbitraire rendu par la base).
+  const memberLevel = await prisma.memberLevel.findUnique({
+    where: { guildId_userId: { guildId, userId } },
   });
-
-  const rankIndex = levels.findIndex(l => l.userId === userId);
-  const rank = rankIndex === -1 ? levels.length + 1 : rankIndex + 1;
-
-  const memberLevel = levels.find(l => l.userId === userId) ?? null;
+  const rank = (await prisma.memberLevel.count({
+    where: memberLevel ? { guildId, xp: { gt: memberLevel.xp } } : { guildId },
+  })) + 1;
   const xp = memberLevel?.xp ?? 0;
 
   // L'XP est la source de vérité : on recalcule le niveau et on auto-répare la
@@ -1540,7 +1533,7 @@ export async function renderRankCard(
     );
   }
 
-  return canvas.toBuffer('image/png');
+  return encodeCanvas(canvas, 'png');
 }
 
 // L URL porte deja le hash d avatar : un changement de photo produit une autre

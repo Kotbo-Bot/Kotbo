@@ -9,12 +9,14 @@
   import { onMount } from 'svelte';
   import { m } from '../../lib/i18n';
   import { toast } from '../../lib/stores/toast.svelte';
+  import { confirmDialog } from '../../lib/stores/confirmDialog.svelte';
   import {
     FEEDBACK_STATUS_ORDER,
     fetchAdminFeedbacks,
     fetchFeedback,
     replyToFeedback,
     setFeedbackStatus,
+    setFeedbackStatusBulk,
     type AdminFeedbackSummary,
     type FeedbackDetail,
     type FeedbackStatus,
@@ -23,6 +25,8 @@
   import AdminBadge from '../../lib/components/admin/AdminBadge.svelte';
   import AdminDrawer from '../../lib/components/admin/AdminDrawer.svelte';
   import FormTextarea from '../../lib/components/FormTextarea.svelte';
+  import FeedbackContent from '../../lib/components/FeedbackContent.svelte';
+  import FeedbackAttachments from '../../lib/components/FeedbackAttachments.svelte';
   import { Button, EmptyState, FilterPills } from '../../lib/components/ui';
   import type { AdminTone } from '../../lib/components/admin/types';
 
@@ -50,8 +54,29 @@
   let reply = $state('');
   let busy = $state(false);
 
+  let selected = $state<string[]>([]);
+  const allSelected = $derived(feedbacks.length > 0 && selected.length === feedbacks.length);
+
+  async function applyToSelection(status: FeedbackStatus) {
+    if (busy || selected.length === 0) return;
+    const question = `Passer ${selected.length} retour${selected.length > 1 ? 's' : ''} à « ${STATUS[status].label} » ?`;
+    if (!(await confirmDialog.danger(question, 'Chaque auteur dont le statut change est prévenu en MP.', 'Appliquer'))) return;
+    busy = true;
+    try {
+      const { updated } = await setFeedbackStatusBulk(selected, status);
+      toast.success(m.admin_feedback_bulk_done({ count: updated }));
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : m.toast_change_failed());
+    } finally {
+      busy = false;
+    }
+  }
+
   async function load() {
     loading = true;
+    // La sélection ne survit pas à un rechargement : on n'agit jamais sur des lignes masquées.
+    selected = [];
     try {
       feedbacks = (await fetchAdminFeedbacks({ status: statusFilter || undefined, type: typeFilter || undefined })).feedbacks;
     } catch (err) {
@@ -153,9 +178,35 @@
       reason="nothing-matches"
     />
   {:else}
+    <div class="flex flex-wrap items-center gap-3">
+      <label class="inline-flex items-center gap-2 text-xs font-medium text-on-surface">
+        <input
+          type="checkbox"
+          checked={allSelected}
+          indeterminate={selected.length > 0 && !allSelected}
+          onchange={() => (selected = allSelected ? [] : feedbacks.map((item) => item.id))}
+        />
+        {selected.length === 0 ? 'Tout sélectionner' : `${selected.length} sélectionné${selected.length > 1 ? 's' : ''}`}
+      </label>
+      {#if selected.length > 0}
+        <div class="flex flex-wrap gap-1.5" role="group" aria-label="Statut à appliquer à la sélection">
+          {#each FEEDBACK_STATUS_ORDER as status (status)}
+            <Button size="sm" disabled={busy} onclick={() => applyToSelection(status)}>{STATUS[status].label}</Button>
+          {/each}
+        </div>
+      {/if}
+    </div>
+
     <ul class="space-y-1.5">
       {#each feedbacks as item (item.id)}
-        <li>
+        <li class="flex items-start gap-3">
+          <input
+            type="checkbox"
+            class="mt-4 shrink-0"
+            value={item.id}
+            bind:group={selected}
+            aria-label="Sélectionner le retour de {item.username}"
+          />
           <button
             type="button"
             onclick={() => openDetail(item.id)}
@@ -183,7 +234,8 @@
   {#if detail}
     <div class="space-y-4">
       <div class="rounded-xl border border-outline-variant/25 bg-surface-container-low/40 p-3.5 space-y-2">
-        <p class="text-body-sm text-on-surface leading-relaxed whitespace-pre-wrap break-words">{detail.message}</p>
+        <p class="text-body-sm text-on-surface leading-relaxed whitespace-pre-wrap break-words"><FeedbackContent text={detail.message} /></p>
+        <FeedbackAttachments feedbackId={detail.id} attachments={detail.attachments} />
         <p class="text-2xs text-on-surface-variant break-all">{detail.url}{detail.guildId ? ` · serveur ${detail.guildId}` : ''} · {formatDate(detail.createdAt)}</p>
       </div>
 
@@ -208,7 +260,7 @@
             <p class="text-2xs font-semibold text-on-surface-variant mb-1">
               {message.fromStaff ? `Équipe · ${message.authorName}` : message.authorName} · {formatDate(message.createdAt)}
             </p>
-            <p class="text-on-surface whitespace-pre-wrap break-words">{message.content}</p>
+            <p class="text-on-surface whitespace-pre-wrap break-words"><FeedbackContent text={message.content} /></p>
           </li>
         {/each}
       </ul>

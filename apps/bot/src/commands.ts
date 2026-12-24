@@ -59,10 +59,12 @@ import { statsCommand } from './commands/utility/stats.js';
 import { statusCommand } from './commands/admin/status.js';
 import { suggestCommand } from './commands/utility/suggest.js';
 import { ticketCommand } from './commands/utility/ticket.js';
+import { kbCommand } from './commands/utility/kb.js';
 import { transcriptCommand } from './commands/moderation/transcript.js';
 import { suggestionConfigCommand } from './commands/utility/suggestion-config.js';
 import { clearCommand } from './commands/moderation/clear.js';
 import { channelCommand } from './commands/moderation/channel.js';
+import { emojisCommand } from './commands/moderation/emojis.js';
 import { threadCommand } from './commands/utility/thread.js';
 import { signalCommand, signalContextCommand } from './commands/moderation/signal.js';
 import { dashboardCommand } from './commands/utility/dashboard.js';
@@ -76,6 +78,7 @@ import { starlightCommand } from './commands/community/starlight.js';
 import { marketCommand } from './commands/economy/market.js';
 import { boutiqueCommand } from './commands/economy/boutique.js';
 import { towerCommand } from './commands/economy/tower.js';
+import { archipelagoCommand } from './commands/economy/archipelago.js';
 import { questsCommand } from './commands/community/quests.js';
 import { clanCommand } from './commands/community/clan.js';
 import { parisCommand } from './commands/community/paris.js';
@@ -92,10 +95,16 @@ import { messageHubContextCommand, userHubContextCommand } from './commands/cont
 import { protectionCommand } from './commands/admin/protection.js';
 import { shieldCommand } from './commands/admin/shield.js';
 import { bypassCommand } from './commands/admin/bypass.js';
+import { reverifyCommand } from './commands/moderation/reverify.js';
 import { auditCommand } from './commands/admin/audit.js';
-import { reportCommand, reportMessageContextCommand } from './commands/moderation/report.js';
+import { reportCommand, reportMessageContextCommand, reportUserContextCommand } from './commands/moderation/report.js';
+import { modRecapCommand } from './commands/moderation/modrecap.js';
 import { wikiCommand } from './commands/community/wiki.js';
 import { regleCommand } from './commands/community/regle.js';
+import { snipeCommand } from './commands/moderation/snipe.js';
+import { nickCommand } from './commands/moderation/nick.js';
+import { dutyCommand } from './commands/moderation/duty.js';
+import { staffPanelCommand } from './commands/moderation/staffPanel.js';
 
 export type SlashCommandDefinition = {
   data: { name: string; description: string; toJSON: () => unknown };
@@ -147,6 +156,7 @@ export const commands: SlashCommandDefinition[] = [
   ctfCommand,
   transcriptCommand,
   ticketCommand,
+  kbCommand,
   sayCommand,
   demissionCommand,
   wellbeingCommand,
@@ -158,6 +168,7 @@ export const commands: SlashCommandDefinition[] = [
   suggestionConfigCommand,
   clearCommand,
   channelCommand,
+  emojisCommand,
   threadCommand,
   signalCommand,
   roleCommand,
@@ -188,6 +199,7 @@ export const commands: SlashCommandDefinition[] = [
   marketCommand,
   boutiqueCommand,
   towerCommand,
+  archipelagoCommand,
   questsCommand,
   clanCommand,
   parisCommand,
@@ -203,14 +215,20 @@ export const commands: SlashCommandDefinition[] = [
   protectionCommand,
   shieldCommand,
   bypassCommand,
+  reverifyCommand,
   auditCommand,
   reportCommand,
+  modRecapCommand,
   optOutCommand,
   privacyCommand,
   bumpPingCommand,
   wikiCommand,
   regleCommand,
   confessionCommand,
+  snipeCommand,
+  nickCommand,
+  dutyCommand,
+  staffPanelCommand,
 ];
 
 /**
@@ -240,8 +258,9 @@ export const globalContextCommands: (UserContextCommandDefinition|MessageContext
  * quota global.
  */
 export const guildContextCommands: (UserContextCommandDefinition|MessageContextCommandDefinition)[] = [
-  // User (1/5)
+  // User (2/5)
   signalContextCommand,
+  reportUserContextCommand,
   // Message (1/5)
   reportMessageContextCommand,
 ];
@@ -277,11 +296,15 @@ export const COMMAND_MODULES = new Map<ApplicationCommandDefinition, string>([
   [sanctionContextCommand, 'sanctions'],
   [casierCommand, 'sanctions'],
   [casierContextCommand, 'sanctions'],
+  [snipeCommand, 'sanctions'],
+  [nickCommand, 'sanctions'],
   [noteCommand, 'sanctions'],
   [noteContextCommand, 'sanctions'],
   [convoquerCommand, 'sanctions'],
   [reportCommand, 'sanctions'],
   [reportMessageContextCommand, 'sanctions'],
+  [reportUserContextCommand, 'sanctions'],
+  [modRecapCommand, 'sanctions'],
   [signalCommand, 'sanctions'],
   [signalContextCommand, 'sanctions'],
   [dcCommand, 'double_accounts'],
@@ -289,6 +312,7 @@ export const COMMAND_MODULES = new Map<ApplicationCommandDefinition, string>([
   [protectionCommand, 'raid_protection'],
   [shieldCommand, 'raid_protection'],
   [bypassCommand, 'automod'],
+  [reverifyCommand, 'raid_protection'],
   [requestVerificationCommand, 'security_verification'],
   [requestVerificationContextCommand, 'security_verification'],
   [transcriptCommand, 'logs'],
@@ -306,6 +330,7 @@ export const COMMAND_MODULES = new Map<ApplicationCommandDefinition, string>([
 
   // Communauté
   [ticketCommand, 'tickets'],
+  [kbCommand, 'tickets'],
   [giveawayCommand, 'giveaways'],
   [suggestCommand, 'suggestions'],
   [wikiCommand, 'site_wiki'],
@@ -328,6 +353,7 @@ export const COMMAND_MODULES = new Map<ApplicationCommandDefinition, string>([
   [rpgCommand, 'economy'],
   [raidCommand, 'economy'],
   [towerCommand, 'economy'],
+  [archipelagoCommand, 'archipelago'],
   [dailyCommand, 'economy'],
   [coinsCommand, 'economy'],
   [diceCommand, 'economy'],
@@ -349,7 +375,8 @@ export const COMMAND_MODULES = new Map<ApplicationCommandDefinition, string>([
   [confessionCommand, 'fun'],
 
   // Contenu & intégrations
-  [channelCommand, 'auto_thread'],
+  // `/channel` reste hors module : `/channel info` est un outil de sécurité,
+  // il ne doit pas disparaître avec Auto-Thread.
   [threadCommand, 'auto_thread'],
   [channelhealthCommand, 'channel_health'],
   [serverstatsCommand, 'analytics'],

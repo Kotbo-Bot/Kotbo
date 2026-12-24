@@ -1,7 +1,8 @@
 import { cache } from '../../utils/cache.js';
 import { UserFacingError } from '../../utils/userFacingError.js';
 import { staffOnly } from './staffScope.js';
-import { parseRecruitmentFlow, recruitmentSteps } from '@kotbo/shared';
+import { parseAutoRejectRules, parseRecruitmentFlow, recruitmentSteps, type AutoRejectRules } from '@kotbo/shared';
+import { kotboEventBus } from '@kotbo/core';
 import type { Prisma } from '@prisma/client';
 import type { CandidatureStatus } from '@prisma/client';
 import { type ButtonInteraction, type Client, EmbedBuilder, TextChannel } from 'discord.js';
@@ -11,7 +12,7 @@ import { notify } from '../notifications/notifyService.js';
 import { logger } from '../../utils/logger.js';
 import { COLORS } from '../../utils/embeds.js';
 import { createTicketWorkspace, type TicketPanelTypeConfig } from '../features/ticketService.js';
-import { getEffectiveLocale, resolveGuildLocale } from '../../utils/i18n.js';
+import { getEffectiveLocale, resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { recordAcceptedCandidature, syncRecruitmentFormAvailability } from './recruitmentPanelService.js';
 
@@ -19,7 +20,7 @@ import { recordAcceptedCandidature, syncRecruitmentFormAvailability } from './re
 // FIELD DETECTION HELPERS
 // ============================================================================
 
-/** Fields that are considered "paragraph" fields and must have ≥200 chars */
+/** Questions ouvertes dispensees de la longueur minimale */
 const PARAGRAPH_EXCEPTION_KEYWORDS = [
   'expérience de modération',
   'experience de moderation',
@@ -98,35 +99,27 @@ interface AutoRejectResult {
   reason: string;
 }
 
-export function checkAutoReject(data: Record<string, unknown>): AutoRejectResult {
-  // 1) Check age
+export function checkAutoReject(data: Record<string, unknown>, rules: AutoRejectRules, locale: BotLocale): AutoRejectResult {
+  if (!rules.enabled) return { rejected: false, reason: '' };
+
   const age = extractAge(data);
-  if (age !== null && age < 16) {
-    return {
-      rejected: true,
-      reason: `Votre candidature a été automatiquement refusée car vous avez indiqué avoir ${age} ans. L'âge minimum requis pour rejoindre l'équipe est de 16 ans.`,
-    };
+  if (age !== null && age < rules.minAge) {
+    return { rejected: true, reason: m.recruit_auto_reject_age({ age, min: rules.minAge }, { locale }) };
   }
 
-  // 2) Check microphone
-  const hasMic = hasMicrophone(data);
-  if (hasMic === false) {
-    return {
-      rejected: true,
-      reason: `Votre candidature a été automatiquement refusée car vous avez indiqué ne pas posséder de microphone. Un microphone fonctionnel est obligatoire pour l'entretien oral et la modération vocale.`,
-    };
+  if (rules.requireMic && hasMicrophone(data) === false) {
+    return { rejected: true, reason: m.recruit_auto_reject_mic({}, { locale }) };
   }
 
-  // 3) Check paragraph lengths
   for (const [key, value] of Object.entries(data)) {
     if (isExceptionField(key)) continue;
     if (!isParagraphField(key)) continue;
 
     const text = Array.isArray(value) ? value.join(', ') : String(value || '');
-    if (text.length < 200) {
+    if (text.length < rules.minLength) {
       return {
         rejected: true,
-        reason: `Votre candidature a été automatiquement refusée car votre réponse au champ "${key}" est trop courte (${text.length} caractères). Un minimum de 200 caractères est requis pour les questions ouvertes afin de démontrer votre motivation.`,
+        reason: m.recruit_auto_reject_length({ field: key, length: text.length, min: rules.minLength }, { locale }),
       };
     }
   }
@@ -148,7 +141,7 @@ export async function getCandidatures(guildId: string) {
 export async function createCandidature(
   guildId: string,
   data: Record<string, unknown>,
-  options?: { autoRejectEnabled?: boolean; client?: Client }
+  options?: { client?: Client }
 ) {
   // Try to find identifiers in the data
   let discordId: string | null = null;
@@ -184,11 +177,9 @@ export async function createCandidature(
   const rawData: Record<string, unknown> =
     nested && typeof nested === 'object' && !Array.isArray(nested) ? (nested as Record<string, unknown>) : data;
 
-  // Check auto-rejection (can be disabled from dashboard config)
-  const autoRejectEnabled = options?.autoRejectEnabled !== false;
-  const autoRejectCheck = autoRejectEnabled
-    ? checkAutoReject(rawData)
-    : { rejected: false, reason: '' };
+  const config = await prisma.guild.findUnique({ where: { id: guildId }, select: { recruitmentAutoReject: true } });
+  const locale = await resolveGuildLocale(guildId, options?.client?.guilds.cache.get(guildId)?.preferredLocale);
+  const autoRejectCheck = checkAutoReject(rawData, parseAutoRejectRules(config?.recruitmentAutoReject), locale);
 
   const candidature = await prisma.recruitmentCandidature.create({
     data: {
@@ -444,6 +435,19 @@ async function openStepTicket(
 // REJECT  → Send DM with reason
 // ============================================================================
 
+/** Refus d'une candidature : sans compte Discord connu, aucun workflow n'a de candidat à viser. */
+function publishRejection(guildId: string, candidatureId: string, userId: string | null, staffId: string | undefined, reason: string): void {
+  if (!userId) return;
+  kotboEventBus.publish('recruitment:rejected', {
+    guildId,
+    candidatureId,
+    userId,
+    staffId: staffId ?? null,
+    reason,
+    timestamp: Date.now(),
+  });
+}
+
 export async function rejectCandidature(
   client: Client,
   guildId: string,
@@ -465,6 +469,7 @@ export async function rejectCandidature(
     },
   });
   await syncRecruitmentFormAvailability(result.customFormId);
+  publishRejection(guildId, candidatureId, candidature.discordId, processedByUserId, reason ?? '');
 
   if (candidature.discordId) {
     const locale = await resolveGuildLocale(guildId, discordGuild?.preferredLocale);
@@ -517,7 +522,10 @@ export async function completeOral(
   if (result === 'FAILED') {
     // Calculate reapply date (1 month from now)
     const reapplyDate = new Date();
+    const day = reapplyDate.getDate();
     reapplyDate.setMonth(reapplyDate.getMonth() + 1);
+    // Le 31 janvier débordait en mars : on borne au dernier jour du mois suivant.
+    if (reapplyDate.getDate() !== day) reapplyDate.setDate(0);
     const reapplyTimestamp = Math.floor(reapplyDate.getTime() / 1000);
 
     if (candidature.discordId) {
@@ -536,7 +544,7 @@ export async function completeOral(
       }).catch(() => null);
     }
 
-    return await prisma.recruitmentCandidature.update({
+    const rejected = await prisma.recruitmentCandidature.update({
       where: { id: candidatureId },
       data: {
         oralResult: 'FAILED',
@@ -547,6 +555,8 @@ export async function completeOral(
         processedByUserId: processedByUserId || null,
       },
     });
+    publishRejection(guildId, candidatureId, candidature.discordId, processedByUserId, rejected.rejectionReason ?? '');
+    return rejected;
   }
 
   const next = steps[stepIndex + 1];
@@ -735,6 +745,14 @@ async function hireCandidate(
   await cache.invalidateGuild(guildId);
   logger.success('Recruitment', `Candidature ${candidatureId} APPROVED → StaffMember ${staffMember.id} créé (${gradeName})`);
   await recordAcceptedCandidature(updated.customFormId);
+  kotboEventBus.publish('recruitment:hired', {
+    guildId,
+    candidatureId,
+    userId: candidature.discordId,
+    staffId: processedByUserId ?? null,
+    grade: gradeName,
+    timestamp: Date.now(),
+  });
 
   if (candidature.discordId) {
     const locale = await resolveGuildLocale(guildId, discordGuild?.preferredLocale);

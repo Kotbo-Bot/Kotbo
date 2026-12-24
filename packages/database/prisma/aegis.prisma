@@ -18,6 +18,10 @@ model AegisConfig {
   // Dernier renvoi de tout l'historique du serveur pour l'entraînement
   // (lancé depuis la console admin) : état, curseurs de reprise, compteurs.
   trainingSync Json?
+  // Rattrapage automatique de l'historique : tout message antérieur à
+  // `analyzedUntil` est noté ou planifié dans `historySync`.
+  analyzedUntil DateTime?
+  historySync   Json?
 
   // Seuils en points de toxicité (0-100). Au-dessus de `autoThreshold`, le
   // bot agit seul ; entre les deux, le staff tranche.
@@ -42,6 +46,10 @@ model AegisConfig {
   analyzeNicknames    Boolean @default(false)
   analyzeTickets      Boolean @default(true)
   ticketPriorityBoost Boolean @default(false) // colère ou détresse forte de l'auteur → priorité HIGH
+  // Trois modèles distincts, chacun débrayable.
+  analyzeToxicity     Boolean @default(true) // Kotoxi (`/analyze`) : modération
+  analyzeEmotions     Boolean @default(true) // Kotémote (`/emotion`) : climat et détresse
+  analyzeTopics       Boolean @default(true) // Kotopic (`/topic`) : sujets par salon
 
   // Escalade : messages toxiques ou en colère d'au moins deux membres dans un
   // salon, sur une fenêtre courte → mode lent temporaire + alerte.
@@ -181,4 +189,24 @@ model AegisMemberDailyStat {
   @@id([guildId, dateKey, userId])
   @@index([guildId, userId, dateKey])
   @@map("aegis_member_daily_stats")
+}
+
+// Sujets des messages, par jour et salon. Jamais par membre : le modèle classe
+// aussi la santé, la politique ou la sexualité. `topic` = "_all" compte tous
+// les messages classés (dénominateur des parts).
+model AegisTopicDailyStat {
+  guildId   String
+  dateKey   String // YYYY-MM-DD (UTC)
+  channelId String
+  topic     String
+
+  messages Int @default(0)
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@id([guildId, dateKey, channelId, topic])
+  @@map("aegis_topic_daily_stats")
 }

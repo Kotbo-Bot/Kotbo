@@ -1,5 +1,12 @@
 /** Routes dashboard du module `tickets`. */
-import { staffOnly } from '../../../../services/staff/staffScope.js';
+import { registerGithubRoutes } from './ticketGithubRoutes.js';
+import { registerAiKeyRoutes } from './ticketAiKeyRoutes.js';
+import { registerTranscriptStorageRoutes } from './ticketTranscriptStorageRoutes.js';
+import { parseKbArticleInput } from '../../../../services/features/ticketKbService.js';
+import { sanitizeSupportHours } from '../../../../services/features/ticketSupportHours.js';
+import { UserFacingError } from '../../../../utils/userFacingError.js';
+import { normalizeApprovalsRequired } from '../../../../services/features/ticketHelpdesk.js';
+import { listTicketPanelTypes, publishTicketLifecycle } from '../../../../services/features/ticketService.js';
 import { Hono, type Context } from 'hono';
 import { validateSiteSlug } from '@kotbo/shared';
 import { createMiddleware } from 'hono/factory';
@@ -7,7 +14,6 @@ import type { Client } from 'discord.js';
 import { randomBytes } from 'node:crypto';
 import { cache } from '../../../../utils/cache.js';
 import prisma from '../../../../utils/db.js';
-import { COLORS, successEmbed } from '../../../../utils/embeds.js';
 import { errorMessage, errorStack } from '../../../../utils/errors.js';
 import { resolveGuildLocale } from '../../../../utils/i18n.js';
 import { logger } from '../../../../utils/logger.js';
@@ -15,10 +21,10 @@ import * as m from '../../../../lib/paraglide/messages.js';
 import { broadcastDashboardStateChange, getDashboardUrl, getGuildName, pushAudit, resolveMemberFeatureAccess, type FeatureAccessMap } from '../../../shared.js';
 import { type ProvisionedEntry, acquireProvisionLock, missingProvisionPermissions, provisionCooldown, provisionCooldownMessage, releaseProvisionLock, startProvisionCooldown } from '../../../../services/core/channelProvisioningService.js';
 import { Prisma } from '@prisma/client';
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type ColorResolvable, EmbedBuilder, PermissionFlagsBits, TextChannel } from 'discord.js';
+import { EmbedBuilder, PermissionFlagsBits, TextChannel } from 'discord.js';
 import { STORED_TRANSCRIPT_SELECT, transcriptConversation } from '../../../../services/features/transcriptReader.js';
 import { CONTENT_SEARCH_MIN, CONTENT_SEARCH_SCAN_LIMIT, findHits, likePattern, type TranscriptHits } from '../../../../services/features/transcriptSearch.js';
-import { ticketTypeLook } from '../../../../services/features/ticketTypeLook.js';
+import { sanitizeTicketType, roleIdList, limitedText } from '../../../../services/features/ticketTypeInput.js';
 import { addExternalMessage, buildConversation, type DiscordConversation } from '../../../../services/features/transcriptData.js';
 import { clampCommentTimeout } from '../../../../services/features/ticketSatisfactionService.js';
 import { INBOX_VIEWS, computeSla, normalizeView, viewWhere, waitingOn, type SlaConfig } from '../../../../services/features/ticketHelpdesk.js';
@@ -34,17 +40,17 @@ import { publicErrorMessage } from '../../../../utils/publicError.js';
  * colonne oubliee ici revient a `undefined`, s'affiche a sa valeur par defaut
  * et ecrase la base au prochain enregistrement.
  */
+/** Le secret du relais e-mail ne sert qu'à qui peut modifier la configuration. */
+function visibleTicketConfig<T extends { ticketInboundEmailSecret?: string | null }>(config: T | null, level: string) {
+  if (!config) return {};
+  return level === 'admin' ? config : { ...config, ticketInboundEmailSecret: null };
+}
+
 /** Un e-mail entrant sans secret serait ouvert à tous : on en garde un, ou on en génère un. */
 async function inboundSecretFallback(guildId: string): Promise<string> {
   const g = await prisma.guild.findUnique({ where: { id: guildId }, select: { ticketInboundEmailSecret: true } });
   return g?.ticketInboundEmailSecret || `ies_${randomBytes(24).toString('hex')}`;
 }
-
-const roleIdList = (value: unknown): string[] => (Array.isArray(value)
-  ? [...new Set(value.filter((id): id is string => typeof id === 'string' && /^\d{17,20}$/.test(id)))].slice(0, 25)
-  : []);
-const limitedText = (value: unknown, max: number): string | null =>
-  (typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : null);
 
 /** Profils d'equipe pour repondre aux tickets (« Pole Communication » + avatar). */
 const MAX_REPLY_PROFILES = 10;
@@ -67,6 +73,8 @@ const TICKET_CONFIG_SELECT = {
   ticketRecordingNoticeText: true,
   ticketSlaFirstResponseMinutes: true,
   ticketSlaResolutionHours: true,
+  ticketSlaAlertsEnabled: true,
+  ticketSlaEscalatePriority: true,
   ticketCategoryId: true,
   ticketLogChannelId: true,
   ticketStaffRoleId: true,
@@ -98,9 +106,18 @@ const TICKET_CONFIG_SELECT = {
   ticketAllowOverclaim: true,
   ticketOverclaimPermission: true,
   ticketAutoClaimOnReply: true,
+  ticketAutoAssignEnabled: true,
   ticketInactivityEnabled: true,
   ticketInactivityHours: true,
   ticketInactivityMessage: true,
+  ticketInactivityCloseEnabled: true,
+  ticketInactivityCloseHours: true,
+  ticketSupportHours: true,
+  ticketOutOfHoursMode: true,
+  ticketOutOfHoursMessage: true,
+  ticketAiEnabled: true,
+  ticketAiAutoReplyEnabled: true,
+  ticketKbSuggestEnabled: true,
   ticketStaffReminderEnabled: true,
   ticketStaffReminderMinutes: true,
   ticketStaffReminderTarget: true,
@@ -113,9 +130,15 @@ const TICKET_CONFIG_SELECT = {
   ticketLockUntilClaim: true,
   ticketApprovalEnabled: true,
   ticketApprovalChannelId: true,
+  ticketApprovalsRequired: true,
   ticketArchiveCategoryId: true,
   ticketArchiveKeepOpenerView: true,
+  ticketTranscriptEnd: true,
+  ticketTranscriptSkipClosed: true,
+  ticketTranscriptDmOpener: true,
+  ticketTranscriptDmStaff: true,
   ticketHistoryPanelEnabled: true,
+  ticketPanelShowTypes: true,
   ticketSelfReopenEnabled: true,
   ticketSelfDeleteEnabled: true,
   ticketQuotaOpenEnabled: true,
@@ -214,7 +237,7 @@ export function createTicketsRouter(client: Client) {
         where: { id: guildId },
         select: TICKET_CONFIG_SELECT,
       });
-      return send(c, guildConfig || {});
+      return send(c, visibleTicketConfig(guildConfig, c.var.effectiveAccess.level));
     } catch (err) {
       logger.error('TicketsAPI', 'Error getting ticket config:', err);
       return fail(c, err, 'Erreur configuration', 'TicketsAPI');
@@ -353,6 +376,9 @@ export function createTicketsRouter(client: Client) {
       return send(c, { error: 'Seuls les administrateurs peuvent modifier la configuration.' }, 403);
     }
 
+    // La réponse automatique ne s'allume qu'avec la clé du serveur : sans elle, les appels seraient payés par Kotbo.
+    const hasAiKey = !!(await prisma.guild.findUnique({ where: { id: guildId }, select: { ticketAiApiKeyEnc: true } }))?.ticketAiApiKeyEnc;
+
     interface TicketConfigInput {
       ticketWebFormEnabled?: boolean;
       ticketWebSlug?: unknown;
@@ -393,6 +419,14 @@ export function createTicketsRouter(client: Client) {
       ticketInactivityEnabled?: unknown;
       ticketInactivityHours?: unknown;
       ticketInactivityMessage?: unknown;
+      ticketInactivityCloseEnabled?: unknown;
+      ticketInactivityCloseHours?: unknown;
+      ticketSupportHours?: unknown;
+      ticketOutOfHoursMode?: unknown;
+      ticketOutOfHoursMessage?: unknown;
+      ticketAiEnabled?: unknown;
+      ticketAiAutoReplyEnabled?: unknown;
+      ticketKbSuggestEnabled?: unknown;
       ticketStaffReminderEnabled?: unknown;
       ticketStaffReminderMinutes?: unknown;
       ticketStaffReminderTarget?: unknown;
@@ -404,12 +438,19 @@ export function createTicketsRouter(client: Client) {
       ticketSatisfactionLogAnonymous?: unknown;
       ticketOverclaimPermission?: unknown;
       ticketAutoClaimOnReply?: unknown;
+      ticketAutoAssignEnabled?: unknown;
       ticketLockUntilClaim?: unknown;
       ticketApprovalEnabled?: unknown;
       ticketApprovalChannelId?: string | null;
+      ticketApprovalsRequired?: unknown;
       ticketArchiveCategoryId?: string | null;
       ticketArchiveKeepOpenerView?: unknown;
+      ticketTranscriptEnd?: unknown;
+      ticketTranscriptSkipClosed?: unknown;
+      ticketTranscriptDmOpener?: unknown;
+      ticketTranscriptDmStaff?: unknown;
       ticketHistoryPanelEnabled?: unknown;
+      ticketPanelShowTypes?: unknown;
       ticketSelfReopenEnabled?: unknown;
       ticketSelfDeleteEnabled?: unknown;
       ticketQuotaOpenEnabled?: unknown;
@@ -426,21 +467,12 @@ export function createTicketsRouter(client: Client) {
       ticketQuotaReopenMax?: unknown;
       ticketSlaFirstResponseMinutes?: unknown;
       ticketSlaResolutionHours?: unknown;
+      ticketSlaAlertsEnabled?: unknown;
+      ticketSlaEscalatePriority?: unknown;
       ticketRecordingNoticeEnabled?: unknown;
       ticketRecordingNoticeSeconds?: unknown;
       ticketRecordingNoticeText?: unknown;
     }
-
-    /**
-     * Surcharge numerique d'un type de ticket. Absente ou invalide = `null`,
-     * c'est-a-dire « suivre le serveur » - la meme convention que
-     * `inheritedFlag` pour les booleens.
-     */
-    const inheritedNumber = (value: unknown, max: number): number | null => {
-      const parsed = Number(value);
-      if (value === null || value === undefined || value === '' || !Number.isFinite(parsed)) return null;
-      return Math.min(max, Math.max(1, Math.floor(parsed)));
-    };
 
     /**
      * Borne un quota numerique. Le plancher est a 1 : un quota a 0 fermerait
@@ -450,56 +482,6 @@ export function createTicketsRouter(client: Client) {
       const parsed = Number(value);
       if (!Number.isFinite(parsed)) return fallback;
       return Math.min(max, Math.max(1, Math.floor(parsed)));
-    };
-
-    /** Reglage tri-etat d'un type de ticket : `null` = suivre le serveur. */
-    const inheritedFlag = (value: unknown): boolean | null => {
-      if (value === true) return true;
-      if (value === false) return false;
-      return null;
-    };
-
-    /**
-     * Questions personnalisees d'un type de ticket. Le dashboard envoie de la
-     * saisie libre : on borne ici tout ce que Discord refuse a l'ouverture
-     * (intitule vide, identifiant absent ou en double, style inconnu), sans
-     * quoi un seul champ bancal fait echouer le formulaire entier cote bot.
-     */
-    const customFormFields = (value: unknown): Array<Record<string, unknown>> | null => {
-      if (!Array.isArray(value)) return null;
-      const usedIds = new Set<string>();
-      return value
-        .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
-        .map((item, index: number) => {
-          const style = item.style === 'PARAGRAPH' || item.style === 'SELECT' || item.style === 'RADIO' || item.style === 'FILE'
-            ? item.style
-            : 'SHORT';
-          // Les choix arrivent en tableau, ou en texte a virgules si le
-          // dashboard n'a pas eu le temps de les decouper.
-          const rawChoices = Array.isArray(item.choices)
-            ? item.choices
-            : typeof item.choicesString === 'string'
-              ? item.choicesString.split(',')
-              : [];
-          const requestedId = typeof item.id === 'string' ? item.id.trim() : '';
-          let id = requestedId || `field_${index + 1}`;
-          while (usedIds.has(id)) id = `${id}_${index + 1}`;
-          usedIds.add(id);
-          return {
-            id,
-            label: typeof item.label === 'string' ? item.label.trim().slice(0, 45) : '',
-            placeholder: typeof item.placeholder === 'string' ? item.placeholder.trim().slice(0, 100) : '',
-            style,
-            required: item.required !== false,
-            // 25 options pour un menu deroulant, 5 boutons pour un radio.
-            choices: rawChoices
-              .map((choice: unknown) => String(choice ?? '').trim().slice(0, 100))
-              .filter((choice: string) => choice.length > 0)
-              .slice(0, style === 'RADIO' ? 5 : 25),
-          };
-        })
-        .filter((field) => field.label.length > 0)
-        .slice(0, 5);
     };
 
     try {
@@ -553,42 +535,7 @@ export function createTicketsRouter(client: Client) {
                 ticketTypes: Array.isArray(body.ticketTypes)
                   ? body.ticketTypes
                       .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
-                      .map((item, index: number) => ({
-                        id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `ticket-type-${index + 1}`,
-                        label: typeof item.label === 'string' && item.label.trim() ? item.label.trim().slice(0, 80) : `Ticket ${index + 1}`,
-                        description: typeof item.description === 'string' ? item.description.trim().slice(0, 200) : null,
-                        emoji: typeof item.emoji === 'string' ? item.emoji.trim().slice(0, 64) : null,
-                        categoryId: typeof item.categoryId === 'string' && item.categoryId.trim() ? item.categoryId.trim() : null,
-                        staffRoleId: typeof item.staffRoleId === 'string' && item.staffRoleId.trim() ? item.staffRoleId.trim() : null,
-                        staffRoleIds: roleIdList(item.staffRoleIds),
-                        supervisorRoleIds: roleIdList(item.supervisorRoleIds),
-                        pingRoleIds: roleIdList(item.pingRoleIds),
-                        openerRoleIds: roleIdList(item.openerRoleIds),
-                        welcomeTitle: limitedText(item.welcomeTitle, 256),
-                        welcomeDesc: limitedText(item.welcomeDesc, 4000),
-                        ...ticketTypeLook(item),
-                        panelChannelId: limitedText(item.panelChannelId, 20),
-                        panelTitle: limitedText(item.panelTitle, 256),
-                        panelDesc: limitedText(item.panelDesc, 4000),
-                        buttonStyle: item.buttonStyle === 'SECONDARY' || item.buttonStyle === 'SUCCESS' || item.buttonStyle === 'DANGER'
-                          ? item.buttonStyle
-                          : 'PRIMARY',
-                        mode: item.mode === 'CHANNEL' || item.mode === 'DM' || item.mode === 'THREAD' ? item.mode : null,
-                        anonymous: item.anonymous === true,
-                        staffServerRelay: item.staffServerRelay === true,
-                        staffServerChannel: item.staffServerChannel === true,
-                        staffServerCategoryId: typeof item.staffServerCategoryId === 'string' && item.staffServerCategoryId.trim() ? item.staffServerCategoryId.trim() : null,
-                        formEnabled: item.formEnabled !== false,
-                        lockUntilClaim: inheritedFlag(item.lockUntilClaim),
-                        requireApproval: inheritedFlag(item.requireApproval),
-                        fields: Array.isArray(item.fields) ? item.fields : null,
-                        formCustomFields: customFormFields(item.formCustomFields),
-                        // Surcharges de quota : `null` = herite du serveur.
-                        quotaOpenMax: inheritedNumber(item.quotaOpenMax, 50),
-                        quotaCooldownMinutes: inheritedNumber(item.quotaCooldownMinutes, 10080),
-                        quotaPeriodMax: inheritedNumber(item.quotaPeriodMax, 500),
-                        quotaReopenMax: inheritedNumber(item.quotaReopenMax, 50),
-                      })) as unknown as Prisma.InputJsonValue
+                      .map(sanitizeTicketType) as unknown as Prisma.InputJsonValue
                   : Prisma.JsonNull,
               }
             : {}),
@@ -598,9 +545,20 @@ export function createTicketsRouter(client: Client) {
           ticketAllowOverclaim: typeof body.ticketAllowOverclaim === 'boolean' ? body.ticketAllowOverclaim : true,
           ticketOverclaimPermission: typeof body.ticketOverclaimPermission === 'string' ? body.ticketOverclaimPermission : 'ANY',
           ticketAutoClaimOnReply: body.ticketAutoClaimOnReply === true,
+          ...('ticketAutoAssignEnabled' in body ? { ticketAutoAssignEnabled: body.ticketAutoAssignEnabled === true } : {}),
           ticketInactivityEnabled: typeof body.ticketInactivityEnabled === 'boolean' ? body.ticketInactivityEnabled : false,
           ticketInactivityHours: body.ticketInactivityHours !== undefined ? Number(body.ticketInactivityHours) : 24,
           ticketInactivityMessage: body.ticketInactivityMessage !== undefined ? String(body.ticketInactivityMessage) : '',
+          ...('ticketInactivityCloseEnabled' in body ? { ticketInactivityCloseEnabled: body.ticketInactivityCloseEnabled === true } : {}),
+          ...('ticketKbSuggestEnabled' in body ? { ticketKbSuggestEnabled: body.ticketKbSuggestEnabled === true } : {}),
+          ...('ticketAiAutoReplyEnabled' in body ? { ticketAiAutoReplyEnabled: body.ticketAiAutoReplyEnabled === true && hasAiKey } : {}),
+          ...('ticketAiEnabled' in body ? { ticketAiEnabled: body.ticketAiEnabled === true } : {}),
+          ...('ticketSupportHours' in body
+            ? { ticketSupportHours: (sanitizeSupportHours(body.ticketSupportHours) as unknown as Prisma.InputJsonValue) ?? Prisma.JsonNull }
+            : {}),
+          ...('ticketOutOfHoursMode' in body ? { ticketOutOfHoursMode: body.ticketOutOfHoursMode === 'BLOCK' ? 'BLOCK' : 'NOTICE' } : {}),
+          ...('ticketOutOfHoursMessage' in body ? { ticketOutOfHoursMessage: String(body.ticketOutOfHoursMessage ?? '').trim().slice(0, 1000) } : {}),
+          ...('ticketInactivityCloseHours' in body ? { ticketInactivityCloseHours: quotaNumber(body.ticketInactivityCloseHours, 24, 168) } : {}),
           ...('ticketStaffReminderEnabled' in body ? { ticketStaffReminderEnabled: body.ticketStaffReminderEnabled === true } : {}),
           ...('ticketStaffReminderMinutes' in body ? { ticketStaffReminderMinutes: quotaNumber(body.ticketStaffReminderMinutes, 60, 7 * 24 * 60) } : {}),
           ...('ticketStaffReminderTarget' in body
@@ -619,11 +577,18 @@ export function createTicketsRouter(client: Client) {
           ticketLockUntilClaim: body.ticketLockUntilClaim === true,
           ticketApprovalEnabled: body.ticketApprovalEnabled === true,
           ticketApprovalChannelId: body.ticketApprovalChannelId || null,
+          ...('ticketApprovalsRequired' in body ? { ticketApprovalsRequired: normalizeApprovalsRequired(body.ticketApprovalsRequired) } : {}),
           ticketArchiveCategoryId: body.ticketArchiveCategoryId || null,
           ticketArchiveKeepOpenerView: body.ticketArchiveKeepOpenerView === true,
+          // Absents d'un enregistrement partiel : conservés (les MP sont actifs par défaut).
+          ...('ticketTranscriptEnd' in body ? { ticketTranscriptEnd: body.ticketTranscriptEnd === 'CLOSE' ? 'CLOSE' : 'DELETION' } : {}),
+          ...('ticketTranscriptSkipClosed' in body ? { ticketTranscriptSkipClosed: body.ticketTranscriptSkipClosed === true } : {}),
+          ...('ticketTranscriptDmOpener' in body ? { ticketTranscriptDmOpener: body.ticketTranscriptDmOpener !== false } : {}),
+          ...('ticketTranscriptDmStaff' in body ? { ticketTranscriptDmStaff: body.ticketTranscriptDmStaff !== false } : {}),
           // Ces deux-la sont actifs par defaut : `!== false` et non `=== true`,
           // pour qu'un formulaire qui ne les renvoie pas ne les eteigne pas.
           ticketHistoryPanelEnabled: body.ticketHistoryPanelEnabled !== false,
+          ticketPanelShowTypes: body.ticketPanelShowTypes !== false,
           ticketSelfReopenEnabled: body.ticketSelfReopenEnabled !== false,
           ticketSelfDeleteEnabled: body.ticketSelfDeleteEnabled === true,
           ...('ticketWebFormEnabled' in body ? { ticketWebFormEnabled: body.ticketWebFormEnabled === true } : {}),
@@ -657,6 +622,8 @@ export function createTicketsRouter(client: Client) {
           // qu'un ancien ecran qui ne les connait pas ne les efface pas.
           ...('ticketSlaFirstResponseMinutes' in body ? { ticketSlaFirstResponseMinutes: slaTarget(body.ticketSlaFirstResponseMinutes, 7 * 24 * 60) } : {}),
           ...('ticketSlaResolutionHours' in body ? { ticketSlaResolutionHours: slaTarget(body.ticketSlaResolutionHours, 30 * 24) } : {}),
+          ...('ticketSlaAlertsEnabled' in body ? { ticketSlaAlertsEnabled: body.ticketSlaAlertsEnabled === true } : {}),
+          ...('ticketSlaEscalatePriority' in body ? { ticketSlaEscalatePriority: body.ticketSlaEscalatePriority !== false } : {}),
           // Avertissement d'enregistrement : même règle, écrit seulement s'il est envoyé.
           ...(typeof body.ticketRecordingNoticeEnabled === 'boolean' ? { ticketRecordingNoticeEnabled: body.ticketRecordingNoticeEnabled } : {}),
           ...('ticketRecordingNoticeSeconds' in body ? { ticketRecordingNoticeSeconds: noticeSeconds(body.ticketRecordingNoticeSeconds) } : {}),
@@ -742,8 +709,8 @@ export function createTicketsRouter(client: Client) {
       const { provisionTicketChannels } = await import('../../../../services/features/ticketProvisioning.js');
       const outcome = await provisionTicketChannels(discordGuild, { locale, reason, items, data, persist });
 
-      // Sur un salon repris comme sur un salon neuf : l'envoi retire
-      // d'abord les panneaux qui s'y trouvent, donc plus rien a empiler.
+      // Sur un salon repris comme sur un salon neuf : l'envoi remplace le
+      // panneau de Kotbo deja en place, donc rien a empiler.
       let panelSent = false;
       if (outcome) {
         const { sendTicketSetupEmbed } = await import('../../../../services/features/ticketService.js');
@@ -779,6 +746,44 @@ export function createTicketsRouter(client: Client) {
     } finally {
       releaseProvisionLock(lockKey);
     }
+  });
+
+  registerTranscriptStorageRoutes(router, base, gate, client);
+  registerAiKeyRoutes(router, base, gate, client);
+  registerGithubRoutes(router, base, gate, client);
+
+  // ── Base de connaissances : mêmes droits et même forme que les macros ──────
+  router.get(`${base}/tickets/articles`, ...gate, async (c) => {
+    const articles = await prisma.ticketKbArticle.findMany({
+      where: { guildId: c.req.param('guildId') },
+      orderBy: [{ position: 'asc' }, { title: 'asc' }],
+    });
+    return send(c, { articles });
+  });
+
+  router.post(`${base}/tickets/articles`, ...gate, async (c) => {
+    const parsed = parseKbArticleInput((await readBody<Record<string, unknown>>(c)) ?? {});
+    if ('error' in parsed) return send(c, { error: parsed.error }, 400);
+    const article = await prisma.ticketKbArticle.create({ data: { guildId: c.req.param('guildId'), ...parsed.data } });
+    return send(c, { article }, 201);
+  });
+
+  router.patch(`${base}/tickets/articles/:articleId`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    const existing = await prisma.ticketKbArticle.findFirst({ where: { id: c.req.param('articleId'), guildId } });
+    if (!existing) return send(c, { error: 'Article introuvable' }, 404);
+    const parsed = parseKbArticleInput((await readBody<Record<string, unknown>>(c)) ?? {}, existing);
+    if ('error' in parsed) return send(c, { error: parsed.error }, 400);
+    const article = await prisma.ticketKbArticle.update({ where: { id: existing.id }, data: parsed.data });
+    return send(c, { article });
+  });
+
+  router.delete(`${base}/tickets/articles/:articleId`, ...gate, async (c) => {
+    if (!helpers(c).canDeleteTickets()) {
+      return send(c, { error: 'Accès refusé. Votre rôle ne permet pas de supprimer dans les tickets.' }, 403);
+    }
+    const { count } = await prisma.ticketKbArticle.deleteMany({ where: { id: c.req.param('articleId'), guildId: c.req.param('guildId') } });
+    return count === 0 ? send(c, { error: 'Article introuvable' }, 404) : send(c, { success: true });
   });
 
   router.get(`${base}/tickets/macros`, ...gate, async (c) => {
@@ -1102,6 +1107,7 @@ export function createTicketsRouter(client: Client) {
           take: limit + 1,
           select: {
             id: true,
+            originGuildId: true,
             userId: true,
             username: true,
             reason: true,
@@ -1141,7 +1147,7 @@ export function createTicketsRouter(client: Client) {
 
       return send(c, {
         tickets: enrichedTickets,
-        config: guildConfig || {},
+        config: visibleTicketConfig(guildConfig, c.var.effectiveAccess.level),
         ...(viewCounts ? { views: viewCounts } : {}),
         pagination: {
           limit,
@@ -1375,108 +1381,35 @@ export function createTicketsRouter(client: Client) {
         return send(c, { error: 'Ticket introuvable' }, 404);
       }
 
-      const guildConfig = await prisma.guild.findUnique({ where: { id: guildId } });
-      if (!guildConfig) {
-        return send(c, { error: 'Serveur introuvable' }, 404);
-      }
-
-      const allowOverclaim = guildConfig.ticketAllowOverclaim ?? true;
-      const overclaimPermission = guildConfig.ticketOverclaimPermission || 'ANY';
-
-      if (ticket.status === 'CLAIMED') {
-        if (!allowOverclaim || overclaimPermission === 'NONE') {
-          return send(c, { error: `Ce ticket est déjà pris en charge par ${ticket.claimedByName || ticket.claimedById}.` }, 400);
-        }
-
-        if (ticket.claimedById === user.userId) {
-          return send(c, { error: 'Vous prenez déjà en charge ce ticket.' }, 400);
-        }
-
-        if (overclaimPermission === 'SUPERIOR_OR_EQUAL') {
-          const isDashboardAdmin = access.level === 'admin';
-          if (!isDashboardAdmin) {
-            const getStaffLevelLocal = async (uid: string) => {
-              const staff = await prisma.staffMember.findUnique({
-                where: { guildId_userId: { guildId, userId: uid }, ...(await staffOnly(guildId)) }
-              });
-              if (!staff) return 0;
-              const role = await prisma.staffRole.findFirst({
-                where: { guildId, name: staff.grade, enabled: true }
-              });
-              return role ? role.level : 0;
-            };
-
-            const claimantLevel = await getStaffLevelLocal(user.userId);
-            const currentLevel = ticket.claimedById ? await getStaffLevelLocal(ticket.claimedById) : 0;
-
-            if (claimantLevel < currentLevel) {
-              return send(c, { error: 'Votre grade est insuffisant pour sur-revendiquer ce ticket.' }, 403);
-            }
-          }
-        }
-      }
-
-      const updated = await prisma.ticket.update({
-        where: { id: ticketId },
-        data: {
-          status: 'CLAIMED',
-          claimedById: user.userId,
-          claimedByName: user.username,
-          // Prise en charge depuis le dashboard : le verrou d'attente doit
-          // tomber comme il le ferait sur un clic Discord.
-          ...(ticket.lockUntilClaim ? { lockUntilClaim: false } : {}),
-        }
-      });
-
-      if (ticket.lockUntilClaim) {
-        const { applyTicketLockState } = await import('../../../../services/features/ticketService.js');
-        await applyTicketLockState(client, ticket, guildConfig, false);
-      }
-
-      if (ticket.channelId) {
-        const ch = client.channels.cache.get(ticket.channelId);
-        if (ch && ch instanceof TextChannel) {
-          try {
-            const welcomeMsg = (await ch.messages.fetch({ limit: 50 })).find(m => m.author.id === client.user?.id && m.embeds.length > 0 && m.embeds[0].title?.startsWith('🎫'));
-            if (welcomeMsg) {
-              const oldEmbed = welcomeMsg.embeds[0];
-              if (oldEmbed) {
-                const updatedEmbed = EmbedBuilder.from(oldEmbed)
-                  .setColor(COLORS.warning as ColorResolvable)
-                  .setDescription(`Ce ticket est actuellement pris en charge par **${user.username}**.\n\n**Auteur :** <@${ticket.userId}>\n**Raison :** ${ticket.reason}\n**Description :** ${ticket.description}`)
-                  .setFields([
-                    { name: 'Statut', value: `🛠️ Pris en charge par <@${user.userId}>`, inline: true }
-                  ]);
-
-                const componentsList: ButtonBuilder[] = [];
-                if (allowOverclaim && overclaimPermission !== 'NONE') {
-                  componentsList.push(
-                    new ButtonBuilder().setCustomId(`ticket:claim:${ticketId}`).setLabel('Sur-revendiquer').setStyle(ButtonStyle.Primary).setEmoji('🛠️')
-                  );
-                }
-                componentsList.push(
-                  new ButtonBuilder().setCustomId(`ticket:info:${ticketId}`).setLabel('Infos Membre').setStyle(ButtonStyle.Secondary).setEmoji('🔍'),
-                  new ButtonBuilder().setCustomId(`ticket:close:${ticketId}`).setLabel('Fermer').setStyle(ButtonStyle.Danger).setEmoji('🔒')
-                );
-
-                const row = new ActionRowBuilder<ButtonBuilder>().addComponents(componentsList);
-                await welcomeMsg.edit({ embeds: [updatedEmbed], components: [row] }).catch(() => null);
-              }
-            }
-          } catch (welcomeErr) {
-            logger.error('TicketsAPI', `Error updating welcome embed from dashboard API: ${welcomeErr}`);
-          }
-
-          const { announceTicketClaim } = await import('../../../../services/features/ticketService.js');
-          await announceTicketClaim(ch, successEmbed('Pris en charge', `Ce ticket a été revendiqué depuis le Dashboard Kotbo par **${user.username}**.`));
-        }
-      }
-
-      broadcastDashboardStateChange(guildId, 'tickets_updated');
+      const { claimTicket } = await import('../../../../services/features/ticketActionsService.js');
+      const updated = await claimTicket(client, ticket, { id: user.userId, username: user.username ?? user.userId }, access.level === 'admin');
       return send(c, updated);
     } catch (err: unknown) {
+      if (err instanceof UserFacingError) return send(c, { error: err.message }, 400);
       logger.error('TicketsAPI', `Error claiming ticket: ${errorMessage(err)}`);
       return send(c, { error: 'Erreur lors de la prise en charge du ticket' }, 500);
+    }
+  });
+
+  // Transfert vers une autre catégorie (un autre type de ticket) : droits du salon, prise en charge et annonce suivent.
+  router.post(`${base}/tickets/:ticketId/transfer`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    const user = c.var.dashboardUser;
+    try {
+      const ticket = await prisma.ticket.findFirst({ where: { id: c.req.param('ticketId'), guildId } });
+      if (!ticket) return send(c, { error: 'Ticket introuvable' }, 404);
+      const body = (await readBody<{ typeId?: unknown; reason?: unknown }>(c)) ?? {};
+      const config = await prisma.guild.findUnique({ where: { id: guildId } });
+      const target = config ? listTicketPanelTypes(config as unknown as Record<string, unknown>).find((type) => type.id === body.typeId) : undefined;
+      if (!target) return send(c, { error: 'Catégorie inconnue' }, 400);
+
+      const { transferTicket } = await import('../../../../services/features/ticketTransferService.js');
+      const updated = await transferTicket(client, ticket, target, { id: user.userId, username: user.username ?? user.userId }, typeof body.reason === 'string' ? body.reason : null);
+      return send(c, updated);
+    } catch (err: unknown) {
+      if (err instanceof UserFacingError) return send(c, { error: err.message }, 400);
+      logger.error('TicketsAPI', `Error transferring ticket: ${errorMessage(err)}`);
+      return send(c, { error: 'Erreur lors du transfert du ticket' }, 500);
     }
   });
 
@@ -1510,49 +1443,11 @@ export function createTicketsRouter(client: Client) {
         return send(c, { error: 'Ticket introuvable' }, 404);
       }
 
-      // Un ticket archivé sort d'abord des archives : sans cela le salon
-      // resterait rangé et muet pendant que le ticket repasse ouvert.
-      if (ticket.status === 'ARCHIVED') {
-        const { unarchiveTicket } = await import('../../../../services/features/ticketLifecycleService.js');
-        await unarchiveTicket(client, ticketId, { id: user.userId, username: user.username || 'Staff' })
-          .catch((err) => logger.error('TicketsAPI', `Error unarchiving before reopen: ${errorMessage(err)}`));
-      }
-
-      const updated = await prisma.ticket.update({
-        where: { id: ticketId },
-        data: {
-          status: 'OPEN',
-          closedById: null,
-          closedByName: null,
-          closedAt: null,
-          archivedById: null,
-          archivedByName: null,
-          archivedAt: null,
-          archivedFromCategoryId: null
-        }
-      });
-
-      if (ticket.channelId) {
-        const ch = client.channels.cache.get(ticket.channelId);
-        if (ch && ch instanceof TextChannel) {
-          await ch.permissionOverwrites.edit(ticket.userId, {
-            ViewChannel: true,
-            SendMessages: true,
-            ReadMessageHistory: true
-          }).catch(() => {});
-
-          const { renameChannelToOpen } = await import('../../../../services/features/ticketService.js');
-          await renameChannelToOpen(client, ticket.channelId).catch(() => {});
-
-          await ch.send({
-            embeds: [successEmbed('Ticket Réouvert', `Le ticket a été réouvert depuis le Dashboard Kotbo par **${user.username}**.`)]
-          }).catch(() => null);
-        }
-      }
-
-      broadcastDashboardStateChange(guildId, 'tickets_updated');
+      const { reopenTicket } = await import('../../../../services/features/ticketActionsService.js');
+      const updated = await reopenTicket(client, ticket, { id: user.userId, username: user.username ?? user.userId });
       return send(c, updated);
     } catch (err: unknown) {
+      if (err instanceof UserFacingError) return send(c, { error: err.message }, 400);
       logger.error('TicketsAPI', `Error reopening ticket: ${errorMessage(err)}`);
       return send(c, { error: 'Erreur' }, 500);
     }
@@ -1740,14 +1635,28 @@ export function createTicketsRouter(client: Client) {
       }
 
       if (!ticket.channelId) {
+        // Web et e-mail n'ont ni salon ni transcription : supprimer, c'est effacer la ligne et ses messages.
+        if (ticket.source === 'DISCORD') return send(c, { success: true });
+        if (!helpers(c).canDeleteTickets()) {
+          return send(c, { error: 'Accès refusé. Votre rôle ne permet pas de supprimer dans les tickets.' }, 403);
+        }
+        await prisma.ticket.delete({ where: { id: ticket.id } });
+        const guildConfig = await prisma.guild.findUnique({ where: { id: guildId } });
+        if (guildConfig) {
+          const { logTicketEvent } = await import('../../../../services/features/ticketService.js');
+          await logTicketEvent(client, guildConfig, 'DELETED', ticket, { id: user.userId, username: user.username || 'Staff' });
+        }
+        broadcastDashboardStateChange(guildId, 'tickets_updated');
         return send(c, { success: true });
       }
 
       const ch = client.channels.cache.get(ticket.channelId);
       if (ch && ch instanceof TextChannel) {
         const { generateTranscript } = await import('../../../../services/features/transcriptService.js');
-        const transcriptData = await generateTranscript(ch);
-        
+        const { ticketTranscriptFilter, transcriptDmRecipients } = await import('../../../../services/features/ticketTranscriptOptions.js');
+        const guildConfig = await prisma.guild.findUnique({ where: { id: guildId } });
+        const transcriptData = await generateTranscript(ch, guildConfig ? ticketTranscriptFilter(ticket, guildConfig) : undefined, 'ticket');
+
         await prisma.ticket.update({
           where: { id: ticketId },
           data: {
@@ -1757,20 +1666,18 @@ export function createTicketsRouter(client: Client) {
           }
         });
 
-        const guildConfig = await prisma.guild.findUnique({ where: { id: guildId } });
         const { getDashboardUrl } = await import('../../../shared.js');
         const dashboardUrl = getDashboardUrl();
         const publicLink = `${dashboardUrl}/transcripts/${transcriptData.id}`;
         
-        const usersToDm = new Set<string>();
-        if (ticket.userId) usersToDm.add(ticket.userId);
-        if (ticket.claimedById) usersToDm.add(ticket.claimedById);
-        if (ticket.closedById) usersToDm.add(ticket.closedById);
-        if (user.userId) usersToDm.add(user.userId);
-        
+        // Sans configuration lisible, on garde le comportement historique : tout le monde est prévenu.
+        const usersToDm = guildConfig
+          ? transcriptDmRecipients(ticket, guildConfig, user.userId)
+          : new Set([ticket.userId, ticket.claimedById, ticket.closedById, user.userId].filter((id): id is string => !!id));
+
         const serverName = getGuildName(client, guildId);
         const { notifyMany } = await import('../../../../services/notifications/notifyService.js');
-        await notifyMany(usersToDm, {
+        if (usersToDm.size > 0) await notifyMany(usersToDm, {
           guildId,
           kind: 'tickets.update',
           title: 'Transcription de ticket',
@@ -1800,6 +1707,7 @@ export function createTicketsRouter(client: Client) {
           await ch.delete(`Ticket supprimé depuis le Dashboard par ${user.username}`).catch(() => {});
         }, 1000);
 
+        publishTicketLifecycle('DELETED', { ...ticket }, user.userId);
         broadcastDashboardStateChange(guildId, 'tickets_updated');
         return send(c, { success: true, transcriptId: transcriptData.id });
       } else {

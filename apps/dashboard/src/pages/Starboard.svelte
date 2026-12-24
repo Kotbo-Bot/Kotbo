@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChannelSelect from '../lib/components/ChannelSelect.svelte';
   /**
    * Starlight : les messages qui font réagir passent à la une.
    *
@@ -219,7 +220,6 @@
   // ── Seuils par salon ──
   let newThresholdChannel = $state('');
   const thresholdRows = $derived(Object.entries(config.channelThresholds));
-  const thresholdChannelOptions = $derived(channels.filter((channel) => !(channel.id in config.channelThresholds)));
 
   function addChannelThreshold() {
     if (!newThresholdChannel) return;
@@ -786,12 +786,15 @@
             </h3>
             <div class="flex flex-wrap items-center gap-3">
               <label class="sr-only" for="starboard-channel-filter">{m.starboard_channel_filter_label()}</label>
-              <select id="starboard-channel-filter" class="input w-auto" value={channelFilter} onchange={(event) => setChannelFilter(event.currentTarget.value)}>
-                <option value="">{m.starboard_channel_filter_all()}</option>
-                {#each channels as channel (channel.id)}
-                  <option value={channel.id}>{channel.name}</option>
-                {/each}
-              </select>
+              <ChannelSelect
+                id="starboard-channel-filter"
+                channels={dashboardStore.state.discordChannels}
+                value={channelFilter}
+                noneLabel={m.starboard_channel_filter_all()}
+                placeholder={m.starboard_channel_filter_all()}
+                label={m.starboard_channel_filter_all()}
+                onchange={(next: string) => setChannelFilter(next)}
+              />
               <FilterPills label={m.starboard_period_label()} options={periodOptions} value={period} onchange={setPeriod} />
               <FilterPills label={m.starboard_sort_label()} options={sortOptions} value={sort} onchange={setSort} />
             </div>
@@ -1176,12 +1179,13 @@
               {#if canConfigure && thresholdRows.length < STARBOARD_CHANNEL_THRESHOLDS_MAX}
                 <div class="flex flex-wrap items-center gap-2">
                   <label class="sr-only" for="starboard-threshold-channel">{m.starboard_channel_threshold_add_label()}</label>
-                  <select id="starboard-threshold-channel" class="input w-auto" bind:value={newThresholdChannel}>
-                    <option value="">{m.starboard_channel_threshold_pick()}</option>
-                    {#each thresholdChannelOptions as channel (channel.id)}
-                      <option value={channel.id}>{channel.name}</option>
-                    {/each}
-                  </select>
+                  <ChannelSelect
+                    id="starboard-threshold-channel"
+                    channels={dashboardStore.state.discordChannels.filter((c) => !(c.id in config.channelThresholds))}
+                    bind:value={newThresholdChannel}
+                    placeholder={m.starboard_channel_threshold_pick()}
+                    label={m.starboard_channel_threshold_pick()}
+                  />
                   <Button size="sm" icon="Plus" disabled={!newThresholdChannel} onclick={addChannelThreshold}>{m.starboard_channel_threshold_add()}</Button>
                 </div>
               {/if}

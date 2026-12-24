@@ -9,13 +9,16 @@
   import { channelDetailsModal } from '../../stores/channelDetailsModal.svelte';
   import { toast } from '../../stores/toast.svelte';
   import { alertDraft } from '../../stores/alertDraft.svelte';
+  import { shareAnalyticsReport } from '../../api';
+  import SearchableSelect from '../SearchableSelect.svelte';
   import { dashboardStore } from '../../stores/dashboard.svelte';
   import { memberCaseModal } from '../../stores/memberCaseModal.svelte';
   import { dateLocale, m } from '../../i18n';
   import AnalyticsSkeleton from './AnalyticsSkeleton.svelte';
   import TrendChart from './TrendChart.svelte';
   import { analyticsFilters as filters, type PeriodPreset } from './analyticsFilters.svelte';
-  import { buildReport, reportToText, type ReportItem, type StatReport } from './statReport';
+  import { buildReport, type ReportItem, type StatReport } from './statReport';
+  import { reportToText } from './reportText';
   import type { StatQuery, StatView } from './statsSearch';
 
   const {
@@ -109,13 +112,72 @@
 
   const next = $derived((report?.next ?? []).flatMap((id) => views.find((v) => v.id === id) ?? []));
 
-  async function copySummary() {
-    if (!report) return;
+  let body = $state<HTMLDivElement | null>(null);
+  let sharing = $state(false);
+  let target = $state('');
+  let sending = $state(false);
+
+  const summary = (data: StatReport) => reportToText(question, data, [...(channel ? [`<#${channel.id}>`] : []), ...(member ? [`<@${member.id}>`] : [])]);
+
+  /** La courbe affichée, sur un fond plein avec sa question et son grand chiffre ; `null` sans courbe. */
+  function chartImage(): HTMLCanvasElement | null {
+    const source = body?.querySelector('canvas');
+    if (!report?.chart || !source?.width) return null;
+    const scale = source.width / source.clientWidth || 1;
+    const pad = 16 * scale;
+    const head = 56 * scale;
+    const canvas = document.createElement('canvas');
+    canvas.width = source.width + pad * 2;
+    canvas.height = source.height + head + pad * 2;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    const css = getComputedStyle(document.documentElement);
+    ctx.fillStyle = css.getPropertyValue('--color-surface-container-lowest').trim() || '#101a30';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = css.getPropertyValue('--color-on-surface').trim() || '#f4f7fc';
+    ctx.textBaseline = 'top';
+    ctx.font = `600 ${16 * scale}px system-ui, sans-serif`;
+    ctx.fillText(question, pad, pad, source.width);
+    ctx.font = `${13 * scale}px system-ui, sans-serif`;
+    ctx.fillText(report.headline ? `${report.headline.label} : ${report.headline.value}` : report.chart.label, pad, pad + 26 * scale, source.width);
+    ctx.drawImage(source, pad, pad + head);
+    return canvas;
+  }
+
+  // Deux boutons : Discord ignore le texte dès que le presse-papiers contient aussi une image.
+  async function copy(write: () => Promise<void>, done: () => string) {
     try {
-      await navigator.clipboard.writeText(reportToText(question, report));
-      toast.success(m.anx_ask_copied());
+      await write();
+      toast.success(done());
     } catch {
       toast.error(m.common_error());
+    }
+  }
+
+  function copySummary() {
+    if (report) void copy(() => navigator.clipboard.writeText(summary(report!)), m.anx_ask_copied);
+  }
+
+  function copyImage() {
+    const image = chartImage();
+    if (!image) return void toast.error(m.common_error());
+    // La promesse passe telle quelle à ClipboardItem : Safari refuse une écriture différée.
+    const png = new Promise<Blob>((resolve, reject) => image.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('toBlob'))), 'image/png'));
+    void copy(() => navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]), m.anx_ask_image_copied);
+  }
+
+  async function send() {
+    if (!report || !target || sending) return;
+    sending = true;
+    try {
+      const sent = await shareAnalyticsReport(target, summary(report), chartImage()?.toDataURL('image/png'));
+      if (!sent) throw new Error(m.common_error());
+      toast.success(m.anx_ask_sent());
+      sharing = false;
+    } catch (e) {
+      toast.error(errorMessage(e) || m.common_error());
+    } finally {
+      sending = false;
     }
   }
 
@@ -149,7 +211,7 @@
 </script>
 
 <Modal bind:open onClose={close} title={question} subtitle={view.section === view.title ? view.title : `${view.section} · ${view.title}`} size="lg">
-  <div class="rep" aria-live="polite" aria-busy={!report && !error}>
+  <div class="rep" bind:this={body} aria-live="polite" aria-busy={!report && !error}>
     {#if !recognized}
       <p class="text-sm text-on-surface-variant">{m.anx_ask_none({ query: question })}</p>
     {/if}
@@ -251,11 +313,32 @@
         </section>
       {/if}
     {/if}
+    {#if sharing && report}
+      <div class="flex flex-wrap items-end gap-2">
+        <div class="min-w-0 flex-1">
+          <label for="rep-channel" class="mb-1 block text-xs font-semibold text-on-surface-variant">{m.anx_ask_send_channel()}</label>
+          <SearchableSelect
+            id="rep-channel"
+            value={target}
+            options={(dashboardStore.state.discordChannels || []).map((c) => ({ id: c.id, name: `#${c.name}` }))}
+            showId={false}
+            onchange={(next) => (target = next ?? '')}
+          />
+        </div>
+        <Button variant="primary" disabled={!target || sending} onclick={send}>{m.anx_ask_send_confirm()}</Button>
+      </div>
+    {/if}
   </div>
 
   {#snippet footer()}
     <Button variant="ghost" icon="star" onclick={onpin}>{pinned ? m.anx_ask_unpin() : m.anx_ask_pin()}</Button>
     <Button variant="ghost" icon="copy" disabled={!report} onclick={copySummary}>{m.anx_ask_copy()}</Button>
+    {#if report?.chart}
+      <Button variant="ghost" icon="image" onclick={copyImage}>{m.anx_ask_image()}</Button>
+    {/if}
+    {#if dashboardStore.state.access?.canManageSettings}
+      <Button variant="ghost" icon="send" disabled={!report} onclick={() => (sharing = !sharing)}>{m.anx_ask_send()}</Button>
+    {/if}
     <Button variant="primary" iconRight="ArrowRight" onclick={close}>{m.anx_ask_go({ view: view.title })}</Button>
   {/snippet}
 </Modal>

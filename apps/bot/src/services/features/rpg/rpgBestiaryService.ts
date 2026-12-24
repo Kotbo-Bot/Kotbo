@@ -196,7 +196,7 @@ export async function saveGuildMonster(
 
   const existing = await prisma.rpgMonster.findUnique({ where: { id: monsterId } });
   if (!existing) throw new BestiaryError('Monstre introuvable.', 404);
-  if (existing.guildId !== null && existing.guildId !== guildId) {
+  if (existing.guildId !== null && (existing.guildId !== guildId && !(await prisma.rpgMonster.findFirst({ where: { id: monsterId, guildId }, select: { id: true } })))) {
     throw new BestiaryError('Ce monstre appartient à un autre serveur.', 403);
   }
 
@@ -244,7 +244,7 @@ export async function setGuildMonsterEnabled(
 ): Promise<RpgMonster> {
   const existing = await prisma.rpgMonster.findUnique({ where: { id: monsterId } });
   if (!existing) throw new BestiaryError('Monstre introuvable.', 404);
-  if (existing.guildId !== null && existing.guildId !== guildId) {
+  if (existing.guildId !== null && (existing.guildId !== guildId && !(await prisma.rpgMonster.findFirst({ where: { id: monsterId, guildId }, select: { id: true } })))) {
     throw new BestiaryError('Ce monstre appartient à un autre serveur.', 403);
   }
 
@@ -302,7 +302,7 @@ export async function deleteGuildMonster(
       403,
     );
   }
-  if (existing.guildId !== guildId) {
+  if ((existing.guildId !== guildId && !(await prisma.rpgMonster.findFirst({ where: { id: existing.id, guildId }, select: { id: true } })))) {
     throw new BestiaryError('Ce monstre appartient à un autre serveur.', 403);
   }
 

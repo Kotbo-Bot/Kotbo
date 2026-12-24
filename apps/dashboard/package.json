@@ -35,8 +35,10 @@
     "vite": "8.3.8"
   },
   "dependencies": {
+    "gifenc": "^1.0.3",
     "@arcscord/discord-ui-core": "0.3.1",
     "@arcscord/discord-ui-svelte": "0.1.1",
+    "@fontsource/host-grotesk": "^5.3.1",
     "@fontsource/inter": "^5.3.0",
     "@fontsource/jetbrains-mono": "^5.3.0",
     "@fontsource/manrope": "^5.3.0",
@@ -45,7 +47,7 @@
     "@getpapillon/papicons": "^0.2.3",
     "@kotbo/contracts": "workspace:*",
     "@kotbo/shared": "workspace:*",
-    "@kotbo/ui": "^0.1.4",
+    "@kotbo/ui": "^0.1.8",
     "@sentry/browser": "^10.78.0",
     "@tiptap/core": "^3.35.0",
     "@tiptap/extension-bubble-menu": "^3.35.0",

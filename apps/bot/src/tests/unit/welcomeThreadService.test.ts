@@ -5,6 +5,7 @@ import type { WelcomeMenuPage } from '@prisma/client';
 import type { WelcomeThreadConfigWithRelations } from '../../services/features/welcomeThreadService.js';
 
 const db = {
+  reactionRoleMenu: { findFirst: mock(async (): Promise<unknown> => null) },
   welcomeThreadConfig: { findMany: mock(async (): Promise<unknown[]> => []) },
   welcomeThreadCreated: { findMany: mock(async (): Promise<unknown[]> => []), deleteMany: mock(async () => ({ count: 1 })) },
 };
@@ -38,6 +39,7 @@ const {
   buildMenuPageEmbed,
   resolveExclusiveRoleIds,
   cleanupInactiveWelcomeThreads,
+  buildStepPayload,
   MAX_THREAD_STEPS,
 } = await import('../../services/features/welcomeThreadService.js');
 
@@ -91,6 +93,27 @@ function makePage(id: string, order: number, overrides: Partial<WelcomeMenuPage>
     ...overrides,
   };
 }
+
+describe('buildStepPayload', () => {
+  const guild = { id: guildId, name: 'Nova', roles: { cache: new Map() } };
+  const step = { content: 'Choisis tes rôles', roleMenuId: 'menu-1' };
+
+  test('joint le menu de rôles au message', async () => {
+    db.reactionRoleMenu.findFirst.mockResolvedValueOnce({
+      id: 'menu-1', title: 'Jeux', description: 'Clique', embedColor: null, showCounts: false, buttonMode: 'toggle',
+      options: [{ label: 'Minecraft', roleId: 'role-1' }],
+    });
+    const payload = await buildStepPayload(step, { guild } as never, 'fr');
+    expect(payload?.content).toBe('Choisis tes rôles');
+    expect(payload).toHaveProperty('embeds.length', 1);
+    expect(payload).toHaveProperty('components.length', 1);
+  });
+
+  test('menu supprimé : le texte part seul, et rien ne part sans texte', async () => {
+    expect(await buildStepPayload(step, { guild } as never, 'fr')).toEqual({ content: 'Choisis tes rôles' });
+    expect(await buildStepPayload({ ...step, content: '' }, { guild } as never, 'fr')).toBeNull();
+  });
+});
 
 describe('clampStepDelay', () => {
   test('borne les valeurs trop petites et trop grandes', () => {

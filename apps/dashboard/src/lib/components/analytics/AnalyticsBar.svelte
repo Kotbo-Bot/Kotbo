@@ -6,7 +6,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
-  import Popover from './Popover.svelte';
+  import { AdaptivePopover } from '@kotbo/ui';
   import { Tabs } from '../ui';
   import AnalyticsFilterBar from './AnalyticsFilterBar.svelte';
   import Papicon from '../Papicon.svelte';
@@ -62,7 +62,7 @@
       class="anx-bar__tabs"
     />
     <div class="anx-bar__more">
-      <Popover label={hidden?.label ?? m.anx_nav_more()} triggerClass={hidden ? 'anx-more anx-more--on' : 'anx-more'}>
+      <AdaptivePopover label={hidden?.label ?? m.anx_nav_more()} triggerClass={hidden ? 'anx-more anx-more--on' : 'anx-more'}>
         {#snippet children(close)}
           {#each more as category (category.id)}
             <button
@@ -82,21 +82,21 @@
           <a class="anx-bar__item" href="/pulse">{m.nav_pulse()}</a>
           <a class="anx-bar__item" href="/invitations">{m.nav_invitations()}</a>
         {/snippet}
-      </Popover>
+      </AdaptivePopover>
     </div>
   </nav>
 
   <div class="anx-bar__controls">
-    <Popover label={periodLabel} align="left">
+    <AdaptivePopover label={periodLabel} align="start">
       {#snippet children()}
         <AnalyticsFilterBar part="period" />
       {/snippet}
-    </Popover>
-    <Popover label={scopeCount > 0 ? m.anx_filters_count({ count: scopeCount }) : m.anx_filters()}>
+    </AdaptivePopover>
+    <AdaptivePopover label={scopeCount > 0 ? m.anx_filters_count({ count: scopeCount }) : m.anx_filters()}>
       {#snippet children()}
         <AnalyticsFilterBar part="scope" />
       {/snippet}
-    </Popover>
+    </AdaptivePopover>
     {@render actions?.()}
   </div>
 </div>

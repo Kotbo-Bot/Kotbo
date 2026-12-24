@@ -166,3 +166,15 @@ export async function fetchMemberProgressionExport(guildId = authStore.selectedG
     errorContext: 'API Error (Export Member Progression):'
   });
 }
+
+export type BulkRoleResult = { ok: true; done: number; skipped: number; failed: number };
+
+/** Ajoute ou retire un rôle aux membres cochés dans la liste (50 au plus). */
+export function bulkMemberRoles(action: 'add' | 'remove', roleId: string, userIds: string[], guildId = authStore.selectedGuildId) {
+  return dashboardRequest<BulkRoleResult>('/members/bulk-roles', {
+    method: 'POST',
+    payload: { action, roleId, userIds },
+    guildId,
+    errorContext: 'API Error (Bulk member roles):',
+  });
+}

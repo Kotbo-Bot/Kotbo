@@ -14,5 +14,5 @@ export function failureAlertFor(input: { previousLastError: string | null; creat
 /** Page des automatisations ouverte sur le rejeu de l'exécution en échec. */
 export function failureAlertLink(workflowId: string, executionId: string): string {
   const params = new URLSearchParams({ workflow: workflowId, execution: executionId });
-  return `/workflows?${params.toString()}`;
+  return `/triggers?${params.toString()}`;
 }

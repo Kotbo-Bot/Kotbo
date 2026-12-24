@@ -5,6 +5,8 @@
   // shortcut: idem pour les tournois et les tirages de loteries.
   UI_EVENT_TYPE_COLOR.tournament ??= '#d97706';
   UI_EVENT_TYPE_COLOR.lottery ??= '#db2777';
+  // shortcut: idem pour les boosts d'XP.
+  UI_EVENT_TYPE_COLOR.xp_boost ??= '#16a34a';
   export const EVENT_TYPE_COLOR = UI_EVENT_TYPE_COLOR;
   export { CALENDAR_VIEWS, PHONE_VIEWS } from '@kotbo/ui';
   export type CalendarView = import('@kotbo/ui').CalendarView;
@@ -39,6 +41,7 @@
     endDate?: string | null;
     endedAt?: string | null;
     dueDate?: string | null;
+    durationMinutes?: number | null;
     leftAt?: string | null;
     timezone?: string | null;
     isIndefinite?: boolean;

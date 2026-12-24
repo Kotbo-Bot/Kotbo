@@ -13,7 +13,7 @@
 @import "@fontsource/sn-pro/latin-800.css";
 
 html.admin-theme:root {
-  --font-headline: "SN Pro", var(--font-sans, "Inter", system-ui, sans-serif);
+  --font-headline: "Host Grotesk", "Host Grotesk Placeholder", sans-serif;
 
   --admin-line: color-mix(in srgb, var(--on-surface) 9%, transparent);
   --admin-shadow: 0 1px 3px rgba(0, 0, 0, 0.05), 0 10px 28px -14px rgba(0, 0, 0, 0.14);

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChannelSelect from '../../lib/components/ChannelSelect.svelte';
   import { explainDisabled } from '../../lib/actions/explainDisabled';
   import { m, dateLocale } from '../../lib/i18n';
   import { onMount } from 'svelte';
@@ -13,12 +14,16 @@
     setInviteEmergency,
     fetchMemberReports,
     decideMemberReport,
+    fetchModTransparency,
+    updateModTransparency,
+    createTransparencyChannel,
     fetchInviteRequests,
     decideInviteRequest,
     fetchInviteLineage,
     provisionJailRole,
     fetchJailedMembers,
     quarantineInviteLineage,
+    createAdvancedInvite,
   } from '../../lib/api';
   import { toast } from '../../lib/stores/toast.svelte';
   import { confirmDialog } from '../../lib/stores/confirmDialog.svelte';
@@ -39,6 +44,7 @@
   import { toPreviewMarkdown } from '../../lib/components/discord/previewEntities.svelte';
   import { formatRelative } from '../../lib/components/staff/format';
   import { useUnsavedChanges } from '../../lib/useUnsavedChanges.svelte';
+  import DisabledFilterBanner from '../../lib/components/security/DisabledFilterBanner.svelte';
 
   /** Champs lus par la page ; les autres réglages passent par les snippets, par leur nom. */
   type Config = {
@@ -134,6 +140,54 @@
   let lineageLoading = $state(false);
   /** Nombre de membres qu'une application réelle toucherait, issu de la simulation. */
   let quarantinePreview = $state<number | null>(null);
+
+  // Transparence : réglages propres (enregistrés par leur bouton, pas par la barre de la page).
+  const TR_SOURCES = ['MANUAL', 'AUTOMOD', 'ANTISPAM', 'ANTISCAM', 'ANTIRAID', 'AI', 'OTHER'];
+  const TR_TYPES = ['WARN', 'TIMEOUT', 'KICK', 'BAN', 'TEMP_BAN', 'SOFTBAN', 'JAIL'];
+  const TR_DEFAULTS = { recapFrequency: 'weekly', recapWeekday: 1, recapMonthDay: 1, recapHour: 18, modlogTypes: [], modlogSources: [] };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- configuration serveur à clés libres, liée champ par champ
+  let tr = $state<Record<string, any>>({ ...TR_DEFAULTS });
+  let trSaving = $state(false);
+
+  async function loadTransparency() {
+    if (!authStore.selectedGuildId) return;
+    try {
+      const res = await fetchModTransparency(authStore.selectedGuildId);
+      tr = { ...TR_DEFAULTS, ...(res?.config ?? {}) };
+    } catch {
+      toast.error(m.arx_load_failed());
+    }
+  }
+
+  async function saveTransparency() {
+    if (trSaving) return;
+    trSaving = true;
+    try {
+      const { recapNextRunAt, updatedAt, guildId, ...payload } = tr;
+      const res = await updateModTransparency(payload, authStore.selectedGuildId);
+      if (res?.config) tr = { ...TR_DEFAULTS, ...res.config };
+      toast.success(m.rsg_tr_saved());
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : m.tmac_err_save());
+    } finally {
+      trSaving = false;
+    }
+  }
+
+  async function createTrChannel(target: 'recap' | 'modlog') {
+    try {
+      const res = await createTransparencyChannel(target, authStore.selectedGuildId);
+      if (res?.config) tr = { ...TR_DEFAULTS, ...res.config };
+      toast.success(m.rsg_tr_created());
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : m.common_action_failed());
+    }
+  }
+
+  function toggleTr(field: 'modlogTypes' | 'modlogSources', value: string) {
+    const list: string[] = tr[field] ?? [];
+    tr[field] = list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
+  }
 
   // La barre « Modifications non enregistrées » est celle de MainLayout.
   useUnsavedChanges({
@@ -365,6 +419,38 @@
     }
   }
 
+  const CLEANUP_TYPES = [
+    { value: 'BAN', get label() { return m.arx_cleanup_t_ban(); } },
+    { value: 'TEMP_BAN', get label() { return m.arx_cleanup_t_temp_ban(); } },
+    { value: 'SOFTBAN', get label() { return m.arx_cleanup_t_softban(); } },
+    { value: 'KICK', get label() { return m.arx_cleanup_t_kick(); } },
+    { value: 'JAIL', get label() { return m.arx_cleanup_t_jail(); } },
+    { value: 'TIMEOUT', get label() { return m.arx_cleanup_t_timeout(); } },
+  ];
+  const AUTO_LIMITS = [999, 990, 950];
+  const INVITE_EXPIRES = [
+    { value: 1800, label: '30 min' },
+    { value: 3600, label: '1 h' },
+    { value: 21600, label: '6 h' },
+    { value: 43200, label: '12 h' },
+    { value: 86400, label: '1 j' },
+    { value: 604800, label: '7 j' },
+    { value: 0, get label() { return m.arx_invite_create_never(); } },
+  ];
+
+  let invForm = $state({ channelId: '', maxAgeSec: 86400, maxUses: 0, temporary: false, roleIds: [] as string[], allowedUsers: '' });
+  let invCreating = $state(false);
+
+  async function submitAdvancedInvite() {
+    invCreating = true;
+    try {
+      const res = (await createAdvancedInvite({ ...invForm, channelId: invForm.channelId || null })) as { invite?: { url: string } } | null;
+      if (res?.invite) toast.success(m.arx_invite_create_done({ url: res.invite.url }));
+    } finally {
+      invCreating = false;
+    }
+  }
+
   function toggleInList(field: string, value: string) {
     const list = (config[field] as string[] | undefined) ?? [];
     config[field] = list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
@@ -373,6 +459,7 @@
   onMount(async () => {
     await load();
     await loadQueues();
+    await loadTransparency();
   });
 
   $effect(() => {
@@ -380,6 +467,7 @@
     if (guildId) {
       void load();
       void loadQueues();
+      void loadTransparency();
     }
   });
 </script>
@@ -414,6 +502,38 @@
     </select>
     {#if help}<p class="text-2xs text-on-surface-variant mt-1">{help}</p>{/if}
   </label>
+{/snippet}
+
+{#snippet choiceSelect(field: string, label: string, options: { value: string; label: string }[], help = '')}
+  <label class="block">
+    <span class="text-xs font-medium text-on-surface-variant">{label}</span>
+    <select
+      bind:value={config[field]}
+      class="mt-1 w-full rounded-lg bg-surface-container border border-field-border px-3 py-2 text-body-sm text-on-surface"
+    >
+      {#each options as option (option.value)}
+        <option value={option.value}>{option.label}</option>
+      {/each}
+    </select>
+    {#if help}<p class="text-2xs text-on-surface-variant mt-1">{help}</p>{/if}
+  </label>
+{/snippet}
+
+{#snippet chipPicker(items: string[], selected: string[], label: (v: string) => string, onToggle: (v: string) => void)}
+  <div class="flex flex-wrap gap-1.5">
+    {#each items as item (item)}
+      <button
+        type="button"
+        class="px-2.5 py-1 rounded-full text-xs font-medium border transition-colors
+        {selected.includes(item)
+          ? 'bg-primary/15 border-primary/40 text-primary'
+          : 'bg-surface-container-low border-outline-variant/40 text-on-surface-variant hover:text-on-surface'}"
+        onclick={() => onToggle(item)}
+      >
+        {label(item)}
+      </button>
+    {/each}
+  </div>
 {/snippet}
 
 {#snippet numberField(field: string, label: string, min: number, max: number, help = '')}
@@ -840,6 +960,146 @@
             {@render channelSelect('reportsChannelId', m.arx_reports_channel())}
             {@render numberField('reportsCooldownSec', m.arx_reports_cooldown(), 0, 3600, m.arx_reports_cooldown_help())}
           </div>
+          {@render switchRow('reportsThreads', m.rsg_threads(), m.rsg_threads_help())}
+          <div class="grid sm:grid-cols-2 gap-3">
+            {@render choiceSelect('reportsGrouping', m.rsg_grouping(), [
+              { value: 'OFF', label: m.rsg_grouping_off() },
+              { value: 'TARGET', label: m.rsg_grouping_target() },
+              { value: 'WINDOW', label: m.rsg_grouping_window() },
+            ])}
+            {#if config.reportsGrouping === 'WINDOW'}
+              {@render numberField('reportsGroupingWindowH', m.rsg_grouping_window_h(), 1, 720)}
+            {/if}
+            {@render choiceSelect('reportsNotifyReporter', m.rsg_notify(), [
+              { value: 'OFF', label: m.rsg_notify_off() },
+              { value: 'HANDLED', label: m.rsg_notify_handled() },
+              { value: 'VERDICT', label: m.rsg_notify_verdict() },
+              { value: 'DETAILED', label: m.rsg_notify_detailed() },
+            ])}
+          </div>
+          <div class="grid sm:grid-cols-2 gap-3">
+            {@render roleSelect('reportsTrustedRoleId', m.rsg_trusted_role(), m.rsg_trusted_role_help())}
+            {@render roleSelect('reportsModRoleId', m.rsg_mod_role(), m.rsg_mod_role_help())}
+          </div>
+          <div class="grid sm:grid-cols-3 gap-3">
+            {@render choiceSelect('reportsAbuseAction', m.rsg_abuse(), [
+              { value: 'OFF', label: m.rsg_abuse_off() },
+              { value: 'FLAG', label: m.rsg_abuse_flag() },
+              { value: 'BLOCK', label: m.rsg_abuse_block() },
+              { value: 'WARN', label: m.rsg_abuse_warn() },
+              { value: 'TIMEOUT', label: m.rsg_abuse_timeout() },
+            ])}
+            {#if config.reportsAbuseAction && config.reportsAbuseAction !== 'OFF'}
+              {@render numberField('reportsAbuseThreshold', m.rsg_abuse_threshold(), 1, 50)}
+              {@render numberField('reportsAbuseWindowDays', m.rsg_abuse_window(), 1, 365)}
+            {/if}
+          </div>
+        </div>
+      </SectionCard>
+
+      <SectionCard title={m.rsg_tr_title()} description={m.rsg_tr_desc()} icon="Eye">
+        <div class="space-y-4">
+          <div class="space-y-3">
+            <div class="flex items-start justify-between gap-4 rounded-xl border border-outline-variant/30 px-4 py-3">
+              <div class="min-w-0">
+                <p class="text-body-sm font-medium text-on-surface">{m.rsg_tr_recap()}</p>
+                <p class="text-xs text-on-surface-variant mt-1 leading-relaxed">{m.rsg_tr_recap_help()}</p>
+              </div>
+              <ToggleSwitch checked={Boolean(tr.recapEnabled)} onToggle={(v) => (tr.recapEnabled = v)} />
+            </div>
+            {#if tr.recapEnabled}
+              <div class="grid sm:grid-cols-2 gap-3">
+                <label class="block">
+                  <span class="text-xs font-medium text-on-surface-variant">{m.rsg_tr_recap_channel()}</span>
+                  <ChannelSelect
+                    class="mt-1 w-full"
+                    {channels}
+                    bind:value={tr.recapChannelId}
+                    nullable
+                    noneLabel={m.common_none()}
+                    placeholder={m.common_none()}
+                    label={m.lg_select_channel_ph()}
+                  />
+                  <button type="button" class="text-2xs text-primary mt-1 hover:underline" onclick={() => createTrChannel('recap')}>{m.rsg_tr_create_channel()}</button>
+                </label>
+                <label class="block">
+                  <span class="text-xs font-medium text-on-surface-variant">{m.rsg_tr_recap()}</span>
+                  <select bind:value={tr.recapFrequency} class="mt-1 w-full rounded-lg bg-surface-container border border-field-border px-3 py-2 text-body-sm text-on-surface">
+                    <option value="weekly">{m.rsg_tr_weekly()}</option>
+                    <option value="monthly">{m.rsg_tr_monthly()}</option>
+                  </select>
+                </label>
+                {#if tr.recapFrequency === 'monthly'}
+                  <label class="block">
+                    <span class="text-xs font-medium text-on-surface-variant">{m.rsg_tr_month_day()}</span>
+                    <input type="number" min="1" max="28" bind:value={tr.recapMonthDay} class="mt-1 w-full rounded-lg bg-surface-container border border-field-border px-3 py-2 text-body-sm text-on-surface" />
+                  </label>
+                {:else}
+                  <label class="block">
+                    <span class="text-xs font-medium text-on-surface-variant">{m.rsg_tr_weekday()}</span>
+                    <select bind:value={tr.recapWeekday} class="mt-1 w-full rounded-lg bg-surface-container border border-field-border px-3 py-2 text-body-sm text-on-surface">
+                      {#each [1, 2, 3, 4, 5, 6, 0] as day (day)}<option value={day}>{m[`rsg_day_${day}` as 'rsg_day_0']()}</option>{/each}
+                    </select>
+                  </label>
+                {/if}
+                <label class="block">
+                  <span class="text-xs font-medium text-on-surface-variant">{m.rsg_tr_hour()}</span>
+                  <input type="number" min="0" max="23" bind:value={tr.recapHour} class="mt-1 w-full rounded-lg bg-surface-container border border-field-border px-3 py-2 text-body-sm text-on-surface" />
+                </label>
+              </div>
+            {/if}
+          </div>
+
+          <div class="space-y-3">
+            <div class="flex items-start justify-between gap-4 rounded-xl border border-outline-variant/30 px-4 py-3">
+              <div class="min-w-0">
+                <p class="text-body-sm font-medium text-on-surface">{m.rsg_tr_modlog()}</p>
+                <p class="text-xs text-on-surface-variant mt-1 leading-relaxed">{m.rsg_tr_modlog_help()}</p>
+              </div>
+              <ToggleSwitch checked={Boolean(tr.modlogEnabled)} onToggle={(v) => (tr.modlogEnabled = v)} />
+            </div>
+            {#if tr.modlogEnabled}
+              <label class="block">
+                <span class="text-xs font-medium text-on-surface-variant">{m.rsg_tr_modlog_channel()}</span>
+                <ChannelSelect
+                  class="mt-1 w-full"
+                  {channels}
+                  bind:value={tr.modlogChannelId}
+                  nullable
+                  noneLabel={m.common_none()}
+                  placeholder={m.common_none()}
+                  label={m.lg_select_channel_ph()}
+                />
+                <button type="button" class="text-2xs text-primary mt-1 hover:underline" onclick={() => createTrChannel('modlog')}>{m.rsg_tr_create_channel()}</button>
+              </label>
+              <div>
+                <p class="text-xs font-medium text-on-surface-variant mb-2">{m.rsg_tr_types()}</p>
+                {@render chipPicker(TR_TYPES, tr.modlogTypes ?? [], (v) => m[`rsg_type_${v}` as 'rsg_type_BAN'](), (v) => toggleTr('modlogTypes', v))}
+              </div>
+              <div>
+                <p class="text-xs font-medium text-on-surface-variant mb-2">{m.rsg_tr_sources()}</p>
+                {@render chipPicker(TR_SOURCES, tr.modlogSources ?? [], (v) => m[`rsg_src_${v}` as 'rsg_src_AI'](), (v) => toggleTr('modlogSources', v))}
+              </div>
+              <div class="flex items-start justify-between gap-4 rounded-xl border border-outline-variant/30 px-4 py-3">
+                <div class="min-w-0">
+                  <p class="text-body-sm font-medium text-on-surface">{m.rsg_tr_show_reason()}</p>
+                  <p class="text-xs text-on-surface-variant mt-1 leading-relaxed">{m.rsg_tr_show_reason_help()}</p>
+                </div>
+                <ToggleSwitch checked={Boolean(tr.modlogShowReason)} onToggle={(v) => (tr.modlogShowReason = v)} />
+              </div>
+              <div class="flex items-start justify-between gap-4 rounded-xl border border-outline-variant/30 px-4 py-3">
+                <div class="min-w-0">
+                  <p class="text-body-sm font-medium text-on-surface">{m.rsg_tr_show_moderator()}</p>
+                  <p class="text-xs text-on-surface-variant mt-1 leading-relaxed">{m.rsg_tr_show_moderator_help()}</p>
+                </div>
+                <ToggleSwitch checked={Boolean(tr.modlogShowModerator)} onToggle={(v) => (tr.modlogShowModerator = v)} />
+              </div>
+            {/if}
+          </div>
+
+          <div class="flex justify-end">
+            <Button onclick={saveTransparency} disabled={trSaving}>{m.common_save()}</Button>
+          </div>
         </div>
       </SectionCard>
     {/if}
@@ -878,6 +1138,83 @@
               {/each}
             </div>
           </div>
+
+          <label class="block">
+            <span class="text-xs font-medium text-on-surface-variant">{m.arx_invite_autolimit()}</span>
+            <select
+              bind:value={config.inviteAutoLimit}
+              class="mt-1 w-full rounded-lg bg-surface-container border border-field-border px-3 py-2 text-body-sm text-on-surface"
+            >
+              <option value={null}>{m.arx_invite_autolimit_off()}</option>
+              {#each AUTO_LIMITS as limit (limit)}
+                <option value={limit}>{limit}</option>
+              {/each}
+            </select>
+            <p class="text-2xs text-on-surface-variant mt-1">{m.arx_invite_autolimit_help()}</p>
+          </label>
+        </div>
+      </SectionCard>
+
+      <SectionCard title={m.arx_invite_create_title()} description={m.arx_invite_create_desc()} icon="Link">
+        <div class="space-y-3">
+          <div class="grid sm:grid-cols-3 gap-3">
+            <label class="block">
+              <span class="text-xs font-medium text-on-surface-variant">{m.arx_invite_create_channel()}</span>
+              <ChannelSelect
+                class="mt-1 w-full"
+                {channels}
+                bind:value={invForm.channelId}
+                placeholder={m.arx_invite_create_channel_ph()}
+                label={m.arx_invite_create_channel_ph()}
+              />
+            </label>
+            <label class="block">
+              <span class="text-xs font-medium text-on-surface-variant">{m.arx_invite_create_expires()}</span>
+              <select bind:value={invForm.maxAgeSec} class="mt-1 w-full rounded-lg bg-surface-container border border-field-border px-3 py-2 text-body-sm text-on-surface">
+                {#each INVITE_EXPIRES as option (option.value)}
+                  <option value={option.value}>{option.label}</option>
+                {/each}
+              </select>
+            </label>
+            <label class="block">
+              <span class="text-xs font-medium text-on-surface-variant">{m.arx_invite_create_uses()}</span>
+              <input type="number" min="0" max="100" bind:value={invForm.maxUses} class="mt-1 w-full rounded-lg bg-surface-container border border-field-border px-3 py-2 text-body-sm text-on-surface" />
+            </label>
+          </div>
+          <div class="flex items-start justify-between gap-4 rounded-xl border border-outline-variant/30 px-4 py-3">
+            <div class="min-w-0">
+              <p class="text-body-sm font-medium text-on-surface">{m.arx_invite_create_temporary()}</p>
+              <p class="text-xs text-on-surface-variant mt-1 leading-relaxed">{m.arx_invite_create_temporary_help()}</p>
+            </div>
+            <ToggleSwitch checked={invForm.temporary} onToggle={(v) => (invForm.temporary = v)} />
+          </div>
+          <div>
+            <p class="text-xs font-medium text-on-surface-variant mb-2">{m.arx_invite_create_roles()}</p>
+            <div class="flex flex-wrap gap-1.5">
+              {#each roles as role (role.id)}
+                <button
+                  type="button"
+                  class="px-2.5 py-1 rounded-full text-xs font-medium border transition-colors
+                  {invForm.roleIds.includes(role.id)
+                    ? 'bg-primary/15 border-primary/40 text-primary'
+                    : 'bg-surface-container-low border-outline-variant/40 text-on-surface-variant hover:text-on-surface'}"
+                  onclick={() => (invForm.roleIds = invForm.roleIds.includes(role.id) ? invForm.roleIds.filter((id) => id !== role.id) : [...invForm.roleIds, role.id])}
+                >
+                  {role.name}
+                </button>
+              {/each}
+            </div>
+          </div>
+          <label class="block">
+            <span class="text-xs font-medium text-on-surface-variant">{m.arx_invite_create_users()}</span>
+            <textarea
+              bind:value={invForm.allowedUsers}
+              rows="3"
+              class="mt-1 w-full rounded-lg bg-surface-container border border-field-border px-3 py-2 text-body-sm text-on-surface"
+            ></textarea>
+            <p class="text-2xs text-on-surface-variant mt-1">{m.arx_invite_create_users_help()}</p>
+          </label>
+          <Button size="sm" icon="Link" disabled={invCreating} onclick={submitAdvancedInvite}>{m.arx_invite_create_submit()}</Button>
         </div>
       </SectionCard>
     {/if}
@@ -1133,6 +1470,10 @@
       </SectionCard>
 
       <VisionPanel {channels} />
+
+      {#if !config.visionEnabled}
+        <DisabledFilterBanner name={m.dfb_name_vision()} busy={saving} onactivate={async () => { config.visionEnabled = true; await save(); }} />
+      {/if}
     {/if}
 
     {#if activeTab === 'jail'}
@@ -1156,6 +1497,31 @@
           </div>
           {@render switchRow('jailStripRoles', m.arx_jail_strip(), m.arx_jail_strip_help())}
           {@render switchRow('discordQuarantineSyncEnabled', m.arx_jail_discord_sync(), m.arx_jail_discord_sync_help())}
+          {@render switchRow('jailNicknameLock', m.arx_jail_nick_lock(), m.arx_jail_nick_lock_help())}
+        </div>
+      </SectionCard>
+
+      <SectionCard title={m.arx_cleanup_title()} description={m.arx_cleanup_desc()} icon="Trash">
+        <div class="space-y-3">
+          <div>
+            <p class="text-xs font-medium text-on-surface-variant mb-2">{m.arx_cleanup_types()}</p>
+            <div class="flex flex-wrap gap-1.5">
+              {#each CLEANUP_TYPES as type (type.value)}
+                <button
+                  type="button"
+                  class="px-2.5 py-1 rounded-full text-xs font-medium border transition-colors
+                  {((config.sanctionCleanupTypes as string[] | undefined) ?? []).includes(type.value)
+                    ? 'bg-primary/15 border-primary/40 text-primary'
+                    : 'bg-surface-container-low border-outline-variant/40 text-on-surface-variant hover:text-on-surface'}"
+                  onclick={() => toggleInList('sanctionCleanupTypes', type.value)}
+                >
+                  {type.label}
+                </button>
+              {/each}
+            </div>
+          </div>
+          {@render switchRow('sanctionCleanupMessages', m.arx_cleanup_messages(), m.arx_cleanup_messages_help())}
+          {@render switchRow('sanctionCleanupInvites', m.arx_cleanup_invites(), m.arx_cleanup_invites_help())}
         </div>
       </SectionCard>
 

@@ -14,7 +14,7 @@
   import SlidingTabs from "../lib/components/planning/SlidingTabs.svelte";
   import UndoToast from "../lib/components/planning/UndoToast.svelte";
   import PlanningMobile from "../lib/components/planning/PlanningMobile.svelte";
-  import BottomSheet from "../lib/components/mobile/BottomSheet.svelte";
+  import { BottomSheet } from '@kotbo/ui';
   import { deferred } from "../lib/planning/deferred.svelte";
   import { planningDrag } from "../lib/planning/drag.svelte";
   import { addDays, isSameDay as sameCalendarDay, mondayOf } from "../lib/planning/picker";
@@ -69,6 +69,8 @@
     parseDateTimeInTimezone,
   } from "@kotbo/contracts";
   import TimezoneHint from "../lib/components/TimezoneHint.svelte";
+  import DatePolls from "../lib/components/planning/DatePolls.svelte";
+  import Availability from "../lib/components/planning/Availability.svelte";
   import EventPosterModal from "../lib/components/planning/EventPosterModal.svelte";
   import { STATUS as TOURNAMENT_STATUS } from "../lib/components/tournaments/tournamentLabels";
   import Papicon from "../lib/components/Papicon.svelte";
@@ -163,6 +165,7 @@
     "giveaway",
     "tournament",
     "lottery",
+    "xp_boost",
     "schedule",
     "testing_end",
     "sanction_end",
@@ -227,6 +230,11 @@
       calendar: m.planning_cal_lotteries,
       icon: "ticket",
     },
+    xp_boost: {
+      label: m.planning_type_xp_boost,
+      calendar: m.planning_cal_xp_boosts,
+      icon: "Zap",
+    },
     schedule: {
       label: m.planning_type_schedule,
       calendar: m.planning_cal_schedules,
@@ -248,6 +256,7 @@
     giveaway: m.planning_extra_open_giveaways,
     tournament: m.planning_extra_open_tournaments,
     lottery: m.planning_extra_open_lotteries,
+    xp_boost: m.planning_extra_open_xp_boosts,
     schedule: m.planning_extra_open_schedules,
     testing_end: m.planning_extra_open_tutoring,
     sanction_end: m.planning_extra_open_sanctions,
@@ -285,6 +294,10 @@
     CHANNEL_RESET: m.planning_schedule_type_channel_reset,
     SERVER_BACKUP: m.planning_schedule_type_server_backup,
     DATA_EXPORT: m.planning_schedule_type_data_export,
+    LAUNCH_GIVEAWAY: m.schedules_type_launch_giveaway,
+    CHANNEL_LOCK: m.schedules_type_channel_lock,
+    CHANNEL_UNLOCK: m.schedules_type_channel_unlock,
+    LAUNCH_XP_BOOST: m.schedules_type_xp_boost,
   };
   const isServerKind = (type: string): type is ServerKind =>
     (SERVER_TYPES as string[]).includes(type);
@@ -326,6 +339,7 @@
   let calendarData = $state<CalendarData>(emptyCalendarData());
   // Journee en cours pour toute l'equipe, quel que soit le filtre ou la periode affichee.
   let todayData = $state<CalendarData>(emptyCalendarData());
+  let upcomingMeetings = $state<PlanningItem[]>([]);
   let extras = $state<PlanningExtra[]>([]);
   let todayExtras = $state<PlanningExtra[]>([]);
   // Absences de toute l'equipe sur la periode, pour l'alerte de couverture.
@@ -400,6 +414,8 @@
   });
 
   let creationModalOpen = $state(false);
+  let pollsOpen = $state(false);
+  let availOpen = $state(false);
   let selectedStartDate = $state(new Date());
   let selectedEndDate = $state(new Date(Date.now() + 3600000));
   // Fuseau choisi pour la reunion en cours de creation ; remis a `null` a chaque ouverture.
@@ -418,6 +434,13 @@
   // Repetition d'une reunion ou d'un appel : chaque occurrence est creee a part.
   let formRepeat = $state<"none" | "weekly" | "biweekly" | "monthly">("none");
   let formRepeatCount = $state(4);
+  // Répétition d'un rappel : sans fin, le bot programme lui-même la fois suivante.
+  let formReminderRepeat = $state<"none" | "daily" | "weekly" | "monthly">("none");
+  const REMINDER_REPEAT_LABEL: Record<string, () => string> = {
+    daily: m.planning_repeat_daily,
+    weekly: m.planning_repeat_weekly,
+    monthly: m.planning_repeat_monthly,
+  };
   let formLocation = $state("");
   let formError = $state("");
 
@@ -431,6 +454,11 @@
   // ── Fiche complete ──────────────────────────────────────
   let detailModalOpen = $state(false);
   let currentItemDetail = $state<CalendarEvent | null>(null);
+  let reminderFormOpen = $state(false);
+  const SHIFT_STEPS = [15, 30, 60, 120, 240];
+  let shiftStep = $state(Number(readPref("kotbo.planning.shiftStep", "60")));
+  const stepLabel = (min: number) =>
+    min % 60 === 0 ? `${min / 60} h` : `${min} min`;
   let newReminderTime = $state("");
   let newReminderMessage = $state("");
   let newReminderChannel = $state("DM");
@@ -582,11 +610,16 @@
     }
     const startRaw = type === "task" ? raw.dueDate : raw.scheduledAt;
     const start = startRaw ? new Date(startRaw) : new Date();
-    const fallback = type === "meeting" ? 3600000 : 1800000;
+    const fallback = type === "meeting" || type === "task" ? 3600000 : 1800000;
     const end =
       type !== "task" && raw.endedAt
         ? new Date(raw.endedAt)
-        : new Date(start.getTime() + fallback);
+        : new Date(
+            start.getTime() +
+              (type === "task" && raw.durationMinutes
+                ? raw.durationMinutes * 60000
+                : fallback),
+          );
     return {
       id: raw.id,
       title: raw.title,
@@ -598,6 +631,9 @@
       raw,
     };
   }
+
+  const formatBoostMultiplier = (value: unknown) =>
+    new Intl.NumberFormat(dateLocale(), { maximumFractionDigits: 2 }).format(Number(value));
 
   /** Un element du serveur : une fin de giveaway ou une publication tient sur une demi-heure, un evenement ou un tournoi sur une heure. */
   function extraToEvent(x: PlanningExtra): CalendarEvent {
@@ -612,7 +648,10 @@
         );
     return {
       id: x.id,
-      title: x.title,
+      // Un boost sans nom se lit par son multiplicateur, composé dans la langue de la page.
+      title: x.kind === "xp_boost" && !x.title
+        ? m.planning_xp_boost_title({ multiplier: formatBoostMultiplier(x.meta.multiplier) })
+        : x.title,
       start,
       end,
       type: x.kind,
@@ -728,6 +767,7 @@
     giveaway: "giveaways",
     tournament: "tournaments",
     lottery: "lottery",
+    xp_boost: "leveling",
     schedule: "settings",
     testing_end: "tutoring",
     sanction_end: "sanctions",
@@ -834,6 +874,10 @@
       Math.round((start.getTime() - Date.now()) / 60000),
     );
     if (minutes === 0) return m.planning_next_now();
+    if (minutes >= 24 * 60) {
+      const days = Math.round((new Date(start).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86400000);
+      return new Intl.RelativeTimeFormat(dateLocale(), { numeric: "auto" }).format(days, "day");
+    }
     return m.planning_next_in({
       delay: minutes < 60 ? `${minutes} min` : `${Math.round(minutes / 60)} h`,
     });
@@ -947,12 +991,17 @@
     start.setHours(0, 0, 0, 0);
     const end = new Date(start);
     end.setHours(23, 59, 59, 999);
+    // shortcut: le bandeau annonce les réunions à 14 jours au plus, élargir si elles se posent plus tôt.
+    const horizon = new Date(end);
+    horizon.setDate(horizon.getDate() + 14);
     try {
-      const [data, extra] = await Promise.all([
+      const [data, extra, upcoming] = await Promise.all([
         fetchStaffCalendarData(start, end),
         fetchPlanningExtras(start, end).catch(() => null),
+        fetchStaffCalendarData(start, horizon).catch(() => null),
       ]);
       todayData = normalize(data);
+      if (upcoming) upcomingMeetings = normalize(upcoming).meetings;
       // Les taches planifiees restent dans le calendrier : la journee montre ce qui implique des gens.
       todayExtras = (extra?.items ?? []).filter((x) => x.kind !== "schedule");
     } catch (e) {
@@ -1087,6 +1136,7 @@
     rsvpNote = "";
     if ($isPhone) myDayOpen = false;
     currentItemDetail = event;
+    reminderFormOpen = false;
     newReminderMessage = "";
     newReminderTime = "";
     detailModalOpen = true;
@@ -1128,6 +1178,7 @@
     memberSearchResults = [];
     formRepeat = "none";
     formRepeatCount = 4;
+    formReminderRepeat = "none";
     formError = "";
   }
 
@@ -1308,6 +1359,128 @@
       selectedEndDate = new Date(selectedStartDate.getTime() + duration);
   }
 
+  const formatClock = (d: Date) =>
+    d.toLocaleTimeString(dateLocale(), { hour: "2-digit", minute: "2-digit" });
+
+  function formatDurationLabel(minutes: number) {
+    if (minutes < 60) return `${minutes} min`;
+    const hours = Math.floor(minutes / 60);
+    const rem = minutes % 60;
+    return rem === 0 ? `${hours} h` : `${hours} h ${String(rem).padStart(2, "0")}`;
+  }
+
+  const formWeekDays = $derived(
+    Array.from({ length: 7 }, (_, i) =>
+      addDays(mondayOf(selectedStartDate), i),
+    ),
+  );
+
+  function setFormDay(day: Date) {
+    const duration = Math.max(
+      0,
+      selectedEndDate.getTime() - selectedStartDate.getTime(),
+    );
+    const next = new Date(
+      day.getFullYear(),
+      day.getMonth(),
+      day.getDate(),
+      selectedStartDate.getHours(),
+      selectedStartDate.getMinutes(),
+    );
+    selectedStartDate = next;
+    selectedEndDate = new Date(next.getTime() + duration);
+  }
+
+  function shiftFormStart(deltaMinutes: number) {
+    const duration = Math.max(
+      0,
+      selectedEndDate.getTime() - selectedStartDate.getTime(),
+    );
+    const next = new Date(selectedStartDate.getTime() + deltaMinutes * 60000);
+    selectedStartDate = next;
+    selectedEndDate = new Date(next.getTime() + duration);
+  }
+
+  function shiftFormDuration(deltaMinutes: number) {
+    const next = Math.max(30, Math.min(24 * 60, durationMinutes + deltaMinutes));
+    setDuration(next);
+  }
+
+  const createFormSubtitle = $derived.by(() => {
+    const dayLabel = selectedStartDate.toLocaleDateString(dateLocale(), {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+    });
+    if (createType === "task" || createType === "reminder") {
+      return `${dayLabel} · ${formatClock(selectedStartDate)}`;
+    }
+    return `${dayLabel} · ${formatClock(selectedStartDate)} – ${formatClock(selectedEndDate)}`;
+  });
+
+  const editStartObj = $derived(
+    editMeetingDate ? parseLocal(editMeetingDate) : new Date(),
+  );
+  const editEndObj = $derived(
+    editMeetingEndDate
+      ? parseLocal(editMeetingEndDate)
+      : new Date(editStartObj.getTime() + 3600000),
+  );
+  const editDurationMinutes = $derived(
+    Math.max(
+      30,
+      Math.round((editEndObj.getTime() - editStartObj.getTime()) / 60000),
+    ),
+  );
+  const editWeekDays = $derived(
+    Array.from({ length: 7 }, (_, i) => addDays(mondayOf(editStartObj), i)),
+  );
+
+  function setEditDay(day: Date) {
+    const duration = Math.max(
+      30 * 60000,
+      editEndObj.getTime() - editStartObj.getTime(),
+    );
+    const next = new Date(
+      day.getFullYear(),
+      day.getMonth(),
+      day.getDate(),
+      editStartObj.getHours(),
+      editStartObj.getMinutes(),
+    );
+    editMeetingDate = formatLocal(next);
+    editMeetingEndDate = formatLocal(new Date(next.getTime() + duration));
+  }
+
+  function shiftEditStart(deltaMinutes: number) {
+    const duration = Math.max(
+      30 * 60000,
+      editEndObj.getTime() - editStartObj.getTime(),
+    );
+    const next = new Date(editStartObj.getTime() + deltaMinutes * 60000);
+    editMeetingDate = formatLocal(next);
+    editMeetingEndDate = formatLocal(new Date(next.getTime() + duration));
+  }
+
+  function shiftEditDuration(deltaMinutes: number) {
+    const next = Math.max(
+      30,
+      Math.min(24 * 60, editDurationMinutes + deltaMinutes),
+    );
+    editMeetingEndDate = formatLocal(
+      new Date(editStartObj.getTime() + next * 60000),
+    );
+  }
+
+  const editMeetingSubtitle = $derived.by(() => {
+    const dayLabel = editStartObj.toLocaleDateString(dateLocale(), {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+    });
+    return `${dayLabel} · ${formatClock(editStartObj)} – ${formatClock(editEndObj)}`;
+  });
+
   /** Ce qui se verifie sans le serveur : l'erreur reste dans le formulaire, encore ouvert. */
   function createFormError(): string {
     if (!formTitle.trim() && createType !== "absence")
@@ -1437,8 +1610,9 @@
     } else if (type === "reminder") {
       // Rappel perso : visible de soi seul, envoyé en MP par le bot à l'heure dite.
       const message = description.trim() ? `${title}\n${description.trim()}` : title;
+      const repeat = formReminderRepeat === "none" ? null : formReminderRepeat;
       run = async () => {
-        await createReminder({ message, targetTime: start.toISOString() });
+        await createReminder({ message, targetTime: start.toISOString(), repeat });
         toast.success(m.planning_reminder_created());
         await refreshAll();
       };
@@ -1618,6 +1792,15 @@
       onselect: () => {
         showWeekend = showWeekend === "auto" ? "always" : "auto";
         writePref("kotbo.planning.weekend", showWeekend);
+      },
+    },
+    {
+      label: m.planning_shift_step_menu({ step: stepLabel(shiftStep) }),
+      icon: "clock",
+      onselect: () => {
+        shiftStep =
+          SHIFT_STEPS[(SHIFT_STEPS.indexOf(shiftStep) + 1) % SHIFT_STEPS.length] ?? 60;
+        writePref("kotbo.planning.shiftStep", String(shiftStep));
       },
     },
     ...(isAdmin
@@ -1912,6 +2095,82 @@
         patchLocal("task", task.id, (raw) => ({ ...raw, status: nextStatus })),
       () => updateTask(task.id, { status: nextStatus }),
     );
+  }
+
+  async function resizeTask(task: PlanningItem, direction: 1 | -1) {
+    const durationMinutes = Math.max(
+      15,
+      Math.min(24 * 60, (task.durationMinutes ?? 60) + direction * shiftStep),
+    );
+    await optimistic(
+      () => patchLocal("task", task.id, (raw) => ({ ...raw, durationMinutes })),
+      () => updateTask(task.id, { durationMinutes }),
+      (err) => toast.error(errorMessage(err) || m.planning_err_move()),
+    );
+  }
+
+  async function saveField(
+    type: "task" | "meeting" | "call",
+    id: string,
+    change: Parameters<typeof updateTask>[1],
+  ) {
+    await optimistic(
+      () => patchLocal(type, id, (raw) => ({ ...raw, ...change })),
+      () => {
+        if (type === "meeting") return updateMeeting(id, change);
+        if (type === "call") return updateCall(id, change);
+        return updateTask(id, change);
+      },
+    );
+  }
+
+  const canEditTitle = (type: string) =>
+    type === "task" || type === "call" || (type === "meeting" && canManageMeetings);
+
+  /**
+   * Champ modifiable sur place : enregistre en quittant le champ (ou sur Entrée),
+   * Échap annule. `destroy` rattrape la bulle fermée avant la perte de focus.
+   */
+  function autosave(
+    node: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement,
+    save: (value: string) => void,
+  ) {
+    let dirty = false;
+    let before = node.value;
+    const commit = () => {
+      if (!dirty) return;
+      dirty = false;
+      if (node.required && !node.value.trim()) node.value = before;
+      else save(node.value);
+    };
+    const onFocus = () => (before = node.value);
+    const onInput = () => (dirty = true);
+    const onKey = (e: Event) => {
+      const key = (e as KeyboardEvent).key;
+      if (key === "Escape" && dirty) {
+        e.preventDefault();
+        e.stopPropagation();
+        node.value = before;
+        dirty = false;
+      } else if (key === "Enter" && node instanceof HTMLInputElement) {
+        e.preventDefault();
+        node.blur();
+      }
+    };
+    // Une date se tape segment par segment : `change` enregistrerait l'annee 0002.
+    const onChange = () => {
+      dirty = true;
+      if (node.type !== "datetime-local") commit();
+    };
+    node.addEventListener("focus", onFocus);
+    node.addEventListener("input", onInput);
+    node.addEventListener("change", onChange);
+    node.addEventListener("blur", commit);
+    node.addEventListener("keydown", onKey);
+    return {
+      update: (next: (value: string) => void) => (save = next),
+      destroy: commit,
+    };
   }
 
   async function addQuickTask(event: SubmitEvent) {
@@ -2384,7 +2643,7 @@
     const forget = () => (localAnswers = { ...localAnswers, [id]: undefined });
     deferred.run({
       text: status === "PRESENT" ? m.planning_undo_present({ title: raw.title }) : m.planning_undo_absent({ title: raw.title }),
-      seconds: 3,
+      seconds: 5,
       apply: () => (localAnswers = { ...localAnswers, [id]: status }),
       commit: async () => {
         const ok = !!(await rsvpMeeting(id, status));
@@ -2416,19 +2675,25 @@
   }
 
   const invite = $derived(
-    todayData.meetings
+    upcomingMeetings
       .filter((x) => canAnswer(x) && !answerOf(x) && new Date(x.scheduledAt).getTime() > clock && (snoozed[x.id] ?? 0) <= clock)
       .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt))[0] ?? null,
   );
 
-  function remindLater(raw: PlanningItem, delay: "15m" | "1h" | "3h" | "before") {
+  /** Heure seule pour aujourd'hui, précédée du jour sinon. */
+  const formatMoment = (date: Date) =>
+    date.toDateString() === new Date().toDateString()
+      ? formatTime(date)
+      : `${date.toLocaleDateString(dateLocale(), { weekday: "short", day: "numeric", month: "short" })} ${formatTime(date)}`;
+
+  function remindLater(raw: PlanningItem, delay: "15m" | "1h" | "3h" | "1d" | "before") {
     const startsAt = new Date(raw.scheduledAt).getTime();
-    const wanted = delay === "before" ? startsAt - 15 * 60000 : Date.now() + { "15m": 15, "1h": 60, "3h": 180 }[delay] * 60000;
+    const wanted = delay === "before" ? startsAt - 15 * 60000 : Date.now() + { "15m": 15, "1h": 60, "3h": 180, "1d": 1440 }[delay] * 60000;
     // Jamais apres le debut de la reunion.
     const at = Math.max(Date.now() + 60000, Math.min(wanted, startsAt - 60000));
     const id = raw.id;
     deferred.run({
-      text: m.planning_undo_remind({ time: formatTime(new Date(at)) }),
+      text: m.planning_undo_remind({ time: formatMoment(new Date(at)) }),
       seconds: 3,
       apply: () => snooze(id, at),
       commit: async () => {
@@ -2756,7 +3021,7 @@
       {compact}
       title={next.title}
       countdown={formatCountdown(new Date(next.scheduledAt))}
-      detail={`${formatTime(new Date(next.scheduledAt))}${next.discordChannelId ? ` · ${channelName(next.discordChannelId)}` : ""}`}
+      detail={`${formatMoment(new Date(next.scheduledAt))}${next.discordChannelId ? ` · ${channelName(next.discordChannelId)}` : ""}`}
       answer={null}
       onAnswer={(a) => answerLater(next, a)}
       onRemind={(delay) => remindLater(next, delay)}
@@ -3276,6 +3541,8 @@
               <Menu items={settingsMenu} label={m.planning_more_actions()} icon="sliders-horizontal" />
             {/if}
             </div>
+            <Button size="sm" variant="secondary" icon="calendar-days" onclick={() => (pollsOpen = true)}>{m.dpoll_open()}</Button>
+            <Button size="sm" variant="secondary" icon="clock" onclick={() => (availOpen = true)}>{m.avail_open()}</Button>
             <Button size="sm" variant="primary" icon="plus" aria-label={m.planning_new_event()} title={m.planning_new_event()} onclick={() => openFullCreate()}>{m.planning_new_short()}</Button>
           </div>
         </div>
@@ -3548,6 +3815,15 @@
       isServerKind(type) || type === "voice" || type === "coverage"}
     <div class="pl-peek" style="--evt: {event.color ?? EVENT_TYPE_COLOR[type]}">
       <div class="flex items-center justify-end gap-0.5 px-2 pt-2">
+        {#if !readOnly}
+          <Button
+            variant="secondary"
+            size="sm"
+            class="mr-auto ml-2 !rounded-full"
+            iconRight="arrow-right"
+            onclick={() => openDetail(event)}>{m.planning_peek_open()}</Button
+          >
+        {/if}
         {#if type === "meeting" && canManageMeetings}
           <Button
             variant="ghost"
@@ -3578,11 +3854,13 @@
       </div>
       <div class="px-4 pb-4 space-y-3">
         <div class="flex gap-3">
-          <span class="pl-peek__square" aria-hidden="true"></span>
-          <div class="min-w-0">
-            <h3 class="text-base font-semibold text-on-surface wrap-break-word">
-              {event.title}
-            </h3>
+          {#if type === "task"}
+            {@render doneCheck(raw)}
+          {:else}
+            <span class="pl-peek__square" aria-hidden="true"></span>
+          {/if}
+          <div class="min-w-0 flex-1">
+            {@render titleField(type, raw, event.title, "text-base")}
             <p class="text-body-sm text-on-surface-variant">
               {formatSpan(event.start, event.end, type)}
               {#if !INSTANT_TYPES.includes(type) && formatDuration(event.start, event.end)}
@@ -3661,15 +3939,7 @@
               >
             {/if}
           </div>
-          <Button
-            size="sm"
-            icon={raw.status === "COMPLETED" ? "rotate-ccw" : "check"}
-            onclick={() => toggleTaskCompletion(raw)}
-          >
-            {raw.status === "COMPLETED"
-              ? m.planning_task_mark_todo()
-              : m.planning_task_mark_done()}
-          </Button>
+          {@render durationStepper(raw)}
         {:else if type === "absence"}
           {@const status = ABSENCE_STATUS[raw.status]}
           <div class="flex flex-wrap items-center gap-2">
@@ -3784,6 +4054,19 @@
               })}</span
             >
           </div>
+        {:else if type === "xp_boost"}
+          <p
+            class="flex flex-wrap items-center gap-2 text-body-sm text-on-surface-variant"
+          >
+            <span class="badge badge-info"
+              >{m.planning_xp_boost_title({ multiplier: formatBoostMultiplier(raw.meta.multiplier) })}</span
+            >
+            {#if raw.meta.channelId}<span
+                >{m.planning_xp_boost_announced_in({
+                  channel: channelName(String(raw.meta.channelId)),
+                })}</span
+              >{/if}
+          </p>
         {:else if type === "schedule"}
           <p
             class="flex flex-wrap items-center gap-2 text-body-sm text-on-surface-variant"
@@ -3853,6 +4136,10 @@
         {#if type === "voice" || type === "coverage"}
           <!-- Calques deduits : rien a ouvrir ni a modifier. -->
         {:else if type === "reminder"}
+          {@const repeatLabel = REMINDER_REPEAT_LABEL[String(raw.meta?.repeat)]}
+          {#if repeatLabel}
+            <p class="text-body-sm text-on-surface-variant">{repeatLabel()}</p>
+          {/if}
           <p class="text-2xs text-on-surface-variant">{m.planning_reminder_private()}</p>
           <Button variant="ghost" size="sm" icon="trash"
             onclick={async () => { peek = null; await handleDeleteReminder(raw.id); }}
@@ -3875,27 +4162,64 @@
               >
             {/if}
           </div>
-        {:else}
-          <Button
-            variant="ghost"
-            size="sm"
-            iconRight="arrow-right"
-            onclick={() => openDetail(event)}>{m.planning_peek_open()}</Button
-          >
         {/if}
       </div>
     </div>
   {/if}
 </AnchoredPopover>
 
-<!-- ===== Creation complete ===== -->
-<Modal bind:open={creationModalOpen} title={m.planning_new_event()} size="lg">
-  <form id="pl-create" class="space-y-4" onsubmit={handleCreateItem}>
+<Modal bind:open={availOpen} title={m.avail_title()} size="lg">
+  <Availability staff={allStaff} {myId} />
+</Modal>
+
+<Modal bind:open={pollsOpen} title={m.dpoll_title()} size="lg">
+  <DatePolls staff={allStaff} {myId} canManage={canManageSettings} onChange={() => void loadData()} />
+</Modal>
+
+
+{#snippet timeStepper(
+  label: string,
+  value: string,
+  lessAria: string,
+  moreAria: string,
+  onLess: () => void,
+  onMore: () => void,
+)}
+  <div class="pl-stepper" role="group" aria-label={label}>
+    <span class="pl-stepper__label">{label}</span>
+    <button
+      type="button"
+      class="pl-stepper__btn"
+      aria-label={lessAria}
+      onclick={onLess}>−</button
+    >
+    <b class="pl-stepper__val">{value}</b>
+    <button
+      type="button"
+      class="pl-stepper__btn"
+      aria-label={moreAria}
+      onclick={onMore}>+</button
+    >
+  </div>
+{/snippet}
+
+{#snippet createFormBody()}
+  <form id="pl-create" class="space-y-3.5" onsubmit={handleCreateItem}>
     <SlidingTabs
       stretch
       stacked
       label={m.planning_type_aria()}
-      options={creatableTypes.map((type) => ({ value: type, label: type === "server_event" ? m.planning_tab_short_event() : type === "reminder" ? m.planning_tab_short_reminder() : TYPE_META[type].label(), title: TYPE_META[type].label(), icon: TYPE_META[type].icon }))}
+      options={creatableTypes.map((type) => ({
+        value: type,
+        label:
+          type === "server_event"
+            ? m.planning_tab_short_event()
+            : type === "reminder"
+              ? m.planning_tab_short_reminder()
+              : TYPE_META[type].label(),
+        title: TYPE_META[type].label(),
+        icon: TYPE_META[type].icon,
+      }))}
       value={createType}
       onchange={(v) => {
         createType = v;
@@ -3905,28 +4229,87 @@
 
     {#if createType !== "absence"}
       <input
-        class="input text-base font-semibold"
+        class="input text-base font-bold"
         bind:value={formTitle}
         placeholder={m.planning_title_ph()}
         aria-label={m.planning_title_ph()}
       />
     {/if}
 
-    {@render dateFields(false)}
+    <div class="pl-form-days">
+      <SlidingTabs
+        stretch
+        stacked
+        label={m.pln_m_week_days()}
+        options={formWeekDays.map((d) => ({
+          value: String(d.getDay()),
+          label: d
+            .toLocaleDateString(dateLocale(), { weekday: "short" })
+            .replace(".", ""),
+          sub: String(d.getDate()),
+        }))}
+        value={String(selectedStartDate.getDay())}
+        onchange={(v) => {
+          const picked = formWeekDays.find((d) => String(d.getDay()) === v);
+          if (picked) setFormDay(picked);
+        }}
+      />
+    </div>
+
+    <div
+      class="grid gap-2.5 {createType !== 'task' && createType !== 'reminder'
+        ? 'sm:grid-cols-2'
+        : ''}"
+    >
+      {@render timeStepper(
+        m.meetings_field_start_label(),
+        formatClock(selectedStartDate),
+        "- 30 min",
+        "+ 30 min",
+        () => shiftFormStart(-30),
+        () => shiftFormStart(30),
+      )}
+      {#if createType !== "task" && createType !== "reminder"}
+        {@render timeStepper(
+          m.planning_duration(),
+          formatDurationLabel(durationMinutes),
+          "- 30 min",
+          "+ 30 min",
+          () => shiftFormDuration(-30),
+          () => shiftFormDuration(30),
+        )}
+      {/if}
+    </div>
+
+    {#if timezoneStore.loaded && createType === "meeting"}
+      <TimezoneHint
+        bind:value={() => formTimezone, (zone) => applyFormTimezone(zone)}
+      />
+    {:else if timezoneStore.loaded && timezoneStore.differsFromBrowser}
+      <p class="text-2xs text-on-surface-variant">
+        {m.planning_datetime_hint_diff_short({
+          server: timezoneStore.timezone,
+        })}
+      </p>
+    {/if}
 
     {#if createType === "meeting" || createType === "call"}
-      <div class="flex flex-wrap items-center gap-2 pl-6">
-        <Papicon icon="refresh" size={14} class="text-on-surface-variant" />
-        <select
-          class="input w-auto text-body-sm"
-          bind:value={formRepeat}
-          aria-label={m.planning_repeat_aria()}
-        >
-          <option value="none">{m.planning_repeat_none()}</option>
-          <option value="weekly">{m.planning_repeat_weekly()}</option>
-          <option value="biweekly">{m.planning_repeat_biweekly()}</option>
-          <option value="monthly">{m.planning_repeat_monthly()}</option>
-        </select>
+      <div class="space-y-2">
+        <div class="pl-form-repeat">
+          <SlidingTabs
+            stretch
+            label={m.planning_repeat_aria()}
+            options={[
+              { value: "none", label: m.planning_repeat_none() },
+              { value: "weekly", label: m.planning_repeat_weekly() },
+              { value: "biweekly", label: m.planning_repeat_biweekly() },
+              { value: "monthly", label: m.planning_repeat_monthly() },
+            ]}
+            value={formRepeat}
+            onchange={(v) =>
+              (formRepeat = v as "none" | "weekly" | "biweekly" | "monthly")}
+          />
+        </div>
         {#if formRepeat !== "none"}
           <label class="flex items-center gap-2 text-body-sm text-on-surface">
             <input
@@ -3939,6 +4322,23 @@
             {m.planning_repeat_times()}
           </label>
         {/if}
+      </div>
+    {/if}
+
+    {#if createType === "reminder"}
+      <div class="pl-form-repeat">
+        <SlidingTabs
+          stretch
+          label={m.planning_repeat_aria()}
+          options={[
+            { value: "none", label: m.planning_repeat_none() },
+            { value: "daily", label: m.planning_repeat_daily() },
+            { value: "weekly", label: m.planning_repeat_weekly() },
+            { value: "monthly", label: m.planning_repeat_monthly() },
+          ]}
+          value={formReminderRepeat}
+          onchange={(v) => (formReminderRepeat = v as typeof formReminderRepeat)}
+        />
       </div>
     {/if}
 
@@ -4001,7 +4401,7 @@
     {/if}
 
     {#if createType === "call"}
-      <fieldset class="rounded-lg border border-outline-variant p-4 space-y-3">
+      <fieldset class="rounded-2xl border border-outline-variant p-4 space-y-3">
         <legend class="px-1 text-body-sm font-medium text-on-surface"
           >{m.planning_discord_config()}</legend
         >
@@ -4138,21 +4538,92 @@
       <Callout variant="danger">{formError}</Callout>
     {/if}
   </form>
-  {#snippet footer()}
-    <Button variant="ghost" onclick={() => (creationModalOpen = false)}
-      >{m.common_cancel()}</Button
-    >
-    <Button variant="primary" type="submit" form="pl-create"
-      >{m.common_save()}</Button
-    >
-  {/snippet}
-</Modal>
+{/snippet}
+
+{#snippet createFormFooter()}
+  <Button
+    variant="ghost"
+    class="!rounded-full"
+    onclick={() => (creationModalOpen = false)}>{m.common_cancel()}</Button
+  >
+  <Button variant="primary" type="submit" form="pl-create" class="!rounded-full"
+    >{m.common_save()}</Button
+  >
+{/snippet}
+
+<!-- ===== Creation complete ===== -->
+{#if $isPhone}
+  <BottomSheet
+    open={creationModalOpen}
+    title={m.planning_new_event()}
+    subtitle={createFormSubtitle}
+    onclose={() => (creationModalOpen = false)}
+  >
+    {@render createFormBody()}
+    {#snippet footer()}
+      <div class="pl-sheet-footer">{@render createFormFooter()}</div>
+    {/snippet}
+  </BottomSheet>
+{:else}
+  <Modal
+    bind:open={creationModalOpen}
+    title={m.planning_new_event()}
+    subtitle={createFormSubtitle}
+    size="lg"
+  >
+    {@render createFormBody()}
+    {#snippet footer()}{@render createFormFooter()}{/snippet}
+  </Modal>
+{/if}
+
+{#snippet durationStepper(raw: PlanningItem)}
+  {#if raw.dueDate}
+    {@render timeStepper(
+      m.planning_duration(),
+      formatDurationLabel(raw.durationMinutes ?? 60),
+      m.planning_shift_earlier({ step: stepLabel(shiftStep) }),
+      m.planning_shift_later({ step: stepLabel(shiftStep) }),
+      () => resizeTask(raw, -1),
+      () => resizeTask(raw, 1),
+    )}
+  {/if}
+{/snippet}
+
+{#snippet doneCheck(task: PlanningItem)}
+  {@const label =
+    task.status === "COMPLETED"
+      ? m.planning_task_mark_todo()
+      : m.planning_task_mark_done()}
+  <input
+    type="checkbox"
+    class="pl-check pl-check--title"
+    checked={task.status === "COMPLETED"}
+    aria-label={label}
+    title={label}
+    onchange={() => toggleTaskCompletion(task)}
+  />
+{/snippet}
+
+{#snippet titleField(type: PlanningType, raw: PlanningItem, title: string, size: string)}
+  {#if canEditTitle(type)}
+    <input
+      class="pl-inline {size} font-semibold"
+      value={raw.title}
+      required
+      aria-label={m.meetings_field_title_label()}
+      use:autosave={(v) =>
+        saveField(type as "task" | "meeting" | "call", raw.id, { title: v.trim() })}
+    />
+  {:else}
+    <h3 class="{size} font-semibold text-on-surface wrap-break-word">{title}</h3>
+  {/if}
+{/snippet}
 
 <!-- ===== Fiche complete ===== -->
 <Modal
   open={detailModalOpen && !!currentItemDetail}
   onClose={() => (detailModalOpen = false)}
-  title={currentItemDetail?.title ?? ""}
+  title={currentItemDetail ? (TYPE_META[currentItemDetail.type as PlanningType]?.label() ?? "") : ""}
   size="md"
 >
   {#if currentItemDetail}
@@ -4160,17 +4631,68 @@
     {@const raw = detail.raw!}
     {@const type = detail.type as PlanningType}
     <div class="space-y-4">
-      <div
-        class="flex flex-wrap items-center gap-x-3 gap-y-1 text-body-sm text-on-surface-variant"
-      >
-        <span
-          class="inline-flex items-center gap-1.5 font-medium text-on-surface"
-          >{@render bar(type)} {TYPE_META[type]?.label() ?? type}</span
-        >
-        <span>{formatSpan(detail.start, detail.end, type)}</span>
+      <div class="flex gap-3" style="--evt: {detail.color ?? EVENT_TYPE_COLOR[type]}">
+        {#if type === "task"}
+          {@render doneCheck(raw)}
+        {:else}
+          <span class="pl-peek__square" aria-hidden="true"></span>
+        {/if}
+        <div class="min-w-0 flex-1">
+          {@render titleField(type, raw, detail.title, "text-lg")}
+          <p class="text-body-sm text-on-surface-variant">
+            {formatSpan(detail.start, detail.end, type)}
+          </p>
+        </div>
       </div>
 
-      {#if raw.description || raw.reason}
+      {#if type === "task"}
+        <textarea
+          class="pl-inline pl-inline--area text-body-sm"
+          rows="3"
+          value={raw.description ?? ""}
+          placeholder={m.planning_description_ph()}
+          aria-label={m.planning_task_description()}
+          use:autosave={(v) =>
+            saveField("task", raw.id, { description: v.trim() || null })}
+        ></textarea>
+        <div class="grid gap-2.5 sm:grid-cols-2">
+          <input
+            type="datetime-local"
+            class="input text-body-sm"
+            value={raw.dueDate ? formatLocal(new Date(raw.dueDate)) : ""}
+            aria-label={m.planning_reminder_datetime()}
+            use:autosave={(v) =>
+              saveField("task", raw.id, {
+                dueDate: v ? parseLocal(v).toISOString() : null,
+              })}
+          />
+          {@render durationStepper(raw)}
+          <select
+            class="input text-body-sm"
+            value={raw.priority}
+            aria-label={m.planning_priority_medium()}
+            use:autosave={(v) => saveField("task", raw.id, { priority: v })}
+          >
+            <option value="LOW">{m.planning_priority_low()}</option>
+            <option value="MEDIUM">{m.planning_priority_medium()}</option>
+            <option value="HIGH">{m.planning_priority_high()}</option>
+          </select>
+          <select
+            class="input text-body-sm"
+            value={raw.assigneeId ?? ""}
+            aria-label={m.planning_assign_ph()}
+            use:autosave={(v) => saveField("task", raw.id, { assigneeId: v })}
+          >
+            <option value="" disabled>{m.planning_assign_ph()}</option>
+            {#if raw.assigneeId && !activeStaff.some((s) => s.id === raw.assigneeId)}
+              <option value={raw.assigneeId}>{memberName(raw.assignee)}</option>
+            {/if}
+            {#each activeStaff as s (s.id)}
+              <option value={s.id}>{memberName(s)}</option>
+            {/each}
+          </select>
+        </div>
+      {:else if raw.description || raw.reason}
         {#if type === "meeting"}
           {@const preview = toPreviewMarkdown(raw.description || "", {
             mentions: false,
@@ -4309,43 +4831,7 @@
       {/if}
 
       {#if type === "task"}
-        <div class="flex flex-wrap items-center gap-2">
-          <span
-            class="badge {raw.priority === 'HIGH'
-              ? 'badge-danger'
-              : raw.priority === 'MEDIUM'
-                ? 'badge-warning'
-                : 'badge-neutral'}"
-            >{PRIORITY_LABEL[raw.priority]?.() ?? raw.priority}</span
-          >
-          <span
-            class="badge {raw.status === 'COMPLETED'
-              ? 'badge-success'
-              : 'badge-info'}"
-            >{TASK_STATUS_LABEL[raw.status]?.() ?? raw.status}</span
-          >
-          {#if raw.assignee}
-            <span
-              class="inline-flex items-center gap-1.5 text-body-sm text-on-surface"
-              >{@render avatar(
-                raw.assignee.avatarUrl,
-                memberName(raw.assignee),
-                "w-5 h-5",
-              )}
-              {memberName(raw.assignee)}</span
-            >
-          {/if}
-          <DoingListPin module="tasks" sourceId={raw.id} />
-        </div>
-        <Button
-          size="sm"
-          icon={raw.status === "COMPLETED" ? "rotate-ccw" : "check"}
-          onclick={() => toggleTaskCompletion(raw)}
-        >
-          {raw.status === "COMPLETED"
-            ? m.planning_task_mark_todo()
-            : m.planning_task_mark_done()}
-        </Button>
+        <DoingListPin module="tasks" sourceId={raw.id} />
       {/if}
 
       {#if type === "absence"}
@@ -4390,12 +4876,24 @@
 
       {#if type !== "absence"}
         <section class="border-t border-outline-variant pt-4 space-y-3">
-          <h4
-            class="flex items-center gap-1.5 text-body-sm font-semibold text-on-surface"
-          >
-            <Papicon icon="bell" size={14} />
-            {m.planning_reminders_title({ count: raw.reminders?.length || 0 })}
-          </h4>
+          <div class="flex items-center justify-between gap-2">
+            <h4
+              class="flex items-center gap-1.5 text-body-sm font-semibold text-on-surface"
+            >
+              <Papicon icon="bell" size={14} />
+              {m.planning_reminders_title({ count: raw.reminders?.length || 0 })}
+            </h4>
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={reminderFormOpen ? "x" : "plus"}
+              aria-expanded={reminderFormOpen}
+              onclick={() => (reminderFormOpen = !reminderFormOpen)}
+              >{reminderFormOpen
+                ? m.common_cancel()
+                : m.planning_schedule_reminder()}</Button
+            >
+          </div>
           {#if raw.reminders?.length > 0}
             <ul class="space-y-1.5 max-h-36 overflow-y-auto">
               {#each raw.reminders as reminder (reminder.id)}
@@ -4436,71 +4934,56 @@
                 </li>
               {/each}
             </ul>
-          {:else}
+          {:else if !reminderFormOpen}
             <p class="text-2xs text-on-surface-variant">
               {m.planning_no_reminder()}
             </p>
           {/if}
-          <form
-            class="rounded-lg border border-outline-variant p-3 space-y-2"
-            onsubmit={handleAddReminder}
-          >
-            <p class="text-body-sm font-medium text-on-surface">
-              {m.planning_schedule_reminder()}
-            </p>
-            <div class="grid gap-2 sm:grid-cols-2">
-              <Field
-                label={m.planning_reminder_datetime()}
-                hint={timezoneStore.loaded && timezoneStore.differsFromBrowser
-                  ? m.planning_datetime_hint_diff_short({
-                      server: timezoneStore.timezone,
-                    })
-                  : ""}
-              >
-                {#snippet children(id, describedBy)}
-                  <input
-                    {id}
-                    aria-describedby={describedBy}
-                    type="datetime-local"
-                    class="input text-body-sm"
-                    bind:value={newReminderTime}
-                  />
-                {/snippet}
-              </Field>
-              <Field label={m.planning_reminder_channel()}>
-                {#snippet children(id)}
-                  <select
-                    {id}
-                    class="input text-body-sm"
-                    bind:value={newReminderChannel}
-                  >
-                    <option value="DM"
-                      >{m.planning_reminder_channel_dm()}</option
-                    >
-                    <option value="CURRENT"
-                      >{m.planning_reminder_channel_current()}</option
-                    >
-                  </select>
-                {/snippet}
-              </Field>
-            </div>
-            <div class="flex gap-2">
+          {#if reminderFormOpen}
+            <form class="space-y-2.5" onsubmit={handleAddReminder}>
               <input
-                class="input flex-1 text-body-sm"
+                class="input text-body-sm"
                 bind:value={newReminderMessage}
                 placeholder={m.planning_reminder_note_ph()}
                 aria-label={m.planning_reminder_note_ph()}
               />
-              <Button
-                type="submit"
-                size="sm"
-                icon="plus"
-                disabled={!newReminderTime || !newReminderMessage.trim()}
-                disabledReason={m.planning_reminder_required()}
-                >{m.planning_reminder_add()}</Button
-              >
-            </div>
-          </form>
+              <div class="grid gap-2.5 sm:grid-cols-2">
+                <input
+                  type="datetime-local"
+                  class="input text-body-sm"
+                  bind:value={newReminderTime}
+                  aria-label={m.planning_reminder_datetime()}
+                />
+                <select
+                  class="input text-body-sm"
+                  bind:value={newReminderChannel}
+                  aria-label={m.planning_reminder_channel()}
+                >
+                  <option value="DM">{m.planning_reminder_channel_dm()}</option>
+                  <option value="CURRENT"
+                    >{m.planning_reminder_channel_current()}</option
+                  >
+                </select>
+              </div>
+              {#if timezoneStore.loaded && timezoneStore.differsFromBrowser}
+                <p class="text-2xs text-on-surface-variant">
+                  {m.planning_datetime_hint_diff_short({
+                    server: timezoneStore.timezone,
+                  })}
+                </p>
+              {/if}
+              <div class="flex justify-end">
+                <Button
+                  type="submit"
+                  size="sm"
+                  icon="plus"
+                  disabled={!newReminderTime || !newReminderMessage.trim()}
+                  disabledReason={m.planning_reminder_required()}
+                  >{m.planning_reminder_add()}</Button
+                >
+              </div>
+            </form>
+          {/if}
         </section>
       {/if}
     </div>
@@ -4532,9 +5015,6 @@
         }}>{m.planning_detail_edit()}</Button
       >
     {/if}
-    <Button variant="ghost" onclick={() => (detailModalOpen = false)}
-      >{m.planning_detail_close()}</Button
-    >
   {/snippet}
 </Modal>
 
@@ -4707,15 +5187,10 @@
 </Modal>
 
 <!-- ===== Edition d'une reunion ===== -->
-<Modal
-  bind:open={meetingEditModalOpen}
-  title={m.planning_edit_meeting_title()}
-  subtitle={m.meetings_modal_subtitle()}
-  size="xl"
->
+{#snippet editMeetingBody()}
   <form
     id="pl-edit-meeting"
-    class="space-y-4"
+    class="space-y-3.5"
     onsubmit={(e) => {
       e.preventDefault();
       void saveMeetingEdit();
@@ -4726,33 +5201,48 @@
         <input
           {id}
           aria-describedby={describedBy}
-          class="input text-base font-semibold"
+          class="input text-base font-bold"
           bind:value={editMeetingTitle}
           placeholder={m.meetings_field_title_ph()}
         />
       {/snippet}
     </Field>
-    <div class="grid gap-4 sm:grid-cols-2">
-      <Field label={m.meetings_field_start_label()} required>
-        {#snippet children(id)}
-          <input
-            {id}
-            type="datetime-local"
-            class="input"
-            bind:value={editMeetingDate}
-          />
-        {/snippet}
-      </Field>
-      <Field label={m.meetings_field_end_label()}>
-        {#snippet children(id)}
-          <input
-            {id}
-            type="datetime-local"
-            class="input"
-            bind:value={editMeetingEndDate}
-          />
-        {/snippet}
-      </Field>
+    <div class="pl-form-days">
+      <SlidingTabs
+        stretch
+        stacked
+        label={m.pln_m_week_days()}
+        options={editWeekDays.map((d) => ({
+          value: String(d.getDay()),
+          label: d
+            .toLocaleDateString(dateLocale(), { weekday: "short" })
+            .replace(".", ""),
+          sub: String(d.getDate()),
+        }))}
+        value={String(editStartObj.getDay())}
+        onchange={(v) => {
+          const picked = editWeekDays.find((d) => String(d.getDay()) === v);
+          if (picked) setEditDay(picked);
+        }}
+      />
+    </div>
+    <div class="grid gap-2.5 sm:grid-cols-2">
+      {@render timeStepper(
+        m.meetings_field_start_label(),
+        formatClock(editStartObj),
+        "- 30 min",
+        "+ 30 min",
+        () => shiftEditStart(-30),
+        () => shiftEditStart(30),
+      )}
+      {@render timeStepper(
+        m.planning_duration(),
+        formatDurationLabel(editDurationMinutes),
+        "- 30 min",
+        "+ 30 min",
+        () => shiftEditDuration(-30),
+        () => shiftEditDuration(30),
+      )}
     </div>
     {#if timezoneStore.loaded}
       <TimezoneHint bind:value={editMeetingTimezone} />
@@ -4762,7 +5252,7 @@
       bind:value={editMeetingDesc}
       label={m.meetings_field_agenda_label()}
       placeholder={m.meetings_field_agenda_ph()}
-      rows={10}
+      rows={$isPhone ? 5 : 8}
       agendaMode={true}
       disabled={savingMeetingEdit}
     />
@@ -4770,22 +5260,50 @@
       <Callout variant="danger">{editMeetingError}</Callout>
     {/if}
   </form>
-  {#snippet footer()}
-    <Button variant="ghost" onclick={() => (meetingEditModalOpen = false)}
-      >{m.common_cancel()}</Button
-    >
-    <Button
-      variant="primary"
-      type="submit"
-      form="pl-edit-meeting"
-      loading={savingMeetingEdit}
-      disabled={!editMeetingTitle || !editMeetingDate}
-      disabledReason={m.common_reason_fill_field()}
-    >
-      {m.common_save()}
-    </Button>
-  {/snippet}
-</Modal>
+{/snippet}
+
+{#snippet editMeetingFooter()}
+  <Button
+    variant="ghost"
+    class="!rounded-full"
+    onclick={() => (meetingEditModalOpen = false)}>{m.common_cancel()}</Button
+  >
+  <Button
+    variant="primary"
+    type="submit"
+    form="pl-edit-meeting"
+    class="!rounded-full"
+    loading={savingMeetingEdit}
+    disabled={!editMeetingTitle || !editMeetingDate}
+    disabledReason={m.common_reason_fill_field()}
+  >
+    {m.common_save()}
+  </Button>
+{/snippet}
+
+{#if $isPhone}
+  <BottomSheet
+    open={meetingEditModalOpen}
+    title={m.planning_edit_meeting_title()}
+    subtitle={editMeetingSubtitle}
+    onclose={() => (meetingEditModalOpen = false)}
+  >
+    {@render editMeetingBody()}
+    {#snippet footer()}
+      <div class="pl-sheet-footer">{@render editMeetingFooter()}</div>
+    {/snippet}
+  </BottomSheet>
+{:else}
+  <Modal
+    bind:open={meetingEditModalOpen}
+    title={m.planning_edit_meeting_title()}
+    subtitle={editMeetingSubtitle}
+    size="xl"
+  >
+    {@render editMeetingBody()}
+    {#snippet footer()}{@render editMeetingFooter()}{/snippet}
+  </Modal>
+{/if}
 
 {#if posterOpen}
   <EventPosterModal bind:open={posterOpen} initialMonth={calendarCurrentDate} />
@@ -4806,7 +5324,7 @@
     .pl-shell {
       min-height: 0;
       height: calc(
-        100dvh - var(--mobile-topbar-height) - var(--mobile-tabbar-clearance)
+        100dvh - var(--mobile-topbar-height) - env(safe-area-inset-top, 0px) - var(--mobile-tabbar-clearance)
       );
     }
   }
@@ -5165,6 +5683,41 @@
     border-radius: 999px;
     background: var(--evt);
   }
+  .pl-check--title {
+    width: 1.25rem;
+    height: 1.25rem;
+    margin-top: 0.3rem;
+    border-radius: 999px;
+  }
+  /* Texte au repos, champ au survol et au focus. */
+  .pl-inline {
+    display: block;
+    width: 100%;
+    margin-inline: -0.375rem;
+    padding: 0.125rem 0.375rem;
+    border: 1px solid transparent;
+    border-radius: 0.5rem;
+    background: transparent;
+    color: var(--color-on-surface);
+    text-overflow: ellipsis;
+  }
+  .pl-inline:hover {
+    background: var(--color-surface-container);
+  }
+  .pl-inline:focus {
+    outline: none;
+    border-color: var(--color-primary);
+    background: var(--color-surface-container-lowest);
+  }
+  .pl-inline--area {
+    margin-inline: 0;
+    padding: 0.5rem 0.75rem;
+    border-color: var(--color-outline-variant);
+    resize: vertical;
+    field-sizing: content;
+    min-height: 4.5rem;
+    max-height: 14rem;
+  }
   .pl-chip {
     display: inline-flex;
     align-items: center;
@@ -5225,6 +5778,73 @@
   }
   .pl-sheet-day {
     padding-bottom: 1rem;
+  }
+  .pl-form-days :global(.segmented),
+  .pl-form-repeat :global(.segmented) {
+    padding: 0.1875rem;
+  }
+  .pl-form-days :global(.segmented__option) {
+    min-height: 2.625rem;
+    padding-inline: 0.125rem;
+  }
+  .pl-form-repeat :global(.segmented__option) {
+    min-height: 2.375rem;
+    padding-inline: 0.375rem;
+    font-size: 0.75rem;
+  }
+  .pl-stepper {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.25rem;
+    border-radius: 9999px;
+    background: var(--surface-container);
+  }
+  .pl-stepper__label {
+    flex: 1;
+    min-width: 0;
+    padding-left: 0.75rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--on-surface-variant);
+    white-space: nowrap;
+  }
+  .pl-stepper__btn {
+    display: grid;
+    width: 2.5rem;
+    height: 2.375rem;
+    flex: none;
+    place-items: center;
+    border-radius: 9999px;
+    font-size: 1.125rem;
+    font-weight: 600;
+    color: var(--on-surface);
+    transition: background-color 0.12s, transform 0.12s;
+  }
+  .pl-stepper__btn:hover {
+    background: color-mix(in srgb, var(--surface-container-lowest) 65%, transparent);
+  }
+  .pl-stepper__btn:active {
+    transform: scale(0.93);
+  }
+  .pl-stepper__val {
+    min-width: 4.25rem;
+    height: 2.375rem;
+    padding: 0 0.625rem;
+    line-height: 2.375rem;
+    text-align: center;
+    border-radius: 9999px;
+    background: var(--surface-container-lowest);
+    box-shadow: var(--glass-quiet-shadow);
+    font-size: 0.875rem;
+    font-weight: 700;
+    color: var(--on-surface);
+  }
+  .pl-sheet-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
   }
   @media (max-width: 767px) {
     .pl-filter,

@@ -29,8 +29,10 @@ import {
 import { loadSpamWeights, logSpamSample } from './learning.js';
 import { normalizeContent } from './normalize.js';
 import { evaluateMessage } from './scoring.js';
+import { formatSanctionMinutes, renderSpamPublicMessage, sanctionLabel } from './publicMessage.js';
 import { resolveAction, type SpamAction, type SpamEvaluationContext, type SpamVerdict, type TrustContext } from './types.js';
 import { resolveEventLogChannel } from '../../../utils/logDispatch.js';
+import { deleteFilteredMessage } from '../discordAutoModMarks.js';
 import * as m from '../../../lib/paraglide/messages.js';
 import { resolveGuildLocale, type BotLocale } from '../../../utils/i18n.js';
 
@@ -171,7 +173,7 @@ async function applySpamAction(message: Message, verdict: SpamVerdict, action: S
   const moderator = { id: message.client.user.id, tag: message.client.user.tag };
 
   if (action === 'DELETE' || action === 'TIMEOUT' || action === 'BAN') {
-    await message.delete().catch(() => null);
+    await deleteFilteredMessage(message);
   }
 
   const config = await getSpamConfig(guildId);
@@ -194,6 +196,27 @@ async function applySpamAction(message: Message, verdict: SpamVerdict, action: S
     }
   } catch (err) {
     logger.error('SpamEngine', `Sanction ${action} impossible pour ${message.author.id}`, err);
+    return;
+  }
+
+  if (config?.publicMessageEnabled && action !== 'NONE' && action !== 'LOG' && 'send' in message.channel) {
+    try {
+      const locale = await resolveGuildLocale(guildId, message.guild!.preferredLocale);
+      const minutes = config.timeoutMinutes;
+      const text = renderSpamPublicMessage(
+        config.publicMessage,
+        {
+          user: `<@${message.author.id}>`,
+          sanction: sanctionLabel(action, minutes, locale),
+          raison: verdict.signals.sort((a, b) => b.score - a.score).slice(0, 3).map((s) => s.label).join(', '),
+          duree: action === 'TIMEOUT' ? formatSanctionMinutes(minutes, locale) : '-',
+        },
+        locale
+      );
+      await message.channel.send({ content: text, allowedMentions: { users: [message.author.id] } });
+    } catch (err) {
+      logger.debug('SpamEngine', `Message public de sanction non envoyé sur ${guildId}: ${String(err)}`);
+    }
   }
 }
 

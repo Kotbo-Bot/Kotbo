@@ -22,6 +22,8 @@
   import MemberCaseModal from '../MemberCaseModal.svelte';
   import BarList from '../analytics/BarList.svelte';
   import MemberClimateCard from '../aegis/MemberClimateCard.svelte';
+  import MemberMessageSearch from './MemberMessageSearch.svelte';
+  import { dashboardStore } from '../../stores/dashboard.svelte';
   import { fmtNumber } from '../analytics/analyticsFormat';
   import { Button, Callout, EmptyState, FilterPills, SectionCard, type FilterOption } from '../ui';
   import { memberAvatarSrc } from '../../discordMedia';
@@ -39,6 +41,8 @@
   } from '../../api';
   import type { MemberCaseResponse } from '@kotbo/contracts';
   import { canModerateFeature } from '../../permissions.svelte';
+  import { typeLabel } from '../../sanctions/formatters';
+  import type { MemberKeyDate } from '../../api/memberProfile';
 
   const { userId }: { userId: string } = $props();
 
@@ -211,12 +215,15 @@
   }
 
   // ── Sections ───────────────────────────────────────────
-  type Section = 'summary' | 'timeline' | 'relations' | 'profile';
+  // Contenu de messages : réservé au staff de modération, comme l'API.
+  const canSearchMessages = $derived(!!dashboardStore.state.access?.canModerateContent);
+  type Section = 'summary' | 'timeline' | 'messages' | 'relations' | 'profile';
   let section = $state<Section>('summary');
   const sectionGroups = $derived.by(() => {
     const tabs = [
       { id: 'summary', label: m.mcm_tab_summary() },
       { id: 'timeline', label: m.mp_timeline_title() },
+      ...(canSearchMessages ? [{ id: 'messages', label: m.mp_messages() }] : []),
       { id: 'relations', label: m.fiche_tab_relations() },
       { id: 'profile', label: m.fiche_group_profile() },
     ];
@@ -300,6 +307,29 @@
     }
   }
 
+  // ── Dates à retenir ────────────────────────────────────
+  const KEY_DATE_ICON: Record<MemberKeyDate['kind'], string> = {
+    join_anniversary: 'calendar',
+    birthday: 'gift',
+    sanction_end: 'shield',
+  };
+
+  function keyDateLabel(date: MemberKeyDate): string {
+    if (date.kind === 'join_anniversary') return date.years === 1 ? m.mp_key_join_one() : m.mp_key_join({ count: date.years });
+    if (date.kind === 'birthday') return m.mp_key_birthday();
+    return m.mp_key_sanction_end({ type: typeLabel(date.sanctionType) });
+  }
+
+  /** `on` est un jour du calendrier : lu en date locale, sans décalage de fuseau. */
+  function keyDateWhen(date: MemberKeyDate): string {
+    const [year, month, day] = date.on.split('-').map(Number);
+    const value = date.kind === 'sanction_end'
+      ? new Date(date.at).toLocaleString(dateLocale(), { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
+      : new Date(year!, month! - 1, day!).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'long', year: 'numeric' });
+    const relative = date.inDays === 0 ? m.mp_today() : date.inDays === 1 ? m.mp_key_tomorrow() : m.mp_key_in_days({ count: date.inDays });
+    return `${value} · ${relative}`;
+  }
+
   /** Niveau de risque : le bot le renvoie en français. */
   const RISK_LABELS: Record<string, () => string> = {
     faible: m.mp_risk_level_low,
@@ -362,6 +392,22 @@
               {#if stats.risk.daysSinceLastSanction !== null}· {m.mp_risk_last({ days: stats.risk.daysSinceLastSanction })}{/if}
             </p>
           </div>
+        </SectionCard>
+      {/if}
+
+      {#if summary?.keyDates && summary.keyDates.length > 0}
+        <SectionCard title={m.mp_key_dates()}>
+          <ul class="px-5 pb-5 pt-3 space-y-3">
+            {#each summary.keyDates as date (date.kind)}
+              <li class="flex items-start gap-3">
+                <span class="mt-0.5 text-on-surface-variant"><Papicon icon={KEY_DATE_ICON[date.kind]} size={16} /></span>
+                <span class="min-w-0">
+                  <span class="block text-sm font-medium text-on-surface">{keyDateLabel(date)}</span>
+                  <span class="block text-2xs text-on-surface-variant">{keyDateWhen(date)}</span>
+                </span>
+              </li>
+            {/each}
+          </ul>
         </SectionCard>
       {/if}
     </aside>
@@ -473,6 +519,10 @@
           {/if}
         {/if}
       </SectionCard>
+        {:else if tab === 'messages'}
+          {#key userId}
+            <MemberMessageSearch {userId} />
+          {/key}
         {:else if tab === 'relations'}
           {#if stats}
             <div class="grid items-start gap-4 md:grid-cols-2">

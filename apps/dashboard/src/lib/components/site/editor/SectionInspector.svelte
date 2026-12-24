@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FormColorPicker from '../../FormColorPicker.svelte';
   /**
    * Réglages de la section où se trouve le curseur, façon constructeur de
    * site : disposition des colonnes, fond (couleur, dégradé, image), marges,
@@ -109,7 +110,7 @@
 
   {#if attrs.background === 'color'}
     <div class="sin-row">
-      <input type="color" class="sin-color" value={attrs.bgColor || '#1f2937'} aria-label={m.ste_bg_color()} oninput={(e) => set({ bgColor: (e.currentTarget as HTMLInputElement).value })} />
+      <FormColorPicker compact value={attrs.bgColor || '#1f2937'} ariaLabel={m.ste_bg_color()} onchange={(c) => set({ bgColor: c })} />
       <input class="input font-mono w-28" maxlength="7" value={attrs.bgColor} aria-label={m.ste_bg_color_hex()} onchange={(e) => {
         const v = (e.currentTarget as HTMLInputElement).value.trim();
         if (/^#[0-9a-f]{6}$/i.test(v)) set({ bgColor: v.toLowerCase() });
@@ -228,7 +229,6 @@
   .sin-bg-gradient .sin-bg-swatch { background: linear-gradient(135deg, #0e7490, #6d28d9); }
   .sin-bg-image .sin-bg-swatch { background: linear-gradient(160deg, #94a3b8 40%, #475569 40%); }
   .sin-row { display: flex; align-items: center; gap: 8px; }
-  .sin-color { width: 44px; height: 38px; padding: 2px; border-radius: 8px; border: 1px solid var(--color-outline-variant); background: transparent; cursor: pointer; }
   .sin-gradients { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
   .sin-gradient { aspect-ratio: 1; border-radius: 8px; border: 2px solid transparent; cursor: pointer; }
   .sin-gradient[aria-pressed='true'] { border-color: var(--color-on-surface); }

@@ -51,6 +51,11 @@ const mockDb = {
     findUnique: mock(() => Promise.resolve(null)),
     upsert: mock(() => Promise.resolve({})),
   },
+  botErrorResolution: {
+    findMany: mock(() => Promise.resolve<unknown[]>([])),
+    upsert: mock(() => Promise.resolve({})),
+    deleteMany: mock(() => Promise.resolve({ count: 0 })),
+  },
   botErrorLog: {
     findMany: mock(() => Promise.resolve<unknown[]>([])),
     findUnique: mock(() => Promise.resolve<unknown>(null)),
@@ -737,6 +742,32 @@ describe('Modular Routers Unit Tests', () => {
       const unknownUrl = new URL(unknownReq.url!, 'http://localhost');
       await handleMCPRoutes(unknownReq as IncomingMessage & { bodyText?: string }, unknownRes, splitPath(unknownUrl.pathname), unknownUrl, mockClient);
       expect(unknownRes.statusCode).toBe(400);
+    });
+
+    test('OAuth authorize accepts a key id as client_id only toward a known callback, with that very key', async () => {
+      const keyId = 'cmrmhfy9800sb7oqn6r98qzg7';
+      const callback = 'https://claude.ai/api/mcp/auth_callback';
+      mockMcpKeyService.findActiveMcpKeyById.mockImplementation(() => Promise.resolve({ id: keyId } as unknown));
+      const authorize = async (method: 'GET' | 'POST', redirectUri: string, pastedKeyId = keyId) => {
+        mockMcpKeyService.verifyMcpKey.mockImplementation(() => Promise.resolve({ id: pastedKeyId, permissions: [] } as unknown));
+        const params = new URLSearchParams({ client_id: keyId, redirect_uri: redirectUri, code_challenge: 'abc' });
+        const base = '/api/mcp/112233445566778899/oauth/authorize';
+        const req = createMockRequest(method === 'GET'
+          ? { method, url: `${base}?${params}` }
+          : { method, url: base, body: `${params}&api_key=mcp_test` });
+        const res = createMockResponse();
+        const url = new URL(req.url!, 'http://localhost');
+        await handleMCPRoutes(req as IncomingMessage & { bodyText?: string }, res, splitPath(url.pathname), url, mockClient);
+        return res;
+      };
+
+      expect((await authorize('GET', callback)).statusCode).toBe(200);
+      expect((await authorize('GET', 'https://evil.example/cb')).statusCode).toBe(400);
+      expect((await authorize('POST', 'https://evil.example/cb')).statusCode).toBe(400);
+      expect((await authorize('POST', callback)).statusCode).toBe(302);
+      expect((await authorize('POST', callback, 'another-key')).statusCode).toBe(200);
+      mockMcpKeyService.findActiveMcpKeyById.mockImplementation(() => Promise.resolve(null));
+      mockMcpKeyService.verifyMcpKey.mockImplementation(() => Promise.resolve(null));
     });
 
     test('OAuth authorize page lets the form redirect back to the client callback', async () => {
@@ -1531,6 +1562,15 @@ describe('Journal des erreurs du bot', () => {
     mockDb.botErrorLog.deleteMany.mockClear();
   });
 
+  test('un groupe marqué corrigé est enregistré avec la version', async () => {
+    mockDb.botErrorLog.findUnique.mockResolvedValueOnce(GROUPE);
+    const res = await adminRequest('POST', '/api/admin/errors/resolve?group=erreur-3');
+    expect(res.statusCode).toBe(200);
+    const [call] = mockDb.botErrorResolution.upsert.mock.calls.at(-1) as unknown as [{ create: Record<string, unknown> }];
+    expect(call.create).toMatchObject({ ...GROUPE, resolvedBy: ADMIN_ID });
+    expect(String(call.create.version)).toMatch(/^\d+\.\d+/);
+  });
+
   test('les erreurs identiques sont regroupées, la plus récente en tête', async () => {
     mockDb.botErrorLog.groupBy.mockResolvedValueOnce([{
       ...GROUPE,
@@ -1546,6 +1586,8 @@ describe('Journal des erreurs du bot', () => {
       count: 3,
       firstAt: '2026-11-01T10:00:00.000Z',
       lastAt: '2026-11-02T10:00:00.000Z',
+      status: 'open',
+      fixedIn: null,
     }]);
   });
 

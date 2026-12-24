@@ -33,6 +33,9 @@ export interface AegisConfig {
   analyzeNicknames: boolean;
   analyzeTickets: boolean;
   ticketPriorityBoost: boolean;
+  analyzeToxicity: boolean;
+  analyzeEmotions: boolean;
+  analyzeTopics: boolean;
   conflictEnabled: boolean;
   conflictWindowSec: number;
   conflictMessageThreshold: number;
@@ -89,6 +92,8 @@ export interface AegisTestResult {
   toxicity: number;
   emotion: { label: AegisEmotion; score: number };
   decision: 'auto' | 'review' | 'none';
+  /** null : la classification n'a pas répondu. */
+  topics: string[] | null;
   /** Envoyée avec `save: true` : le serveur partage pour l'entraînement. */
   saved: boolean;
 }
@@ -196,6 +201,11 @@ export interface ClimateAnalytics {
   previousDaily: ClimateDay[];
   /** [jour ISO lundi=0][heure UTC] */
   heatmap: Array<Array<{ analyzed: number; toxic: number; anger: number }>>;
+  topics: {
+    classified: number;
+    items: Array<{ topic: string; messages: number; share: number | null; previousShare: number | null; spark: number[] }>;
+    channels: Array<{ channelId: string; name: string | null; topic: string }>;
+  };
   channels: Array<ClimateSummary & { channelId: string; name: string | null; spark: number[] }>;
   members: Array<{ userId: string; name: string | null; avatar: string | null; analyzed: number; toxic: number; toxicRate: number | null; avgToxicity: number | null }>;
   detections: { byKind: Record<string, number>; byStatus: Record<string, number>; total: number; falsePositiveRate: number | null };

@@ -32,6 +32,7 @@ import { buildRankings } from './rankings.js';
 import { resolveGuildTimezone } from '../../../utils/timezone.js';
 import { findTicketType } from './ticketTypeRef.js';
 import { infoMenuRow, parseInfoMenu } from './infoMenu.js';
+import { buttonRow, parseWorkflowButtons } from './buttons.js';
 import {
   coerceToNumber,
   coerceToString,
@@ -193,6 +194,13 @@ function parseColor(raw: unknown): number {
 /** Discord refuse tout contenu vide et tronque au-delà de 2000 caractères. */
 /** Le texte mêle le gabarit de l'admin et des valeurs de membres : aucune mention n'est notifiée. */
 const NO_MENTIONS = { parse: [] as never[] };
+
+/** Sans workflow enregistré (essai), un clic n'aurait rien à relire : les boutons sont omis. */
+function buttonComponents(workflowId: string | undefined, nodeId: string | undefined, config: Record<string, unknown>) {
+  if (!workflowId || !nodeId) return [];
+  const row = buttonRow(workflowId, nodeId, parseWorkflowButtons(config.buttons));
+  return row ? [row] : [];
+}
 
 function safeContent(raw: unknown, action: string): string {
   const text = coerceToString(raw).trim();
@@ -485,7 +493,11 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
 
         case 'SendMessage': {
           const channel = await resolveTextChannel(guild, inputs.channel);
-          await channel.send({ content: safeContent(inputs.text, 'Envoyer un message'), allowedMentions: NO_MENTIONS });
+          await channel.send({
+            content: safeContent(inputs.text, 'Envoyer un message'),
+            allowedMentions: NO_MENTIONS,
+            components: buttonComponents(workflowId, context?.nodeId, config),
+          });
           return {};
         }
 
@@ -504,9 +516,10 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
           if (!payload) throw new WorkflowActionError('Envoyer un embed', 'titre et description vides');
           // Sans workflow enregistré (essai) le menu n'a pas de quoi se relire : il est omis.
           const menuItems = parseInfoMenu(config.infoMenu);
-          const components = workflowId && context?.nodeId && menuItems.length > 0
-            ? [infoMenuRow(workflowId, context.nodeId, menuItems)]
-            : [];
+          const components = [
+            ...(workflowId && context?.nodeId && menuItems.length > 0 ? [infoMenuRow(workflowId, context.nodeId, menuItems)] : []),
+            ...buttonComponents(workflowId, context?.nodeId, config),
+          ];
           await channel.send({ ...payload, components });
           return {};
         }
@@ -664,10 +677,18 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
           const emoji = normalizeEmoji(inputs.emoji);
           try {
             await message.react(emoji);
-          } catch {
-            // Un émoji d'un autre serveur ou mal orthographié : Discord répond
-            // par une erreur peu lisible, on la reformule.
-            throw new WorkflowActionError('Réagir à un message', `émoji « ${coerceToString(inputs.emoji)} » refusé par Discord`);
+          } catch (error) {
+            // La cause n'est pas toujours l'émoji : droit manquant, membre qui
+            // bloque le bot, plafond de réactions. Accuser l'émoji égare l'admin.
+            const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
+            const code = (error as { code?: unknown }).code;
+            const args = { emoji: coerceToString(inputs.emoji), code: String(code ?? '?') };
+            const describe = code === 10014 ? m.wf_react_unknown_emoji
+              : code === 50001 || code === 50013 ? m.wf_react_missing_permission
+              : code === 30010 ? m.wf_react_limit
+              : code === 90001 ? m.wf_react_blocked
+              : m.wf_react_refused;
+            throw new UserFacingError(describe(args, { locale }));
           }
           return {};
         }

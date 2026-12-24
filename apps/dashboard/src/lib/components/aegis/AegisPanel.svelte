@@ -19,6 +19,7 @@
   import { m } from '../../i18n';
   import { toast } from '../../stores/toast.svelte';
   import { dashboardStore } from '../../stores/dashboard.svelte';
+  import { authStore } from '../../stores/auth.svelte';
   import { channelDisplayName, exemptionOptions } from '../../channelUtils';
   import { useUnsavedChanges } from '../../useUnsavedChanges.svelte';
   import { fetchAegis, updateAegis, type AegisConfig, type AegisConfigPatch, type AegisState } from '../../api';
@@ -62,6 +63,8 @@
   async function load() {
     try {
       const next = await fetchAegis();
+      // Aucun serveur sélectionné pour l'instant : le squelette reste, l'effet ci-dessous recharge.
+      if (!next) return;
       panel = next;
       config = structuredClone(next.config);
       saved = structuredClone(next.config);
@@ -83,8 +86,10 @@
   }
 
   let statusTimer: ReturnType<typeof setInterval> | null = null;
+  $effect(() => {
+    if (authStore.selectedGuildId) void load();
+  });
   onMount(() => {
-    void load();
     statusTimer = setInterval(() => void refreshStatus(), 20_000);
   });
   onDestroy(() => {
@@ -326,6 +331,20 @@
         </div>
 
         <div class="col">
+          <SectionCard title={m.aegis_models_title()} description={m.aegis_models_desc()} icon="sparkles">
+            <div class="rows">
+              <SettingsRow label={m.aegis_model_toxicity()} description={m.aegis_model_toxicity_desc()}>
+                <ToggleSwitch checked={config.analyzeToxicity} onToggle={(v: boolean) => (config!.analyzeToxicity = v)} disabled={!canEdit} ariaLabel={m.aegis_model_toxicity()} />
+              </SettingsRow>
+              <SettingsRow label={m.aegis_model_emotions()} description={m.aegis_model_emotions_desc()}>
+                <ToggleSwitch checked={config.analyzeEmotions} onToggle={(v: boolean) => (config!.analyzeEmotions = v)} disabled={!canEdit} ariaLabel={m.aegis_model_emotions()} />
+              </SettingsRow>
+              <SettingsRow label={m.aegis_topics_setting()} description={m.aegis_topics_setting_desc()}>
+                <ToggleSwitch checked={config.analyzeTopics} onToggle={(v: boolean) => (config!.analyzeTopics = v)} disabled={!canEdit} ariaLabel={m.aegis_topics_setting()} />
+              </SettingsRow>
+            </div>
+          </SectionCard>
+
           <SectionCard title={m.aegis_scope_title()} description={m.aegis_scope_desc()} icon="search">
             <div class="rows">
               <SettingsRow label={m.aegis_messages()} description={m.aegis_messages_desc()}>

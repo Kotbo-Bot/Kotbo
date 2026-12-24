@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
   import { authStore } from '../lib/stores/auth.svelte';
+  import { toast } from '../lib/stores/toast.svelte';
   import ModulePage from '../lib/components/ModulePage.svelte';
   import { createAsyncActionState } from '../lib/asyncAction.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
@@ -10,6 +11,7 @@
   import ActionButton from '../lib/components/ActionButton.svelte';
   import Modal from '../lib/components/Modal.svelte';
   import Skeleton from '../lib/components/Skeleton.svelte';
+  import RestorePreview from '../lib/components/backups/RestorePreview.svelte';
   import { memberCaseModal } from '../lib/stores/memberCaseModal.svelte';
   import { fetchBackups, createBackup, deleteBackup, exportBackup, importBackup, restoreBackup } from '../lib/api';
 
@@ -145,7 +147,9 @@
 
     await createAction.run(async () => {
       try {
-        await createBackup(optionsToCreate, authStore.selectedGuildId ?? '');
+        const created = await createBackup(optionsToCreate, authStore.selectedGuildId ?? '');
+        const hidden = (created as { hiddenChannelsCount?: number } | null)?.hiddenChannelsCount;
+        if (hidden) toast.warning(m.backups_hidden_channels({ count: hidden }));
         clearInterval(progressInterval);
         
         if (creatingBackup) {
@@ -660,13 +664,18 @@
 </Modal>
 
 <!-- Modal de restauration -->
-<Modal bind:open={showRestoreModal} title={m.backups_restore_modal_title()}>
+<Modal bind:open={showRestoreModal} title={m.backups_restore_modal_title()} size="lg">
   <div class="space-y-4">
     <p class="text-sm font-medium">{m.backups_restore_confirm({ name: selectedBackup?.name ?? '' })}</p>
     <p class="text-xs text-on-warning-container font-bold bg-warning/10 border border-warning/20 px-4 py-3 rounded-lg flex items-center gap-2">
       <Papicon icon="AlertTriangle" size={16} />
       {m.backups_restore_warning()}
     </p>
+    {#if showRestoreModal && selectedBackup}
+      {#key selectedBackup.id}
+        <RestorePreview backupId={selectedBackup.id} />
+      {/key}
+    {/if}
     <div class="flex justify-end gap-3 pt-2">
       <ActionButton onClick={() => showRestoreModal = false} variant="muted" label={m.common_cancel()} />
       <ActionButton onClick={handleRestoreBackup} variant="primary" label={m.backups_restore_btn()} icon="rotate-ccw" />

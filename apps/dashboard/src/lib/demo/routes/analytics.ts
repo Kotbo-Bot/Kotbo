@@ -609,6 +609,18 @@ function climate(days: number) {
       const lateNight = hour >= 22 || hour < 2 ? 2.2 : 1;
       return { analyzed, toxic: Math.round(analyzed * 0.012 * lateNight * (0.5 + random())), anger: Math.round(analyzed * 0.05 * lateNight) };
     })),
+    topics: {
+      classified: current.analyzed,
+      items: ([['jeux_video', 31], ['bavardage', 24], ['serveur', 11], ['musique', 8], ['pop_culture', 7], ['programmation', 5]] as const)
+        .map(([topic, share], i) => ({
+          topic,
+          messages: Math.round((current.analyzed * share) / 100),
+          share,
+          previousShare: share + (i % 2 ? 1.2 : -1.6),
+          spark: daily.map((d) => Math.round((d.analyzed * share) / 100)),
+        })),
+      channels: channelMessages(days).slice(0, 6).map(({ channel }, i) => ({ channelId: channel.id, name: channel.name, topic: ['jeux_video', 'musique', 'serveur', 'pop_culture', 'programmation', 'jeux_video'][i]! })),
+    },
     channels: channelMessages(days).slice(0, 6).map(({ channel, messages }, i) => {
       const share = messages / total;
       const list = daily.map((d) => ({ ...d, analyzed: Math.round(d.analyzed * share), toxic: Math.round(d.toxic * share * (i === 1 ? 2.4 : 0.8)), severe: 0 }));

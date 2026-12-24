@@ -7,6 +7,7 @@
  */
 import { DEFAULT_ALERT_EVENTS } from './wellbeingAlertPolicy.js';
 import { DAY_MS } from './wellbeingPolicyShared.js';
+import { E } from '../../utils/emojis.js';
 import type { BotLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 
@@ -267,16 +268,23 @@ export function accessReviewMessage(
   locale: BotLocale = 'fr',
 ): string {
   const o = { locale };
-  const line = (label: string, ids: readonly string[]) =>
-    m.y5_wellbeingAccessPolicy_review_line({ label, names: ids.length > 0 ? ids.map(nameOf).join(', ') : m.y5_wellbeingAccessPolicy_review_none({}, o) }, o);
+  const line = (icon: string, label: string, ids: readonly string[]) =>
+    m.y5_wellbeingAccessPolicy_review_line({ label: `${icon} **${label}**`, names: ids.length > 0 ? ids.map(nameOf).join(', ') : m.y5_wellbeingAccessPolicy_review_none({}, o) }, o);
+  const block = (icon: string, title: string, userIds: readonly string[], roleIds: readonly string[]) => [
+    `${icon} **${title}**`,
+    line(E.profile, m.y5_wellbeingAccessPolicy_users({}, o), userIds),
+    line(E.shield, m.y5_wellbeingAccessPolicy_roles({}, o), roleIds),
+  ];
   return [
-    m.y5_wellbeingAccessPolicy_review_intro({ server: guildName }, o),
+    `### ${E.lock} ${m.y5_wellbeingAccessPolicy_review_intro({ server: guildName }, o)}`,
     m.y5_wellbeingAccessPolicy_review_readers({}, o),
-    line(m.y5_wellbeingAccessPolicy_team_users({}, o), lists.teamUserIds),
-    line(m.y5_wellbeingAccessPolicy_team_roles({}, o), lists.teamRoleIds),
-    line(m.y5_wellbeingAccessPolicy_director_users({}, o), lists.directorUserIds),
-    line(m.y5_wellbeingAccessPolicy_director_roles({}, o), lists.directorRoleIds),
+    '',
+    ...block(E.moderation, m.y5_wellbeingAccessPolicy_team_heading({}, o), lists.teamUserIds, lists.teamRoleIds),
+    '',
+    ...block(E.crown, m.y5_wellbeingAccessPolicy_director_heading({}, o), lists.directorUserIds, lists.directorRoleIds),
+    '',
     m.y5_wellbeingAccessPolicy_review_outro({}, o),
+    `-# ${E.clock} ${m.y5_wellbeingAccessPolicy_review_footer({ days: ACCESS_REVIEW_DAYS }, o)}`,
   ].join('\n');
 }
 

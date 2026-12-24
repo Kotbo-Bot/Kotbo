@@ -4,6 +4,7 @@ import type { MessageLog, Prisma } from '@prisma/client';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { buildTranscriptData } from './transcriptData.js';
+import { beginTicketArchive } from './ticketTranscriptStorageService.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { normalizeLocale, type BotLocale } from '../../utils/i18n.js';
 
@@ -250,8 +251,12 @@ export function embedToApiShape(embed: Embed, guild?: Guild): ParsedTranscriptEm
   };
 }
 
-/** Transcrit tout l'historique d'un salon et l'enregistre en base. */
-export async function generateTranscript(channel: TextChannel): Promise<{ id: string; url: string; count: number }> {
+/** Transcrit l'historique d'un salon (ou la part que `keep` retient) et l'enregistre en base. */
+export async function generateTranscript(
+  channel: TextChannel,
+  keep?: (message: Message) => boolean,
+  kind: 'messages' | 'ticket' = 'messages',
+): Promise<{ id: string; url: string; count: number }> {
   logger.info('Transcript', `Génération de la transcription pour #${channel.name} (${channel.id})...`);
   
   // 1. Fetch ALL messages in chronological order
@@ -269,7 +274,7 @@ export async function generateTranscript(channel: TextChannel): Promise<{ id: st
   // Reverse so they are in chronological order (oldest to newest)
   allMessages.reverse();
 
-  return generateTranscriptFromMessages(channel, allMessages);
+  return generateTranscriptFromMessages(channel, keep ? allMessages.filter(keep) : allMessages, [], kind);
 }
 
 /**
@@ -282,6 +287,7 @@ export async function generateTranscriptFromMessages(
   channel: TextChannel | NewsChannel,
   allMessages: Message[],
   deletedLogs: MessageLog[] = [],
+  kind: 'messages' | 'ticket' = 'messages',
 ): Promise<{ id: string; url: string; count: number }> {
   const data = await buildTranscriptData(channel, allMessages, deletedLogs);
   const totalCount = data.messages.length;
@@ -294,6 +300,7 @@ export async function generateTranscriptFromMessages(
       channelId: channel.id,
       channelName: channel.name,
       format: 'json',
+      kind,
       data: data as unknown as Prisma.InputJsonValue,
       messageCount: totalCount,
       startMessageId: firstMsg?.id || null,
@@ -302,6 +309,10 @@ export async function generateTranscriptFromMessages(
       endTime: data.messages.length ? new Date(data.messages[data.messages.length - 1].timestamp) : null,
     },
   });
+
+  // Copie chez le serveur : le ticket s'identifie par son salon, que la fermeture vide dès le retour d'ici.
+  const archive = await beginTicketArchive(channel.guild.id, channel.id).catch(() => null);
+  if (archive) void archive.upload(transcript.id, data, transcript.createdAt);
 
   logger.success('Transcript', `Transcription générée pour #${channel.name} (${totalCount} messages) : ID ${transcript.id}`);
   return { id: transcript.id, url: `/transcripts/${transcript.id}`, count: totalCount };

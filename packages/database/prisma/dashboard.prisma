@@ -333,3 +333,33 @@ model DashboardLayoutPreset {
   @@index([guildId, creatorId])
   @@map("dashboard_layout_presets")
 }
+
+/// Vue enregistrée de la page Journaux (filtres + période), privée, partagée à
+/// l'équipe ou accessible par lien. Le lien ne remplace jamais le contrôle
+/// d'accès au serveur.
+model LogSavedView {
+  id String @id @default(cuid())
+
+  guildId String
+  ownerId String
+  ownerName String @default("")
+  name String
+  /// private | team | link
+  visibility String @default("private")
+  shareToken String? @unique
+  /// staff | discord
+  source String @default("staff")
+  preset String @default("")
+  filters Json
+  period Json
+  day String?
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([guildId, visibility])
+  @@index([guildId, ownerId])
+  @@map("log_saved_views")
+}

@@ -22,3 +22,11 @@ export async function fetchMcpDirectUrl(keyId: string, guildId = authStore.selec
 export async function fetchMcpLogs(guildId = authStore.selectedGuildId) {
   return dashboardRequest('/mcp-logs', { method: 'GET', guildId, errorContext: 'API Error (Fetch MCP Logs):' });
 }
+
+export async function fetchMcpTone(guildId = authStore.selectedGuildId) {
+  return dashboardRequest('/mcp-tone', { method: 'GET', guildId, errorContext: 'API Error (Fetch MCP Tone):' });
+}
+
+export async function saveMcpTone(tone: string, guildId = authStore.selectedGuildId) {
+  return dashboardRequest('/mcp-tone', { method: 'PUT', successMessage: m.mcp_tone_saved(), payload: { tone }, guildId, errorContext: 'API Error (Save MCP Tone):' });
+}

@@ -8,9 +8,11 @@
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
   import { FilterPills } from '../ui';
   import Papicon from '../Papicon.svelte';
   import MetricTabs from '../analytics/MetricTabs.svelte';
+  import MetricHero from '../analytics/MetricHero.svelte';
   import TimeSeriesChart from '../analytics/TimeSeriesChart.svelte';
   import { buildActivityMetrics } from '../analytics/activityMetrics';
   import { shortDate } from '../analytics/analyticsFormat';
@@ -51,6 +53,8 @@
   });
 
   const onFreePlan = $derived(dashboardStore.state.plan === 'FREE');
+  // Même seuil que la carte d'Analytics.
+  const phone = new MediaQuery('max-width: 639px');
 
   let activity = $state<ActivityAnalytics | null>(null);
   let loading = $state(true);
@@ -112,7 +116,11 @@
   {:else if failed && !activity}
     <p class="grow flex items-center justify-center py-6 text-xs text-on-surface-variant">{m.home_no_data()}</p>
   {:else if metric}
-    <MetricTabs {metrics} active={metric.id} onchange={(id) => (active = id)} compare label={m.anx_metrics_label()} />
+    {#if phone.current}
+      <MetricHero {metrics} active={metric.id} onchange={(id) => (active = id)} days={onFreePlan ? 7 : Number(period)} compare label={m.anx_metrics_label()} rail />
+    {:else}
+      <MetricTabs {metrics} active={metric.id} onchange={(id) => (active = id)} compare label={m.anx_metrics_label()} />
+    {/if}
     <div class="min-w-0 transition-opacity" class:opacity-60={loading}>
       <TimeSeriesChart
         {labels}
@@ -120,7 +128,7 @@
         main={{ label: metric.label, color: metric.color, values: metric.daily }}
         previous={{ label: m.anx_trend_previous(), values: metric.prevDaily }}
         format={metric.format}
-        {height}
+        height={phone.current ? 200 : height}
       />
     </div>
   {/if}

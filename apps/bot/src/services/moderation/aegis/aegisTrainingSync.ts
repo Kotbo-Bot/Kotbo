@@ -127,7 +127,7 @@ const isThreadParent = (channel: GuildBasedChannel): channel is ThreadParent =>
   || channel.type === ChannelType.GuildForum || channel.type === ChannelType.GuildMedia;
 
 /** Tout ce qui peut porter des messages et que le bot peut lire : salons, vocaux, fils actifs et archivés publics, posts de forum. */
-async function collectTargets(guild: Guild, me: GuildMember): Promise<Map<string, GuildTextBasedChannel>> {
+export async function collectTargets(guild: Guild, me: GuildMember): Promise<Map<string, GuildTextBasedChannel>> {
   const targets = new Map<string, GuildTextBasedChannel>();
   const readable = (channel: GuildBasedChannel) => channel.permissionsFor(me)?.has(READ) === true;
 

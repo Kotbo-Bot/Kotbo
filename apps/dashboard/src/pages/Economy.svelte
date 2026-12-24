@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FormColorPicker from '../lib/components/FormColorPicker.svelte';
   import { onMount, onDestroy, untrack } from "svelte";
   import { RPG_ENCHANTMENTS, RPG_ITEM_RARITIES, type RpgItemPayload } from "@kotbo/contracts";
   import { rpgRarityLabel } from "../lib/rpgRarity";
@@ -29,6 +30,7 @@
   import { presetsWithin } from "../lib/durationFormat";
   import {
     DAILY_COOLDOWN_HOURS_RANGE,
+    DEFAULT_RPG_RULES,
     DEFAULT_WORK_REWARD,
     ECONOMY_REWARD_RANGE,
     WORK_COOLDOWN_MINUTES_RANGE,
@@ -41,6 +43,7 @@
   import RpgDungeonsPanel from "../lib/components/economy/RpgDungeonsPanel.svelte";
   import RpgTowerPanel from "../lib/components/economy/RpgTowerPanel.svelte";
   import RpgGuildsPanel from "../lib/components/economy/RpgGuildsPanel.svelte";
+  import RpgRulesPanel from "../lib/components/economy/RpgRulesPanel.svelte";
   import ShopPanel from "../lib/components/economy/ShopPanel.svelte";
   import RpgPlayerInventoryModal from "../lib/components/economy/RpgPlayerInventoryModal.svelte";
   import { channelDisplayName } from "../lib/channelUtils";
@@ -227,6 +230,7 @@
     "titres",
     "aventures",
     "guildes",
+    "regles",
   ] as const;
   const BASE = $derived(section === "rpg" ? "/rpg" : "/economy");
   const DEFAULT_TAB = $derived(
@@ -289,6 +293,7 @@
     bossCooldownMin: 2,
     huntEnergyPercent: 150,
     huntCooldownPercent: 200,
+    ...DEFAULT_RPG_RULES,
     firstKillAnnounce: "NONE",
     firstKillChannelId: null as string | null,
     maxEnergy: 100,
@@ -5405,6 +5410,10 @@
       <RpgEventsPanel canManage={canManageSettings} />
     {/if}
 
+    {#if activeTab === "regles"}
+      <RpgRulesPanel bind:config canManage={canManageSettings} />
+    {/if}
+
     {#if activeTab === "guildes"}
       <RpgGuildsPanel
         canManage={canManageSettings}
@@ -6810,12 +6819,7 @@
               class="text-xs font-semibold text-on-surface-variant ml-2"
               >{m.eco_title_color()}</label
             >
-            <input
-              id="titleColor"
-              type="color"
-              bind:value={editingTitle.color}
-              class="w-full h-[38px] bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-1 cursor-pointer"
-            />
+            <FormColorPicker id="titleColor" bind:value={editingTitle.color} />
           </div>
         </div>
 

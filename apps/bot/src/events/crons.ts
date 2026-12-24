@@ -14,8 +14,10 @@ import { checkTwitchFollows } from '../services/integrations/twitchService.js';
 import { checkGithubFollows } from '../services/integrations/githubService.js';
 import { checkHuggingFaceFollows } from '../services/integrations/huggingFaceService.js';
 import { initializeDatabaseBackup } from '../services/system/databaseBackupService.js';
+import { processCloseRequests, processInactivityClosures } from '../services/features/ticketCloseRequestService.js';
 import { checkTicketInactivity } from '../services/features/ticketService.js';
 import { checkTicketStaffReminders } from '../services/features/ticketStaffReminder.js';
+import { checkTicketSla } from '../services/features/ticketSlaService.js';
 import { checkExpiredGiveaways } from '../services/features/giveawayService.js';
 import { refreshAllAutoLeaderboards } from '../services/progression/leaderboardService.js';
 import { pruneOldMessageLogs } from './messageLogging.js';
@@ -236,6 +238,9 @@ export async function registerCrons(client: Client): Promise<void> {
       logger.debug('Cron', "Vérification de l'inactivité des tickets...");
       await checkTicketInactivity(client);
       await checkTicketStaffReminders(client);
+      await checkTicketSla(client);
+      await processCloseRequests(client);
+      await processInactivityClosures(client);
     },
     'satisfaction-prompt-expiry': async () => {
       const { expirePendingCommentPrompts } = await import('../services/features/ticketSatisfactionService.js');
@@ -325,6 +330,10 @@ export async function registerCrons(client: Client): Promise<void> {
     'analytics-reports': async () => {
       const { runAnalyticsReports } = await import('../services/analytics/analyticsReportService.js');
       await runAnalyticsReports(client);
+    },
+    'mod-recaps': async () => {
+      const { runModerationRecaps } = await import('../services/moderation/modTransparencyService.js');
+      await runModerationRecaps(client);
     },
     'pulse-snapshot': async () => {
       logger.debug('Cron', 'Calcul du Pulse pour tous les serveurs...');
@@ -544,6 +553,8 @@ export async function registerCrons(client: Client): Promise<void> {
     'raid-protection-locks-renew': async () => {
       const { renewActiveLocks } = await import('../services/moderation/raidProtectionService.js');
       await renewActiveLocks(client);
+      const { runCaptchaReminders } = await import('../services/moderation/captchaReminder.js');
+      await runCaptchaReminders(client);
     },
     'welcome-thread-cleanup': async () => {
       const { cleanupInactiveWelcomeThreads } = await import('../services/features/welcomeThreadService.js');
@@ -1089,8 +1100,26 @@ export async function registerCrons(client: Client): Promise<void> {
   // sur chaque shard : il faut voir le serveur pour écrire dans son salon.
   cron.schedule('* * * * *', async () => {
     await runLocalSweep('staff-reminders', async () => {
-      const { processDueReminders } = await import('../services/staff/reminderService.js');
+      const { processDueReminders, notifyStartingCalls } = await import('../services/staff/reminderService.js');
       await processDueReminders(client);
+      await notifyStartingCalls(client);
+    });
+  });
+
+  // Messages collants arrivés à leur date de fin, sur chaque shard pour les serveurs qu'il voit.
+  cron.schedule('* * * * *', async () => {
+    await runLocalSweep('sticky-expiry', async () => {
+      const { expireStickies } = await import('../services/features/stickyMessageService.js');
+      await expireStickies(client);
+    });
+  });
+
+  // Boosts d'XP : annonces de début et de fin, sur chaque shard pour les
+  // serveurs qu'il voit (il faut voir le serveur pour écrire dans son salon).
+  cron.schedule('* * * * *', async () => {
+    await runLocalSweep('xp-boosts', async () => {
+      const { announceXpBoosts } = await import('../services/progression/xpBoostService.js');
+      await announceXpBoosts(client);
     });
   });
 
@@ -1126,6 +1155,8 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('raid-protection-locks-renew', async () => {
       const { renewActiveLocks } = await import('../services/moderation/raidProtectionService.js');
       await renewActiveLocks(client);
+      const { runCaptchaReminders } = await import('../services/moderation/captchaReminder.js');
+      await runCaptchaReminders(client);
     });
   });
 
@@ -1246,6 +1277,9 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('ticket-inactivity', async () => {
       await checkTicketInactivity(client);
       await checkTicketStaffReminders(client);
+      await checkTicketSla(client);
+      await processCloseRequests(client);
+      await processInactivityClosures(client);
     });
   });
 
@@ -1276,6 +1310,11 @@ export async function registerCrons(client: Client): Promise<void> {
     await runCronJob('analytics-reports', async () => {
       const { runAnalyticsReports } = await import('../services/analytics/analyticsReportService.js');
       await runAnalyticsReports(client);
+    });
+    // Récaps de modération publics, à l'heure locale de chaque serveur.
+    await runCronJob('mod-recaps', async () => {
+      const { runModerationRecaps } = await import('../services/moderation/modTransparencyService.js');
+      await runModerationRecaps(client);
     });
   });
 

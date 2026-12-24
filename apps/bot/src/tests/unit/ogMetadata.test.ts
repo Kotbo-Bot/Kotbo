@@ -157,6 +157,9 @@ describe('resolveOgMetadata - pages du dashboard', () => {
   });
 });
 
+// La CI n'a aucun secret de signature dans son environnement.
+process.env.TRANSCRIPT_SIGNING_SECRET ||= 'test-signing-secret';
+
 describe('resolveOgMetadata - accueil', () => {
   test('présente Kotbo en français, indexable', async () => {
     const meta = await resolveOgMetadata(emptyClient, '/');
@@ -180,6 +183,12 @@ describe('resolveOgMetadata - ressources protégées', () => {
     // La carte doit parler d'accès restreint, pas du dossier lui-même.
     expect(meta.card?.art?.type).toBe('redactedChat');
     expect(meta.description.toLowerCase()).toContain('sanction');
+  });
+
+  test('un partage à la signature fausse ne montre pas le fichier', async () => {
+    const meta = await resolveOgMetadata(emptyClient, '/sanction-evidence/abc123?share=9999999999.abcdef');
+    expect(meta.media).toBeUndefined();
+    expect(meta.card?.art?.type).toBe('redactedChat');
   });
 
   test('un lien de vérification ne dépend pas de son jeton', async () => {

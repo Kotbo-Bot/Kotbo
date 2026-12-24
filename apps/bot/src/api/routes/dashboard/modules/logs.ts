@@ -2,7 +2,18 @@
 import { Hono } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import { EmbedBuilder, type Client, type Guild } from 'discord.js';
-import { LOG_EVENT_TYPES, getLogEventDefinition, isLogEventType, type LogEventType } from '@kotbo/shared';
+import {
+  LOG_EVENT_CATEGORIES,
+  LOG_EVENT_TYPES,
+  LOG_MESSAGE_CACHE_HOURS,
+  getLogEventDefinition,
+  isLogEventType,
+  isLogFormat,
+  logEventDefaultEnabled,
+  normalizeLogSettings,
+  type LogEventCategory,
+  type LogEventType,
+} from '@kotbo/shared';
 import prisma from '../../../../utils/db.js';
 import { logger } from '../../../../utils/logger.js';
 import { cache } from '../../../../utils/cache.js';
@@ -94,7 +105,7 @@ export function createLogsRouter(client: Client) {
       // seulement visible et réglable.
       if (missingTypes.length > 0) {
         await prisma.guildLogEventConfig.createMany({
-          data: missingTypes.map((eventType) => ({ guildId, eventType, enabled: true, channelId: null })),
+          data: missingTypes.map((eventType) => ({ guildId, eventType, enabled: logEventDefaultEnabled(eventType), channelId: null })),
           skipDuplicates: true,
         });
       }
@@ -218,6 +229,86 @@ export function createLogsRouter(client: Client) {
     } catch (err) {
       logger.error('LogsConfigAPI', 'Error updating logs event configs:', err);
       return fail(c, err, 'Erreur lors de la mise à jour de la configuration des événements', 'LogsConfigAPI');
+    }
+  });
+
+  const settingsPath = '/api/dashboard/guilds/:guildId/logs/settings';
+  const settingsSelect = { logFormat: true, logCategoryChannels: true, logAttachmentCopy: true, logMessageCacheHours: true } as const;
+
+  router.get(settingsPath, ...gate, async (c) => {
+    const guildId = c.req.param('guildId')!;
+    try {
+      const row = await prisma.guild.findUnique({ where: { id: guildId }, select: settingsSelect });
+      return send(c, normalizeLogSettings(row));
+    } catch (err) {
+      logger.error('LogsConfigAPI', 'Error fetching log settings:', err);
+      return fail(c, err, 'Erreur lors de la récupération des réglages des journaux', 'LogsConfigAPI');
+    }
+  });
+
+  /**
+   * Réglages globaux : format, salon par famille, copie des pièces jointes,
+   * mémoire des messages. Chaque champ est validé ici (valeur inconnue = 400),
+   * puis la lecture repasse par `normalizeLogSettings`.
+   */
+  router.put(settingsPath, ...gate, async (c) => {
+    const guildId = c.req.param('guildId')!;
+    try {
+      const body = await readBody<Record<string, unknown>>(c);
+      const data: Record<string, unknown> = {};
+
+      if (body?.format !== undefined) {
+        if (!isLogFormat(body.format)) return send(c, { error: 'Format de journal inconnu.' }, 400);
+        data.logFormat = body.format;
+      }
+      if (body?.attachmentCopy !== undefined) {
+        if (typeof body.attachmentCopy !== 'boolean') return send(c, { error: '« attachmentCopy » doit être un booléen.' }, 400);
+        data.logAttachmentCopy = body.attachmentCopy;
+      }
+      if (body?.messageCacheHours !== undefined) {
+        if (!(LOG_MESSAGE_CACHE_HOURS as readonly unknown[]).includes(body.messageCacheHours)) {
+          return send(c, { error: `Durée de mémoire des messages invalide (${LOG_MESSAGE_CACHE_HOURS.join(', ')} h).` }, 400);
+        }
+        data.logMessageCacheHours = body.messageCacheHours;
+      }
+      if (body?.categoryChannels !== undefined) {
+        const raw = body.categoryChannels;
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return send(c, { error: '« categoryChannels » doit être un objet.' }, 400);
+        const discordGuild = client.guilds.cache.get(guildId) ?? await client.guilds.fetch(guildId).catch(() => null);
+        const previous = normalizeLogSettings(await prisma.guild.findUnique({ where: { id: guildId }, select: settingsSelect })).categoryChannels;
+        const next: Record<string, string> = {};
+        for (const [category, value] of Object.entries(raw as Record<string, unknown>)) {
+          if (!(LOG_EVENT_CATEGORIES as readonly string[]).includes(category)) return send(c, { error: `Famille de journaux inconnue : ${category}.` }, 400);
+          if (value === null || value === '') continue; // vide = salon de logs du serveur
+          const channelId = String(value);
+          // Comme pour les types : seul un salon qui change est contrôlé.
+          if (channelId !== previous[category as LogEventCategory]) {
+            if (!SNOWFLAKE.test(channelId) || !isGuildTextChannel(discordGuild, channelId)) {
+              return send(c, { error: `Le salon choisi pour la famille ${category} n'est pas un salon textuel de ce serveur.` }, 400);
+            }
+          }
+          next[category] = channelId;
+        }
+        data.logCategoryChannels = next;
+      }
+
+      if (Object.keys(data).length === 0) return send(c, { ok: true, changed: 0 });
+
+      const updated = await prisma.guild.update({ where: { id: guildId }, data, select: settingsSelect });
+      await cache.invalidateGuild(guildId);
+      await pushAudit(guildId, {
+        user: auditUserOf(c),
+        action: 'Mise à jour des réglages des journaux',
+        context: getGuildName(client, guildId),
+        module: 'Logs',
+        eventType: 'Manuel',
+        details: Object.keys(data).join(', '),
+        channelId: null,
+      });
+      return send(c, { ok: true, changed: Object.keys(data).length, settings: normalizeLogSettings(updated) });
+    } catch (err) {
+      logger.error('LogsConfigAPI', 'Error updating log settings:', err);
+      return fail(c, err, 'Erreur lors de la mise à jour des réglages des journaux', 'LogsConfigAPI');
     }
   });
 

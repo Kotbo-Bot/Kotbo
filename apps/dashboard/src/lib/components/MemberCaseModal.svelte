@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { router } from 'tinro';
   import MemberTag from './MemberTag.svelte';
   import BoosterBadge from './BoosterBadge.svelte';
   import HintTip from './economy/HintTip.svelte';
@@ -35,9 +36,11 @@
   import { staff } from './staff/staffStore.svelte';
   import { dashboardFetch, fetchMemberCase, fetchMemberDetailedAnalytics, updateSanctionReport, linkMemberAccount, unlinkMemberAccount, updateMemberNote, runMemberCaseAction, searchMessages, formatMessageSearchTotal, fetchMessageLogChannels } from '../api';
   import type { MessageLogEntry } from '../api/messageLogs';
+  import { navigationStore } from '../stores/navigation.svelte';
   import { toDateTimeLocal, typeLabel as formatTypeLabel } from '../sanctions/formatters';
   import { buildReportRuleOptions, getRuleIdsFromBrokenRules, getRulesFromBrokenRules, buildBrokenRulesPayload } from '../sanctions/reportRules';
   import SanctionDossier from './sanctions/SanctionDossier.svelte';
+  import LogsTranscriptButton from './transcripts/LogsTranscriptButton.svelte';
   import SanctionReportView from './sanctions/SanctionReportView.svelte';
   import SelectedRuleChips from './sanctions/SelectedRuleChips.svelte';
   import EvidenceInputList from './sanctions/EvidenceInputList.svelte';
@@ -59,7 +62,7 @@
   import LogDetails from './logs/LogDetails.svelte';
   import MemberReputationCard from './members/MemberReputationCard.svelte';
 
-  import { errorMessage } from '@kotbo/shared';
+  import { errorMessage, collapseSanctionGroups } from '@kotbo/shared';
   type MemberCaseTab = 'extra' | 'resume' | 'identite' | 'activite' | 'messages' | 'logs' | 'sanctions' | 'invites' | 'connexions' | 'analytics' | 'contenu' | 'candidatures' | 'linked_accounts' | 'notes' | 'wellbeing';
 
   type MemberAnalyticsResponse = {
@@ -147,7 +150,7 @@
     const id = userId;
     wellbeingAccess = false;
     wellbeingCanWrite = false;
-    if (!open || !id || caseGuildId) return;
+    if (!open || !id || caseGuildId || navigationStore.isModuleDisabled('wellbeing')) return;
     dashboardFetch('/wellbeing/status')
       .then((res) => (res.ok ? res.json() : null))
       .then((st) => {
@@ -742,9 +745,10 @@
   }
 
 
+  // Une sanction de groupe (comptes liés) tient sur une seule ligne.
   const sanctions = $derived(
     caseData?.sanctions
-      ? [...caseData.sanctions].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      ? collapseSanctionGroups([...caseData.sanctions].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()))
       : []
   );
 
@@ -995,6 +999,20 @@
 
 
 
+  async function copyUserId() {
+    try {
+      await navigator.clipboard.writeText(userId);
+      toast.success(m.mp_id_copied());
+    } catch {
+      /* presse-papiers refusé : rien d'utile à dire */
+    }
+  }
+
+  function openAltReport(event: MouseEvent) {
+    onClose(event);
+    router.goto(`/security/accounts/detections?report=${encodeURIComponent(userId)}`);
+  }
+
   function getPresenceLabel(status: string | null | undefined) {
     if (!status) return m.mcm_presence_offline();
     const s = status.toLowerCase();
@@ -1231,7 +1249,7 @@
                         authorId: userId,
                         authorName: displayName,
                         authorAvatar: caseData?.profile?.avatarUrl ?? null,
-                        isBot: Boolean(caseData?.profile?.bot),
+                        isBot: Boolean(caseData?.profile?.isBot),
                         content: msg.content || '',
                         createdAt: msg.createdAt,
                         editedAt: msg.editedAt,
@@ -1344,7 +1362,7 @@
                 title={m.mcm_open_server_details()}
                 onclick={() => {
                   const st = caseData?.serverTag;
-                  if (st?.guildId) serverDetailsModal.show(st.guildId, st.guildName ?? undefined);
+                  if (st?.guildId) serverDetailsModal.show(st.guildId, st.serverName ?? undefined);
                 }}
               >
                 {#if caseData.serverTag.badgeUrl}
@@ -1360,6 +1378,10 @@
             {/if}
 {/snippet}
 
+{#snippet copyIdButton()}
+  <Button size="sm" variant="ghost" icon="copy" title={m.mp_copy_id()} aria-label={m.mp_copy_id()} onclick={copyUserId} />
+{/snippet}
+
 <FicheShell
   open={open && canViewMembers}
   onClose={(event) => onClose(event as MouseEvent)}
@@ -1373,7 +1395,7 @@
     <img src={avatarSrc} alt="" class="h-11 w-11 shrink-0 rounded-full object-cover" />
   {/snippet}
   {#snippet rail()}
-    <FicheCard banner={caseData?.profile?.bannerUrl} {pictures} title={displayName} subtitle={handle} badges={caseData ? identityBadges : undefined} facts={identityFacts} />
+    <FicheCard banner={caseData?.profile?.bannerUrl} {pictures} title={displayName} subtitle={handle} badges={caseData ? identityBadges : undefined} facts={identityFacts} titleAction={userId ? copyIdButton : undefined} />
 
     {#if canModerateMembers && caseData}
       <section class="section-card space-y-2 p-4" aria-labelledby="mc-actions">
@@ -1409,6 +1431,7 @@
             >{requestVerificationBusy ? m.mcm_sending() : m.mcm_request_verification()}</Button>
             <HintTip text={m.mcm_verif_info()} />
           {/if}
+        <LogsTranscriptButton size="sm" variant="ghost" label={m.tl_fiche_btn()} initial={{ memberId: userId, memberName: displayName }} />
         {#if showProfileLink}
           <Button size="sm" variant="ghost" icon="maximize-2" href={`/members/${userId}`}>{m.mcm_open_profile()}</Button>
         {/if}
@@ -1490,7 +1513,15 @@
       {:else}
           <div class="min-w-0 space-y-4">
             {#if caseData?.isSuspectedDC}
-              <Callout variant="danger" icon="alert-octagon" title={m.mcm_dc_title()}>{m.mcm_dc_desc()}</Callout>
+              <Callout variant="danger" icon="alert-octagon" title={m.mcm_dc_title()}>
+                {m.mcm_dc_desc()}
+                {#snippet actions()}
+                  <!-- Le rapport vit sur le serveur sélectionné : pas de lien depuis la fiche d'un autre serveur. -->
+                  {#if !caseGuildId && canViewFeature('double_accounts')}
+                    <Button size="sm" icon="shield-alert" onclick={openAltReport}>{m.mcm_dc_open_report()}</Button>
+                  {/if}
+                {/snippet}
+              </Callout>
             {/if}
 
             {#if preview && LAZY_SECTIONS.includes(tab)}
@@ -1582,7 +1613,7 @@
                   {#snippet actions()}
                     <Button size="sm" variant="ghost" iconRight="arrow-right" onclick={() => (activeTab = 'messages')}>{m.mcm_tab_messages()}</Button>
                   {/snippet}
-                  {@const recent = caseData?.messagesByChannel.slice(0, 3).flatMap((c) => c.recentMessages.slice(0, 1)) ?? []}
+                  {@const recent = caseData?.messagesByChannel.flatMap((c) => c.recentMessages).sort((a, b) => b.dateIso.localeCompare(a.dateIso)).slice(0, 3) ?? []}
                   {#if recent.length}
                     <ul class="divide-y divide-outline-variant">
                       {#each recent as msg, i (i)}
@@ -1674,7 +1705,7 @@
                         title={m.mcm_open_server_details()}
                         onclick={() => {
                           const st = caseData?.serverTag;
-                          if (st?.guildId) serverDetailsModal.show(st.guildId, st.guildName ?? undefined);
+                          if (st?.guildId) serverDetailsModal.show(st.guildId, st.serverName ?? undefined);
                         }}
                       >
                         {#if caseData.serverTag.badgeUrl}
@@ -1683,8 +1714,8 @@
                           <Papicon icon="tag" size={11} />
                         {/if}
                         <span>{caseData.serverTag.tag}</span>
-                        {#if caseData.serverTag.guildName}
-                          <span class="text-on-surface-variant">({caseData.serverTag.guildName})</span>
+                        {#if caseData.serverTag.serverName}
+                          <span class="text-on-surface-variant">({caseData.serverTag.serverName})</span>
                         {/if}
                       </button>
                     </div>
@@ -2014,7 +2045,7 @@
                                 <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg {style.tile}"><Papicon icon={style.icon} size={13} /></span>
                                 <span>
                                   <span class="block font-medium text-on-surface">{formatTypeLabel(sanction.type, sanction.weight)}</span>
-                                  <span class="block text-xs text-on-surface-variant">{m.mcm_by_moderator({ moderator: sanction.moderatorTag })}</span>
+                                  <span class="block text-xs text-on-surface-variant">{m.mcm_by_moderator({ moderator: sanction.moderatorTag })}{#if sanction.groupId} · {m.sanction_group_badge()}{#if sanction.groupTargets.length > 0} ({m.sanction_group_more({ count: sanction.groupTargets.length })}){/if}{/if}</span>
                                 </span>
                               </span>
                             </td>
@@ -2363,7 +2394,7 @@
         </Field>
         <div class="field">
           <span class="field-label">{m.mcm_evidence()}</span>
-          <EvidenceInputList bind:links={editReportData.evidenceLinks} sanctionId={viewingReportSanctionId} />
+          <EvidenceInputList bind:links={editReportData.evidenceLinks} sanctionId={viewingReportSanctionId} guildId={caseGuildId ?? undefined} />
         </div>
         <Field label={m.mcm_extra_notes()}>
           {#snippet children(id)}<textarea {id} class="input resize-none" rows="2" placeholder={m.mcm_extra_notes_placeholder()} bind:value={editReportData.additionalNotes}></textarea>{/snippet}

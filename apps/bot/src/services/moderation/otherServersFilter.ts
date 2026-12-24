@@ -26,6 +26,7 @@ import type { RaidProtectionConfig } from '@prisma/client';
 import { logger } from '../../utils/logger.js';
 import { getRaidProtectionConfig } from './raidProtectionService.js';
 import { applyAutoSanction, autoSanctionLabel, normalizeAutoSanction } from './autoSanction.js';
+import { deleteFilteredMessage } from './discordAutoModMarks.js';
 import { getActiveJail, isJailConfigured, releaseJail } from './jailService.js';
 import { registerJailSanction } from './sanctionService.js';
 import { resolveEventLogChannel } from '../../utils/logDispatch.js';
@@ -178,7 +179,7 @@ export async function handleOtherServersMessage(message: Message): Promise<boole
   const verdict = await judgeMessage(message, config, o.locale);
   if (!verdict.refused) return false;
 
-  await message.delete().catch(() => null);
+  await deleteFilteredMessage(message);
   const action = normalizeAutoSanction(config.otherSanction, 'DELETE');
   const result = await applyAutoSanction({
     client: message.client,

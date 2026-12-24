@@ -9,7 +9,8 @@
  * Ce qui n'est volontairement pas exposé :
  * - le contenu des messages (`message:*`) : volume énorme sur un serveur actif,
  *   et des membres qui n'ont jamais consenti à voir leurs messages quitter
- *   Discord vers un service tiers ;
+ *   Discord vers un service tiers (`ticket.message_created` n'envoie que des
+ *   identifiants) ;
  * - le texte capté par l'automod, pour la même raison ;
  * - la présence vocale, trop bavarde pour un webhook.
  */
@@ -49,6 +50,21 @@ function define<E extends KotboEventName>(
 
 const SAMPLE_USER = '123456789012345678';
 const SAMPLE_MOD = '876543210987654321';
+
+/** L'identité de l'auteur d'un ticket anonyme ne quitte pas le serveur. */
+const opener = (p: { userId: string; userTag: string; anonymous?: boolean }) =>
+  ({ userId: p.anonymous ? null : p.userId, userTag: p.anonymous ? null : p.userTag });
+/** Un membre du staff est nommé ; l'auteur anonyme agissant sur son propre ticket, non. */
+const unlessOpener = (id: string, p: { userId: string; anonymous?: boolean }) => (p.anonymous && id === p.userId ? null : id);
+
+/** Trop bavards pour `*` : il faut les demander nommément. */
+export const EXPLICIT_ONLY_EVENTS: readonly string[] = ['ticket.message_created'];
+
+const lifecycle = (p: KotboEventMap['ticket:claimed']) => ({
+  ticketId: p.ticketId, ...opener(p), actorId: unlessOpener(p.actorId, p), claimedById: p.claimedById,
+  channelId: p.channelId, typeLabel: p.ticketTypeLabel, subject: p.subject, priority: p.priority, tags: p.tags,
+});
+const lifecycleSample = { ticketId: 'clx0ticket', userId: SAMPLE_USER, userTag: 'alice', actorId: SAMPLE_MOD, claimedById: SAMPLE_MOD, channelId: '333333333333333333', typeLabel: 'Support', subject: 'Je ne vois pas les salons', priority: 'NORMAL', tags: [] };
 
 export const OUTGOING_EVENTS: OutgoingEventDefinition[] = [
   // ── Membres ─────────────────────────────────────────────
@@ -95,14 +111,13 @@ export const OUTGOING_EVENTS: OutgoingEventDefinition[] = [
 
   // ── Tickets ─────────────────────────────────────────────
   define('ticket:created', 'ticket.created', 'tickets', 'Un ticket est ouvert.',
-    (p) => ({ ticketId: p.ticketId, userId: p.userId, userTag: p.userTag, channelId: p.channelId, typeId: p.ticketTypeId, typeLabel: p.ticketTypeLabel, subject: p.subject }),
+    (p) => ({ ticketId: p.ticketId, ...opener(p), channelId: p.channelId, typeId: p.ticketTypeId, typeLabel: p.ticketTypeLabel, subject: p.subject }),
     { ticketId: 'clx0ticket', userId: SAMPLE_USER, userTag: 'alice', channelId: '333333333333333333', typeId: null, typeLabel: 'Support', subject: 'Je ne vois pas les salons' }),
   define('ticket:closed', 'ticket.closed', 'tickets', 'Un ticket est fermé.',
     (p) => ({
       ticketId: p.ticketId,
-      userId: p.userId,
-      userTag: p.userTag,
-      closedById: p.closedById,
+      ...opener(p),
+      closedById: unlessOpener(p.closedById, p),
       claimedById: p.claimedById,
       typeLabel: p.ticketTypeLabel,
       subject: p.subject,
@@ -111,8 +126,35 @@ export const OUTGOING_EVENTS: OutgoingEventDefinition[] = [
       durationMs: Math.max(0, p.timestamp - p.openedAt),
     }),
     { ticketId: 'clx0ticket', userId: SAMPLE_USER, userTag: 'alice', closedById: SAMPLE_MOD, claimedById: SAMPLE_MOD, typeLabel: 'Support', subject: 'Je ne vois pas les salons', openedAt: '2026-10-04T17:00:00.000Z', closedAt: '2026-10-04T18:00:00.000Z', durationMs: 3600000 }),
+  define('ticket:claimed', 'ticket.claimed', 'tickets', "Un ticket est pris en charge par un membre du staff.",
+    lifecycle,
+    lifecycleSample),
+  define('ticket:unclaimed', 'ticket.unclaimed', 'tickets', "Un ticket est remis en file, sans responsable.",
+    lifecycle,
+    lifecycleSample),
+  define('ticket:updated', 'ticket.updated', 'tickets', "La priorité, les étiquettes, le type ou le nom d’un ticket changent.",
+    lifecycle,
+    lifecycleSample),
+  define('ticket:reopened', 'ticket.reopened', 'tickets', "Un ticket fermé est rouvert.",
+    lifecycle,
+    lifecycleSample),
+  define('ticket:deleted', 'ticket.deleted', 'tickets', "Un ticket est supprimé.",
+    lifecycle,
+    lifecycleSample),
+  define('ticket:archived', 'ticket.archived', 'tickets', "Un ticket est archivé.",
+    lifecycle,
+    lifecycleSample),
+  define('ticket:message', 'ticket.message_created', 'tickets', "Un message est écrit dans un ticket. Seuls les identifiants partent : le texte se lit par l'API.",
+    (p) => ({ ticketId: p.ticketId, messageId: p.messageId, authorId: unlessOpener(p.authorId, p), fromOpener: p.authorId === p.userId, channelId: p.channelId }),
+    { ticketId: 'clx0ticket', messageId: '444444444444444444', authorId: SAMPLE_USER, fromOpener: true, channelId: '333333333333333333' }),
+  define('ticket:participant_added', 'ticket.participant_added', 'tickets', 'Un membre ou un rôle est ajouté à un ticket.',
+    (p) => ({ ticketId: p.ticketId, targetId: p.targetId, targetType: p.targetType, actorId: p.actorId, channelId: p.channelId }),
+    { ticketId: 'clx0ticket', targetId: SAMPLE_USER, targetType: 'user', actorId: SAMPLE_MOD, channelId: '333333333333333333' }),
+  define('ticket:participant_removed', 'ticket.participant_removed', 'tickets', 'Un membre ou un rôle est retiré d’un ticket.',
+    (p) => ({ ticketId: p.ticketId, targetId: p.targetId, targetType: p.targetType, actorId: p.actorId, channelId: p.channelId }),
+    { ticketId: 'clx0ticket', targetId: SAMPLE_USER, targetType: 'user', actorId: SAMPLE_MOD, channelId: '333333333333333333' }),
   define('ticket:rated', 'ticket.rated', 'tickets', 'Un membre note le support reçu sur un ticket.',
-    (p) => ({ ticketId: p.ticketId, userId: p.userId, staffId: p.staffId, rating: p.rating, typeLabel: p.ticketTypeLabel }),
+    (p) => ({ ticketId: p.ticketId, userId: p.anonymous ? null : p.userId, staffId: p.staffId, rating: p.rating, typeLabel: p.ticketTypeLabel }),
     { ticketId: 'clx0ticket', userId: SAMPLE_USER, staffId: SAMPLE_MOD, rating: 5, typeLabel: 'Support' }),
 
   // ── Communauté ──────────────────────────────────────────
@@ -170,12 +212,12 @@ export function isKnownOutgoingEvent(type: string): boolean {
 export function normalizeSubscribedEvents(input: unknown): string[] {
   if (!Array.isArray(input)) return [];
   const wanted = new Set(input.filter((value): value is string => typeof value === 'string'));
-  if (wanted.has('*')) return ['*'];
+  if (wanted.has('*')) return ['*', ...EXPLICIT_ONLY_EVENTS.filter((type) => wanted.has(type))];
   return OUTGOING_EVENTS.map((event) => event.type).filter((type) => wanted.has(type));
 }
 
 export function subscribesTo(events: readonly string[], type: string): boolean {
-  return events.includes('*') || events.includes(type);
+  return events.includes(type) || (events.includes('*') && !EXPLICIT_ONLY_EVENTS.includes(type));
 }
 
 /** Version du format d'enveloppe, envoyée en en-tête et dans le corps. */

@@ -7,6 +7,9 @@
     required: boolean;
     choices?: string[];
     choicesString?: string;
+    /** Condition d'affichage : id d'un menu ou de boutons plus haut, et la réponse attendue. */
+    showIfField?: string;
+    showIfValue?: string;
   };
 
   export type TicketTypeDraft = {
@@ -44,6 +47,8 @@
     quotaPeriodMax: number | null;
     quotaReopenMax: number | null;
     formEnabled: boolean;
+    /** Proposé sur le formulaire web public. */
+    webEnabled: boolean;
     formCustomFields: TicketTypeField[];
   };
 
@@ -152,8 +157,13 @@
   }
 
   function removeField(fieldId: string) {
-    type.formCustomFields = type.formCustomFields.filter((field) => field.id !== fieldId);
+    // Une question qui dépendait de celle-ci redevient inconditionnelle plutôt que de n'être plus jamais posée.
+    type.formCustomFields = type.formCustomFields
+      .filter((field) => field.id !== fieldId)
+      .map((field) => (field.showIfField === fieldId ? { ...field, showIfField: '', showIfValue: '' } : field));
   }
+
+  const choicesOf = (field: TicketTypeField) => (field.choicesString ?? '').split(',').map((choice) => choice.trim()).filter(Boolean);
 
   const labelClass = 'mb-1.5 block text-xs font-semibold text-on-surface-variant';
 </script>
@@ -389,6 +399,31 @@
                         </label>
                       {/if}
                       {#if field.style === 'SELECT' || field.style === 'RADIO' || field.style === 'FILE'}
+                        {@const earlier = type.formCustomFields.slice(0, fieldIndex).filter((other) => other.style === 'SELECT' || other.style === 'RADIO')}
+                        {#if earlier.length > 0}
+                          <div class="grid gap-3 sm:grid-cols-2">
+                            <label class="block">
+                              <span class={labelClass}>{m.tkbr_condition()}</span>
+                              <FormSelect ariaLabel={m.tkbr_condition()} bind:value={field.showIfField} onchange={() => (field.showIfValue = '')} className="w-full">
+                                <option value="">{m.tkbr_always()}</option>
+                                {#each earlier as other (other.id)}
+                                  <option value={other.id}>{m.tkbr_when({ question: other.label })}</option>
+                                {/each}
+                              </FormSelect>
+                            </label>
+                            {#if field.showIfField}
+                              <label class="block">
+                                <span class={labelClass}>{m.tkbr_value()}</span>
+                                <FormSelect ariaLabel={m.tkbr_value()} bind:value={field.showIfValue} className="w-full">
+                                  <option value="">{m.tkbr_pick()}</option>
+                                  {#each choicesOf(earlier.find((other) => other.id === field.showIfField) ?? field) as choice (choice)}
+                                    <option value={choice}>{choice}</option>
+                                  {/each}
+                                </FormSelect>
+                              </label>
+                            {/if}
+                          </div>
+                        {/if}
                         <p class="flex items-start gap-1.5 text-2xs leading-snug text-primary">
                           <Papicon icon="info" size={12} class="mt-px shrink-0" />{m.e1_tickets_field_interactive_hint()}
                         </p>

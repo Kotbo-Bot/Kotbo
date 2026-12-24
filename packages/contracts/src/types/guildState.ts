@@ -22,6 +22,8 @@ export type DashboardChannel = {
   name: string;
   mention: string;
   type?: 'text' | 'announcement' | 'voice' | 'forum' | 'media' | 'thread';
+  /** Catégorie Discord du salon (absente pour les catégories elles-mêmes). */
+  parentId?: string | null;
 };
 
 /** Une regle du reglement du serveur. */
@@ -103,6 +105,8 @@ export type AuditEntry = {
   details: string;
   dateIso: string;
   channelId: string | null;
+  /** Action à fort impact (ban, coupure d'un module de sécurité…), voir `isSensitiveLogAction`. */
+  sensitive: boolean;
 };
 
 /** Un palier d'une grille de sanctions. */

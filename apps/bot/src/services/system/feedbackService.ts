@@ -1,10 +1,13 @@
-import { EmbedBuilder, type Client } from 'discord.js';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags, type ButtonInteraction, type Client, type Message } from 'discord.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { recordAdminAudit } from './adminAuditService.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
-import * as m from '../../lib/paraglide/messages.js';
 import type { BotLocale } from '../../utils/i18n.js';
 
 // Retours envoyés depuis le dashboard : statuts, droits d'accès et MP.
+
+export const FEEDBACK_BUTTON_PREFIX = 'feedback:';
 
 export const FEEDBACK_STATUSES = ['NEW', 'ACKNOWLEDGED', 'PLANNED', 'DONE', 'DECLINED'] as const;
 export type FeedbackStatus = (typeof FEEDBACK_STATUSES)[number];
@@ -12,6 +15,28 @@ export type FeedbackStatus = (typeof FEEDBACK_STATUSES)[number];
 export const FEEDBACK_TYPES = ['retour', 'bloquage', 'suggestion', 'autre'] as const;
 
 export const FEEDBACK_MESSAGE_MAX = 2000;
+
+export const FEEDBACK_MAX_FILES = 3;
+// 10 Mo au total : la limite d'envoi d'un bot en MP.
+export const FEEDBACK_MAX_FILES_BYTES = 10 * 1024 * 1024;
+const FEEDBACK_FILE_NAME = /\.(png|jpe?g|gif|webp|mp4|webm|txt|log|json|csv|pdf|html?)$/i;
+
+export type FeedbackFile = { fileName: string; sizeBytes: number; data: Uint8Array<ArrayBuffer> };
+
+/** Pièces jointes d'un retour, ou `null` si leur nombre, leur poids ou un format est refusé. */
+export async function readFeedbackFiles(value: unknown): Promise<FeedbackFile[] | null> {
+  const files = [value ?? []].flat();
+  if (files.length > FEEDBACK_MAX_FILES || !files.every((file): file is File => file instanceof File)) return null;
+  if (files.reduce((total, file) => total + file.size, 0) > FEEDBACK_MAX_FILES_BYTES) return null;
+  const read = await Promise.all(
+    files.map(async (file) => ({
+      fileName: file.name.replace(/[^\p{L}\p{N}._ -]/gu, '_').slice(-120),
+      sizeBytes: file.size,
+      data: new Uint8Array(await file.arrayBuffer()),
+    })),
+  );
+  return read.every((file) => FEEDBACK_FILE_NAME.test(file.fileName)) ? read : null;
+}
 
 function statusLabel(status: FeedbackStatus, locale: BotLocale): string {
   const opt = { locale };
@@ -103,4 +128,88 @@ export async function notifyFeedbackAdmins(
     .addFields({ name: m.x10_feedback_admin_field_author({}, opt), value: author.slice(0, 100) })
     .setFooter({ text: m.x10_feedback_admin_footer({ id: feedback.id }, opt) });
   for (const adminId of await listGlobalAdminIds()) await sendDm(client, adminId, embed);
+}
+
+/** Boutons de suivi sous le MP des admins. Le MP est en français, comme son contenu. */
+export function feedbackButtons(feedbackId: string, status: string = 'NEW', by = ''): ActionRowBuilder<ButtonBuilder> {
+  const locale = { locale: 'fr' as const };
+  const button = (action: 'claim' | 'done', label: string, style: ButtonStyle, disabled = false) =>
+    new ButtonBuilder()
+      .setCustomId(`${FEEDBACK_BUTTON_PREFIX}${action}:${feedbackId}`)
+      .setLabel(label.slice(0, 80))
+      .setStyle(style)
+      .setDisabled(disabled);
+  const row = new ActionRowBuilder<ButtonBuilder>();
+  if (status === 'DONE') return row.addComponents(button('done', m.feedback_btn_done_by({ name: by }, locale), ButtonStyle.Success, true));
+  return row.addComponents(
+    status === 'ACKNOWLEDGED'
+      ? button('claim', m.feedback_btn_claimed_by({ name: by }, locale), ButtonStyle.Secondary, true)
+      : button('claim', m.feedback_btn_claim({}, locale), ButtonStyle.Primary),
+    button('done', m.feedback_btn_done({}, locale), ButtonStyle.Success),
+  );
+}
+
+/** Les composants d'un MP, avec la rangée de suivi de ce retour remplacée. `null` si ce MP n'en a pas. */
+function withFeedbackRow(message: Message, feedbackId: string, row: ActionRowBuilder<ButtonBuilder>) {
+  let found = false;
+  const components = message.components.map((component) => {
+    const children = 'components' in component ? component.components : [];
+    const isRow = children.some((child) => 'customId' in child && child.customId?.startsWith(FEEDBACK_BUTTON_PREFIX) && child.customId.endsWith(`:${feedbackId}`));
+    if (isRow) found = true;
+    return isRow ? row : component;
+  });
+  return found ? components : null;
+}
+
+/** « Je m'en occupe » / « Fait » : change le statut et le montre sur le MP de chaque admin. */
+export async function handleFeedbackButton(interaction: ButtonInteraction): Promise<void> {
+  const [, action, feedbackId] = interaction.customId.split(':');
+  const locale = { locale: interaction.locale.startsWith('fr') ? 'fr' as const : 'en' as const };
+  const ephemeral = (content: string) => ({ content, flags: [MessageFlags.Ephemeral] as const });
+
+  const adminIds = await listGlobalAdminIds();
+  if (!adminIds.has(interaction.user.id)) {
+    await interaction.reply(ephemeral(m.feedback_btn_admin_only({}, locale)));
+    return;
+  }
+  await interaction.deferUpdate();
+
+  const status: FeedbackStatus = action === 'done' ? 'DONE' : 'ACKNOWLEDGED';
+  // Condition sur le statut : deux clics simultanés ne prennent pas le retour deux fois.
+  const { count } = await prisma.feedback.updateMany({
+    where: { id: feedbackId, status: { in: status === 'DONE' ? ['NEW', 'ACKNOWLEDGED', 'PLANNED'] : ['NEW', 'PLANNED'] } },
+    data: { status },
+  });
+  if (count === 0) {
+    await interaction.followUp(ephemeral(m.feedback_btn_taken({}, locale)));
+    return;
+  }
+
+  const row = feedbackButtons(feedbackId!, status, interaction.user.displayName);
+  const clicked = withFeedbackRow(interaction.message, feedbackId!, row);
+  if (clicked) await interaction.editReply({ components: clicked });
+
+  for (const adminId of adminIds) {
+    if (adminId === interaction.user.id) continue;
+    try {
+      const dm = await (await interaction.client.users.fetch(adminId)).createDM();
+      // shortcut: cherche dans les 100 derniers MP ; stocker les ids de message si ça ne suffit plus.
+      const messages = await dm.messages.fetch({ limit: 100 });
+      for (const message of messages.values()) {
+        const components = withFeedbackRow(message, feedbackId!, row);
+        if (components) await message.edit({ components });
+      }
+    } catch (err) {
+      logger.warn('Feedback', `MP de ${adminId} non mis à jour : ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  void recordAdminAudit({
+    actorId: interaction.user.id,
+    actorName: interaction.user.username,
+    action: 'feedback.status',
+    targetType: 'feedback',
+    targetId: feedbackId!,
+    summary: `Retour passé à ${status} depuis Discord`,
+  });
 }

@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import BottomSheet from './BottomSheet.svelte';
+  import { BottomSheet } from '@kotbo/ui';
   import Papicon from '../Papicon.svelte';
   import { m } from '../../i18n';
 

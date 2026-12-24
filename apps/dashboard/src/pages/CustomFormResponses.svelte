@@ -2,6 +2,7 @@
   import { dialogFocus } from '../lib/actions/dialogFocus';
   import { m, dateLocale } from '../lib/i18n';
   import { Tabs } from '../lib/components/ui';
+  import OriginBadge from '../lib/components/ui/OriginBadge.svelte';
   import { onMount } from 'svelte';
   import { router } from 'tinro';
   import { authStore } from '../lib/stores/auth.svelte';
@@ -344,7 +345,10 @@
                         <span class="text-on-surface-variant/30 italic font-sans">{m.cfr_anonymous()}</span>
                       {/if}
                     </td>
-                    <td class="px-5 py-3 text-xs text-on-surface-variant font-sans">{formatDate(r.createdAt)}</td>
+                    <td class="px-5 py-3 text-xs text-on-surface-variant font-sans">
+                      {formatDate(r.createdAt)}
+                      <div class="mt-1"><OriginBadge guildId={r.originGuildId} /></div>
+                    </td>
                     <td class="px-5 py-3 text-right">
                       <Papicon icon="chevron_right" size={16} class="text-on-surface-variant/30 inline-block" />
                     </td>

@@ -3,6 +3,7 @@ import type { ExportColumn } from './exportData';
 /** Une réponse à un formulaire, telle que l'API la renvoie. */
 export interface FormSubmission {
   id: string;
+  originGuildId?: string | null;
   userId: string | null;
   username: string | null;
   userTag: string | null;

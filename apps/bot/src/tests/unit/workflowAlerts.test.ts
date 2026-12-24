@@ -64,6 +64,6 @@ describe('failureAlertFor', () => {
 
 describe('failureAlertLink', () => {
   test('ouvre le rejeu de l exécution en échec', () => {
-    expect(failureAlertLink('w1', 'e1')).toBe('/workflows?workflow=w1&execution=e1');
+    expect(failureAlertLink('w1', 'e1')).toBe('/triggers?workflow=w1&execution=e1');
   });
 });

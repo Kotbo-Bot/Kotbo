@@ -17,7 +17,7 @@
   import { isMobile } from "../stores/media.svelte";
   import { userPrefs } from "../stores/userPreferences.svelte";
   import { brandingStore } from "../stores/branding.svelte";
-  import { TOPGG_VOTE_URL } from "../config/links";
+  import { SUPPORT_SERVER_URL, TOPGG_VOTE_URL } from "../config/links";
 
   /**
    * `standalone` : rendue hors de MainLayout, sans barre laterale a cote.
@@ -409,6 +409,20 @@
               <span class="icon-disc" aria-hidden="true"><Papicon icon="school" size={15} /></span>
               <span class="pick-row__label flex-1 truncate">{m.navbar_tutorial()}</span>
             </button>
+            {#if brandingStore.loaded && !brandingStore.isWhiteLabel}
+            <a
+              href={SUPPORT_SERVER_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              role="menuitem"
+              class="pick-row"
+              onclick={() => (userMenuOpen = false)}
+            >
+              <span class="icon-disc" aria-hidden="true"><Papicon icon="discord" size={15} /></span>
+              <span class="pick-row__label flex-1 truncate">{m.navbar_support_server()}</span>
+              <Papicon icon="external-link" size={13} class="shrink-0 text-on-surface-variant" />
+            </a>
+            {/if}
             <a
               href="https://docs.kotbo.fr/"
               target="_blank"

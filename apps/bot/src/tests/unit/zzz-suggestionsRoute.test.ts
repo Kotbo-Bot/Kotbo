@@ -74,6 +74,7 @@ const SETTINGS = {
   rewardCoins: 0,
   categories: [] as string[],
   showVoters: false,
+  votersForModerators: false,
 };
 let currentSettings = { ...SETTINGS };
 
@@ -402,6 +403,16 @@ describe('GET /suggestions/:id/voters', () => {
   test('404 pour une suggestion d\'un autre serveur', async () => {
     currentSettings = { ...SETTINGS, showVoters: true };
     expect((await call('GET', `/${SUGGESTION_ID}/voters`)).status).toBe(404);
+  });
+
+  test('les modérateurs ne voient les noms que si le serveur les leur ouvre', async () => {
+    const access = { ...DASHBOARD_ACCESS_MODERATOR, canModerateContent: true };
+    voterRow = ROW;
+    featureRights = { suggestions: { canView: true, canModerate: true } };
+    currentSettings = { ...SETTINGS, showVoters: true };
+    expect((await call('GET', `/${SUGGESTION_ID}/voters`, undefined, access)).status).toBe(403);
+    currentSettings = { ...SETTINGS, showVoters: true, votersForModerators: true };
+    expect((await call('GET', `/${SUGGESTION_ID}/voters`, undefined, access)).status).toBe(200);
   });
 
   test('réservé à qui peut trancher', async () => {

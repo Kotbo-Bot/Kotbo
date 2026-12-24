@@ -109,17 +109,14 @@ function bucketize(values: number[], max = 30): number[] {
 
 export async function getCommandAnalytics(client: Client, guildId: string, range: DateRange) {
   const guild = client.guilds.cache.get(guildId) ?? null;
-  const [rows, prevRows] = await Promise.all([
-    prismaRead.commandUsageDailyStat.findMany({
-      where: { guildId, dateKey: { gte: range.start, lte: range.end } },
-      select: { dateKey: true, commandName: true, userId: true, uses: true, errors: true, totalMs: true },
-      take: 200_000,
-    }),
-    prismaRead.commandUsageDailyStat.findMany({
-      where: { guildId, dateKey: { gte: range.prevStart, lte: range.prevEnd } },
-      select: { dateKey: true, commandName: true, userId: true, uses: true },
-      take: 200_000,
-    }),
+  const where = { guildId, dateKey: { gte: range.start, lte: range.end } };
+  const prevWhere = { guildId, dateKey: { gte: range.prevStart, lte: range.prevEnd } };
+  // Additionné en base : lire les lignes une à une tronquait les très gros serveurs.
+  const [rows, userRows, prevRows, prevUserRows] = await Promise.all([
+    prismaRead.commandUsageDailyStat.groupBy({ by: ['dateKey', 'commandName'], where, _sum: { uses: true, errors: true, totalMs: true } }),
+    prismaRead.commandUsageDailyStat.groupBy({ by: ['userId', 'commandName'], where, _sum: { uses: true } }),
+    prismaRead.commandUsageDailyStat.groupBy({ by: ['dateKey', 'commandName'], where: prevWhere, _sum: { uses: true } }),
+    prismaRead.commandUsageDailyStat.groupBy({ by: ['userId'], where: prevWhere }),
   ]);
 
   const days = dayKeys(range.start, range.end);
@@ -135,28 +132,30 @@ export async function getCommandAnalytics(client: Client, guildId: string, range
   let totalMs = 0;
   for (const r of rows) {
     const i = dayIndex.get(r.dateKey);
-    if (i !== undefined) daily[i] = (daily[i] ?? 0) + r.uses;
+    const sum = { uses: r._sum.uses ?? 0, errors: r._sum.errors ?? 0, totalMs: r._sum.totalMs ?? 0 };
+    if (i !== undefined) daily[i] = (daily[i] ?? 0) + sum.uses;
     const c = commands.get(r.commandName) ?? { uses: 0, errors: 0, totalMs: 0, users: new Set<string>(), spark: days.map(() => 0) };
-    c.uses += r.uses;
-    c.errors += r.errors;
-    c.totalMs += r.totalMs;
-    c.users.add(r.userId);
-    if (i !== undefined) c.spark[i] = (c.spark[i] ?? 0) + r.uses;
+    c.uses += sum.uses;
+    c.errors += sum.errors;
+    c.totalMs += sum.totalMs;
+    if (i !== undefined) c.spark[i] = (c.spark[i] ?? 0) + sum.uses;
     commands.set(r.commandName, c);
+    errors += sum.errors;
+    totalMs += sum.totalMs;
+  }
+  for (const r of userRows) {
+    commands.get(r.commandName)?.users.add(r.userId);
     const u = users.get(r.userId) ?? { uses: 0, commands: new Set<string>() };
-    u.uses += r.uses;
+    u.uses += r._sum.uses ?? 0;
     u.commands.add(r.commandName);
     users.set(r.userId, u);
-    errors += r.errors;
-    totalMs += r.totalMs;
   }
   const prevByCommand = new Map<string, number>();
-  const prevUsers = new Set<string>();
+  const prevUsers = new Set<string>(prevUserRows.map((r) => r.userId));
   for (const r of prevRows) {
     const i = prevIndex.get(r.dateKey);
-    if (i !== undefined) prevDaily[i] = (prevDaily[i] ?? 0) + r.uses;
-    prevByCommand.set(r.commandName, (prevByCommand.get(r.commandName) ?? 0) + r.uses);
-    prevUsers.add(r.userId);
+    if (i !== undefined) prevDaily[i] = (prevDaily[i] ?? 0) + (r._sum.uses ?? 0);
+    prevByCommand.set(r.commandName, (prevByCommand.get(r.commandName) ?? 0) + (r._sum.uses ?? 0));
   }
   const uses = daily.reduce((s, v) => s + v, 0);
   const prevUses = prevDaily.reduce((s, v) => s + v, 0);

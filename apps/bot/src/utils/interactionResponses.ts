@@ -7,6 +7,7 @@ import {
   type MessageCreateOptions,
   type TextChannel,
 } from 'discord.js';
+import { supportRow } from './supportButton.js';
 
 type RepliableInteractionLike = {
   deferred?: boolean;
@@ -76,7 +77,7 @@ export async function replyOrFollowUp(
  */
 export async function notifyInteractionFailure(interaction: BaseInteraction, content: string): Promise<boolean> {
   if (!interaction.isRepliable() || interaction.replied) return false;
-  await replyOrFollowUp(interaction, { content, flags: [MessageFlags.Ephemeral] });
+  await replyOrFollowUp(interaction, { content, components: [supportRow(interaction.locale)], flags: [MessageFlags.Ephemeral] });
   return true;
 }
 

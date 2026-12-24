@@ -19,6 +19,7 @@ export interface SortOption {
 
 export interface Sanction {
   id: string;
+  originGuildId?: string | null;
   createdAt: string;
   type: string;
   targetTag: string;
@@ -36,6 +37,8 @@ export interface Sanction {
   /** false = contestation verrouillee par le staff. */
   appealable?: boolean;
   appealLockReason?: string | null;
+  /** Sanction de groupe (comptes liés) : id de la sanction d'origine. */
+  groupId?: string | null;
 }
 
 export function filterSanctions(

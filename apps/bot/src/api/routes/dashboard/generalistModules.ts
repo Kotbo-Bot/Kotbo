@@ -1,11 +1,12 @@
 import { Prisma } from '@prisma/client';
 import { Hono } from 'hono';
 import { createMiddleware } from 'hono/factory';
-import { Client, EmbedBuilder, PermissionFlagsBits, type ColorResolvable } from 'discord.js';
+import { AttachmentBuilder, Client, EmbedBuilder, PermissionFlagsBits, type ColorResolvable } from 'discord.js';
 import prisma, { prismaRead } from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
 import { defaultLevelUpMessage, getOrCreateLevelConfig, updateMemberLevelRoles, getXpForLevel, getLevelFromXp, getGuildLevelCurve, invalidateLevelConfigCache, levelCurveFromConfig, resyncGuildLevels, countCurveImpact, invalidateLevelRewardsCache, getRoleResyncStatus, startRoleResync, stopRoleResync } from '../../../services/progression/levelingService.js';
-import { HATE_SYMBOLS, clampXp, normalizeLevelCurve } from '@kotbo/shared';
+import { HATE_SYMBOLS, clampXp, normalizeLevelCurve, parseXpBoostInput, XP_BOOST_MAX_DAYS, XP_BOOST_MAX_MULTIPLIER, type XpBoostError } from '@kotbo/shared';
+import { createXpBoost, listXpBoosts, stopOrDeleteXpBoost } from '../../../services/progression/xpBoostService.js';
 import { externalLevelsJob, forgetExternalLevels, isLevelImportSource, type ExternalLevel } from '../../../services/progression/levelImportSources.js';
 import { extractLeaderboardWithLlm, type LlmImportInput } from '../../../services/progression/levelImportLlm.js';
 import { getGuildPlan } from '../../../services/system/planService.js';
@@ -14,6 +15,7 @@ import { getOrCreateWelcomeConfig } from '../../../services/features/welcomeGood
 import { getMemberIdentities, resolveMemberAvatarUrl, resolveSearchedUserIds } from '../../../services/moderation/memberIdentityService.js';
 import {
   getOrCreateWelcomeThreadConfig,
+  listAttachableRoleMenus,
   clampStepDelay,
   MAX_THREAD_STEPS,
   MIN_INACTIVITY_DELETE_HOURS,
@@ -65,6 +67,7 @@ import { normalizeConfessionCooldown } from '../../../services/features/confessi
 import { checkRateLimit, getGuildName, pushAudit, resolveMemberFeatureAccess } from '../../shared.js';
 import { acquireProvisionLock, ensureTextChannel, missingProvisionPermissions, provisionCooldown, provisionCooldownMessage, releaseProvisionLock, startProvisionCooldown } from '../../../services/core/channelProvisioningService.js';
 import { fetchAllMembers } from '../../../utils/discord.js';
+import { decodePng } from '../../../services/studio/pngInput.js';
 import { resolveEmojiShortcodes } from '../../../utils/emojis.js';
 import { resolveGuildLocale } from '../../../utils/i18n.js';
 import * as m from '../../../lib/paraglide/messages.js';
@@ -73,6 +76,10 @@ import { fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
 import { cache } from '../../../utils/cache.js';
 import { publicErrorMessage } from '../../../utils/publicError.js';
 import { regexProblem } from '../../../utils/safeRegex.js';
+import { MAX_WELCOME_BUTTONS, MAX_WELCOME_TEXTS, CARD_BACKGROUNDS, WELCOME_LAYOUTS, normalizeHexColor, parseWelcomeButtons } from '../../../services/features/welcomeAppearance.js';
+
+const BANNER_FILE = 'banner.png';
+const BANNER_MAX_BYTES = 8 * 1024 * 1024;
 const LEADERBOARD_PAGE_SIZE = 25;
 /** Plafond des profils retenus par une recherche, avant pagination. */
 const LEADERBOARD_SEARCH_LIMIT = 500;
@@ -196,6 +203,12 @@ async function withNewRolesCreated(
     releaseProvisionLock(lockKey);
   }
 }
+
+const XP_BOOST_ERRORS: Record<XpBoostError, string> = {
+  BAD_MULTIPLIER: `Le multiplicateur doit être compris entre 1,1 et ${XP_BOOST_MAX_MULTIPLIER}`,
+  BAD_PERIOD: 'La fin du boost doit suivre son début',
+  TOO_LONG: `Un boost dure au plus ${XP_BOOST_MAX_DAYS} jours`,
+};
 
 export function createGeneralistModulesRouter(client: Client) {
   const router = new Hono();
@@ -783,6 +796,44 @@ export function createGeneralistModulesRouter(client: Client) {
     } catch (err) {
       logger.error('LevelingAPI', 'Error deleting reward:', err);
       return fail(c, err, 'Erreur lors de la suppression de la récompense', 'LevelingAPI');
+    }
+  });
+
+  router.get(`${base}/leveling/boosts`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    try {
+      return send(c, { boosts: await listXpBoosts(guildId) });
+    } catch (err) {
+      logger.error('LevelingAPI', 'Error listing XP boosts:', err);
+      return fail(c, err, 'Erreur lors du chargement des boosts d\'XP', 'LevelingAPI');
+    }
+  });
+
+  router.post(`${base}/leveling/boosts`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    try {
+      const body = await readBody<Record<string, unknown>>(c);
+      const parsed = parseXpBoostInput(body ?? {}, new Date());
+      if (!parsed.ok) return send(c, { error: XP_BOOST_ERRORS[parsed.error] }, 400);
+      const boost = await createXpBoost(guildId, parsed.value, c.var.dashboardUser.userId);
+      return send(c, { boost });
+    } catch (err) {
+      logger.error('LevelingAPI', 'Error creating XP boost:', err);
+      return fail(c, err, 'Erreur lors de la création du boost d\'XP', 'LevelingAPI');
+    }
+  });
+
+  // Un boost en cours s'arrête (sa fin est annoncée) ; les autres sont supprimés.
+  router.delete(`${base}/leveling/boosts/:boostId`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    try {
+      if (!(await stopOrDeleteXpBoost(guildId, c.req.param('boostId')))) {
+        return send(c, { error: 'Boost d\'XP introuvable' }, 404);
+      }
+      return send(c, { success: true });
+    } catch (err) {
+      logger.error('LevelingAPI', 'Error stopping XP boost:', err);
+      return fail(c, err, 'Erreur lors de l\'arrêt du boost d\'XP', 'LevelingAPI');
     }
   });
 
@@ -1598,6 +1649,13 @@ export function createGeneralistModulesRouter(client: Client) {
         welcomeMessage?: string;
         welcomeImageEnabled?: boolean;
         welcomeImageUrl?: string | null;
+        welcomeLayout?: string;
+        welcomeCardBackground?: string;
+        welcomeCardColor?: string | null;
+        welcomeExtraMessages?: string[];
+        welcomePingMember?: boolean;
+        welcomeDeleteOnLeave?: boolean;
+        welcomeButtons?: unknown;
         leaveEnabled?: boolean;
         leaveChannelId?: string | null;
         leaveMessage?: string;
@@ -1623,6 +1681,14 @@ export function createGeneralistModulesRouter(client: Client) {
         ? body.statusScanScope
         : undefined;
 
+      if (body.joinRoleId) {
+        // @everyone ne s'octroie pas, et le rôle « non vérifié » du captcha est retiré à la réussite.
+        const raid = await prisma.raidProtectionConfig.findUnique({ where: { guildId }, select: { captchaUnverifiedRoleId: true } });
+        if (body.joinRoleId === guildId || body.joinRoleId === raid?.captchaUnverifiedRoleId) {
+          return send(c, { error: 'Ce rôle ne peut pas être le rôle automatique d\'arrivée.' }, 400);
+        }
+      }
+
       const config = await prisma.welcomeConfig.update({
         where: { guildId },
         data: {
@@ -1631,6 +1697,15 @@ export function createGeneralistModulesRouter(client: Client) {
           welcomeMessage: body.welcomeMessage,
           welcomeImageEnabled: body.welcomeImageEnabled,
           welcomeImageUrl: body.welcomeImageUrl,
+          welcomeLayout: WELCOME_LAYOUTS.find((v) => v === body.welcomeLayout),
+          welcomeCardBackground: CARD_BACKGROUNDS.find((v) => v === body.welcomeCardBackground),
+          welcomeCardColor: body.welcomeCardColor === undefined ? undefined : normalizeHexColor(body.welcomeCardColor),
+          welcomeExtraMessages: Array.isArray(body.welcomeExtraMessages)
+            ? body.welcomeExtraMessages.filter((t) => typeof t === 'string' && t.trim()).map((t) => t.slice(0, 2000)).slice(0, MAX_WELCOME_TEXTS - 1)
+            : undefined,
+          welcomePingMember: typeof body.welcomePingMember === 'boolean' ? body.welcomePingMember : undefined,
+          welcomeDeleteOnLeave: typeof body.welcomeDeleteOnLeave === 'boolean' ? body.welcomeDeleteOnLeave : undefined,
+          welcomeButtons: body.welcomeButtons === undefined ? undefined : parseWelcomeButtons(body.welcomeButtons).slice(0, MAX_WELCOME_BUTTONS),
           leaveEnabled: body.leaveEnabled,
           leaveChannelId: body.leaveChannelId,
           leaveMessage: body.leaveMessage,
@@ -1674,8 +1749,8 @@ export function createGeneralistModulesRouter(client: Client) {
   router.get(`${base}/welcome-thread`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
     try {
-      const config = await getOrCreateWelcomeThreadConfig(guildId);
-      return send(c, { config });
+      const [config, roleMenus] = await Promise.all([getOrCreateWelcomeThreadConfig(guildId), listAttachableRoleMenus(guildId)]);
+      return send(c, { config, roleMenus });
     } catch (err) {
       logger.error('WelcomeThreadAPI', 'Error fetching welcome thread config:', err);
       return fail(c, err, "Erreur config thread d'accueil", 'WelcomeThreadAPI');
@@ -1778,7 +1853,7 @@ export function createGeneralistModulesRouter(client: Client) {
     const auditUser = `${user.username ?? 'Utilisateur'} (${user.userId})`;
     try {
       const body = await readBody<{
-        steps: Array<{ content: string; name?: string | null; avatarUrl?: string | null; delayMs?: number }>;
+        steps: Array<{ content: string; name?: string | null; avatarUrl?: string | null; delayMs?: number; roleMenuId?: string | null }>;
       }>(c);
 
       if (!body || !Array.isArray(body.steps)) {
@@ -1787,8 +1862,12 @@ export function createGeneralistModulesRouter(client: Client) {
       if (body.steps.length > MAX_THREAD_STEPS) {
         return send(c, { error: `Maximum ${MAX_THREAD_STEPS} messages dans la séquence` }, 400);
       }
-      if (body.steps.some((s) => !s.content?.trim())) {
-        return send(c, { error: 'Chaque message doit avoir un contenu' }, 400);
+      if (body.steps.some((s) => !s.content?.trim() && !s.roleMenuId)) {
+        return send(c, { error: 'Chaque message doit avoir un contenu ou un menu de rôles' }, 400);
+      }
+      const roleMenuIds = new Set((await listAttachableRoleMenus(guildId)).map((menu) => menu.id));
+      if (body.steps.some((s) => s.roleMenuId && !roleMenuIds.has(s.roleMenuId))) {
+        return send(c, { error: "Un menu de rôles de la séquence n'existe plus sur ce serveur" }, 400);
       }
 
       await getOrCreateWelcomeThreadConfig(guildId);
@@ -1798,10 +1877,11 @@ export function createGeneralistModulesRouter(client: Client) {
           data: body.steps.map((step, index) => ({
             guildId,
             order: index,
-            content: step.content.trim().slice(0, 2000),
+            content: (step.content ?? '').trim().slice(0, 2000),
             name: step.name?.trim() || null,
             avatarUrl: step.avatarUrl?.trim() || null,
             delayMs: clampStepDelay(step.delayMs ?? 3000),
+            roleMenuId: step.roleMenuId || null,
           })),
         }),
       ]);
@@ -1832,6 +1912,7 @@ export function createGeneralistModulesRouter(client: Client) {
     try {
       const body = await readBody<{
         pages: Array<{
+          id?: string;
           label: string;
           emoji?: string | null;
           summary?: string | null;
@@ -1903,14 +1984,21 @@ export function createGeneralistModulesRouter(client: Client) {
       }
 
       await getOrCreateWelcomeThreadConfig(guildId);
-      await prisma.$transaction([
-        prisma.welcomeMenuPage.deleteMany({ where: { guildId } }),
-        prisma.welcomeMenuPage.createMany({
-          data: body.pages.map((page, index) => {
+      // Les pages existantes sont mises à jour sur place (même id) : les boutons et
+      // menus des messages déjà postés référencent ces ids et doivent rester valides.
+      const existingIds = new Set(
+        (await prisma.welcomeMenuPage.findMany({ where: { guildId }, select: { id: true } })).map((p) => p.id),
+      );
+      const keptIds = new Set<string>();
+      const rows = body.pages.map((page, index) => {
             const actionType = page.actionType && VALID_ACTION_TYPES.has(page.actionType) ? page.actionType : 'EMBED';
             const roleAction = page.roleAction && VALID_ROLE_ACTIONS.has(page.roleAction) ? page.roleAction : 'ADD';
             const roleGroupKey = page.roleGroup?.trim().replace(/\s+/g, ' ').toLocaleLowerCase('fr-FR') || '';
+            const id = page.id && existingIds.has(page.id) && !keptIds.has(page.id) ? page.id : null;
+            if (id) keptIds.add(id);
             return {
+              id,
+              data: {
               guildId,
               order: index,
               label: page.label.trim().slice(0, 80),
@@ -1928,9 +2016,14 @@ export function createGeneralistModulesRouter(client: Client) {
               embedColor: page.embedColor?.trim() || '#5865F2',
               embedImageUrl: page.embedImageUrl?.trim() || null,
               embedThumbnailUrl: page.embedThumbnailUrl?.trim() || null,
+              },
             };
-          }),
-        }),
+      });
+      await prisma.$transaction([
+        prisma.welcomeMenuPage.deleteMany({ where: { guildId, id: { notIn: [...keptIds] } } }),
+        ...rows.map((r) => r.id
+          ? prisma.welcomeMenuPage.update({ where: { id: r.id }, data: r.data })
+          : prisma.welcomeMenuPage.create({ data: r.data })),
       ]);
 
       const config = await getOrCreateWelcomeThreadConfig(guildId);
@@ -2462,6 +2555,7 @@ export function createGeneralistModulesRouter(client: Client) {
         adminLockAction?: string;
         adminLockSecurityRoleIds?: string[];
         adminLockNotifyChannelId?: string | null;
+        adminLockStaffGrantAdmin?: boolean;
         burstSuspendEnabled?: boolean;
         burstSuspendFastLimit?: number;
         burstSuspendFastWindowSec?: number;
@@ -2473,6 +2567,9 @@ export function createGeneralistModulesRouter(client: Client) {
         return send(c, { error: 'Corps de requête manquant' }, 400);
       }
 
+      // @everyone n'est jamais un rôle de bot : tout le monde l'a déjà.
+      if (Array.isArray(body.antiBotRoleIds)) body.antiBotRoleIds = body.antiBotRoleIds.filter((id) => id !== guildId);
+
       // Seul le propriétaire du serveur peut modifier les paramètres anti-bot et admin-lock
       const antiBotFieldsProvided = body.antiBotEnabled !== undefined || body.antiBotAction !== undefined || body.antiBotBypassUsers !== undefined;
       const adminLockFieldsProvided =
@@ -2480,6 +2577,7 @@ export function createGeneralistModulesRouter(client: Client) {
         body.adminLockAction !== undefined ||
         body.adminLockSecurityRoleIds !== undefined ||
         body.adminLockNotifyChannelId !== undefined ||
+        body.adminLockStaffGrantAdmin !== undefined ||
         body.burstSuspendEnabled !== undefined ||
         body.burstSuspendFastLimit !== undefined ||
         body.burstSuspendFastWindowSec !== undefined ||
@@ -2510,7 +2608,7 @@ export function createGeneralistModulesRouter(client: Client) {
         const existing = await prisma.autoModConfig.findUnique({
           where: { guildId },
           select: {
-            adminLockEnabled: true, adminLockAction: true, adminLockSecurityRoleIds: true, adminLockNotifyChannelId: true,
+            adminLockEnabled: true, adminLockAction: true, adminLockSecurityRoleIds: true, adminLockNotifyChannelId: true, adminLockStaffGrantAdmin: true,
             burstSuspendEnabled: true, burstSuspendFastLimit: true, burstSuspendFastWindowSec: true,
             burstSuspendSlowLimit: true, burstSuspendSlowWindowSec: true,
           },
@@ -2519,6 +2617,7 @@ export function createGeneralistModulesRouter(client: Client) {
           adminLockEnabled: existing?.adminLockEnabled ?? false,
           adminLockAction: existing?.adminLockAction ?? 'BLOCK',
           adminLockNotifyChannelId: existing?.adminLockNotifyChannelId ?? null,
+          adminLockStaffGrantAdmin: existing?.adminLockStaffGrantAdmin ?? false,
           burstSuspendEnabled: existing?.burstSuspendEnabled ?? false,
           burstSuspendFastLimit: existing?.burstSuspendFastLimit ?? 5,
           burstSuspendFastWindowSec: existing?.burstSuspendFastWindowSec ?? 1,
@@ -2606,6 +2705,7 @@ export function createGeneralistModulesRouter(client: Client) {
         adminLockAction: body.adminLockAction,
         adminLockSecurityRoleIds: body.adminLockSecurityRoleIds,
         adminLockNotifyChannelId: body.adminLockNotifyChannelId,
+        adminLockStaffGrantAdmin: body.adminLockStaffGrantAdmin,
         burstSuspendEnabled: body.burstSuspendEnabled,
         burstSuspendFastLimit: body.burstSuspendFastLimit,
         burstSuspendFastWindowSec: body.burstSuspendFastWindowSec,
@@ -2665,6 +2765,7 @@ export function createGeneralistModulesRouter(client: Client) {
           adminLockAction: body.adminLockAction ?? 'BLOCK',
           adminLockSecurityRoleIds: body.adminLockSecurityRoleIds ?? [],
           adminLockNotifyChannelId: body.adminLockNotifyChannelId ?? null,
+          adminLockStaffGrantAdmin: body.adminLockStaffGrantAdmin ?? false,
           burstSuspendEnabled: body.burstSuspendEnabled ?? false,
           burstSuspendFastLimit: body.burstSuspendFastLimit ?? 5,
           burstSuspendFastWindowSec: body.burstSuspendFastWindowSec ?? 1,
@@ -2758,6 +2859,7 @@ export function createGeneralistModulesRouter(client: Client) {
 
       // Construire l'embed Discord si fourni
       const embed = new EmbedBuilder();
+      let banner: AttachmentBuilder | null = null;
       let hasEmbedData = false;
 
       if (body.embed) {
@@ -2765,7 +2867,15 @@ export function createGeneralistModulesRouter(client: Client) {
         if (body.embed.description) { embed.setDescription(body.embed.description); hasEmbedData = true; }
         if (body.embed.color) { embed.setColor(body.embed.color as ColorResolvable); hasEmbedData = true; }
         if (body.embed.thumbnailUrl) { embed.setThumbnail(body.embed.thumbnailUrl); hasEmbedData = true; }
-        if (body.embed.imageUrl) { embed.setImage(body.embed.imageUrl); hasEmbedData = true; }
+        if (body.embed.imageUrl) {
+          if (body.embed.imageUrl.startsWith('data:')) {
+            const png = decodePng(body.embed.imageUrl, BANNER_MAX_BYTES);
+            if (!png) return send(c, { error: 'Bannière invalide : PNG de 8 Mo maximum.' }, 400);
+            banner = new AttachmentBuilder(png, { name: BANNER_FILE });
+          }
+          embed.setImage(banner ? `attachment://${BANNER_FILE}` : body.embed.imageUrl);
+          hasEmbedData = true;
+        }
         if (body.embed.url) { embed.setURL(body.embed.url); hasEmbedData = true; }
         if (body.embed.timestamp) {
           embed.setTimestamp(body.embed.timestamp === true ? new Date() : new Date(body.embed.timestamp));
@@ -2808,6 +2918,7 @@ export function createGeneralistModulesRouter(client: Client) {
       const messageOptions = {
         content: body.content || undefined,
         embeds: hasEmbedData ? [embed] : undefined,
+        files: banner ? [banner] : undefined,
         // Comme /say : le bot écrit à la place de l'auteur, il ne notifie donc
         // @everyone et les rôles que si l'auteur en a lui-même le droit ici.
         allowedMentions: author && channel.permissionsFor(author).has(PermissionFlagsBits.MentionEveryone)
@@ -2820,7 +2931,9 @@ export function createGeneralistModulesRouter(client: Client) {
         // Tenter de modifier un message existant
         const msg = await channel.messages.fetch(body.messageId).catch(() => null);
         if (msg) {
-          messageSent = await msg.edit(messageOptions).catch(() => null);
+          // L'ancienne bannière partirait en image orpheline sous le message.
+          const attachments = [...msg.attachments.values()].filter((a) => a.name !== BANNER_FILE);
+          messageSent = await msg.edit({ ...messageOptions, attachments }).catch(() => null);
         }
       }
 

@@ -106,7 +106,7 @@
         <li>
           <button type="button" class="asset-tile" onclick={() => { onPick(asset); open = false; }}>
             <img src={asset.url} alt="" loading="lazy" />
-            <span class="asset-meta">{asset.width}×{asset.height} · {formatSize(asset.sizeBytes)}</span>
+            <span class="asset-meta">{#if asset.width && asset.height}{asset.width}×{asset.height} · {/if}{formatSize(asset.sizeBytes)}</span>
           </button>
           {#if canDelete}
             <button type="button" class="asset-remove" aria-label={m.common_delete()} onclick={() => remove(asset)}>×</button>

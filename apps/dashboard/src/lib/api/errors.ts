@@ -128,6 +128,7 @@ const CODE_MESSAGES = new Map<string, (p: CodeParams) => string>([
   ['tv_sticky_empty', () => m.api_err_tv_sticky_empty()],
   ['tv_sticky_webhook_name', () => m.api_err_tv_sticky_webhook_name()],
   ['tv_sticky_avatar_invalid', () => m.api_err_tv_sticky_avatar_invalid()],
+  ['tv_sticky_expiry_invalid', () => m.api_err_tv_sticky_expiry_invalid()],
   ['tv_sticky_not_found', () => m.api_err_tv_sticky_not_found()],
   ['tv_sticky_not_found_or_off', () => m.api_err_tv_sticky_not_found_or_off()],
   ['tv_sticky_repost_failed', () => m.api_err_tv_sticky_repost_failed()],
@@ -176,6 +177,12 @@ const CODE_MESSAGES = new Map<string, (p: CodeParams) => string>([
   ['sea_rewards_not_found', () => m.api_err_sea_rewards_not_found()],
   ['sea_rewards_busy', () => m.api_err_sea_rewards_busy()],
   // Anniversaires : les refus déjà vérifiés par le formulaire reprennent ses textes.
+  ['arc_forbidden', () => m.api_err_forbidden()],
+  ['arc_bad_member', () => m.api_err_arc_bad_member()],
+  ['arc_bad_amount', () => m.api_err_arc_bad_amount()],
+  ['arc_sea_ended', () => m.api_err_arc_sea_ended()],
+  ['arc_bad_settings', () => m.api_err_arc_bad_settings()],
+  ['arc_channel_missing', () => m.api_err_bday_channel_missing()],
   ['bday_forbidden', () => m.api_err_forbidden()],
   ['bday_empty', () => m.api_err_bday_empty()],
   ['bday_bad_channel', () => m.api_err_bday_bad_channel()],
@@ -268,14 +275,6 @@ export function messageForNotice(notice: unknown): string {
 export function usableServerMessage(code: string | undefined, locale: string, serverMessage: string | undefined): string | undefined {
   if (!serverMessage) return undefined;
   return code === 'internal_error' && locale !== 'fr' ? undefined : serverMessage;
-}
-
-/**
- * Erreur d'une page publique : le texte du serveur, plus precis, n'existe qu'en
- * francais. Dans une autre langue on montre le texte traduit de l'action.
- */
-export function publicErrorText(locale: string, serverMessage: string | undefined, fallback: string): string {
-  return (locale === 'fr' && serverMessage) || fallback;
 }
 
 export type DashboardApiErrorInit = {

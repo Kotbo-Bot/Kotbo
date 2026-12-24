@@ -9,6 +9,7 @@ import prisma from './utils/db.js';
 import { logger } from './utils/logger.js';
 import { loadAllInstances, type ResolvedInstance } from './utils/instanceResolver.js';
 import { comparePlans, normalizePlanKey } from '@kotbo/contracts';
+import { catchUpReplayableMigrations } from './utils/migrationCatchUp.js';
 
 /**
  * Messages IPC echanges entre le gestionnaire de shards et les shards.
@@ -277,6 +278,8 @@ async function spawnInstance(instance: ResolvedInstance): Promise<ShardingManage
 }
 
 async function main() {
+  // Avant toute lecture de la base, et une seule fois pour tous les shards.
+  await catchUpReplayableMigrations();
   const instances = await loadAllInstances();
 
   const defaultInstance = instances.find(i => i.isDefault);

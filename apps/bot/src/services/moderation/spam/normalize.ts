@@ -39,6 +39,35 @@ export function containsUrl(text: string): boolean {
   return URL_RE.test(text);
 }
 
+/** Au-delà de deux liens dans un message, en ajouter n'apprend plus rien : le décompte s'arrête là. */
+export const MAX_COUNTED_LINKS = 2;
+
+/** Liens distincts d'un message. Le fragment (#section) est retiré : plusieurs sections d'une même page ne font qu'un lien. */
+export function distinctLinks(text: string): string[] {
+  const seen = new Set<string>();
+  for (const raw of text.match(URL_RE) ?? []) {
+    seen.add(raw.replace(/[)\].,;!?]+$/, '').replace(/#.*$/, '').toLowerCase());
+  }
+  return [...seen];
+}
+
+export function countLinks(text: string): number {
+  return Math.min(distinctLinks(text).length, MAX_COUNTED_LINKS);
+}
+
+const GIF_HOST_RE = /^https?:\/\/(?:[\w-]+\.)?(?:tenor\.com|giphy\.com|klipy\.com)\//i;
+
+/**
+ * Message qui n'est qu'un GIF envoyé depuis le sélecteur de Discord (un lien
+ * Tenor, Giphy ou Klipy, ou un .gif). Un membre peut en envoyer plusieurs de
+ * suite sans que ce soit une répétition suspecte.
+ */
+export function isGifOnlyMessage(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed || /\s/.test(trimmed)) return false;
+  return GIF_HOST_RE.test(trimmed) || /^https?:\/\/\S+\.gif(?:[?#]\S*)?$/i.test(trimmed);
+}
+
 export function containsInvite(text: string): boolean {
   return INVITE_RE.test(text);
 }

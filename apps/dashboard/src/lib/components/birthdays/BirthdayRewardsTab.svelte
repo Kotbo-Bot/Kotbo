@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { BIRTHDAY_GIFT_MAX } from '@kotbo/shared';
+  import { BIRTHDAY_GIFT_MAX, XP_BOOST_MAX_MULTIPLIER } from '@kotbo/shared';
   import type { BirthdaysData } from '../../api';
   import { withNone, type BirthdayForm } from '../../birthdayForm';
   import SearchableSelect from '../SearchableSelect.svelte';
@@ -77,6 +77,11 @@
       <Field id="bdy-gift-xp" label={m.bdy_gift_xp_label()} hint={m.bdy_gift_xp_hint()}>
         {#snippet children(id, describedBy)}
           <input {id} aria-describedby={describedBy} class="input max-w-40" type="number" min="0" max={BIRTHDAY_GIFT_MAX} step="1" bind:value={form.giftXp} disabled={!canManageSettings} />
+        {/snippet}
+      </Field>
+      <Field id="bdy-gift-xp-boost" label={m.bdy_gift_xp_boost_label()} hint={m.bdy_gift_xp_boost_hint({ max: String(XP_BOOST_MAX_MULTIPLIER) })}>
+        {#snippet children(id, describedBy)}
+          <input {id} aria-describedby={describedBy} class="input max-w-40" type="number" min="0" max={XP_BOOST_MAX_MULTIPLIER} step="0.1" bind:value={form.giftXpBoost} disabled={!canManageSettings} />
         {/snippet}
       </Field>
       <Field id="bdy-gift-role" label={m.bdy_gift_role_label()} hint={m.bdy_gift_role_hint()}>

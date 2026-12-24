@@ -1,9 +1,18 @@
 /** Outils MCP - write messages (permission WRITE_MESSAGES). */
 import { embedToV2 } from '../../../utils/patchV2.js';
-import { type APIMessageTopLevelComponent, ComponentType, type GuildForumTagData, MessageFlags, TextDisplayBuilder } from 'discord.js';
+import { type APIMessageTopLevelComponent, ComponentType, type GuildForumTagData, MessageFlags, type NewsChannel, type TextChannel, TextDisplayBuilder } from 'discord.js';
 import { z } from 'zod';
 import { type McpToolContext, buildApiEmbed, buildV2MessageComponents, err, mcpEmbedSchema, ok, resolveChannel, resolveForum, resolveForumPost, resolveForumTagIds, resolveMember, serializeDiscordMessage, publicErrorMessage } from '../toolkit.js';
 import { GENERIC_ERROR_MESSAGE } from '../../../utils/publicError.js';
+
+const WEBHOOK_NAME = 'Kotbo · MCP';
+
+/** Webhook du bot réutilisé d'un envoi à l'autre : le nom et l'avatar sont fixés à chaque message. */
+async function getMcpWebhook(channel: TextChannel | NewsChannel) {
+  const hooks = await channel.fetchWebhooks();
+  return hooks.find((hook) => hook.owner?.id === channel.client.user.id && hook.name === WEBHOOK_NAME && hook.token)
+    ?? channel.createWebhook({ name: WEBHOOK_NAME, reason: 'Envoi de messages via MCP' });
+}
 
 export function registerWriteMessagesTools(ctx: McpToolContext) {
   const { server, guildId, client, shouldRegister, guard, audit, toolMeta } = ctx;
@@ -13,23 +22,42 @@ export function registerWriteMessagesTools(ctx: McpToolContext) {
       'send_message',
       {
         description:
-          'Envoie un message Discord en tant que bot, au format embed legacy v1 ou Components v2. Requiert WRITE_MESSAGES.',
+          'Envoie un message Discord en tant que bot, ou par webhook (option webhook : nom et avatar choisis, logo du serveur par défaut), au format embed legacy v1 ou Components v2. Pour une image ou une bannière : embed.image_url. Requiert WRITE_MESSAGES.',
         inputSchema: {
           channel: z.string().describe('Nom du salon (ex: « general »), mention <#id> ou ID'),
           content: z.string().max(4000).optional().describe('Texte (2000 max en v1, 4000 max par Text Display en v2)'),
           embed: mcpEmbedSchema.optional().describe('Embed structuré ; rendu en embed classique avec v1, en Container avec v2'),
           format: z.enum(['v1', 'v2']).default('v2').describe('v1 = content/embed legacy ; v2 = Components v2'),
+          webhook: z.object({
+            name: z.string().min(1).max(80).optional().describe('Nom affiché (défaut : nom du serveur)'),
+            avatar_url: z.string().url().optional().describe('Avatar affiché (défaut : logo du serveur)'),
+          }).optional().describe('Publie par webhook au lieu du compte du bot ({} suffit). Ces messages ne sont pas modifiables par edit_bot_message.'),
           key_name: z.string().optional().describe("Nom de la clé MCP (pour l'audit)"),
         },
         _meta: toolMeta,
       },
-      guard('WRITE_MESSAGES', async ({ channel, content, embed, format, key_name }) => {
+      guard('WRITE_MESSAGES', async ({ channel, content, embed, format, webhook, key_name }) => {
         const resolved = resolveChannel(guildId, client, channel);
         if (!resolved.ok) return resolved.response;
         if (!content && !embed) return err('Renseigne content ou embed.');
         if (format === 'v1' && (content?.length ?? 0) > 2000) return err('Le contenu v1 est limité à 2000 caractères.');
 
+        if (webhook && !('createWebhook' in resolved.channel)) return err("L'envoi par webhook n'est pas possible dans un fil.");
+
         const sent = await (async () => {
+          if (webhook) {
+            const hook = await getMcpWebhook(resolved.channel);
+            const { guild } = resolved.channel;
+            return hook.send({
+              username: webhook.name ?? guild.name.slice(0, 80),
+              avatarURL: webhook.avatar_url ?? guild.iconURL({ extension: 'png', size: 256 }) ?? undefined,
+              allowedMentions: { parse: ['users', 'roles'] },
+              ...(format === 'v1'
+                ? { content, embeds: embed ? [buildApiEmbed(embed)] : [] }
+                : { components: buildV2MessageComponents(content, embed), flags: MessageFlags.IsComponentsV2, withComponents: true }),
+            });
+          }
+
           if (format === 'v1') {
             // Le prototype TextChannel#send est patché globalement par Kotbo pour convertir
             // les embeds en v2. L’API REST directe est volontaire ici afin de garantir un
@@ -38,7 +66,7 @@ export function registerWriteMessagesTools(ctx: McpToolContext) {
               body: {
                 ...(content !== undefined ? { content } : {}),
                 ...(embed ? { embeds: [buildApiEmbed(embed)] } : {}),
-                allowed_mentions: { parse: [] },
+                allowed_mentions: { parse: ['users', 'roles'] },
               },
             }) as { id: string };
             return resolved.channel.messages.fetch(raw.id);
@@ -47,7 +75,7 @@ export function registerWriteMessagesTools(ctx: McpToolContext) {
           return resolved.channel.send({
             components: buildV2MessageComponents(content, embed),
             flags: MessageFlags.IsComponentsV2,
-            allowedMentions: { parse: [] },
+            allowedMentions: { parse: ['users', 'roles'] },
           });
         })().catch((e) => {
           return publicErrorMessage(e, GENERIC_ERROR_MESSAGE, 'MCP');
@@ -58,7 +86,7 @@ export function registerWriteMessagesTools(ctx: McpToolContext) {
           key_name,
           'Message envoyé MCP',
           `Salon: #${resolved.channel.name} (${resolved.channel.id})`,
-          `${format.toUpperCase()} - ${(content ?? embed?.title ?? embed?.description ?? '').slice(0, 200)}`
+          `${format.toUpperCase()}${webhook ? ` - webhook « ${webhook.name ?? resolved.channel.guild.name} »` : ''} - ${(content ?? embed?.title ?? embed?.description ?? '').slice(0, 200)}`
         );
 
         return ok({
@@ -278,12 +306,12 @@ export function registerWriteMessagesTools(ctx: McpToolContext) {
           ? {
               ...(content !== undefined ? { content } : {}),
               ...(embed ? { embeds: [buildApiEmbed(embed)] } : {}),
-              allowedMentions: { parse: [] as never[] },
+              allowedMentions: { parse: ['users', 'roles'] as ('users' | 'roles')[] },
             }
           : {
               components: buildV2MessageComponents(content, embed),
               flags: MessageFlags.IsComponentsV2 as const,
-              allowedMentions: { parse: [] as never[] },
+              allowedMentions: { parse: ['users', 'roles'] as ('users' | 'roles')[] },
             };
 
         const post = await resolved.forum.threads.create({
@@ -334,7 +362,7 @@ export function registerWriteMessagesTools(ctx: McpToolContext) {
                 body: {
                   ...(content !== undefined ? { content } : {}),
                   ...(embed ? { embeds: [buildApiEmbed(embed)] } : {}),
-                  allowed_mentions: { parse: [] },
+                  allowed_mentions: { parse: ['users', 'roles'] },
                 },
               }) as { id: string };
               return resolvedPost.post.messages.fetch(raw.id);
@@ -342,7 +370,7 @@ export function registerWriteMessagesTools(ctx: McpToolContext) {
           : await resolvedPost.post.send({
               components: buildV2MessageComponents(content, embed),
               flags: MessageFlags.IsComponentsV2,
-              allowedMentions: { parse: [] },
+              allowedMentions: { parse: ['users', 'roles'] },
             }).catch(() => null);
         if (!sent) return err('Impossible de répondre à cet article (permissions insuffisantes ?).');
 

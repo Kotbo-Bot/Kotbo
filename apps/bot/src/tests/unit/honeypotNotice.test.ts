@@ -23,4 +23,11 @@ describe('avertissement du salon piège', () => {
   it('mentionne le délai pour signaler une erreur', () => {
     expect(honeypotNoticeEmbed({ ...base, honeypotGraceSeconds: 60 }).data.description).toContain('1 min');
   });
+
+  it('reprend le texte du serveur, sanction et délai compris', () => {
+    const { title, description } = honeypotNoticeEmbed({ ...base, honeypotNoticeTitle: 'Stop', honeypotNoticeDesc: 'Ici : {sanction}.', honeypotGraceSeconds: 60 }).data;
+    expect(title).toBe('Stop');
+    expect(description).toStartWith('Ici : **une exclusion');
+    expect(description).toContain('1 min');
+  });
 });

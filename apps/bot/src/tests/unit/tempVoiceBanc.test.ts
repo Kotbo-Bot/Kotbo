@@ -75,6 +75,7 @@ const prismaMock = {
       return {};
     }),
   },
+  guildChannelRecord: { upsert: mock(async () => ({})), updateMany: mock(async () => ({})) },
   tempVoiceChannel: {
     findMany: mock(async () => { coutBase(); return [...base.salons.values()].map((s) => ({ ...s })); }),
     findUnique: mock(async (a: { where: { id: string } }) => { coutBase(); const s = base.salons.get(a.where.id); return s ? { ...s } : null; }),
@@ -487,6 +488,8 @@ const CAS: CasAction[] = [
   { customId: 'tempvoice:limit_modal', genre: 'modale', champs: { value: '5' }, chemin: [SALON, { customId: 'tempvoice:limit', genre: 'bouton' }], effet: ecrit('PATCH', '', (c) => c.user_limit === 5) },
   { customId: 'tempvoice:rename', genre: 'bouton', chemin: [SALON] },
   { customId: 'tempvoice:rename_modal', genre: 'modale', champs: { value: 'Salon renommé' }, chemin: [SALON, { customId: 'tempvoice:rename', genre: 'bouton' }], effet: ecrit('PATCH', '', (c) => c.name === 'Salon renommé') },
+  { customId: 'tempvoice:status', genre: 'bouton', chemin: [SALON] },
+  { customId: 'tempvoice:status_modal', genre: 'modale', champs: { value: 'En pleine partie' }, chemin: [SALON, { customId: 'tempvoice:status', genre: 'bouton' }], effet: ecrit('PUT', '/voice-status', () => true) },
   { customId: 'tempvoice:reserve', genre: 'bouton', chemin: [SALON] },
   { customId: 'tempvoice:reserve_select', genre: 'menuRoles', values: [IDS.ROLE_RESA], chemin: [SALON, RESERVE], effet: ecrit('PUT', `/permissions/${IDS.ROLE_RESA}`, (c) => accorde(c, C)) },
   { customId: 'tempvoice:reserve_membres', genre: 'menuMembres', values: [IDS.CIBLE], chemin: [SALON, RESERVE], repli: 'MEMBERS' },

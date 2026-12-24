@@ -140,10 +140,19 @@ export function renderPreviewHtml(meta: OgMetadata, canonicalUrl: string, apiOri
     metaTag('robots', meta.robots, 'name'),
     // Discord colore la barre laterale de l'embed avec `theme-color`.
     metaTag('theme-color', meta.themeColor, 'name'),
-    metaTag('twitter:card', 'summary', 'name'),
+    metaTag('twitter:card', meta.media ? 'summary_large_image' : 'summary', 'name'),
     metaTag('twitter:title', meta.title, 'name'),
     metaTag('twitter:description', meta.description, 'name'),
   ];
+
+  if (meta.media) {
+    const url = `${apiOrigin}${meta.media.path}`;
+    const kind = meta.media.mimeType.startsWith('video/') ? 'video' : 'image';
+    tags.push(metaTag(`og:${kind}`, url), metaTag(`og:${kind}:secure_url`, url), metaTag(`og:${kind}:type`, meta.media.mimeType));
+    if (kind === 'image') tags.push(metaTag('twitter:image', url, 'name'));
+    // Sans dimensions, Discord n'affiche pas de lecteur ; les vraies ne sont pas stockées, on annonce du 16:9.
+    else tags.push(metaTag('og:video:width', '1280'), metaTag('og:video:height', '720'));
+  }
 
   if (imageUrl) {
     tags.push(
@@ -189,7 +198,9 @@ export function createOgRouter(client: Client): OpenAPIHono {
     const rawPath = c.req.query('path') ?? c.req.header('x-original-uri');
     const path = normalizeOgPath(rawPath);
     const meta = await resolveOgMetadata(client, rawPath ?? path);
-    const canonicalUrl = `${resolveDashboardOrigin(c)}${path === '/' ? '/' : path}`;
+    // Le partage reste dans l'URL canonique : oEmbed la relit pour decrire la meme chose.
+    const share = meta.media ? `?${rawPath?.split('?')[1]}` : '';
+    const canonicalUrl = `${resolveDashboardOrigin(c)}${path === '/' ? '/' : path}${share}`;
     const html = renderPreviewHtml(meta, canonicalUrl, resolveApiOrigin(c));
 
     c.header('Content-Type', 'text/html; charset=utf-8');

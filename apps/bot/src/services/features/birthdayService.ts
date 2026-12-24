@@ -147,6 +147,7 @@ function toSettings(row: BirthdayConfig | null): BirthdaySettings {
     calendarChannelId: row.calendarChannelId,
     giftCoins: row.giftCoins,
     giftXp: row.giftXp,
+    giftXpBoost: row.giftXpBoost,
     giftRoleId: row.giftRoleId,
     giftItemId: row.giftItemId,
     memberGifts: row.memberGifts,
@@ -423,6 +424,22 @@ async function giveServerGifts(client: Client, guildId: string, userId: string, 
   if (config.giftXp > 0) {
     await addXp(guildId, userId, config.giftXp, client)
       .catch((error) => logger.warn('Birthdays', `Cadeau en XP non versé à ${userId} sur ${guildId} :`, error));
+  }
+
+  // Boost personnel de 24 heures, sans annonce : la fête en tient lieu. Sans
+  // leveling actif, il ne multiplie simplement rien.
+  if (config.giftXpBoost > 0) {
+    const startsAt = new Date();
+    await import('../progression/xpBoostService.js')
+      .then(({ createXpBoost }) => createXpBoost(guildId, {
+        multiplier: config.giftXpBoost,
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + 24 * 3_600_000),
+        label: null,
+        announceChannelId: null,
+        userId,
+      }, client.user?.id ?? 'birthday'))
+      .catch((error) => logger.warn('Birthdays', `Boost d'XP offert non créé pour ${userId} sur ${guildId} :`, error));
   }
 }
 

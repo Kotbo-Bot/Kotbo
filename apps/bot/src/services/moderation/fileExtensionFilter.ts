@@ -19,6 +19,7 @@ import { cache } from '../../utils/cache.js';
 import { fetchExternal } from '../../utils/http.js';
 import { getRaidProtectionConfig } from './raidProtectionService.js';
 import { applyAutoSanction, autoSanctionLabel, normalizeAutoSanction } from './autoSanction.js';
+import { deleteFilteredMessage } from './discordAutoModMarks.js';
 import { resolveEventLogChannel } from '../../utils/logDispatch.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
@@ -175,7 +176,7 @@ export async function handleFileExtensionMessage(message: Message): Promise<bool
   const refusal = await judge(attachments, rule, config.fileRejectCorrupted, o.locale);
   if (!refusal) return false;
 
-  await message.delete().catch(() => null);
+  await deleteFilteredMessage(message);
   const action = normalizeAutoSanction(config.fileSanction, 'DELETE');
   const result = await applyAutoSanction({
     client: message.client,

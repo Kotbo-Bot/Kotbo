@@ -1,3 +1,4 @@
+import { isStaffGradeGrantable } from '../../utils/adminLockPermissions';
 import { describe, expect, mock, test } from 'bun:test';
 import path from 'node:path';
 import { PermissionFlagsBits, PermissionsBitField } from 'discord.js';
@@ -9,6 +10,7 @@ let rewardRoleId = '';
 
 const mockDb = {
   welcomeConfig: { findUnique: mock(async () => ({ guildId: GUILD, joinRoleId })) },
+  raidProtectionConfig: { findUnique: mock(async () => null) },
   levelConfig: { findUnique: mock(async () => ({ guildId: GUILD, stackRewards: true })) },
   levelRoleReward: { findMany: mock(async () => [{ guildId: GUILD, level: 1, roleId: rewardRoleId }]) },
   workflowTemporaryRole: { findUnique: mock(async () => null), upsert: mock(async () => ({})) },
@@ -105,5 +107,18 @@ describe('aucun octroi automatique ne distribue un rôle Administrateur', () => 
   test.each(OCTROIS)('%s donne un rôle ordinaire, jamais un rôle Administrateur', async (_octroi, octroyer) => {
     expect(await octroyer('role-membre')).toEqual(['role-membre']);
     expect(await octroyer('role-admin')).toEqual([]);
+  });
+});
+
+describe('isStaffGradeGrantable', () => {
+  const role = (id: string, bits: bigint) => [id, { id, guild: { id: 'g' }, permissions: { bitfield: bits } }] as const;
+  const guild = { id: 'g', roles: { cache: new Map([role('admin', 8n), role('mod', 4n), role('g', 0n)]) } } as never;
+
+  test('un rôle Administrateur demande le réglage du propriétaire', () => {
+    expect(isStaffGradeGrantable(guild, 'admin', false)).toBe(false);
+    expect(isStaffGradeGrantable(guild, 'admin', true)).toBe(true);
+    expect(isStaffGradeGrantable(guild, 'mod', false)).toBe(true);
+    expect(isStaffGradeGrantable(guild, 'g', true)).toBe(false);
+    expect(isStaffGradeGrantable(guild, 'inconnu', true)).toBe(false);
   });
 });

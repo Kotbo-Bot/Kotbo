@@ -226,7 +226,14 @@ export interface GuildSheet {
     detections: Record<string, number>;
   };
   vision: { lists: number; images: number; reviews: Record<string, number> };
-  audit: { id: string; action: string; summary: string; outcome: string; actorName: string | null; actorId: string; createdAt: string }[];
+  timeline: {
+    id: string;
+    kind: 'admin' | 'staff' | 'error' | 'billing' | 'feedback';
+    at: string;
+    title: string;
+    detail: string;
+    failed: boolean;
+  }[];
 }
 
 export const fetchGuildSheet = (guildId: string, days = 30) => read<GuildSheet>(`/api/admin/insights/guilds/${guildId}?days=${days}`);

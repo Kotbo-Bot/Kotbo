@@ -50,6 +50,7 @@ import {
   type ParsedFingerprint,
 } from './imageForensics.js';
 import { applyAutoSanction, autoSanctionLabel, normalizeAutoSanction, type AutoSanction } from './autoSanction.js';
+import { deleteFilteredMessage } from './discordAutoModMarks.js';
 import { readImageText } from './ocrService.js';
 import { isTrustedImageUrl } from './trustedImageUrl.js';
 import { compactOcrText } from './scamHeuristics.js';
@@ -504,7 +505,7 @@ async function handleDeepImageInspection(
 
   await recordScamSignals(message.guild.id, detected.ocrText ?? '', 'OCR', { countRepeat: true }).catch(() => null);
   await autoIndexDetectedImage(message.guild.id, message.author.id, detected.image, detected.ocrText ?? null);
-  await message.delete().catch(() => null);
+  await deleteFilteredMessage(message);
   const { action, durationMin } = sanctionFor(config, undefined);
   const result = await applyAutoSanction({
     client: message.client,
@@ -587,7 +588,7 @@ export async function handleVision(message: Message): Promise<boolean> {
     }, locale);
   }
 
-  await message.delete().catch(() => null);
+  await deleteFilteredMessage(message);
   await recordHit(match.entry.id);
   if (match.via !== 'exact') await learnVariant(message.guild.id, match.entry, match.image);
   invalidateVisionCache(message.guild.id);
@@ -688,7 +689,7 @@ async function handleUncertain(
   if (!channel?.isTextBased() || !('send' in channel)) return false;
 
   const deleted = config.visionUncertainDelete;
-  if (deleted) await message.delete().catch(() => null);
+  if (deleted) await deleteFilteredMessage(message);
 
   // La même image déjà en attente : on ne la signale pas deux fois.
   const pending = await prisma.visionReview.findFirst({

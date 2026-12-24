@@ -255,6 +255,9 @@ export async function evaluateGuildGate(
   // Les notes datées et les vues enregistrées d'Analytics se posent par tout
   // lecteur de la section, sans droit de configuration. handleAnalyticsRoutes
   // revérifie la lecture.
+  // Vues enregistrées des journaux : chacun gère les siennes, logsApi.ts revérifie propriétaire ou administrateur.
+  const isLogViewAction = parts[4] === 'logs' && parts[5] === 'views' && method !== 'GET';
+
   const isAnalyticsAnnotationAction = parts[4] === 'analytics'
     && (parts[5] === 'annotations' || parts[5] === 'views')
     && (method === 'POST' || method === 'DELETE');
@@ -280,6 +283,17 @@ export async function evaluateGuildGate(
   const isCallCreationAction = parts.length === 5
     && parts[4] === 'calls'
     && method === 'POST';
+
+  // Rappels perso : chaque route n'écrit que les lignes de l'appelant
+  // (deleteReminder refuse le rappel d'un autre).
+  const isReminderAction = parts[4] === 'reminders' && (method === 'POST' || method === 'DELETE');
+
+  // Sondages de date : tout le staff les crée et y vote ; date-polls.ts revérifie l'appartenance au staff.
+  const isDatePollAction = parts[4] === 'date-polls';
+  const isAvailabilityAction = parts[4] === 'staff-availability';
+
+  // Demande de suppression d'un avis : ouverte à qui lit les avis, la route le revérifie.
+  const isSatisfactionDeleteRequest = parts[4] === 'satisfaction' && parts.length === 7 && parts[6] === 'delete-request' && method === 'POST';
 
   // Préférences du lecteur (thème, disposition, préréglages) : chaque route
   // n'écrit que les lignes de la personne qui la demande.
@@ -338,7 +352,7 @@ export async function evaluateGuildGate(
     ? { ...access, canManageSettings: true }
     : access;
 
-  if (!access.canManageSettings && method !== 'GET' && !hasFeatureWriteRight && !isSanctionAction && !isStaffAbsenceAction && !isStaffResignationAction && !isNotificationAction && !isMeetingAction && !isNewsAction && !isMemberModerationAction && !isGiveawayManagerAction && !isAnalyticsAnnotationAction && !isAegisReviewAction && !isDoingListAction && !isTutoringAction && !isWellbeingAction && !isSuggestionDecisionAction && !isStarboardModerationAction && !isBanAppealModerationAction && !isStaffAbsenceItemAction && !isCallCreationAction && !isPersonalPreferenceAction && !isOwnWidgetAction) {
+  if (!access.canManageSettings && method !== 'GET' && !hasFeatureWriteRight && !isSanctionAction && !isStaffAbsenceAction && !isStaffResignationAction && !isNotificationAction && !isMeetingAction && !isNewsAction && !isMemberModerationAction && !isGiveawayManagerAction && !isAnalyticsAnnotationAction && !isLogViewAction && !isAegisReviewAction && !isDoingListAction && !isTutoringAction && !isWellbeingAction && !isSuggestionDecisionAction && !isStarboardModerationAction && !isBanAppealModerationAction && !isStaffAbsenceItemAction && !isCallCreationAction && !isDatePollAction && !isAvailabilityAction && !isReminderAction && !isPersonalPreferenceAction && !isOwnWidgetAction && !isSatisfactionDeleteRequest) {
     return deny(403, { error: 'Action réservée aux administrateurs du dashboard.' });
   }
 

@@ -21,6 +21,7 @@ import { errorMessage } from '../../../../utils/errors.js';
 import { logger } from '../../../../utils/logger.js';
 import { resolveViewTimezone } from '../../../../utils/timezone.js';
 import { broadcastDashboardStateChange, getGuildName, pushAudit } from '../../../shared.js';
+import { publishTicketLifecycle, publishTicketUpdated } from '../../../../services/features/ticketService.js';
 import { normalizePriority, normalizeTags } from '../../../../services/features/ticketHelpdesk.js';
 import { getTicketStats } from '../../../../services/features/ticketStatsService.js';
 import { announceTicketClaim, approvePendingTicket, approvalErrorMessage, rejectPendingTicket } from '../../../../services/features/ticketService.js';
@@ -119,6 +120,7 @@ export function createTicketHelpdeskRouter(client: Client) {
       if (data.priority && data.priority !== ticket.priority) changes.push(`priorité ${PRIORITY_LABEL[data.priority]}`);
       if (data.tags && data.tags.join(',') !== ticket.tags.join(',')) changes.push(`étiquettes : ${data.tags.join(', ') || 'aucune'}`);
       if (changes.length > 0) {
+        await publishTicketUpdated(ticketId, c.var.dashboardUser.userId);
         await pushAudit(guildId, {
           user: auditUser,
           action: 'Ticket modifié',
@@ -211,6 +213,7 @@ export function createTicketHelpdeskRouter(client: Client) {
           where: { id: ticketId },
           data: { status: 'OPEN', claimedById: null, claimedByName: null },
         });
+        publishTicketLifecycle('UNCLAIMED', { ...updated }, user.userId);
         await channel?.send({ embeds: [successEmbed('Ticket remis en file', `Le ticket n'est plus attribué (modifié depuis le dashboard par **${user.username}**).`)] }).catch(() => null);
         broadcastDashboardStateChange(guildId, 'tickets_updated');
         return send(c, { ticket: updated });
@@ -231,6 +234,8 @@ export function createTicketHelpdeskRouter(client: Client) {
           ...(ticket.lockUntilClaim ? { lockUntilClaim: false } : {}),
         },
       });
+
+      publishTicketLifecycle('CLAIMED', { ...updated }, user.userId);
 
       if (ticket.lockUntilClaim) {
         const guildConfig = await prisma.guild.findUnique({ where: { id: guildId } });

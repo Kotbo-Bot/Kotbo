@@ -18,6 +18,7 @@ import {
 } from '../../system/ogImageService.js';
 import { genericSubject, shareTitle, type ShareFigure, type ShareSubject } from './shareSubject.js';
 import { shareText, type ShareLocale } from './shareText.js';
+import { encodeCanvas } from '../../../utils/canvasEncode.js';
 
 /** À incrémenter à chaque changement visible du dessin : l'URL et l'ETag le portent. */
 export const SHARE_RENDER_VERSION = 3;
@@ -143,7 +144,7 @@ async function drawPoster(subject: ShareSubject): Promise<Buffer> {
     text(ctx, `Kotbo Wrapped ${WRAPPED_YEAR}`, 600, 420, 72, 'title', WRAPPED_INK, 'center', 1040);
     text(ctx, t.private, 600, 480, 36, 'semibold', WRAPPED_INK, 'center', 1040);
     text(ctx, t.startYours, 600, 534, 28, 'medium', WRAPPED_INK, 'center', 1040);
-    return canvas.toBuffer('image/png');
+    return encodeCanvas(canvas, 'png');
   }
 
   const [banner, icon] = await Promise.all([
@@ -178,11 +179,11 @@ async function drawPoster(subject: ShareSubject): Promise<Buffer> {
       text(ctx, figure.value, x + 32, 560, fitSize(ctx, figure.value, 'title', 96, 270, 32), 'title', '#fff');
     });
   }
-  return canvas.toBuffer('image/png');
+  return encodeCanvas(canvas, 'png');
 }
 
 /** Affiche d'invitation du lien `/wrapped` : aucune donnée, elle donne envie de lancer le sien. */
-function drawLaunch(locale: ShareLocale): Buffer {
+async function drawLaunch(locale: ShareLocale): Promise<Buffer> {
   const { canvas, ctx } = canvasFor(POSTER_SIZE.width, POSTER_SIZE.height);
   const t = shareText(locale);
   drawPearl(ctx, 758, 32, 410, 566, 44);
@@ -194,7 +195,7 @@ function drawLaunch(locale: ShareLocale): Buffer {
     flat(ctx, WRAPPED_FLAT[(['violet', 'blue', 'orange'] as const)[i]], x, 356, 224, 242, 32, 170);
     text(ctx, label, x + 24, 566, fitSize(ctx, label, 'title', 34, 180, 22), 'title', '#fff', 'left', 180);
   });
-  return canvas.toBuffer('image/png');
+  return encodeCanvas(canvas, 'png');
 }
 
 // ---------------------------------------------------------------------------
@@ -209,7 +210,7 @@ async function drawMosaicCard(subject: ShareSubject, index: number): Promise<Buf
   const { canvas, ctx } = canvasFor(CARD_SIZE, CARD_SIZE);
   flat(ctx, WRAPPED_FLAT[CYCLE[index % CYCLE.length]], 0, 0, CARD_SIZE, CARD_SIZE, 0, 620);
   const figure: ShareFigure | undefined = subject.figures[index];
-  if (!figure) return canvas.toBuffer('image/png');
+  if (!figure) return encodeCanvas(canvas, 'png');
 
   // Contenu centré : la galerie de Discord recadre les carrés selon le nombre d'images.
   const icon = await remoteImage(subject.guildIconUrl);
@@ -218,7 +219,7 @@ async function drawMosaicCard(subject: ShareSubject, index: number): Promise<Buf
   text(ctx, figure.value, 540, 660, fitSize(ctx, figure.value, 'title', 260, 900), 'title', '#fff', 'center');
   text(ctx, figure.label, 540, 760, 60, 'semibold', '#fff', 'center', 900);
   logoAt(ctx, 540, 850, 170);
-  return canvas.toBuffer('image/png');
+  return encodeCanvas(canvas, 'png');
 }
 
 // ---------------------------------------------------------------------------
@@ -235,7 +236,7 @@ async function drawSlide(subject: ShareSubject, which: number | 'recap'): Promis
     logoAt(ctx, W / 2, 500, 400);
     text(ctx, t.private, W / 2, 1140, 64, 'title', WRAPPED_INK, 'center', 860);
     text(ctx, t.startYours, W / 2, 1230, 40, 'medium', WRAPPED_INK, 'center', 860);
-    return canvas.toBuffer('image/png');
+    return encodeCanvas(canvas, 'png');
   }
 
   const name = subject.kind === 'member' ? subject.name : subject.guildName;
@@ -260,11 +261,11 @@ async function drawSlide(subject: ShareSubject, which: number | 'recap'): Promis
       wrapText(ctx, item.label, 388, 2).forEach((line, j) => ctx.fillText(line, x + 40, y + 76 + j * 44));
       text(ctx, item.value, x + 40, y + 336, fitSize(ctx, item.value, 'title', 140, 388, 40), 'title', '#fff');
     });
-    return canvas.toBuffer('image/png');
+    return encodeCanvas(canvas, 'png');
   }
 
   const slide = subject.slides[which];
-  if (!slide) return canvas.toBuffer('image/png');
+  if (!slide) return encodeCanvas(canvas, 'png');
   flat(ctx, WRAPPED_FLAT[CYCLE[which % CYCLE.length]], 0, 0, W, SLIDE_SIZE.height, 0, 760);
   logo(ctx, 90, 210, 220);
   text(ctx, slide.kicker, 90, 600, 40, 'semibold', '#fff', 'left', 900);
@@ -279,7 +280,7 @@ async function drawSlide(subject: ShareSubject, which: number | 'recap'): Promis
   avatar(ctx, icon, name, 100, 1650, 140);
   text(ctx, name, 272, 1716, 50, 'title', WRAPPED_INK, 'left', 700);
   text(ctx, under, 272, 1776, 32, 'semibold', WRAPPED_INK, 'left', 700);
-  return canvas.toBuffer('image/png');
+  return encodeCanvas(canvas, 'png');
 }
 
 // ---------------------------------------------------------------------------
@@ -326,8 +327,8 @@ export async function renderShareImage(subject: ShareSubject, variant: ShareVari
 }
 
 const launchCache = new Map<ShareLocale, Buffer>();
-export function renderLaunchPoster(lang: ShareLocale = 'fr'): Buffer {
-  const hit = launchCache.get(lang) ?? drawLaunch(lang);
+export async function renderLaunchPoster(lang: ShareLocale = 'fr'): Promise<Buffer> {
+  const hit = launchCache.get(lang) ?? await drawLaunch(lang);
   launchCache.set(lang, hit);
   return hit;
 }

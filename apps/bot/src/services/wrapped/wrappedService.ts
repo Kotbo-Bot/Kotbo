@@ -9,6 +9,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import type { Client } from 'discord.js';
+import pLimit from 'p-limit';
 import {
   WRAPPED_SCHEMA_VERSION,
   WRAPPED_YEAR,
@@ -107,6 +108,11 @@ async function store(kind: WrappedKind, guildId: string | null, userId: string |
 
 const inFlight = new Map<string, Promise<Row>>();
 
+/** Calculs membres et globaux menés de front ; les suivants attendent leur tour. */
+export const PERSONAL_COMPUTE_CONCURRENCY = 5;
+// shortcut: file en mémoire, par processus, sans retour de position ; si l'attente dépasse le délai HTTP, répondre « en préparation » et laisser le front réinterroger.
+const personalQueue = pLimit(PERSONAL_COMPUTE_CONCURRENCY);
+
 /**
  * Le snapshot d'un parcours : celui de la base s'il existe (et de la version courante, ou figé), sinon calculé
  * maintenant. `force` recalcule même un snapshot figé (action admin) et peut simuler une date (`asOf`).
@@ -127,11 +133,13 @@ export async function getOrComputeRow(
   const pending = inFlight.get(key);
   if (pending && !opts.force) return pending;
 
-  const promise = (async () => {
+  const run = async () => {
     const started = Date.now();
     const snapshot = await compute(client, kind, guildId, userId, opts.asOf ?? now);
     return store(kind, guildId, userId, snapshot, Date.now() - started, now, existing?.frozenAt ?? null);
-  })().finally(() => inFlight.delete(key));
+  };
+  const queued = kind === 'member' || kind === 'global';
+  const promise = (queued ? personalQueue(run) : run()).finally(() => inFlight.delete(key));
   inFlight.set(key, promise);
   return promise;
 }

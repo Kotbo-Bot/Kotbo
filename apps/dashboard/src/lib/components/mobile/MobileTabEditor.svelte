@@ -4,7 +4,7 @@
   import { mobileNav } from '../../stores/mobileNav.svelte';
   import { mobileTabs, TAB_SLOTS } from '../../stores/mobileTabs.svelte';
   import { navigationStore } from '../../stores/navigation.svelte';
-  import BottomSheet from './BottomSheet.svelte';
+  import { BottomSheet } from '@kotbo/ui';
   import Papicon from '../Papicon.svelte';
 
   const open = $derived(mobileNav.sheet === 'tabs');

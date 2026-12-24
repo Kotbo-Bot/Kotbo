@@ -1386,6 +1386,7 @@ export function normaliserReglagesAdmin(raw: unknown): ReglagesAdmin {
 
 export const ACTIONS_PANNEAU = [
   'renommer',
+  'statut',
   'limite',
   'verrouiller',
   'modeEcriture',
@@ -1404,6 +1405,8 @@ export type ActionPanneau = (typeof ACTIONS_PANNEAU)[number];
  *  ne la gouverne, un modérateur la garde donc toujours. */
 const REGLAGE_PAR_ACTION: Readonly<Record<ActionPanneau, ReglageModerateur | null>> = {
   renommer: 'renommer',
+  // Même nature que le nom : un texte libre posé sur le salon, sous le même réglage.
+  statut: 'renommer',
   limite: 'limite',
   verrouiller: 'verrouiller',
   modeEcriture: 'modeEcriture',

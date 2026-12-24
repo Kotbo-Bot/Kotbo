@@ -1,0 +1,15 @@
+/// Disponibilités hebdomadaires d'un membre du staff, pour voir quand plusieurs organisateurs sont libres.
+/// `cells` : index jour*24+heure en UTC, lundi = 0. Le dashboard convertit depuis/vers le fuseau local.
+model StaffAvailability {
+  id      String @id @default(cuid())
+  guildId String
+  userId  String // ID Discord
+  cells   Int[]  @default([])
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  updatedAt DateTime @updatedAt
+
+  @@unique([guildId, userId])
+  @@map("staff_availabilities")
+}

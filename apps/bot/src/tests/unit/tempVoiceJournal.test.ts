@@ -14,6 +14,7 @@ import { Events, type Client } from 'discord.js';
  */
 
 const prismaMock = {
+  bannedWord: { findMany: mock(async () => [{ word: 'motinterdit' }]) },
   tempVoiceModPermissionsConfig: { findUnique: mock(async () => null), upsert: mock(async () => ({})) },
   tempVoiceAccessRequestConfig: { findUnique: mock(async () => null) },
   tempVoiceChannel: {
@@ -72,6 +73,8 @@ const CAS: Cas[] = [
   { action: 'bascule_verrou', genre: 'bouton', libelle: 'Verrouiller ou déverrouiller le salon' },
   { action: 'limit', genre: 'bouton', libelle: 'Ouvrir la saisie de la limite de places' },
   { action: 'rename', genre: 'bouton', libelle: 'Ouvrir la saisie du nom du salon' },
+  { action: 'status', genre: 'bouton', libelle: 'Ouvrir la saisie du statut du salon' },
+  { action: 'status_modal', genre: 'modale', saisie: 'En pleine partie', libelle: 'Changer le statut du salon' },
   { action: 'reserve', genre: 'bouton', libelle: 'Réserver le salon' },
   { action: 'claim', genre: 'bouton', libelle: 'Récupérer le salon' },
   // Passation : message du chat et MP, sans étape en cours ici, un seul log.
@@ -148,6 +151,8 @@ function salon() {
     userLimit: 0,
     setUserLimit: mock(async (n: number) => { channel.userLimit = n; }),
     permissionOverwrites: { cache: new Map(), edit },
+    setStatus: mock(async (_statut: string) => undefined),
+    setName: mock(async (_nom: string) => undefined),
   };
   return channel;
 }
@@ -198,10 +203,11 @@ function interaction(cas: Cas, channel: unknown, guild: unknown) {
   return i;
 }
 
-async function cliquer(cas: Cas, opts: { acteur?: string; limiteEnPanne?: boolean; categorie?: string } = {}) {
+async function cliquer(cas: Cas, opts: { acteur?: string; limiteEnPanne?: boolean; categorie?: string; statutRefuse?: boolean } = {}) {
   const channel = salon();
   if (opts.categorie) channel.parentId = opts.categorie;
   if (opts.limiteEnPanne) channel.setUserLimit.mockImplementation(async () => { throw new Error('Discord indisponible'); });
+  if (opts.statutRefuse) channel.setStatus.mockImplementation(async () => { throw Object.assign(new Error('Missing Permissions'), { code: 50013 }); });
   const guild = guildDe([membre(PROPRIO), membre(CIBLE)]);
   const listeners = new Map<string, (...args: unknown[]) => unknown>();
   const client = {
@@ -305,6 +311,25 @@ describe('journal du panneau : un log par clic', () => {
     expect(envoyerLog).toHaveBeenCalledTimes(1);
     expect(channel.setUserLimit).toHaveBeenCalledWith(5);
     expect(reponses.reduce((n, f) => n + f.mock.calls.length, 0)).toBeGreaterThan(0);
+  });
+
+  test('statut : saisie vide = effacé, droit manquant = dit clairement', async () => {
+    const statut = CAS.find((c) => c.action === 'status_modal')!;
+    const { channel } = await cliquer({ ...statut, saisie: '  ' });
+    expect(channel.setStatus).toHaveBeenCalledWith('');
+
+    const { reponses } = await cliquer(statut, { statutRefuse: true });
+    expect(JSON.stringify(reponses.map((f) => f.mock.calls))).toContain('Définir le statut du salon vocal');
+  });
+
+  test('nom et statut avec un mot interdit : refusés, rien n’est posé', async () => {
+    const statut = CAS.find((c) => c.action === 'status_modal')!;
+    for (const action of ['status_modal', 'rename_modal']) {
+      const { channel, reponses } = await cliquer({ ...statut, action, saisie: 'un motinterdit ici' });
+      expect(channel.setStatus).not.toHaveBeenCalled();
+      expect(channel.setName).not.toHaveBeenCalled();
+      expect(JSON.stringify(reponses.map((f) => f.mock.calls))).toContain('mot interdit');
+    }
   });
 
   test('D3 — la catégorie du salon accompagne le salon dans les sources (salons ignorés)', async () => {

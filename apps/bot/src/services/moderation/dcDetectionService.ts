@@ -1,4 +1,4 @@
-import { type Guild, type GuildMember, type Interaction, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
+import { type Guild, type GuildMember, type Interaction, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 
@@ -27,6 +27,7 @@ import {
   type LearnedAssessment,
 } from './dc/index.js';
 import { resolveEventLogChannel } from '../../utils/logDispatch.js';
+import * as m from '../../lib/paraglide/messages.js';
 import * as m7 from '../../lib/paraglide/messages.js';
 import { getEffectiveLocale, resolveGuildLocale } from '../../utils/i18n.js';
 
@@ -192,7 +193,7 @@ async function notifyManagersOfSuspectedDC(guildId: string, member: GuildMember)
     title: m7.x7_dcdetect_notif_title({}, o),
     message: m7.x7_dcdetect_notif_message({ tag: member.user.tag }, o),
     severity: 'WARNING',
-    link: '/double-accounts?tab=detections',
+    link: '/security/accounts/detections',
     groupKey: 'security.alt_detected',
     dm: false,
   });
@@ -1007,7 +1008,10 @@ async function reportSuspectedDC(
       .setStyle(ButtonStyle.Secondary),
   );
 
-  await logChannel.send({ embeds: [embed], components: [row], allowedMentions: { parse: [] } });
+  // Un salon devenu inaccessible ne doit pas faire sauter la notification des managers ni la quarantaine.
+  await logChannel.send({ embeds: [embed], components: [row], allowedMentions: { parse: [] } }).catch((error) => {
+    logger.warn('DCDetection', `Alerte non envoyée dans ${member.guild.id} pour ${member.id}: ${String(error)}`);
+  });
 }
 
 // ─── Interactions boutons Discord ─────────────────────────────────────────────
@@ -1030,6 +1034,18 @@ export async function handleDCInteraction(interaction: Interaction): Promise<voi
     action = parts[1];
     userId = parts[2];
     altId = parts[3];
+  }
+
+  // Bouton « Comptes liés » des journaux de sanction de groupe.
+  if (action === 'group') {
+    const { buildLinkedGroupEmbed } = await import('./linkedSanctionService.js');
+    const { getEffectiveLocale } = await import('../../utils/i18n.js');
+    const locale = await getEffectiveLocale(interaction);
+    const embed = interaction.guild ? await buildLinkedGroupEmbed(interaction.guild, userId, locale) : null;
+    await interaction.reply(embed
+      ? { embeds: [embed], flags: [MessageFlags.Ephemeral], allowedMentions: { parse: [] } }
+      : { content: m.ls_group_none({ user: `<@${userId}>` }, { locale }), flags: [MessageFlags.Ephemeral], allowedMentions: { parse: [] } });
+    return;
   }
 
   if (action === 'validate') {

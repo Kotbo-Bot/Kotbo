@@ -46,6 +46,8 @@ export type SanctionItem = {
   /** false = contestation verrouillee : le membre ne peut plus faire appel. */
   appealable: boolean;
   appealLockReason: string | null;
+  /** Serveur du réseau où la sanction a été prononcée (null : hors réseau ou antérieure). */
+  originGuildId?: string | null;
 };
 
 export type SanctionReportItem = {

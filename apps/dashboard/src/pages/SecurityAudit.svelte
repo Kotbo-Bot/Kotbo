@@ -13,6 +13,7 @@
   import EmptyState from '../lib/components/EmptyState.svelte';
   import Modal from '../lib/components/Modal.svelte';
   import ActionButton from '../lib/components/ActionButton.svelte';
+  import RoleHierarchy from './security/RoleHierarchy.svelte';
 
   type Severity = 'CRITICAL' | 'WARNING' | 'INFO' | 'OK';
   type Category =
@@ -617,6 +618,8 @@
       {/if}
     </SectionCard>
   {/if}
+
+  <RoleHierarchy />
 </ModulePage>
 
 <!-- ── Confirmation du lot ────────────────────────────────────────────── -->

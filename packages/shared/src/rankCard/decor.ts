@@ -9,6 +9,7 @@ export const RANK_CARD_FRAMES: RankCardDecorPreset[] = [
   { id: 'prism', label: { fr: 'Prisme', en: 'Prism' }, unlockedBy: 'supporter_6' },
   { id: 'crown', label: { fr: 'Couronne', en: 'Crown' }, unlockedBy: 'kotbo_staff' },
   { id: 'radar', label: { fr: 'Radar', en: 'Radar' }, unlockedBy: 'bug_hunter' },
+  { id: 'santa_hat', label: { fr: 'Bonnet de Noël', en: 'Santa hat' }, unlockedBy: 'sleigh_catcher' },
 ];
 
 export const RANK_CARD_PATTERNS: RankCardDecorPreset[] = [
@@ -19,12 +20,14 @@ export const RANK_CARD_PATTERNS: RankCardDecorPreset[] = [
   { id: 'hexagons', label: { fr: 'Hexagones', en: 'Hexagons' } },
   { id: 'stars', label: { fr: 'Constellation', en: 'Constellation' }, unlockedBy: 'starboard_10' },
   { id: 'circuit', label: { fr: 'Circuit', en: 'Circuit' }, unlockedBy: 'contributor' },
+  { id: 'garland', label: { fr: 'Guirlande', en: 'Garland' }, unlockedBy: 'sleigh_catcher' },
 ];
 
 export const RANK_CARD_BAR_STYLES: RankCardDecorPreset[] = [
   { id: 'solid', label: { fr: 'Pleine', en: 'Solid' } },
   { id: 'segmented', label: { fr: 'Segmentée', en: 'Segmented' } },
   { id: 'striped', label: { fr: 'Rayée', en: 'Striped' } },
+  { id: 'candy_cane', label: { fr: "Sucre d'orge", en: 'Candy cane' }, unlockedBy: 'sleigh_catcher' },
 ];
 
 export const DEFAULT_RANK_CARD_FRAME_ID = 'classic';

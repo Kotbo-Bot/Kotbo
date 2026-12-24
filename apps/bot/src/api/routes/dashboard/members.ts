@@ -1,12 +1,14 @@
 import { Hono } from 'hono';
 import pLimit from 'p-limit';
 import { createMiddleware } from 'hono/factory';
-import { DiscordAPIError, RESTJSONErrorCodes, type Guild, type GuildMember, Client } from 'discord.js';
+import { DiscordAPIError, PermissionFlagsBits, RESTJSONErrorCodes, type Guild, type GuildMember, Client } from 'discord.js';
 import prisma from '../../../utils/db.js';
 import { notifyMany } from '../../../services/notifications/notifyService.js';
 import { logger } from '../../../utils/logger.js';
 import { resolveViewTimezone } from '../../../utils/timezone.js';
 import * as altAccountService from '../../../services/moderation/altAccountService.js';
+import { invalidateLinkedCaches, onAccountsLinked, setPrimaryAccount } from '../../../services/moderation/linkedSanctionService.js';
+import { pickPrimary } from '../../../services/moderation/linkedSanctionSettings.js';
 import { scanGuildMembersForYoungAccounts, getDetectionEvidence, type DetectionEvidence } from '../../../services/moderation/dcDetectionService.js';
 import { recordDecision, undoFalsePositive } from '../../../services/moderation/dc/learning.js';
 import { getMemberIdentities, memberProfileIdentity, resolveMemberAvatarUrl, resolveMissingMemberIdentities } from '../../../services/moderation/memberIdentityService.js';
@@ -30,6 +32,12 @@ import { sendBanAppealNotificationDM } from '../../../services/moderation/banApp
 
 import { auditUserOf, fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
 import { getCachedFeatureAccess } from './featureGate.js';
+import { hasMemberSearchFilters, parseMemberSearchFilters } from '../../../services/core/memberSearchFilters.js';
+import { BULK_ROLE_ERRORS, bulkRoleRefusal, parseBulkRoleRequest, runBulkRole } from '../../../services/core/bulkMemberRoles.js';
+import { roleGrantsAdministrator } from '../../../services/moderation/adminLockService.js';
+import { cellRoleIds } from '../../../services/staff/wellbeingRoles.js';
+import { loadModerationMarkers } from '../../../services/moderation/memberSummaryService.js';
+import type { ModerationMarkers } from '../../../services/moderation/memberModerationMarkers.js';
 declare module 'hono' {
   interface ContextVariableMap {
     memberFeatureAccess: FeatureAccessMap;
@@ -128,6 +136,9 @@ export function createMembersRouter(client: Client) {
       if (!body?.status) {
         return send(c, { error: 'Statut requis' }, 400);
       }
+      if (body.status !== 'VALIDATED' && body.status !== 'REJECTED') {
+        return send(c, { error: 'Statut invalide' }, 400);
+      }
 
       // Filtré par serveur : le lien d'un autre serveur se validait ou se supprimait sinon.
       const link = await prisma.linkedAccount.findFirst({
@@ -142,6 +153,9 @@ export function createMembersRouter(client: Client) {
         where: { id },
         data: { status: body.status }
       });
+      // Liaison validée : sanctions en cours et réglage « un seul compte » s'appliquent au groupe.
+      if (body.status === 'VALIDATED') await onAccountsLinked(client, guildId, [link.user1Id, link.user2Id]).catch(() => null);
+      else await invalidateLinkedCaches(guildId);
 
       await pushAudit(guildId, {
         channelId: null,
@@ -190,6 +204,7 @@ export function createMembersRouter(client: Client) {
       await prisma.linkedAccount.delete({
         where: { id }
       });
+      await invalidateLinkedCaches(guildId);
 
       await pushAudit(guildId, {
         channelId: null,
@@ -215,6 +230,75 @@ export function createMembersRouter(client: Client) {
     } catch (err) {
       logger.error('LinkedAccountsAPI', 'Error deleting linked account:', err);
       return fail(c, err, 'Erreur lors de la suppression du compte lié', 'LinkedAccountsAPI');
+    }
+  });
+
+  // Groupes de comptes liés (liaisons validées) et choix du compte principal.
+  router.get(`${base}/linked-groups`, ...staffGate, async (c) => {
+    const guildId = c.req.param('guildId');
+    try {
+      const links = await prisma.linkedAccount.findMany({
+        where: { guildId, status: 'VALIDATED' },
+        select: { user1Id: true, user2Id: true },
+        take: 5000,
+      });
+      const parent = new Map<string, string>();
+      const find = (x: string): string => {
+        let root = parent.get(x) ?? x;
+        while ((parent.get(root) ?? root) !== root) root = parent.get(root)!;
+        parent.set(x, root);
+        return root;
+      };
+      for (const l of links) parent.set(find(l.user1Id), find(l.user2Id));
+      const members = new Map<string, string[]>();
+      for (const id of new Set(links.flatMap((l) => [l.user1Id, l.user2Id]))) {
+        const root = find(id);
+        members.set(root, [...(members.get(root) ?? []), id]);
+      }
+      const allIds = [...members.values()].flat();
+      const [chosen, profiles] = await Promise.all([
+        prisma.linkedAccountPrimary.findMany({ where: { guildId, userId: { in: allIds } }, select: { userId: true } }),
+        prisma.memberProfile.findMany({ where: { guildId, userId: { in: allIds } }, select: { userId: true, username: true, avatarUrl: true } }),
+      ]);
+      const profileMap = new Map(profiles.map((p) => [p.userId, p]));
+      const chosenIds = chosen.map((p) => p.userId);
+      const groups = [...members.values()].map((ids) => {
+        const primaryId = pickPrimary(ids, chosenIds);
+        return {
+          primaryId,
+          accounts: ids.map((id) => ({ userId: id, username: profileMap.get(id)?.username ?? null, avatarUrl: profileMap.get(id)?.avatarUrl ?? null })),
+        };
+      });
+      return send(c, { groups });
+    } catch (err) {
+      logger.error('LinkedAccountsAPI', 'Error fetching linked groups:', err);
+      return fail(c, err, 'Erreur lors de la récupération des groupes de comptes liés', 'LinkedAccountsAPI');
+    }
+  });
+
+  router.put(`${base}/linked-groups/primary`, ...staffGate, async (c) => {
+    const guildId = c.req.param('guildId');
+    const auditUser = auditUserOf(c);
+    try {
+      const body = await readBody<{ userId?: string }>(c);
+      const userId = typeof body?.userId === 'string' && /^\d{15,25}$/.test(body.userId) ? body.userId : null;
+      if (!userId) return send(c, { error: 'Compte requis' }, 400);
+      const done = await setPrimaryAccount(guildId, userId, c.var.dashboardUser.userId);
+      if (!done) return send(c, { error: 'Ce compte n\'a aucun compte lié.' }, 404);
+      await onAccountsLinked(client, guildId, [userId]);
+      await pushAudit(guildId, {
+        channelId: null,
+        user: auditUser,
+        action: 'Compte principal',
+        context: `Compte: ${userId}`,
+        module: 'Membres',
+        eventType: 'Settings',
+        details: `Compte principal du groupe : ${userId}`,
+      });
+      return send(c, { ok: true });
+    } catch (err) {
+      logger.error('LinkedAccountsAPI', 'Error setting primary account:', err);
+      return fail(c, err, 'Erreur lors du choix du compte principal', 'LinkedAccountsAPI');
     }
   });
 
@@ -514,6 +598,11 @@ export function createMembersRouter(client: Client) {
       const sortOrder = c.req.query('sortOrder') ?? 'desc';
       const serverStatus = c.req.query('serverStatus') ?? 'on_server';
       const botFilter = c.req.query('botFilter') ?? 'human';
+      const filters = parseMemberSearchFilters({
+        role: c.req.query('role'),
+        joinedWithinDays: c.req.query('joinedWithinDays'),
+        inactiveDays: c.req.query('inactiveDays'),
+      }, new Date());
 
       const validSortFields = ['lastSeenAt', 'messageCount', 'guildJoinedAt'] as const;
       const finalSortBy = (validSortFields as readonly string[]).includes(sortBy)
@@ -543,6 +632,7 @@ export function createMembersRouter(client: Client) {
         sortOrder: sortOrder === 'asc' ? 'asc' : 'desc',
         serverStatus: serverStatusMap[serverStatus],
         botFilter: botFilterMap[botFilter] ?? 'exclude',
+        ...filters,
       });
 
       // Compteurs globaux
@@ -568,6 +658,8 @@ export function createMembersRouter(client: Client) {
         guildLeftAt: string | null;
         isOnServer: boolean;
         presenceStatus?: string | null;
+        /** Absent quand le membre n'a ni sanction en cours, ni avertissement récent, ni note. */
+        moderation?: ModerationMarkers;
       };
 
       // Certaines lignes de profil sont créées sans identité (détection de
@@ -605,8 +697,10 @@ export function createMembersRouter(client: Client) {
         };
       });
 
-      // Fallback Discord : si la recherche DB ne trouve rien, chercher sur Discord
-      if (members.length === 0 && searchQuery && discordGuild && serverStatus !== 'left') {
+      // Fallback Discord : si la recherche DB ne trouve rien, chercher sur Discord.
+      // Pas avec un filtre de rôle, d'arrivée ou d'activité : Discord ne les
+      // appliquerait pas et la liste montrerait des membres qui n'y répondent pas.
+      if (members.length === 0 && searchQuery && discordGuild && serverStatus !== 'left' && !hasMemberSearchFilters(filters)) {
         const discordResults = await discordGuild.members.search({ query: searchQuery, limit }).catch(() => null);
         if (discordResults && discordResults.size > 0) {
           const fallbackOptOuts = await findPresenceOptOuts(guildId, [...discordResults.keys()]);
@@ -624,6 +718,17 @@ export function createMembersRouter(client: Client) {
             presenceStatus: fallbackOptOuts.has(dm.id) ? null : dm.presence?.status ?? null,
           }));
         }
+      }
+
+      // Même public que la fiche, qui montre déjà sanctions et note. Un échec
+      // laisse la liste s'afficher sans repères.
+      const markers = await loadModerationMarkers(guildId, members.map((m) => m.id)).catch((err) => {
+        logger.warn('MembersAPI', 'Repères de modération indisponibles:', err);
+        return new Map<string, ModerationMarkers>();
+      });
+      for (const member of members) {
+        const marker = markers.get(member.id);
+        if (marker) member.moderation = marker;
       }
 
       return send(c, {
@@ -649,7 +754,7 @@ export function createMembersRouter(client: Client) {
       return send(c, { error: 'Accès refusé. La section Membres ne vous est pas ouverte.', code: 'feature_denied', featureKey: 'members' }, 403);
     }
     try {
-      const memberCase = await buildMemberCaseData(client, guildId, userId, user);
+      const memberCase = await buildMemberCaseData(client, guildId, userId, user, ['admin', 'moderator'].includes(c.var.effectiveAccess.level));
       if (!memberCase) {
         return send(c, { error: 'Membre introuvable ou identifiant invalide.' }, 404);
       }
@@ -657,6 +762,76 @@ export function createMembersRouter(client: Client) {
     } catch (err) {
       logger.error('MembersAPI', `Error building member case for ${userId}:`, err);
       return fail(c, err, 'Erreur lors de la construction du dossier membre', 'MembersAPI');
+    }
+  });
+
+  /** Ajout ou retrait d'un rôle aux membres cochés dans la liste. */
+  router.post(`${base}/members/bulk-roles`, ...gate, async (c) => {
+    const canModerateMembers = c.var.effectiveAccess.canManageSettings
+      || (c.var.effectiveAccess.canModerateContent && c.var.memberFeatureAccess?.members?.canModerate !== false)
+      || c.var.memberFeatureAccess?.members?.canModerate === true;
+    if (!canModerateMembers) {
+      return send(c, { error: 'Action de modération non autorisée.' }, 403);
+    }
+    const guildId = c.req.param('guildId');
+    const user = c.var.dashboardUser;
+    const request = parseBulkRoleRequest(await readBody(c));
+    if ('error' in request) {
+      return send(c, { error: BULK_ROLE_ERRORS[request.error], code: request.error }, 400);
+    }
+    const discordGuild = client.guilds.cache.get(guildId);
+    if (!discordGuild) {
+      return send(c, { error: 'Serveur Discord introuvable.' }, 404);
+    }
+    const role = discordGuild.roles.cache.get(request.roleId);
+    if (!role) {
+      return send(c, { error: 'Rôle introuvable' }, 404);
+    }
+
+    try {
+      const actorMember = await discordGuild.members.fetch(user.userId).catch(() => null);
+      const refusal = bulkRoleRefusal(request.action, {
+        id: role.id,
+        isEveryone: role.id === guildId,
+        managed: role.managed,
+        grantsAdministrator: roleGrantsAdministrator(role.permissions.bitfield),
+        position: role.position,
+      }, {
+        isOwner: discordGuild.ownerId === user.userId,
+        canManageRoles: actorMember?.permissions.has(PermissionFlagsBits.ManageRoles) ?? false,
+        highestPosition: actorMember?.roles.highest.position ?? -1,
+        botHighestPosition: discordGuild.members.me?.roles.highest.position ?? -1,
+        cellRoleIds: await cellRoleIds(guildId),
+      });
+      if (refusal) {
+        return send(c, { error: BULK_ROLE_ERRORS[refusal], code: refusal }, 403);
+      }
+
+      const verb = request.action === 'add' ? 'Ajout' : 'Retrait';
+      const reason = `${verb} groupé depuis le dashboard par ${user.username ?? user.userId}`;
+      const result = await runBulkRole(request.action, request.userIds, {
+        fetch: (id) => discordGuild.members.fetch(id).catch(() => null),
+        hasRole: (member) => member.roles.cache.has(role.id),
+        apply: async (member) => {
+          if (request.action === 'add') await member.roles.add(role, reason);
+          else await member.roles.remove(role, reason);
+        },
+      });
+
+      await safePushAudit(guildId, {
+        user: auditUserOf(c),
+        action: `${verb} groupé d'un rôle`,
+        context: getGuildName(client, guildId),
+        module: 'Membres',
+        eventType: 'Manuel',
+        details: `Rôle ${role.name} (${role.id}) : ${result.done} modifié(s), ${result.skipped} inchangé(s), ${result.failed} en échec, sur ${request.userIds.length} membre(s) sélectionné(s).`,
+        channelId: null,
+      }, 'MembersAPI');
+
+      return send(c, { ok: true, ...result });
+    } catch (err) {
+      logger.error('MembersAPI', 'Error applying bulk role change:', err);
+      return fail(c, err, 'Erreur lors de la modification des rôles', 'MembersAPI');
     }
   });
 
@@ -1136,20 +1311,20 @@ export function createMembersRouter(client: Client) {
         const reason = body.reason || null;
         const cascade = !!body.cascade;
 
-        const suspendedInviter = await prisma.suspendedInviter.upsert({
-          where: { guildId_userId: { guildId, userId } },
-          update: { userTag, reason },
-          create: { guildId, userId, userTag, reason },
-        });
+        const [suspendedInviter] = await prisma.$transaction([
+          prisma.suspendedInviter.upsert({
+            where: { guildId_userId: { guildId, userId } },
+            update: { userTag, reason },
+            create: { guildId, userId, userTag, reason },
+          }),
+          ...(cascade
+            ? [prisma.guildInvite.updateMany({ where: { guildId, inviterId: userId }, data: { isSuspended: true } })]
+            : []),
+        ]);
 
         let cascadeResult = null;
 
         if (cascade) {
-          await prisma.guildInvite.updateMany({
-            where: { guildId, inviterId: userId },
-            data: { isSuspended: true },
-          });
-
           const discordGuild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
           if (discordGuild) {
             const activeJoins = await prisma.memberInvite.findMany({

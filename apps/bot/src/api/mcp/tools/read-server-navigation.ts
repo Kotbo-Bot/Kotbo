@@ -1,4 +1,5 @@
 /** Outils MCP - read server navigation (permission READ_STATS). */
+import { isHiddenChannel } from '../../../utils/hiddenChannel.js';
 import prisma from '../../../utils/db.js';
 import { ChannelType } from 'discord.js';
 import { z } from 'zod';
@@ -49,6 +50,8 @@ export function registerReadServerNavigationTools(ctx: McpToolContext) {
               name: c.name,
               type: kindOf(c),
               parentId: c.parentId,
+              // Le flux MCP n'est pas réécrit : l'agent doit savoir que le nom est masqué.
+              ...(isHiddenChannel(c) ? { hidden: true } : {}),
               ...('rawPosition' in c ? { position: c.rawPosition } : {}),
               ...(c.type === ChannelType.GuildForum
                 ? { availableTags: c.availableTags.map((tag) => ({ id: tag.id, name: tag.name, moderated: tag.moderated, emoji: tag.emoji })) }

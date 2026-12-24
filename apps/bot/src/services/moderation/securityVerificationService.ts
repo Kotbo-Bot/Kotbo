@@ -445,6 +445,14 @@ export async function completeVerification(params: {
     // vérification a pu être transmis à un tiers (hameçonnage, « clique pour
     // vérifier ») : le compte connecté n'est alors pas un double compte de
     // l'expéditeur. Le staff tranche, avec la preuve en main.
+    // La proposition entre dans la file de revue du dashboard (liaisons en attente).
+    await altAccountService.proposeLink({
+      guildId: verification.guildId,
+      user1Id: verification.userId,
+      user2Id: verifiedDiscordId,
+      reason: 'Vérification de sécurité : connexion avec un autre compte Discord que celui attendu.',
+      metadata: evidence,
+    }).catch(() => false);
     await notifyStaffOfDuplicate(client, verification.guildId, verification.userId, verifiedDiscordId, evidence, guildConfig?.verificationLogChannelId, false);
 
     return {
@@ -504,8 +512,15 @@ export async function completeVerification(params: {
 
   if (duplicateDetected && duplicateUserId && evidence) {
     const action = guildConfig?.verificationAction || 'NOTIFY_STAFF';
+    // Signal fort : même IP et même appareil que le même compte déjà vérifié.
+    // Un seul des deux (box familiale, poste partagé) reste une probabilité.
+    const strongMatch = sameIpVerifications.some((v) => sameDeviceVerifications.some((d) => d.userId === v.userId && v.userId === duplicateUserId))
+      || (sameIpVerifications.length > 0 && sameDeviceVerifications.some((d) => sameIpVerifications.some((v) => v.userId === d.userId)));
+    const { getLinkedSanctionSettings } = await import('./linkedSanctionService.js');
+    const autoLink = action === 'AUTO_LINK'
+      || (strongMatch && (await getLinkedSanctionSettings(verification.guildId)).autoLinkStrongSignals);
 
-    if (action === 'AUTO_LINK') {
+    if (autoLink) {
       await altAccountService.linkAccounts({
         guildId: verification.guildId,
         user1Id: verifiedDiscordId,
@@ -515,6 +530,14 @@ export async function completeVerification(params: {
         reason: m.x8_secverif_autolink_reason({ method: evidence.method === 'ip_match' ? m.x8_secverif_method_ip({}, { locale }) : m.x8_secverif_method_device({}, { locale }) }, { locale }),
         metadata: evidence,
       });
+    } else {
+      await altAccountService.proposeLink({
+        guildId: verification.guildId,
+        user1Id: verifiedDiscordId,
+        user2Id: duplicateUserId,
+        reason: `Vérification de sécurité : ${evidence.method === 'ip_match' ? 'même IP' : 'même appareil/navigateur'}, à confirmer.`,
+        metadata: evidence,
+      }).catch(() => false);
     }
 
     await notifyStaffOfDuplicate(
@@ -524,7 +547,7 @@ export async function completeVerification(params: {
       duplicateUserId,
       evidence,
       guildConfig?.verificationLogChannelId,
-      action === 'AUTO_LINK',
+      autoLink,
     );
 
     await prisma.securityVerification.update({

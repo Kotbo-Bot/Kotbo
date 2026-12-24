@@ -37,7 +37,7 @@
   import { canViewFeature } from "../lib/permissions.svelte";
   import { HOME_WIDGET_ACCESS } from "@kotbo/contracts";
   import { brandingStore } from "../lib/stores/branding.svelte";
-  import { TOPGG_VOTE_URL } from "../lib/config/links";
+  import { SUPPORT_SERVER_URL, TOPGG_VOTE_URL } from "../lib/config/links";
 
   interface LayoutItem {
     id: string;
@@ -570,9 +570,11 @@
 
   async function saveLayout() {
     // Save to DB
+    let saved = true;
     try {
       await updateUserSettings({ bentoLayout: userLayout });
     } catch (e) {
+      saved = false;
       console.error("Failed to save layout to DB", e);
     }
 
@@ -582,7 +584,8 @@
 
     layoutBeforeEdit = null;
     isEditing = false;
-    toast.success(m.home_layout_saved());
+    if (saved) toast.success(m.home_layout_saved());
+    else toast.error(m.home_layout_save_failed());
   }
 
   async function resetLayout() {
@@ -1425,7 +1428,7 @@
     const mm = String(now.getMonth() + 1).padStart(2, "0");
     const dd = String(now.getDate()).padStart(2, "0");
     const dateKey = `${yyyy}-${mm}-${dd}`;
-    const cacheKey = `kotbo_daily_landscape_${dateKey}`;
+    const cacheKey = `kotbo_daily_landscape_v2_${dateKey}`;
 
     try {
       const cached = localStorage.getItem(cacheKey);
@@ -1442,7 +1445,7 @@
 
     try {
       const endpoint =
-        "https://commons.wikimedia.org/w/api.php?action=query&generator=categorymembers&gcmtitle=Category:Featured_pictures_of_landscapes&gcmtype=file&gcmlimit=50&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=1280&format=json&origin=*";
+        "https://commons.wikimedia.org/w/api.php?action=query&generator=categorymembers&gcmtitle=Category:Featured_pictures_of_landscapes&gcmtype=file&gcmlimit=50&prop=imageinfo&iiprop=url|user|extmetadata&iiurlwidth=1280&format=json&origin=*";
       const res = await fetch(endpoint);
       if (!res.ok) return;
       const data = (await res.json()) as {
@@ -1455,6 +1458,7 @@
                 thumburl?: string;
                 url?: string;
                 descriptionurl?: string;
+                user?: string;
                 extmetadata?: {
                   Artist?: { value?: string };
                   Categories?: { value?: string };
@@ -1485,7 +1489,10 @@
       const src = (info.thumburl || info.url)!;
 
       const rawArtist = info.extmetadata?.Artist?.value ?? "";
-      const author = stripHtmlTags(rawArtist) || "Wikimedia Commons";
+      const artist = stripHtmlTags(rawArtist);
+      // Certains auteurs mettent tout un message dans "Artist" : on garde alors leur pseudo.
+      const isName = artist.length <= 50 && !artist.includes("@");
+      const author = (isName && artist) || info.user || "Wikimedia Commons";
       const photo: GreetingPhoto = {
         src,
         author: `${author} (Wikimedia Commons)`,
@@ -1639,6 +1646,16 @@
               {m.home_customize()}
             </Button>
             {#if brandingStore.loaded && !brandingStore.isWhiteLabel}
+              <Button
+                variant="secondary"
+                size="sm"
+                href={SUPPORT_SERVER_URL}
+                target="_blank"
+                title={m.navbar_support_server()}
+              >
+                <Papicon icon="discord" size={14} />
+                {$isMobile ? m.home_support_short() : m.navbar_support_server()}
+              </Button>
               <Button
                 variant="ghost"
                 size="sm"
@@ -3035,7 +3052,7 @@
             {#if pulse && pulse.history.length > 1}
               {@const linePath = smoothPulsePath(pulse.history)}
               <div
-                class="pointer-events-none relative -mx-5 grow min-h-8 mb-2"
+                class="pointer-events-none relative -mx-5 max-md:-mx-3.5 grow min-h-8 mb-2"
                 aria-hidden="true"
               >
                 <svg
@@ -3330,7 +3347,7 @@
             {#if climate && climate.history.length > 1}
               {@const cPath = smoothPulsePath(climate.history)}
               <div
-                class="pointer-events-none relative -mx-5 grow min-h-8 mb-2"
+                class="pointer-events-none relative -mx-5 max-md:-mx-3.5 grow min-h-8 mb-2"
                 aria-hidden="true"
               >
                 <svg

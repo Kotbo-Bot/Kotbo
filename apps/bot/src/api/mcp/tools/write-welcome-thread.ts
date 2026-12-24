@@ -17,7 +17,10 @@ import {
   MAX_THREAD_STEPS,
   clampStepDelay,
   getOrCreateWelcomeThreadConfig,
+  listAttachableRoleMenus,
 } from '../../../services/features/welcomeThreadService.js';
+import { getOrCreateWelcomeConfig } from '../../../services/features/welcomeGoodbyeService.js';
+import { MAX_WELCOME_TEXTS, WELCOME_LAYOUTS } from '../../../services/features/welcomeAppearance.js';
 import { type McpToolContext, err, ok, resolveChannel, toolError } from '../toolkit.js';
 
 const ACTION_TYPES = ['EMBED', 'ROLE', 'LINK'] as const;
@@ -114,6 +117,9 @@ export function checkExclusiveGroups(
   return { ok: true, warnings };
 }
 
+// Un texte d'accueil est renvoyé à chaque arrivée : pas de ping de masse écrit par une IA.
+const joinText = z.string().max(2000).refine((text) => !/@everyone|@here|<@&\d+>/.test(text), 'Les mentions @everyone, @here et de rôle ne sont pas autorisées ici.');
+
 export function registerWriteWelcomeThreadTools(ctx: McpToolContext) {
   const { server, guildId, client, shouldRegister, guard, audit, toolMeta } = ctx;
 
@@ -127,6 +133,8 @@ export function registerWriteWelcomeThreadTools(ctx: McpToolContext) {
     return g.roles.cache.get(input) ?? g.roles.cache.find((r) => r.name.toLowerCase() === input.toLowerCase()) ?? null;
   };
 
+  const roleMenuExists = async (id: string) => (await listAttachableRoleMenus(guildId)).some((menu) => menu.id === id);
+
   const serializeStep = (step: {
     id: string;
     order: number;
@@ -134,6 +142,7 @@ export function registerWriteWelcomeThreadTools(ctx: McpToolContext) {
     name: string | null;
     avatarUrl: string | null;
     delayMs: number;
+    roleMenuId: string | null;
   }) => ({
     id: step.id,
     order: step.order,
@@ -141,6 +150,7 @@ export function registerWriteWelcomeThreadTools(ctx: McpToolContext) {
     webhookName: step.name,
     webhookAvatarUrl: step.avatarUrl,
     delayMs: step.delayMs,
+    roleMenuId: step.roleMenuId,
   });
 
   const serializePage = (page: {
@@ -181,7 +191,7 @@ export function registerWriteWelcomeThreadTools(ctx: McpToolContext) {
   // Renvoie l'état complet du pipeline : c'est la réponse de tous les outils
   // d'écriture, pour que l'agent voie immédiatement le résultat de son action.
   const snapshot = async (extra?: Record<string, unknown>) => {
-    const config = await getOrCreateWelcomeThreadConfig(guildId);
+    const [config, roleMenus] = await Promise.all([getOrCreateWelcomeThreadConfig(guildId), listAttachableRoleMenus(guildId)]);
     return ok({
       ...(extra ?? {}),
       config: {
@@ -205,6 +215,7 @@ export function registerWriteWelcomeThreadTools(ctx: McpToolContext) {
       },
       steps: config.steps.map(serializeStep),
       pages: config.pages.map(serializePage),
+      roleMenus,
       limits: { maxSteps: MAX_THREAD_STEPS, maxPages: MAX_MENU_PAGES },
     });
   };
@@ -227,8 +238,43 @@ export function registerWriteWelcomeThreadTools(ctx: McpToolContext) {
   const PLACEHOLDER_HINT =
     'Placeholders disponibles : {user}, {username}, {displayName}, {server}, {memberCount}.';
 
+  // Accueil & départ : les messages postés à l'arrivée, au départ et au boost.
+  // Les rôles automatiques restent au dashboard.
+  const welcomeSnapshot = async () => {
+    const config = await getOrCreateWelcomeConfig(guildId);
+    return ok({
+      welcome: {
+        enabled: config.welcomeEnabled,
+        channelId: config.welcomeChannelId,
+        message: config.welcomeMessage,
+        extraMessages: config.welcomeExtraMessages,
+        imageEnabled: config.welcomeImageEnabled,
+        layout: config.welcomeLayout,
+        pingMember: config.welcomePingMember,
+      },
+      leave: { enabled: config.leaveEnabled, channelId: config.leaveChannelId, message: config.leaveMessage },
+      boost: { enabled: config.boostEnabled, channelId: config.boostChannelId, message: config.boostMessage },
+    });
+  };
+
   // ── Lecture ────────────────────────────────────────────────────────────────
   if (shouldRegister('READ_COMMUNITY')) {
+    server.registerTool(
+      'get_welcome_config',
+      {
+        description: "Lit la configuration « Accueil & départ » : messages d'arrivée, de départ et de boost, avec leurs salons.",
+        inputSchema: {},
+        _meta: toolMeta,
+      },
+      guard('READ_COMMUNITY', async () => {
+        try {
+          return await welcomeSnapshot();
+        } catch (e) {
+          return toolError(e);
+        }
+      })
+    );
+
     server.registerTool(
       'get_welcome_thread_config',
       {
@@ -248,6 +294,71 @@ export function registerWriteWelcomeThreadTools(ctx: McpToolContext) {
   }
 
   if (!shouldRegister('WRITE_COMMUNITY')) return;
+
+  server.registerTool(
+    'update_welcome_config',
+    {
+      description:
+        "Modifie « Accueil & départ » : texte, salon et activation des messages d'arrivée, de départ et de boost. Seuls les champs fournis changent. " +
+        PLACEHOLDER_HINT,
+      inputSchema: {
+        welcome_enabled: z.boolean().optional(),
+        welcome_channel: z.string().optional().describe('ID, #mention ou nom du salon'),
+        welcome_message: joinText.optional().describe("Message d'arrivée principal"),
+        welcome_extra_messages: z.array(joinText).max(MAX_WELCOME_TEXTS - 1).optional()
+          .describe('Variantes tirées au hasard avec le principal ; remplace la liste'),
+        welcome_image_enabled: z.boolean().optional().describe('Carte de bienvenue en image'),
+        welcome_layout: z.enum(WELCOME_LAYOUTS).optional(),
+        welcome_ping_member: z.boolean().optional(),
+        leave_enabled: z.boolean().optional(),
+        leave_channel: z.string().optional(),
+        leave_message: joinText.optional(),
+        boost_enabled: z.boolean().optional(),
+        boost_channel: z.string().optional(),
+        boost_message: joinText.optional(),
+        key_name: z.string().optional(),
+      },
+      _meta: toolMeta,
+    },
+    guard('WRITE_COMMUNITY', async (args) => {
+      try {
+        const channelIds: { welcomeChannelId?: string; leaveChannelId?: string; boostChannelId?: string } = {};
+        for (const [field, raw] of [
+          ['welcomeChannelId', args.welcome_channel],
+          ['leaveChannelId', args.leave_channel],
+          ['boostChannelId', args.boost_channel],
+        ] as const) {
+          if (raw === undefined) continue;
+          const resolved = resolveChannel(guildId, client, raw);
+          if (!resolved.ok) return resolved.response;
+          channelIds[field] = resolved.channel.id;
+        }
+
+        await getOrCreateWelcomeConfig(guildId);
+        await prisma.welcomeConfig.update({
+          where: { guildId },
+          data: {
+            ...channelIds,
+            welcomeEnabled: args.welcome_enabled,
+            welcomeMessage: args.welcome_message,
+            welcomeExtraMessages: args.welcome_extra_messages?.filter((text: string) => text.trim()),
+            welcomeImageEnabled: args.welcome_image_enabled,
+            welcomeLayout: args.welcome_layout,
+            welcomePingMember: args.welcome_ping_member,
+            leaveEnabled: args.leave_enabled,
+            leaveMessage: args.leave_message,
+            boostEnabled: args.boost_enabled,
+            boostMessage: args.boost_message,
+          },
+        });
+
+        await audit(args.key_name, 'Accueil & départ modifié MCP', 'Accueil & départ', Object.keys(args).filter((k) => k !== 'key_name').join(', '));
+        return await welcomeSnapshot();
+      } catch (e) {
+        return toolError(e);
+      }
+    })
+  );
 
   // ── Configuration ──────────────────────────────────────────────────────────
   server.registerTool(
@@ -363,13 +474,15 @@ export function registerWriteWelcomeThreadTools(ctx: McpToolContext) {
           .int()
           .optional()
           .describe('Délai avant envoi, en ms (250 à 120000, défaut 3000). Le typing est visible pendant ce délai.'),
+        role_menu_id: z.string().optional().describe('Menu de rôles à joindre au message (roleMenus de get_welcome_thread_config)'),
         position: z.number().int().min(0).optional().describe('Position dans la séquence (défaut : à la fin)'),
         key_name: z.string().optional(),
       },
       _meta: toolMeta,
     },
-    guard('WRITE_COMMUNITY', async ({ content, webhook_name, webhook_avatar_url, delay_ms, position, key_name }) => {
+    guard('WRITE_COMMUNITY', async ({ content, webhook_name, webhook_avatar_url, delay_ms, role_menu_id, position, key_name }) => {
       try {
+        if (role_menu_id && !(await roleMenuExists(role_menu_id))) return err(`Menu de rôles introuvable : ${role_menu_id}.`);
         await getOrCreateWelcomeThreadConfig(guildId);
         const existing = await prisma.welcomeThreadStep.findMany({
           where: { guildId },
@@ -391,6 +504,7 @@ export function registerWriteWelcomeThreadTools(ctx: McpToolContext) {
               name: webhook_name?.trim() || null,
               avatarUrl: webhook_avatar_url?.trim() || null,
               delayMs: clampStepDelay(delay_ms ?? 3000),
+              roleMenuId: role_menu_id || null,
             },
           });
 
@@ -418,13 +532,15 @@ export function registerWriteWelcomeThreadTools(ctx: McpToolContext) {
         webhook_name: z.string().max(80).nullable().optional().describe('null = persona par défaut de la config'),
         webhook_avatar_url: z.string().url().nullable().optional(),
         delay_ms: z.number().int().optional().describe('Délai avant envoi, en ms (250 à 120000)'),
+        role_menu_id: z.string().nullable().optional().describe('Menu de rôles joint au message ; null = le retirer'),
         position: z.number().int().min(0).optional().describe('Nouvelle position dans la séquence'),
         key_name: z.string().optional(),
       },
       _meta: toolMeta,
     },
-    guard('WRITE_COMMUNITY', async ({ step_id, content, webhook_name, webhook_avatar_url, delay_ms, position, key_name }) => {
+    guard('WRITE_COMMUNITY', async ({ step_id, content, webhook_name, webhook_avatar_url, delay_ms, role_menu_id, position, key_name }) => {
       try {
+        if (role_menu_id && !(await roleMenuExists(role_menu_id))) return err(`Menu de rôles introuvable : ${role_menu_id}.`);
         const step = await prisma.welcomeThreadStep.findFirst({ where: { id: step_id, guildId } });
         if (!step) return err(`Message d'accueil introuvable : ${step_id}.`);
 
@@ -436,6 +552,7 @@ export function registerWriteWelcomeThreadTools(ctx: McpToolContext) {
               ...(webhook_name !== undefined ? { name: webhook_name?.trim() || null } : {}),
               ...(webhook_avatar_url !== undefined ? { avatarUrl: webhook_avatar_url?.trim() || null } : {}),
               ...(delay_ms !== undefined ? { delayMs: clampStepDelay(delay_ms) } : {}),
+              ...(role_menu_id !== undefined ? { roleMenuId: role_menu_id || null } : {}),
             },
           });
 

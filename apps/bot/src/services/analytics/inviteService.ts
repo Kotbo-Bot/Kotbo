@@ -97,13 +97,13 @@ export async function syncGuildInvites(guild: Guild, options: { maxAgeMs?: numbe
       : [];
     const existingByCode = new Map(existing.map(({ code, ...row }) => [code, row]));
 
-    const toCreate: Array<InviteRow & { guildId: string; code: string; sourceLabel: string | null }> = [];
+    const toCreate: Array<InviteRow & { guildId: string; code: string; sourceLabel: string | null; createdAt: Date }> = [];
     const toUpdate: Array<{ code: string; row: InviteRow & { sourceLabel?: string } }> = [];
     for (const invite of invites.values()) {
       const row = toInviteRow(invite);
       const botLabel = otherBotSourceLabel(invite, guild.client.user?.id);
       const stored = existingByCode.get(invite.code);
-      if (!stored) toCreate.push({ guildId: guild.id, code: invite.code, ...row, sourceLabel: botLabel });
+      if (!stored) toCreate.push({ guildId: guild.id, code: invite.code, ...row, sourceLabel: botLabel, createdAt: invite.createdAt ?? new Date() });
       // Une provenance nommée à la main n'est jamais remplacée.
       else if (botLabel && !stored.sourceLabel) toUpdate.push({ code: invite.code, row: { ...row, sourceLabel: botLabel } });
       else if (!sameInviteRow(stored, row)) toUpdate.push({ code: invite.code, row });
@@ -135,7 +135,7 @@ export async function syncInvite(guildId: string, invite: Invite): Promise<void>
     await prisma.guildInvite.upsert({
       where: { code: invite.code },
       update: row,
-      create: { guildId, code: invite.code, ...row, sourceLabel: otherBotSourceLabel(invite, invite.client.user?.id) },
+      create: { guildId, code: invite.code, ...row, sourceLabel: otherBotSourceLabel(invite, invite.client.user?.id), createdAt: invite.createdAt ?? new Date() },
     });
   } catch (error) {
     logger.warn('Invites', `Erreur lors de l'enregistrement de l'invitation ${invite.code}: ${String(error)}`);
@@ -255,7 +255,43 @@ export async function markInviteAsDeleted(code: string): Promise<void> {
 /**
  * Récupère le classement des meilleurs inviteurs
  */
-export async function getInviteLeaderboard(guildId: string, limit = 10): Promise<InviteStats[]> {
+const YOUNG_ACCOUNT_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Arrivées qui ne devraient pas compter pour un recruteur : parti, auto-invitation,
+ * retour d'un ancien membre, ou compte de moins de 7 jours (date lue dans l'id Discord).
+ */
+export function filterGenuineJoins<T extends { userId: string; inviterId: string | null; joinedAt: Date; leftAt: Date | null }>(joins: T[]): T[] {
+  const seen = new Set<string>();
+  return [...joins]
+    .sort((a, b) => a.joinedAt.getTime() - b.joinedAt.getTime())
+    .filter((join) => {
+      const rejoin = seen.has(join.userId);
+      seen.add(join.userId);
+      const createdAt = Number(BigInt(join.userId) >> 22n) + 1_420_070_400_000;
+      return !rejoin && !join.leftAt && join.userId !== join.inviterId && join.joinedAt.getTime() - createdAt >= YOUNG_ACCOUNT_MS;
+    });
+}
+
+async function getGenuineLeaderboard(guildId: string, limit: number): Promise<InviteStats[]> {
+  const joins = await prisma.memberInvite.findMany({
+    where: { guildId },
+    select: { userId: true, inviterId: true, inviterTag: true, joinedAt: true, leftAt: true },
+  });
+  const byInviter = new Map<string, InviteStats>();
+  for (const join of filterGenuineJoins(joins)) {
+    if (!join.inviterId) continue;
+    const stats = byInviter.get(join.inviterId)
+      ?? { inviterId: join.inviterId, inviterTag: join.inviterTag ?? 'Inconnu', totalJoined: 0, totalLeft: 0, totalStayed: 0 };
+    stats.totalJoined++;
+    stats.totalStayed++;
+    byInviter.set(join.inviterId, stats);
+  }
+  return [...byInviter.values()].sort((a, b) => b.totalStayed - a.totalStayed).slice(0, limit);
+}
+
+export async function getInviteLeaderboard(guildId: string, limit = 10, excludeSuspicious = false): Promise<InviteStats[]> {
+  if (excludeSuspicious) return getGenuineLeaderboard(guildId, limit);
   const stats = await prisma.memberInvite.groupBy({
     by: ['inviterId', 'inviterTag'],
     where: {

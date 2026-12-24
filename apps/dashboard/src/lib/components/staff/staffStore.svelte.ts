@@ -61,7 +61,7 @@ export type LeadershipMetric = {
 };
 
 export type PollOption = { id: string; text: string };
-export type PollVote = { id: string; optionId: string; weight?: number; userId?: string; staffMember?: { userId?: string } | null };
+export type PollVote = { id: string; optionId: string; userId?: string; staffMember?: { userId?: string } | null };
 export type StaffPoll = {
   id: string;
   title: string;

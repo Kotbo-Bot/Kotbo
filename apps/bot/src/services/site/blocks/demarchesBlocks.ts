@@ -13,7 +13,7 @@ import prisma from '../../../utils/db.js';
 import { isSuggestionStatus, isSuggestionVotingOpen, siteIconSvg } from '@kotbo/shared';
 import * as m from '../../../lib/paraglide/messages.js';
 import { parseDiscordMarkdown } from '../../../api/shared/markdown.js';
-import { attrs, cls, esc, truncate } from '../siteHtml.js';
+import { attrs, cls, esc, iconHtml, truncate } from '../siteHtml.js';
 import { emptyState, formatDateTime, formatNumber, timeTag, type BlockContext, type BlockRef, type BlockRegistry, type SiteLocale } from './blockContext.js';
 import { getSuggestionSettings } from '../../features/suggestionSettings.js';
 import { isTicketActive, listSiteTicketTypes, listViewerTickets, readTicketThread } from '../siteTicketService.js';
@@ -137,7 +137,7 @@ async function renderRecruitment(ctx: BlockContext, config: Record<string, unkno
     .map(
       (f) => `<article class="job-card">
   <div class="card-body">
-    ${f.hierarchy ? `<p class="card-kicker">${f.hierarchy.icon ? `${esc(f.hierarchy.icon)} ` : ''}${esc(f.hierarchy.name)}</p>` : ''}
+    ${f.hierarchy ? `<p class="card-kicker">${f.hierarchy.icon ? `${iconHtml(f.hierarchy.icon)} ` : ''}${esc(f.hierarchy.name)}</p>` : ''}
     <h3 class="card-title">${esc(f.name)}</h3>
     ${f.description ? `<p class="card-text">${esc(truncate(f.description, 300))}</p>` : ''}
     <div class="card-actions"><a class="btn btn-primary btn-sm"${attrs({ href: `${ctx.basePath}/form/${f.id}` })}>${esc(m.site_apply({}, o))}</a></div>

@@ -1,5 +1,9 @@
 <script lang="ts">
   import { MultiSelect as KotboMultiSelect } from '@kotbo/ui';
+  import ChannelSelect from './ChannelSelect.svelte';
+  import { resolveChannelOptions } from '../logs/channelGroups';
+  import { dashboardStore } from '../stores/dashboard.svelte';
+  import { m } from '../i18n';
 
   let {
     values = $bindable<string[]>([]),
@@ -20,6 +24,18 @@
     describedBy?: string | undefined;
     onchange?: (values: string[]) => void;
   } = $props();
+
+  const salons = $derived(
+    resolveChannelOptions(options, {
+      channels: dashboardStore.state.discordChannels,
+      voice: dashboardStore.state.discordVoiceChannels,
+      categories: dashboardStore.state.discordCategories,
+    }),
+  );
 </script>
 
-<KotboMultiSelect bind:values {options} {placeholder} {disabled} {accentClass} {id} {describedBy} {onchange} />
+{#if salons}
+  <ChannelSelect multiple channels={salons} bind:values {disabled} {id} {describedBy} label={placeholder || m.lgs_ch_add()} {onchange} />
+{:else}
+  <KotboMultiSelect bind:values {options} {placeholder} {disabled} {accentClass} {id} {describedBy} {onchange} />
+{/if}

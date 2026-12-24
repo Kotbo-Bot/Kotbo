@@ -64,6 +64,14 @@ export function parseEmotionResponse(body: unknown): EmotionResult | null {
   return isScore(score) ? { label: label as AegisEmotion, score } : null;
 }
 
+/** `{"topics": [{"label", "score"}]}`. Liste vide : aucun sujet assez net. */
+export function parseTopicResponse(body: unknown): string[] | null {
+  const topics = (body as { topics?: unknown } | null)?.topics;
+  if (!Array.isArray(topics)) return null;
+  const labels = topics.map((t) => (t as { label?: unknown } | null)?.label);
+  return labels.every((l): l is string => typeof l === 'string' && /^[a-z_]{1,40}$/.test(l) && l !== '_all') ? labels : null;
+}
+
 /** `{"toxic": {...}, "emotion": {...}}` : les deux parties doivent être lisibles. */
 export function parseScanResponse(body: unknown): ScanResult | null {
   if (!body || typeof body !== 'object') return null;
@@ -104,6 +112,7 @@ export class AegisClient {
   private latencies: number[] = [];
   private requests = 0;
   private failures = 0;
+  private lastFailed = false;
   // Fenêtre courante pour le réglage de la concurrence (voir takeWindow).
   private windowLatencies: number[] = [];
   private windowOverload = 0;
@@ -125,6 +134,11 @@ export class AegisClient {
     return this.configured && this.now() >= this.openUntil;
   }
 
+  /** Faux tant que le dernier appel de modération a échoué. */
+  get healthy(): boolean {
+    return this.available && !this.lastFailed;
+  }
+
   /** Temps restant avant la réouverture du circuit, 0 s'il est fermé. */
   get retryInMs(): number {
     return Math.max(0, this.openUntil - this.now());
@@ -138,6 +152,33 @@ export class AegisClient {
     const body = await this.post('scan', { text, save });
     const parsed = parseScanResponse(body);
     if (!parsed) throw this.malformed('scan', body);
+    return parsed;
+  }
+
+  /** Toxicité seule (Kotoxi). */
+  async analyze(text: string, save: boolean): Promise<ToxicityResult> {
+    const body = await this.post('analyze', { text, save });
+    const parsed = parseToxicityResponse(body);
+    if (!parsed) throw this.malformed('analyze', body);
+    return parsed;
+  }
+
+  /** Émotion seule (Kotémote). Rien n'est enregistré côté API. */
+  async emotion(text: string): Promise<EmotionResult> {
+    const body = await this.post('emotion', { text });
+    const parsed = parseEmotionResponse(body);
+    if (!parsed) throw this.malformed('emotion', body);
+    return parsed;
+  }
+
+  /**
+   * Sujets du message (3 au plus). Appel facultatif : ses échecs n'ouvrent pas
+   * le circuit et ne freinent pas la file, la modération passe avant.
+   */
+  async topic(text: string): Promise<string[]> {
+    const body = await this.post('topic', { text }, true);
+    const parsed = parseTopicResponse(body);
+    if (!parsed) throw new AegisRequestError(200, 'Réponse inattendue de /topic');
     return parsed;
   }
 
@@ -180,6 +221,7 @@ export class AegisClient {
   }
 
   private recordFailure(): void {
+    this.lastFailed = true;
     this.failures += 1;
     this.consecutiveFailures += 1;
     if (this.consecutiveFailures >= FAILURES_BEFORE_OPEN) {
@@ -195,7 +237,7 @@ export class AegisClient {
     if (this.windowLatencies.length < 10_000) this.windowLatencies.push(ms);
   }
 
-  private async post(route: string, payload: Record<string, unknown>): Promise<unknown> {
+  private async post(route: string, payload: Record<string, unknown>, optional = false): Promise<unknown> {
     if (!this.configured) throw new AegisUnavailableError('not_configured');
     if (this.now() < this.openUntil) throw new AegisUnavailableError('circuit_open');
 
@@ -215,26 +257,29 @@ export class AegisClient {
         body: JSON.stringify(payload),
         signal: controller.signal,
       });
-      this.recordLatency(this.now() - started);
+      if (!optional) this.recordLatency(this.now() - started);
 
       if (!res.ok) {
         // Un 4xx dit que notre requête est fautive, pas que l'API est
         // tombée : il ne doit pas ouvrir le circuit. 401/403 font exception,
         // une clé refusée fera échouer tous les appels suivants.
-        if (res.status >= 500 || res.status === 401 || res.status === 403 || res.status === 429) this.recordFailure();
-        if (res.status >= 500 || res.status === 429) this.windowOverload += 1;
+        if (!optional && (res.status >= 500 || res.status === 401 || res.status === 403 || res.status === 429)) this.recordFailure();
+        if (!optional && (res.status >= 500 || res.status === 429)) this.windowOverload += 1;
         const detail = (await res.text().catch(() => '')).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
         throw new AegisRequestError(res.status, `/${route} a répondu ${res.status}${detail ? ` : ${detail}` : ''}`);
       }
 
       const body: unknown = await res.json().catch(() => null);
-      this.consecutiveFailures = 0;
+      if (!optional) {
+        this.consecutiveFailures = 0;
+        this.lastFailed = false;
+      }
       return body;
     } catch (error) {
       if (error instanceof AegisRequestError) throw error;
-      this.recordFailure();
+      if (!optional) this.recordFailure();
       const aborted = error instanceof Error && error.name === 'AbortError';
-      if (aborted) this.windowOverload += 1;
+      if (aborted && !optional) this.windowOverload += 1;
       throw new AegisRequestError(0, aborted ? `/${route} : pas de réponse en ${this.timeoutMs} ms` : `/${route} injoignable : ${error instanceof Error ? error.message : String(error)}`);
     } finally {
       clearTimeout(timeoutId);

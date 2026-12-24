@@ -354,6 +354,8 @@ model GuildNetworkMember {
   role      String   @default("MEMBER") // PRIMARY | MEMBER
   addedById String
   addedAt   DateTime @default(now())
+  // Groupes que ce serveur garde pour lui (voir SYNC_GROUPS, networkScope.ts).
+  localGroups String[] @default([])
 
   network GuildNetwork @relation(fields: [networkId], references: [id], onDelete: Cascade)
   guild   Guild        @relation(fields: [guildId], references: [id], onDelete: Cascade)

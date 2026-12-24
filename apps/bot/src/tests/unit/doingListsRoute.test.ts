@@ -54,7 +54,7 @@ const mockDb: Record<string, unknown> = {
   doingListEvent: { create: mock(async () => ({})) },
   doingListItemLink: { findFirst: mock(async () => existingLink), count: mock(async () => 0), create: createLink },
   staffMember: { findFirst: mock(async ({ where }: { where: { id: string } }) => (where.id === 'staff-2' ? { id: 'staff-2' } : null)) },
-  staffTask: { update: updateTask, delete: mock(async () => ({})) },
+  staffTask: { findUnique: mock(async () => null), update: updateTask, delete: mock(async () => ({})) },
   ticket: { findFirst: mock(async () => ticketRow) },
   suggestion: { findFirst: mock(async () => null) },
   dashboardAuditLog: { create: mock(async () => ({})) },

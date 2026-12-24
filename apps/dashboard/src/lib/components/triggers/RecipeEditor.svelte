@@ -10,15 +10,19 @@
   import ChannelFilterField from './ChannelFilterField.svelte';
   import RoleFilterField from './RoleFilterField.svelte';
   import ReactionFilterFields from './ReactionFilterFields.svelte';
+  import ButtonFilterField from './ButtonFilterField.svelte';
   import ScheduleField from './ScheduleField.svelte';
   import MemberDaysField from './MemberDaysField.svelte';
+  import ThresholdField from './ThresholdField.svelte';
   import { dashboardStore } from '../../stores/dashboard.svelte';
   import {
     DEFAULT_SCHEDULE,
+    TRIGGER_BUTTON_FILTER_KEY,
     TRIGGER_CHANNEL_FILTER_KEY,
     TRIGGER_EMOJI_FILTER_KEY,
     TRIGGER_MESSAGE_FILTER_KEY,
     TRIGGER_ROLE_FILTER_KEY,
+    TRIGGER_THRESHOLD_KEY,
     acceptsMoreSteps,
     availableConditions,
     contextTokens,
@@ -114,6 +118,10 @@
   const hasReactionFilter = $derived(
     getNodeDef(recipe.trigger.type)?.config?.some((field) => field.key === TRIGGER_MESSAGE_FILTER_KEY) ?? false,
   );
+  const hasButtonFilter = $derived(
+    getNodeDef(recipe.trigger.type)?.config?.some((field) => field.key === TRIGGER_BUTTON_FILTER_KEY) ?? false,
+  );
+  const hasThreshold = $derived(thresholdFieldOf(recipe.trigger.type) !== undefined);
 
   const issues = $derived(recipe.trigger.type ? validateGraph(compileRecipe(recipe)) : []);
 
@@ -156,15 +164,23 @@
     const keep = recipe.trigger.type === type || recipe.steps.length === 0;
     // La planification part sur un motif valide : sans lui, choisir le
     // déclencheur afficherait aussitôt une erreur de validation.
-    // Même raison pour le nombre de jours de l'ancienneté et de l'inactivité.
+    // Même raison pour le nombre de jours de l'ancienneté et de l'inactivité,
+    // et pour le palier de messages ou de vocal.
     const config = type === 'OnSchedule'
       ? { cron: recipe.trigger.config?.cron ?? scheduleToCron(DEFAULT_SCHEDULE) }
       : isMemberDaysTrigger(type)
         ? { days: recipe.trigger.config?.days ?? getNodeDef(type)?.config?.find((field) => field.key === 'days')?.defaultValue }
-        : undefined;
+        : thresholdFieldOf(type)
+          ? { [TRIGGER_THRESHOLD_KEY]: thresholdFieldOf(type)?.defaultValue }
+          : undefined;
 
     update({ trigger: { type, ...(config ? { config } : {}) }, steps: keep ? recipe.steps : [] });
     changingTrigger = false;
+  }
+
+  /** Champ de palier du déclencheur, s'il en a un. */
+  function thresholdFieldOf(type: string) {
+    return getNodeDef(type)?.config?.find((field) => field.key === TRIGGER_THRESHOLD_KEY);
   }
 
   function setTriggerConfig(key: string, value: unknown): void {
@@ -327,6 +343,13 @@
           onChange={(days) => setTriggerConfig('days', days)}
         />
       {/if}
+      {#if hasThreshold}
+        <ThresholdField
+          triggerType={recipe.trigger.type}
+          value={recipe.trigger.config?.[TRIGGER_THRESHOLD_KEY]}
+          onChange={(threshold) => setTriggerConfig(TRIGGER_THRESHOLD_KEY, threshold)}
+        />
+      {/if}
       {#if recipe.trigger.type === 'OnFunGameWon'}
         <FunTriggerNotice />
       {/if}
@@ -353,6 +376,12 @@
           messages={recipe.trigger.config?.[TRIGGER_MESSAGE_FILTER_KEY]}
           emojis={recipe.trigger.config?.[TRIGGER_EMOJI_FILTER_KEY]}
           onChange={setTriggerConfig}
+        />
+      {/if}
+      {#if hasButtonFilter}
+        <ButtonFilterField
+          value={recipe.trigger.config?.[TRIGGER_BUTTON_FILTER_KEY]}
+          onChange={(keys) => setTriggerConfig(TRIGGER_BUTTON_FILTER_KEY, keys)}
         />
       {/if}
     {:else}

@@ -1,4 +1,15 @@
-import { type Client, type Guild, type GuildMember, type Message, type TextChannel, ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, PermissionFlagsBits } from 'discord.js';
+import { type ButtonInteraction, type Client, type Guild, type GuildMember, type Message, type TextChannel, ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags, PermissionFlagsBits } from 'discord.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
+import {
+  KEYPAD_COLUMNS,
+  applyKeyPress,
+  buildKeypad,
+  evaluateKeypadInput,
+  generateKeypadCode,
+  keypadCustomId,
+  parseKeypadCustomId,
+} from './captchaKeypad.js';
 import { createCanvas, loadImage, type Image } from '@napi-rs/canvas';
 import { fetchExternal } from '../../utils/http.js';
 import crypto from 'node:crypto';
@@ -18,9 +29,7 @@ import {
   normalizeVoiceLocale,
 } from './voiceCaptchaService.js';
 import { resolveEventLogChannel } from '../../utils/logDispatch.js';
-import * as m from '../../lib/paraglide/messages.js';
-import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
-
+import { encodeCanvas } from '../../utils/canvasEncode.js';
 function captchaLocale(guild: Guild): Promise<BotLocale> {
   return resolveGuildLocale(guild.id, guild.preferredLocale);
 }
@@ -43,7 +52,7 @@ export type CaptchaBrand = { icon: Image; accent: [number, number, number] };
 
 const BRAND_BAND = 120;
 
-export function renderCaptchaImage(code: string, brand: CaptchaBrand | null = null): Buffer {
+export async function renderCaptchaImage(code: string, brand: CaptchaBrand | null = null): Promise<Buffer> {
   const codeWidth = 360;
   const width = codeWidth + (brand ? BRAND_BAND : 0);
   const height = 140;
@@ -116,7 +125,7 @@ export function renderCaptchaImage(code: string, brand: CaptchaBrand | null = nu
     ctx.fillRect(crypto.randomInt(codeWidth), crypto.randomInt(height), 2, 2);
   }
 
-  return canvas.toBuffer('image/png');
+  return encodeCanvas(canvas, 'png');
 }
 
 const brandCache = new Map<string, CaptchaBrand | null>();
@@ -261,7 +270,11 @@ export async function releaseFrozenCaptchas(guild: Guild): Promise<number> {
  * À l'arrivée d'un membre : applique le rôle non-vérifié, crée la session et
  * envoie le défi (image ou vocal) dans le salon de vérification.
  */
-export async function startCaptchaChallenge(member: GuildMember, config: RaidProtectionConfig, opts: { frozen?: boolean } = {}): Promise<void> {
+export async function startCaptchaChallenge(
+  member: GuildMember,
+  config: RaidProtectionConfig,
+  opts: { frozen?: boolean; reverify?: { roleIds: string[]; reason: string } } = {},
+): Promise<void> {
   if (member.user.bot) return;
 
   // Sans salon ni rôle, le captcha ne peut rien faire. Rester muet ici laisse
@@ -298,6 +311,21 @@ export async function startCaptchaChallenge(member: GuildMember, config: RaidPro
     logger.error('Captcha', `Impossible d'ajouter le rôle non-vérifié à ${member.id}`, err);
   });
 
+  // Rôles encore retenus par une session en cours de ce passage : ils suivent la
+  // nouvelle, sinon un second envoi au captcha les perdrait.
+  const pending = await prisma.captchaSession.findFirst({
+    where: {
+      guildId: member.guild.id,
+      userId: member.id,
+      status: { in: ['PENDING', 'FROZEN'] },
+      reverify: true,
+      createdAt: { gte: member.joinedAt ?? new Date(0) },
+    },
+    orderBy: { createdAt: 'desc' },
+  });
+  const held = [...new Set([...(pending?.heldRoleIds ?? []), ...(opts.reverify?.roleIds ?? [])])];
+  const reverify = opts.reverify || pending ? { reverify: true, heldRoleIds: held } : {};
+
   // Expire les sessions précédentes du membre
   await prisma.captchaSession.updateMany({
     where: { guildId: member.guild.id, userId: member.id, status: { in: ['PENDING', 'FROZEN'] } },
@@ -315,28 +343,201 @@ export async function startCaptchaChallenge(member: GuildMember, config: RaidPro
         status: 'FROZEN',
         mode: 'IMAGE',
         expiresAt: new Date(Date.now() + FROZEN_SESSION_MS),
+        ...reverify,
       },
     });
     return;
   }
 
   const useVoice = await shouldUseVoice(member, config);
+  const keypadCode = !useVoice && config.captchaMode === 'KEYPAD' ? generateKeypadCode() : null;
   const session = await prisma.captchaSession.create({
     data: {
       guildId: member.guild.id,
       userId: member.id,
       // L'alphabet vocal dépend de la langue : chaque pack n'énonce que les
       // symboles pour lesquels il a un clip.
-      code: useVoice ? generateVoiceCode(normalizeVoiceLocale(config.captchaVoiceLocale)) : generateCode(),
-      mode: useVoice ? 'VOICE' : 'IMAGE',
+      code: useVoice ? generateVoiceCode(normalizeVoiceLocale(config.captchaVoiceLocale)) : keypadCode ?? generateCode(),
+      mode: useVoice ? 'VOICE' : keypadCode ? 'KEYPAD' : 'IMAGE',
+      keypad: keypadCode ? buildKeypad(keypadCode) : null,
       // En vocal le chrono ne démarre qu'au tour du membre (voir announceTurn).
       awaitingTurn: useVoice,
       expiresAt: new Date(Date.now() + config.captchaTimeoutMinutes * 60 * 1000),
+      ...reverify,
     },
   });
 
-  if (useVoice) await sendVoiceChallenge(member, config, session);
+  // Après la création de la session : la liste est écrite avant d'être retirée.
+  if (opts.reverify?.roleIds.length) {
+    await member.roles.remove(opts.reverify.roleIds, opts.reverify.reason);
+  }
+
+  await sendChallenge(member, config, session);
+}
+
+/** Publie le défi de la session dans le salon de vérification, selon son mode. */
+async function sendChallenge(member: GuildMember, config: RaidProtectionConfig, session: CaptchaSession): Promise<void> {
+  if (session.mode === 'VOICE') await sendVoiceChallenge(member, config, session);
+  else if (session.mode === 'KEYPAD') await sendKeypadChallenge(member, config, session);
   else await sendImageChallenge(member, config, session);
+}
+
+// ── Captcha à pavé ────────────────────────────────────────────────────────────
+
+function keypadView(member: GuildMember, config: RaidProtectionConfig, session: CaptchaSession, locale: BotLocale, notice?: string) {
+  const left = session.code.length - session.input.length;
+  const progress = `${'●'.repeat(session.input.length)}${'○'.repeat(Math.max(0, left))}`;
+  const embed = new EmbedBuilder()
+    .setColor(COLORS.primary)
+    .setTitle(m.captcha_kp_title({}, { locale }))
+    .setDescription(
+      m.captcha_kp_desc({
+        member: `${member}`,
+        length: session.code.length,
+        minutes: config.captchaTimeoutMinutes,
+        attempts: config.captchaMaxAttempts,
+      }, { locale })
+      + `\n\n**${m.captcha_kp_progress({ progress }, { locale })}**`
+      + (notice ? `\n\n${notice}` : ''),
+    )
+    .setImage('attachment://captcha.png')
+    .setFooter({ text: m.captcha_kp_footer({}, { locale }) });
+
+  const layout = session.keypad ?? '';
+  const rows: ActionRowBuilder<ButtonBuilder>[] = [];
+  for (let start = 0; start < layout.length; start += KEYPAD_COLUMNS) {
+    rows.push(new ActionRowBuilder<ButtonBuilder>().addComponents(
+      [...layout.slice(start, start + KEYPAD_COLUMNS)].map((symbol, offset) =>
+        new ButtonBuilder()
+          .setCustomId(keypadCustomId(session.id, start + offset))
+          .setLabel(symbol)
+          .setStyle(ButtonStyle.Secondary)),
+    ));
+  }
+  rows.push(new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId(keypadCustomId(session.id, 'erase'))
+      .setLabel(m.captcha_kp_erase({}, { locale }))
+      .setEmoji('⌫')
+      .setStyle(ButtonStyle.Danger)
+      .setDisabled(session.input.length === 0),
+  ));
+  return { embeds: [embed], components: rows };
+}
+
+async function sendKeypadChallenge(member: GuildMember, config: RaidProtectionConfig, session: CaptchaSession): Promise<void> {
+  if (!config.captchaChannelId) return;
+  const channel = await member.guild.channels.fetch(config.captchaChannelId).catch(() => null);
+  if (!channel?.isTextBased()) return;
+
+  const locale = await resolveGuildLocale(member.guild.id, member.guild.preferredLocale);
+  const brand = config.captchaUseServerIcon ? await loadCaptchaBrand(member) : null;
+  const attachment = new AttachmentBuilder(await renderCaptchaImage(session.code, brand), { name: 'captcha.png' });
+  const sent = await (channel as TextChannel)
+    .send({ content: `${member}`, ...keypadView(member, config, session, locale), files: [attachment] })
+    .catch(() => null);
+  if (sent) {
+    await prisma.captchaSession.update({ where: { id: session.id }, data: { messageId: sent.id } });
+  }
+}
+
+/**
+ * Appui sur une touche du pavé. Seul le membre visé peut jouer ; une session
+ * finie ou expirée ne répond plus. Un code complet et faux consomme un essai
+ * et re-mélange le pavé.
+ */
+export async function handleKeypadButton(interaction: ButtonInteraction): Promise<void> {
+  const press = parseKeypadCustomId(interaction.customId);
+  const guild = interaction.guild;
+  const locale = await resolveGuildLocale(interaction.guildId, interaction.guildLocale);
+  const ephemeral = (content: string) => interaction.reply({ content, flags: [MessageFlags.Ephemeral] }).catch(() => null);
+
+  const session = press && guild
+    ? await prisma.captchaSession.findUnique({ where: { id: press.sessionId } })
+    : null;
+  if (!press || !guild || !session || session.guildId !== guild.id) {
+    await ephemeral(m.captcha_kp_stale({}, { locale }));
+    return;
+  }
+  if (session.userId !== interaction.user.id) {
+    await ephemeral(m.captcha_kp_not_yours({}, { locale }));
+    return;
+  }
+  const config = await getRaidProtectionConfig(guild.id);
+  if (!config || session.status !== 'PENDING' || session.mode !== 'KEYPAD' || !session.keypad || session.expiresAt <= new Date()) {
+    await ephemeral(m.captcha_kp_stale({}, { locale }));
+    return;
+  }
+  const member = await guild.members.fetch(interaction.user.id).catch(() => null);
+  if (!member) {
+    await ephemeral(m.captcha_kp_stale({}, { locale }));
+    return;
+  }
+
+  const input = applyKeyPress(session.keypad, session.input, press.key, session.code.length);
+  if (input === null) {
+    await ephemeral(m.captcha_kp_stale({}, { locale }));
+    return;
+  }
+
+  // Écriture conditionnelle : deux clics simultanés liraient la même saisie et
+  // l'un effacerait l'autre. Le second est prié de recommencer.
+  const claim = (data: { input: string; keypad?: string; attempts?: number; status?: string }) =>
+    prisma.captchaSession.updateMany({
+      where: { id: session.id, status: 'PENDING', input: session.input, keypad: session.keypad, attempts: session.attempts },
+      data,
+    }).then((res) => res.count === 1);
+
+  const outcome = evaluateKeypadInput(input, session.code);
+
+  if (outcome === 'typing') {
+    if (!(await claim({ input }))) {
+      await ephemeral(m.captcha_kp_busy({}, { locale }));
+      return;
+    }
+    await interaction.update(keypadView(member, config, { ...session, input }, locale)).catch(() => null);
+    return;
+  }
+
+  if (outcome === 'success') {
+    if (!(await claim({ input }))) {
+      await ephemeral(m.captcha_kp_busy({}, { locale }));
+      return;
+    }
+    await interaction.deferReply({ flags: [MessageFlags.Ephemeral] }).catch(() => null);
+    const granted = await completeCaptcha(member, session, config);
+    await interaction.editReply({
+      content: granted ? m.captcha_kp_success({}, { locale }) : m.captcha_kp_success_norole({}, { locale }),
+    }).catch(() => null);
+    return;
+  }
+
+  // Code complet mais faux : un essai de moins, et un pavé neuf.
+  const attempts = session.attempts + 1;
+  if (attempts >= config.captchaMaxAttempts) {
+    if (!(await claim({ input: '', attempts, status: 'FAILED' }))) {
+      await ephemeral(m.captcha_kp_busy({}, { locale }));
+      return;
+    }
+    await interaction.deferUpdate().catch(() => null);
+    await cleanupCaptchaMessage(guild.id, session, interaction.client, config);
+    const o = { locale: await captchaLocale(guild) };
+    await applyFailAction(member, config, m.x7_captcha_fail_reason_attempts({}, o), o.locale);
+    await logCaptcha(interaction.client, guild.id, config, m.x7_captcha_log_failed({ user: member.id, attempts, action: config.captchaFailAction === 'BAN' ? m.x7_captcha_word_banned({}, o) : m.x7_captcha_word_kicked({}, o) }, o));
+    return;
+  }
+  const keypad = buildKeypad(session.code);
+  if (!(await claim({ input: '', keypad, attempts }))) {
+    await ephemeral(m.captcha_kp_busy({}, { locale }));
+    return;
+  }
+  await interaction.update(keypadView(
+    member,
+    config,
+    { ...session, input: '', keypad, attempts },
+    locale,
+    m.captcha_kp_wrong({ left: config.captchaMaxAttempts - attempts }, { locale }),
+  )).catch(() => null);
 }
 
 async function sendImageChallenge(member: GuildMember, config: RaidProtectionConfig, session: CaptchaSession): Promise<void> {
@@ -345,7 +546,7 @@ async function sendImageChallenge(member: GuildMember, config: RaidProtectionCon
   if (!channel?.isTextBased()) return;
 
   const brand = config.captchaUseServerIcon ? await loadCaptchaBrand(member) : null;
-  const attachment = new AttachmentBuilder(renderCaptchaImage(session.code, brand), { name: 'captcha.png' });
+  const attachment = new AttachmentBuilder(await renderCaptchaImage(session.code, brand), { name: 'captcha.png' });
   const o = { locale: await captchaLocale(member.guild) };
   const embed = new EmbedBuilder()
     .setColor(COLORS.primary)
@@ -407,18 +608,53 @@ export async function deliverImageCaptcha(member: GuildMember, config: RaidProte
 
   if (!session || session.status !== 'PENDING') return;
 
-  await cleanupCaptchaMessage(member.guild.id, session, member.client, config);
-
+  // L'ancien message est détaché avant d'être supprimé : sinon sa suppression
+  // le ferait republier (voir republishDeletedCaptchas).
   const updated = await prisma.captchaSession.update({
     where: { id: session.id },
     data: {
       mode: 'IMAGE',
       awaitingTurn: false,
+      messageId: null,
       expiresAt: new Date(Date.now() + config.captchaTimeoutMinutes * 60 * 1000),
     },
   });
 
+  await cleanupCaptchaMessage(member.guild.id, session, member.client, config);
   await sendImageChallenge(member, config, updated);
+}
+
+/** Au-delà, un message qui disparaît sans cesse (bot de purge, salon nettoyé en boucle) n'est plus republié. */
+const MAX_REPUBLISH_PER_SESSION = 3;
+const republished = new Map<string, number>();
+
+/**
+ * Un défi supprimé alors que sa session est en cours est republié : sans lui,
+ * le membre attendrait l'expulsion sans pouvoir répondre.
+ */
+export async function republishDeletedCaptchas(guild: Guild, channelId: string, messageIds: string[]): Promise<void> {
+  if (messageIds.length === 0) return;
+  const config = await getRaidProtectionConfig(guild.id);
+  if (!config?.captchaChannelId || config.captchaChannelId !== channelId) return;
+
+  const sessions = await prisma.captchaSession.findMany({
+    where: { guildId: guild.id, status: 'PENDING', messageId: { in: messageIds } },
+  });
+  for (const session of sessions) {
+    const count = (republished.get(session.id) ?? 0) + 1;
+    if (republished.size > 5_000) republished.clear();
+    republished.set(session.id, count);
+    if (count > MAX_REPUBLISH_PER_SESSION) {
+      await reportMisconfiguration(guild.id, guild.client, config, 'Les messages du captcha sont supprimés dès leur envoi : vérifie qu\'aucun bot ne nettoie le salon de vérification.');
+      continue;
+    }
+
+    const member = await guild.members.fetch(session.userId).catch(() => null);
+    if (!member) continue;
+    const detached = await prisma.captchaSession.update({ where: { id: session.id }, data: { messageId: null } });
+    await sendChallenge(member, config, detached);
+    logger.info('Captcha', `Défi de ${session.userId} republié sur ${guild.id} après suppression`);
+  }
 }
 
 /**
@@ -439,53 +675,14 @@ export async function handleCaptchaMessage(message: Message): Promise<boolean> {
   // Le membre n'a pas de session : on nettoie son message pour garder le salon propre
   await message.delete().catch(() => null);
   if (!session) return true;
+  // Le captcha à pavé se joue aux boutons : un code tapé ne compte pas.
+  if (session.mode === 'KEYPAD') return true;
 
   const answer = message.content.trim().toUpperCase();
   const o = { locale: await captchaLocale(message.guild) };
 
   if (answer === session.code) {
-    await prisma.captchaSession.update({ where: { id: session.id }, data: { status: 'VERIFIED' } });
-    await cleanupCaptchaMessage(message.guild.id, session, message.client, config);
-
-    // Le rôle vérifié est accordé avant le retrait du non-vérifié, et le retrait
-    // n'a lieu que si l'ajout a réussi.
-    //
-    // Sans cette condition, un rôle vérifié inattribuable - passé au-dessus du
-    // bot dans la hiérarchie, par exemple - laissait le membre sans aucun des
-    // deux : plus de salon de vérification, aucun accès au reste du serveur, et
-    // une session déjà marquée réussie qui lui interdisait de retenter. Le
-    // garder non-vérifié le laisse au moins là où on peut le voir.
-    let granted = true;
-    if (config.captchaVerifiedRoleId) {
-      granted = await message.member.roles.add(config.captchaVerifiedRoleId, m.x7_captcha_role_reason_passed({}, o))
-        .then(() => true)
-        .catch(async (err) => {
-          await reportMisconfiguration(
-            message.guild!.id,
-            message.client,
-            config,
-            m.x7_captcha_verified_role_unassignable({}, o)
-          );
-          logger.error('Captcha', `Ajout du rôle vérifié impossible pour ${message.author.id}`, err);
-          return false;
-        });
-    }
-
-    if (granted && config.captchaUnverifiedRoleId) {
-      await message.member.roles.remove(config.captchaUnverifiedRoleId, m.x7_captcha_role_reason_passed({}, o)).catch(() => null);
-    }
-
-    if (granted) {
-      await restorePersistedRoles(message.member, config).catch((err) => {
-        logger.error('Captcha', `Restauration des rôles impossible pour ${message.author.id}`, err);
-      });
-      kotboEventBus.publish('verification:passed', {
-        guildId: message.guild.id,
-        userId: message.author.id,
-        method: 'CAPTCHA',
-        timestamp: Date.now(),
-      });
-    }
+    const granted = await completeCaptcha(message.member, session, config);
 
     // Le membre a bien répondu : lui annoncer une réussite alors qu'il n'a rien
     // obtenu le laisserait chercher pourquoi le serveur reste vide.
@@ -494,14 +691,6 @@ export async function handleCaptchaMessage(message: Message): Promise<boolean> {
       : m.x7_captcha_success_norole_notice({ user: String(message.author) }, o);
     const confirmation = message.channel.isSendable() ? await message.channel.send(notice).catch(() => null) : null;
     if (confirmation) setTimeout(() => confirmation.delete().catch(() => null), granted ? 10_000 : 60_000);
-    await logCaptcha(
-      message.client,
-      message.guild.id,
-      config,
-      granted
-        ? m.x7_captcha_log_passed({ user: message.author.id }, o)
-        : m.x7_captcha_log_passed_norole({ user: message.author.id }, o),
-    );
     return true;
   }
 
@@ -520,6 +709,103 @@ export async function handleCaptchaMessage(message: Message): Promise<boolean> {
     if (warning) setTimeout(() => warning.delete().catch(() => null), 8_000);
   }
   return true;
+}
+
+const CAPTCHA_TYPE_LABELS: Record<string, (o: { locale: BotLocale }) => string> = {
+  IMAGE: (o) => m.x7_captcha_kind_image({}, o),
+  KEYPAD: (o) => m.x7_captcha_kind_keypad({}, o),
+  VOICE: (o) => m.x7_captcha_kind_voice({}, o),
+};
+
+/** « 42 s » ou « 3 min 05 s ». */
+export function formatSolveDuration(ms: number): string {
+  const total = Math.max(0, Math.round(ms / 1000));
+  if (total < 60) return `${total} s`;
+  return `${Math.floor(total / 60)} min ${String(total % 60).padStart(2, '0')} s`;
+}
+
+/**
+ * Début du chrono du membre. En vocal, ou après un repli sur l'image, il est
+ * reparti avec l'échéance : on le retrouve à partir d'elle.
+ */
+function solveStartedAt(session: CaptchaSession, config: RaidProtectionConfig): number {
+  // Un renvoi au captcha voit son échéance repoussée : seule la création fait foi.
+  if (session.reverify) return session.createdAt.getTime();
+  return Math.max(session.createdAt.getTime(), session.expiresAt.getTime() - config.captchaTimeoutMinutes * 60 * 1000);
+}
+
+/**
+ * Captcha réussi : session close, message retiré, accès rendu, réussite
+ * journalisée avec le type de captcha et le temps mis. Vrai si l'accès est accordé.
+ */
+async function completeCaptcha(member: GuildMember, session: CaptchaSession, config: RaidProtectionConfig): Promise<boolean> {
+  const o = { locale: await captchaLocale(member.guild) };
+  const elapsed = formatSolveDuration(Date.now() - solveStartedAt(session, config));
+  await prisma.captchaSession.update({ where: { id: session.id }, data: { status: 'VERIFIED' } });
+  await cleanupCaptchaMessage(member.guild.id, session, member.client, config);
+
+  // Le rôle vérifié est accordé avant le retrait du non-vérifié, et le retrait
+  // n'a lieu que si l'ajout a réussi.
+  //
+  // Sans cette condition, un rôle vérifié inattribuable - passé au-dessus du
+  // bot dans la hiérarchie, par exemple - laissait le membre sans aucun des
+  // deux : plus de salon de vérification, aucun accès au reste du serveur, et
+  // une session déjà marquée réussie qui lui interdisait de retenter. Le
+  // garder non-vérifié le laisse au moins là où on peut le voir.
+  let granted = true;
+  if (config.captchaVerifiedRoleId) {
+    granted = await member.roles.add(config.captchaVerifiedRoleId, m.x7_captcha_role_reason_passed({}, o))
+      .then(() => true)
+      .catch(async (err) => {
+        await reportMisconfiguration(
+          member.guild.id,
+          member.client,
+          config,
+          m.x7_captcha_verified_role_unassignable({}, o)
+        );
+        logger.error('Captcha', `Ajout du rôle vérifié impossible pour ${member.id}`, err);
+        return false;
+      });
+  }
+
+  if (granted && config.captchaUnverifiedRoleId) {
+    await member.roles.remove(config.captchaUnverifiedRoleId, m.x7_captcha_role_reason_passed({}, o)).catch(() => null);
+  }
+
+  if (granted && session.heldRoleIds.length) {
+    const ceiling = member.guild.members.me?.roles.highest.position ?? 0;
+    const roles = session.heldRoleIds.filter((id) => {
+      const role = member.guild.roles.cache.get(id);
+      return role && !role.managed && role.position < ceiling;
+    });
+    await member.roles.add(roles, 'Captcha réussi : rôles rendus').catch((err) => {
+      logger.error('Captcha', `Rôles non rendus à ${member.id} sur ${member.guild.id} : ${session.heldRoleIds.join(', ')}`, err);
+    });
+  }
+
+  // Un renvoi au captcha n'est pas une arrivée : ni rôles de retour, ni parcours d'accueil.
+  if (granted && !session.reverify) {
+    await restorePersistedRoles(member, config).catch((err) => {
+      logger.error('Captcha', `Restauration des rôles impossible pour ${member.id}`, err);
+    });
+    kotboEventBus.publish('verification:passed', {
+      guildId: member.guild.id,
+      userId: member.id,
+      method: 'CAPTCHA',
+      timestamp: Date.now(),
+    });
+  }
+
+  const kind = CAPTCHA_TYPE_LABELS[session.mode]?.(o) ?? session.mode.toLowerCase();
+  await logCaptcha(
+    member.client,
+    member.guild.id,
+    config,
+    granted
+      ? m.x7_captcha_log_solved({ user: member.id, kind, elapsed }, o)
+      : m.x7_captcha_log_solved_norole({ user: member.id, kind, elapsed }, o),
+  );
+  return granted;
 }
 
 async function applyFailAction(member: GuildMember, config: RaidProtectionConfig, reason: string, locale: BotLocale): Promise<void> {
@@ -599,9 +885,16 @@ export async function expireOverdueCaptchaSessions(client: Client): Promise<void
   // awaitingTurn : le membre patiente dans la file vocale et n'a pas encore
   // entendu son code. L'expulser pour un délai qu'il ne maîtrise pas ferait de
   // la file d'attente une machine à sanctionner les membres légitimes.
+  // Un membre renvoyé au captcha n'est jamais expulsé pour avoir tardé : le défi reste ouvert.
+  const guildIds = [...client.guilds.cache.keys()];
+  await prisma.captchaSession.updateMany({
+    where: { status: 'PENDING', reverify: true, expiresAt: { lte: new Date() }, guildId: { in: guildIds } },
+    data: { expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000) },
+  });
+
   const overdue = await prisma.captchaSession.findMany({
     // Ce shard seul : expirée par un autre, sans expulsion ni retrait de rôle, la session bloquerait le membre.
-    where: { status: 'PENDING', awaitingTurn: false, expiresAt: { lte: new Date() }, guildId: { in: [...client.guilds.cache.keys()] } },
+    where: { status: 'PENDING', reverify: false, awaitingTurn: false, expiresAt: { lte: new Date() }, guildId: { in: guildIds } },
     take: 100,
   });
 
