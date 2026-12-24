@@ -13,10 +13,12 @@ const db = {
     findMany,
   },
   logSavedView: { findFirst, count: async () => 0 },
+  memberProfile: { findMany: async () => [{ userId: '123456789012345678', username: 'klay' }] },
+  memberProfile: { findMany: async () => [{ userId: '123456789012345678', username: 'klay' }] },
 };
 mock.module('../../utils/db.js', () => ({ default: db, prisma: db, prismaRead: db }));
 
-const { computeLogActivity, parseLogFilters, parseLogPeriod, auditWhere, listLogEntries } = await import('../../services/logs/logsQueryService.js');
+const { computeLogActivity, parseLogFilters, parseLogPeriod, auditWhere, listLogEntries, withActorIds } = await import('../../services/logs/logsQueryService.js');
 const views = await import('../../services/logs/logsViewsService.js');
 
 const NOW = new Date('2026-12-22T12:00:00Z');
@@ -85,6 +87,18 @@ describe('filtres', () => {
     expect(r.entries[0].sensitive).toBe(true);
     expect(r.nextCursor).toMatch(/^\d+_a1$/);
   });
+});
+
+describe('auteur sans identifiant', () => {
+  test('le pseudo connu reçoit son identifiant, le reste ne bouge pas', async () => {
+    const r = await withActorIds('g', [{ user: 'klay' }, { user: 'inconnu' }, { user: 'Sam (223456789012345678)' }]);
+    expect(r.map((e) => e.user)).toEqual(['klay (123456789012345678)', 'inconnu', 'Sam (223456789012345678)']);
+  });
+});
+
+test('auteur connu par son seul pseudo : identifiant rajouté, les autres inchangés', async () => {
+  const r = await withActorIds('g', [{ user: 'klay' }, { user: 'inconnu' }, { user: 'klay (999999999999999999)' }]);
+  expect(r.map((e) => e.user)).toEqual(['klay (123456789012345678)', 'inconnu', 'klay (999999999999999999)']);
 });
 
 describe('vues : validation', () => {

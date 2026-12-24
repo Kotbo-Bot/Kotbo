@@ -195,6 +195,24 @@ export async function withGradeRoles<T extends object>(guildId: string, entries:
   });
 }
 
+/**
+ * Une action constatée sur Discord ne nomme son auteur que par son pseudo : sans
+ * identifiant, la page n'a ni photo ni fiche. On le rajoute sous la forme `pseudo (id)`.
+ */
+export async function withActorIds<T extends { user: string }>(guildId: string, entries: T[]): Promise<T[]> {
+  const names = [...new Set(entries.map((e) => e.user).filter((u) => !/\d{15,25}/.test(u)))];
+  if (!names.length) return entries;
+  const profiles = await prismaRead.memberProfile.findMany({
+    where: { guildId, username: { in: names } },
+    select: { userId: true, username: true },
+  });
+  const idOf = new Map<string | null, string>(profiles.map((p) => [p.username, p.userId]));
+  return entries.map((e) => {
+    const id = idOf.get(e.user);
+    return id ? { ...e, user: `${e.user} (${id})` } : e;
+  });
+}
+
 export function toLogEntry(row: AuditRow): LogAuditEntry {
   return {
     id: row.id,
@@ -238,7 +256,7 @@ export async function listLogEntries(input: {
   const page = rows.slice(0, input.limit);
   const last = page.at(-1);
   return {
-    entries: await withGradeRoles(input.guildId, page.map(toLogEntry), (e) => e.details),
+    entries: await withActorIds(input.guildId, await withGradeRoles(input.guildId, page.map(toLogEntry), (e) => e.details)),
     nextCursor: rows.length > input.limit && last ? encodeTimeCursor(last.dateIso, last.id) : null,
   };
 }

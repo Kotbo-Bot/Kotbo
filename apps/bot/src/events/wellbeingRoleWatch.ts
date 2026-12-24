@@ -79,7 +79,7 @@ export function registerWellbeingRoleWatch(client: Client): void {
 
         const group = change.scope === 'direction' ? 'direction' : 'cellule';
         await pushAudit(guild.id, {
-          user: executorName,
+          user: executorId ? `${executorName} (${executorId})` : executorName,
           action: 'Appartenance Cellule de suivi',
           context: guild.name,
           module: WELLBEING_AUDIT_MODULE,
