@@ -86,7 +86,7 @@ beforeAll(() => {
 
 describe('routes GET de la démo', () => {
   test('toutes les routes GET enregistrées répondent sans erreur serveur ni doublon de clé', async () => {
-    const getRoutes = listDemoRoutes().filter((r) => r.method === 'GET');
+    const getRoutes = listDemoRoutes().filter((r) => r.method === 'GET' && !r.path.endsWith('.webp')); // images, pas du JSON
     expect(getRoutes.length).toBeGreaterThan(50);
 
     const failures: string[] = [];

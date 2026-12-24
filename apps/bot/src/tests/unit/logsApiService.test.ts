@@ -14,7 +14,6 @@ const db = {
   },
   logSavedView: { findFirst, count: async () => 0 },
   memberProfile: { findMany: async () => [{ userId: '123456789012345678', username: 'klay' }] },
-  memberProfile: { findMany: async () => [{ userId: '123456789012345678', username: 'klay' }] },
 };
 mock.module('../../utils/db.js', () => ({ default: db, prisma: db, prismaRead: db }));
 
