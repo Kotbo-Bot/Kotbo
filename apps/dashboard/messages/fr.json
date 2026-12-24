@@ -24872,6 +24872,8 @@
   "mb_marker_active": "Sanctions en cours : {count}",
   "mb_marker_warns": "Avertissements sur 30 jours : {count}",
   "mb_marker_note": "Note du staff",
+  "mb_marker_active_short": "Sanctions : {count}",
+  "mb_marker_warns_short": "Warns : {count}",
   "mb_cmp_action": "Comparer",
   "mb_cmp_need_two": "Cochez exactement deux membres pour les comparer",
   "mb_cmp_title": "Comparer deux membres",

@@ -800,42 +800,44 @@
             <!-- Valeurs lisibles, libelles en retrait : on lit « il y a 2 min »,
                  pas « Activite ». L'identifiant Discord brut n'a rien a faire
                  sur la carte ; la recherche l'accepte toujours. -->
-            <dl class="mt-4 grid grid-cols-2 gap-3">
-              <div>
-                <dt class="text-2xs text-on-surface-variant">{m.mb_col_activity()}</dt>
-                <dd class="text-sm text-on-surface">{formatRelative(member.lastSeenAt)}</dd>
-              </div>
-              <div>
-                <dt class="text-2xs text-on-surface-variant">{m.mb_col_messages()}</dt>
-                <dd class="text-sm text-on-surface tabular-nums">{member.messageCount.toLocaleString(dateLocale())}</dd>
-              </div>
-            </dl>
+            <div class="mt-4 flex items-end gap-2">
+              <dl class="flex gap-4">
+                <div>
+                  <dt class="text-2xs text-on-surface-variant">{m.mb_col_activity()}</dt>
+                  <dd class="text-sm text-on-surface">{formatRelative(member.lastSeenAt)}</dd>
+                </div>
+                <div>
+                  <dt class="text-2xs text-on-surface-variant">{m.mb_col_messages()}</dt>
+                  <dd class="text-sm text-on-surface tabular-nums">{member.messageCount.toLocaleString(dateLocale())}</dd>
+                </div>
+              </dl>
 
-            {#if member.moderation}
-              <!-- Reperes de moderation : ce que la fiche signale deja, visible sans l'ouvrir -->
-              <ul class="mt-3 flex flex-wrap gap-1.5" aria-label={m.mb_markers_label()}>
-                {#if member.moderation.activeSanctions > 0}
-                  <li class="inline-flex items-center gap-1 rounded-full bg-error/10 px-2 py-0.5 text-2xs font-medium text-on-error-container" title={m.mb_marker_active({ count: member.moderation.activeSanctions })}>
-                    <Papicon icon="gavel" size={11} />
-                    <span aria-hidden="true" class="tabular-nums">{member.moderation.activeSanctions}</span>
-                    <span class="sr-only">{m.mb_marker_active({ count: member.moderation.activeSanctions })}</span>
-                  </li>
-                {/if}
-                {#if member.moderation.recentWarns > 0}
-                  <li class="inline-flex items-center gap-1 rounded-full bg-warning/10 px-2 py-0.5 text-2xs font-medium text-on-surface" title={m.mb_marker_warns({ count: member.moderation.recentWarns })}>
-                    <Papicon icon="alert-triangle" size={11} />
-                    <span aria-hidden="true" class="tabular-nums">{member.moderation.recentWarns}</span>
-                    <span class="sr-only">{m.mb_marker_warns({ count: member.moderation.recentWarns })}</span>
-                  </li>
-                {/if}
-                {#if member.moderation.hasNote}
-                  <li class="inline-flex items-center gap-1 rounded-full bg-surface-container-high px-2 py-0.5 text-2xs font-medium text-on-surface-variant">
-                    <Papicon icon="sticky-note" size={11} />
-                    <span>{m.mb_marker_note()}</span>
-                  </li>
-                {/if}
-              </ul>
-            {/if}
+              {#if member.moderation}
+                <!-- Reperes de moderation : ce que la fiche signale deja, visible sans l'ouvrir -->
+                <ul class="ml-auto flex flex-wrap justify-end gap-1" aria-label={m.mb_markers_label()}>
+                  {#if member.moderation.activeSanctions > 0}
+                    <li class="inline-flex items-center gap-1 rounded-full bg-error/10 px-2 py-0.5 text-2xs font-medium text-on-error-container" title={m.mb_marker_active({ count: member.moderation.activeSanctions })}>
+                      <Papicon icon="gavel" size={11} />
+                      <span aria-hidden="true" class="tabular-nums">{m.mb_marker_active_short({ count: member.moderation.activeSanctions })}</span>
+                      <span class="sr-only">{m.mb_marker_active({ count: member.moderation.activeSanctions })}</span>
+                    </li>
+                  {/if}
+                  {#if member.moderation.recentWarns > 0}
+                    <li class="inline-flex items-center gap-1 rounded-full bg-warning/10 px-2 py-0.5 text-2xs font-medium text-on-surface" title={m.mb_marker_warns({ count: member.moderation.recentWarns })}>
+                      <Papicon icon="alert-triangle" size={11} />
+                      <span aria-hidden="true" class="tabular-nums">{m.mb_marker_warns_short({ count: member.moderation.recentWarns })}</span>
+                      <span class="sr-only">{m.mb_marker_warns({ count: member.moderation.recentWarns })}</span>
+                    </li>
+                  {/if}
+                  {#if member.moderation.hasNote}
+                    <li class="inline-flex items-center gap-1 rounded-full bg-surface-container-high px-2 py-0.5 text-2xs font-medium text-on-surface-variant">
+                      <Papicon icon="sticky-note" size={11} />
+                      <span>{m.mb_marker_note()}</span>
+                    </li>
+                  {/if}
+                </ul>
+              {/if}
+            </div>
           </button>
         {/each}
       </div>
