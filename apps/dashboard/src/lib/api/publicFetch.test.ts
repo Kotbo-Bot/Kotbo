@@ -35,12 +35,12 @@ describe('publicFetch', () => {
       return /\.(?:svelte|ts)$/.test(name) && !name.endsWith('.test.ts') ? [path] : [];
     });
     const offenders = files(SRC)
-      .filter((path) => !/(?:^|\/)(?:demo|admin|paraglide)\//.test(relative(SRC, path)))
+      .filter((path) => !/(?:^|\/)(?:demo|admin|paraglide)\//.test(relative(SRC, path).replaceAll('\\', '/')))
       .filter((path) => {
         const code = readFileSync(path, 'utf-8');
         return /(?<![\w.])fetch\(/.test(code) && /\b(?:err|error|data|body)\??\.error\b/.test(code);
       })
-      .map((path) => relative(SRC, path));
+      .map((path) => relative(SRC, path).replaceAll('\\', '/'));
     expect(offenders.filter((file) => !ALLOWED.includes(file))).toEqual([]);
   });
 });

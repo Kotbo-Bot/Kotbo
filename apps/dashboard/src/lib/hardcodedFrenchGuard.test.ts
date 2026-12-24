@@ -276,7 +276,7 @@ function clientFiles(dir = SRC): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) return clientFiles(path);
-    const file = relative(SRC, path);
+    const file = relative(SRC, path).replaceAll('\\', '/');
     return /\.(?:svelte|ts)$/.test(name) && !name.endsWith('.test.ts') && !OUT_OF_SCOPE.test(file) ? [file] : [];
   });
 }
