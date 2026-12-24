@@ -81,7 +81,7 @@
       <LogSourceSwitch value={source} onchange={pickSource} />
       <div bind:this={toolsSlot} class="contents"></div>
       {#if canManageSettings && !feedTools}
-        <Button icon="sliders-horizontal" href="/logs/settings" aria-label={m.lgj_settings()} data-tip={m.lgj_settings_tip()} data-tip-pos="bend" />
+        <Button icon="sliders-horizontal" href="/logs/settings" data-tip={m.lgj_settings_tip()} data-tip-pos="bend">{m.lgj_settings()}</Button>
       {/if}
     {/snippet}
 

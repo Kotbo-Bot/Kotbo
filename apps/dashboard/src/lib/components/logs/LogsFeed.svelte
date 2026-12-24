@@ -515,8 +515,8 @@
 {#snippet exportMenu()}
       <LogPopover bind:open={exportMenuOpen} label={m.lgj_export_menu()} align="end">
         {#snippet trigger({ toggle, open })}
-          <button type="button" class={$isPhone ? ROUND : 'inline-flex h-10 w-10 items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest text-on-surface'} aria-haspopup="menu" aria-expanded={open} data-tip={m.lgj_export_tip()} data-tip-pos="bend" onclick={toggle}>
-            <Papicon icon="download" size={16} /><span class="sr-only">{m.lgj_export()}</span>
+          <button type="button" class={$isPhone ? ROUND : 'inline-flex h-10 items-center justify-center gap-2 rounded-full border border-outline-variant bg-surface-container-lowest px-4 text-sm font-semibold text-on-surface'} aria-haspopup="menu" aria-expanded={open} data-tip={m.lgj_export_tip()} data-tip-pos="bend" onclick={toggle}>
+            <Papicon icon="download" size={16} /><span class={$isPhone ? 'sr-only' : ''}>{m.lgj_export()}</span>
           </button>
         {/snippet}
         {#snippet children({ close })}
