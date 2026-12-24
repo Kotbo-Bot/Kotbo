@@ -34,7 +34,6 @@ export * from './seasonalEvents/policy.js';
 export * from './customEvents/policy.js';
 export * from './economy/rewards.js';
 export * from './economy/rpgRules.js';
-export * from './economy/rpgArtwork.js';
 export * from './pagination/timeCursor.js';
 export * from './archipelago/config.js';
 export * from './birthdays/config.js';

@@ -21,7 +21,6 @@
   import Skeleton from "../lib/components/Skeleton.svelte";
   import LoadingHint from "../lib/components/LoadingHint.svelte";
   import EmojiPicker from "../lib/components/EmojiPicker.svelte";
-  import ArtworkPicker from "../lib/components/economy/ArtworkPicker.svelte";
   import EmojiText from "../lib/components/EmojiText.svelte";
   import SearchableSelect from "../lib/components/SearchableSelect.svelte";
   import MultiSelect from "../lib/components/MultiSelect.svelte";
@@ -109,7 +108,7 @@
 
   type MonsterDrop = { itemName: string; emoji: string; chance: number; coinBonus: number };
   type Monster = {
-    id: string; name: string; description: string; emoji: string; artwork: string | null; level: number;
+    id: string; name: string; description: string; emoji: string; level: number;
     health: number; attack: number; defense: number; speed: number;
     xpReward: number; coinReward: number; isBoss: boolean; bossRespawnHours: number | null;
     clanPoints: number; firstKillCoinReward: number; firstKillXpReward: number; firstKillClanPoints: number;
@@ -150,7 +149,7 @@
     cooldownTurns: number; triggerBelowHealth?: number | null;
   };
   type RaidBoss = {
-    id: string; name: string; description: string; emoji: string; artwork: string | null; level: number;
+    id: string; name: string; description: string; emoji: string; level: number;
     attack: number; defense: number; speed: number; enabled: boolean; spells?: RaidSpell[];
   };
   type RaidBossDraft = Omit<RaidBoss, "id" | "spells"> & { id?: string; spellIds: string[] };
@@ -1195,7 +1194,6 @@
       name: "",
       description: "",
       emoji: "🐲",
-      artwork: null as string | null,
       level: 20,
       attack: 60,
       defense: 35,
@@ -1236,7 +1234,6 @@
           name: editingRaidBoss.name,
           description: editingRaidBoss.description,
           emoji: editingRaidBoss.emoji,
-          artwork: editingRaidBoss.artwork,
           level: editingRaidBoss.level,
           attack: editingRaidBoss.attack,
           defense: editingRaidBoss.defense,
@@ -1622,7 +1619,6 @@
       name: "",
       description: "",
       emoji: isBoss ? "👑" : "👹",
-      artwork: null as string | null,
       level,
       ...stats,
       drops: [] as DropDraft[],
@@ -1702,7 +1698,6 @@
       name: editingMonster.name,
       description: editingMonster.description,
       emoji: editingMonster.emoji,
-      artwork: editingMonster.artwork,
       level: editingMonster.level,
       health: editingMonster.health,
       attack: editingMonster.attack,
@@ -6313,11 +6308,6 @@
           </div>
         </div>
 
-        <ArtworkPicker
-          name={editingMonster.name}
-          bind:value={editingMonster.artwork}
-        />
-
         <div class="space-y-1">
           <label
             for="monsterDesc"
@@ -7422,11 +7412,6 @@
             </div>
           </div>
         </div>
-
-        <ArtworkPicker
-          name={editingRaidBoss.name}
-          bind:value={editingRaidBoss.artwork}
-        />
 
         <div class="space-y-1">
           <label

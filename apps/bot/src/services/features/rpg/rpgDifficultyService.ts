@@ -177,7 +177,6 @@ export async function applyBestiaryDifficulty(
         name: monster.name,
         description: monster.description,
         emoji: monster.emoji,
-        artwork: monster.artwork,
         level: monster.level,
         isBoss: monster.isBoss,
         clanPoints: monster.clanPoints,

@@ -107,15 +107,6 @@ describe('catalogue RPG par défaut', () => {
     }
   });
 
-  test('les créatures de légende sont livrées, chacune à son rang', () => {
-    const rank = (name: string) => {
-      const creature = RPG_MONSTERS.find((monster) => monster.name === name);
-      return [name, creature?.isBoss ?? false, creature?.bossRespawnHours !== undefined];
-    };
-    for (const name of ['Épouvantail', 'Coffre Mimique', 'Scorpion Géant', 'Sorcière des Marais', 'Loup-garou', 'Yéti']) expect(rank(name)).toEqual([name, false, false]);
-    for (const name of ['Méduse', 'Comte Vampire', 'Cerbère', 'Kraken', 'Cyclope', 'Momie du Pharaon']) expect(rank(name)).toEqual([name, true, true]);
-  });
-
   test('au moins un monstre est disponible pour chaque tranche de niveau jouable', () => {
     // `findRandomMonster` cherche dans [niveau-3, niveau+2] : un trou dans cette plage
     // renverrait le joueur sur le repli générique, ce qui casse la courbe de difficulté.

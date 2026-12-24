@@ -38,12 +38,6 @@ describe('normalisation d’une fiche de monstre', () => {
     expect(monster.drops).toEqual([{ itemName: 'Dent de Gobelin', emoji: '🦷', chance: 0.5, coinBonus: 0 }]);
   });
 
-  test('garde un dessin connu, et laisse le nom décider sinon', () => {
-    expect(expectOk(VALID).artwork).toBeNull();
-    expect(expectOk({ ...VALID, artwork: 'dragon' }).artwork).toBe('dragon');
-    expect(expectOk({ ...VALID, artwork: '../secret' }).artwork).toBeNull();
-  });
-
   test('refuse un nom ou une description vides', () => {
     expect(normalizeMonsterInput({ ...VALID, name: '   ' }).ok).toBe(false);
     expect(normalizeMonsterInput({ ...VALID, description: '' }).ok).toBe(false);

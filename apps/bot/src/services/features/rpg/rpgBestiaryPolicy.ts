@@ -5,8 +5,6 @@
  * un butin garanti à 100 % ruinent la progression) et doivent rester vérifiables en test.
  */
 
-import { parseCreatureArtwork, type RpgArtwork } from '@kotbo/shared';
-
 export const MONSTER_NAME_MAX = 60;
 export const MONSTER_DESCRIPTION_MAX = 400;
 export const MONSTER_DROPS_MAX = 8;
@@ -35,7 +33,6 @@ export interface MonsterInput {
   name?: unknown;
   description?: unknown;
   emoji?: unknown;
-  artwork?: unknown;
   level?: unknown;
   health?: unknown;
   attack?: unknown;
@@ -69,8 +66,6 @@ export interface NormalizedMonster {
   name: string;
   description: string;
   emoji: string;
-  /** Dessin du livre. `null` : celui que le nom suggère. */
-  artwork: RpgArtwork | null;
   level: number;
   health: number;
   attack: number;
@@ -163,7 +158,6 @@ export function normalizeMonsterInput(input: MonsterInput): NormalizeResult {
       name,
       description,
       emoji: text(input.emoji) || '👹',
-      artwork: parseCreatureArtwork(input.artwork),
       level: clampInt(input.level, LEVEL_RANGE, 1),
       health: clampInt(input.health, HEALTH_RANGE, 50),
       attack: clampInt(input.attack, STAT_RANGE, 8),

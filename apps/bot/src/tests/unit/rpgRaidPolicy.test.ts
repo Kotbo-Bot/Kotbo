@@ -167,9 +167,8 @@ describe('fiche de boss de raid', () => {
   };
 
   test('résout les sorts depuis le catalogue', () => {
-    const result = normalizeRaidBossInput({ ...VALID, artwork: 'hydra' });
+    const result = normalizeRaidBossInput(VALID);
     if (!result.ok) throw new Error(result.error);
-    expect(result.value.artwork).toBe('hydra');
     expect(result.value.spells.map((spell) => spell.id)).toEqual(['devouring_maw', 'armor_breaker']);
   });
 

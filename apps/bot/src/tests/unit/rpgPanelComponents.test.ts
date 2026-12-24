@@ -5,7 +5,6 @@ import {
   ButtonBuilder,
   ButtonStyle,
   ContainerBuilder,
-  EmbedBuilder,
   SectionBuilder,
   SeparatorBuilder,
   StringSelectMenuBuilder,
@@ -20,7 +19,7 @@ for (const ext of ['ts', 'js']) {
   mock.module(target, () => ({ default: mockDb, prisma: mockDb, prismaRead: mockDb, upsertRetryingRace: (upsert: () => Promise<unknown>) => upsert() }));
 }
 
-const { countComponents, fightScreen, MAX_MESSAGE_COMPONENTS, renderPanelView } = await import('../../services/features/rpgPanelService.js');
+const { countComponents, MAX_MESSAGE_COMPONENTS } = await import('../../services/features/rpgPanelService.js');
 
 /** Reproduit la façon dont le panneau assemble un écran, sans toucher à la base. */
 function screen(options: { texts?: number; separators?: number; sections?: number; rows?: number[] }): unknown {
@@ -119,54 +118,5 @@ describe('budget des écrans du panneau', () => {
     // Cinq sections d'équipement plus six d'objets : 46 composants, refusés par Discord.
     expect(countComponents(screen({ texts: 3, separators: 2, sections: 11, rows: [1, 4] })))
       .toBeGreaterThan(MAX_MESSAGE_COMPONENTS);
-  });
-});
-
-describe('page du livre', () => {
-  const image = Buffer.from('page');
-  const embed = () => new EmbedBuilder().setTitle('Combat').setDescription('Journal');
-  const row = (...ids: string[]) => new ActionRowBuilder<ButtonBuilder>().addComponents(
-    ids.map((id) => new ButtonBuilder().setCustomId(id).setLabel(id).setStyle(ButtonStyle.Secondary)),
-  );
-  const rows = () => [row('rpg:combat_attack', 'rpg:combat_defend'), row('rpg:combat_flee')];
-  const json = (components: { toJSON: () => unknown }[]) => components.map((component) => component.toJSON());
-
-  test('un combat garde ses boutons, dans le même ordre, sous la page', () => {
-    const screen = fightScreen(embed(), rows(), image);
-    const [container, ...below] = json(screen.components) as [{ components: { type: number }[] }, ...unknown[]];
-
-    expect(container.components[0].type).toBe(12);
-    expect(container.components.length).toBe(3);
-    expect(below).toEqual(json(rows()));
-    expect(screen.files.length).toBe(1);
-  });
-
-  test('sans image, le combat part comme avant et retire la page précédente', () => {
-    const screen = fightScreen(embed(), rows(), null);
-
-    expect(json(screen.components)).toEqual(json(rows()));
-    expect(screen.files).toEqual([]);
-  });
-
-  test('un écran illustré ne diffère que par la page posée en tête', () => {
-    const view = (illustration: Buffer | null) => renderPanelView({ embeds: [embed()], components: rows(), illustration });
-    const [plain] = json(view(null).components) as { components: unknown[] }[];
-    const [illustrated] = json(view(image).components) as { components: unknown[] }[];
-
-    expect(illustrated.components.slice(1)).toEqual(plain.components);
-    expect(view(null).files).toEqual([]);
-    expect(view(image).files.length).toBe(1);
-  });
-
-  test('un écran déjà au plafond part sans sa page plutôt que d’être refusé', () => {
-    const texts = (count: number) => {
-      const container = new ContainerBuilder();
-      for (let i = 0; i < count; i++) container.addTextDisplayComponents(new TextDisplayBuilder().setContent(`${i}`));
-      return renderPanelView({ embeds: [], components: [], container, illustration: image });
-    };
-
-    expect(texts(MAX_MESSAGE_COMPONENTS - 2).files.length).toBe(1);
-    expect(texts(MAX_MESSAGE_COMPONENTS - 1).files).toEqual([]);
-    expect(countComponents(json(texts(MAX_MESSAGE_COMPONENTS - 1).components))).toBe(MAX_MESSAGE_COMPONENTS);
   });
 });

@@ -13,7 +13,7 @@ import { RPG_ENCHANTMENTS, RPG_ITEM_RARITIES, RPG_ITEM_TYPES } from '@kotbo/cont
 import prisma from '../../../utils/db.js';
 import { type McpToolContext, err, ok, resolveMember, toolError } from '../toolkit.js';
 import { getOrCreateEconomyConfig, getRpgRules } from '../../../services/features/economyService.js';
-import { fishRarityWeights, RPG_ARTWORKS } from '@kotbo/shared';
+import { fishRarityWeights } from '@kotbo/shared';
 import {
   deleteGuildMonster,
   listGuildMonsters,
@@ -186,7 +186,6 @@ export function registerRpgTools(ctx: McpToolContext) {
           id: monster.id,
           name: monster.name,
           emoji: monster.emoji,
-          artwork: monster.artwork,
           description: monster.description,
           isBoss: monster.isBoss,
           level: monster.level,
@@ -439,7 +438,6 @@ export function registerRpgTools(ctx: McpToolContext) {
           name: z.string().optional().describe(creationOnly('Nom')),
           description: z.string().optional().describe(creationOnly('Description')),
           emoji: z.string().optional(),
-          artwork: z.enum(RPG_ARTWORKS).nullable().optional().describe('Dessin sur les pages du livre, null pour laisser le nom décider'),
           level: z.number().int().optional().describe(creationOnly('Niveau')),
           health: z.number().int().optional().describe(creationOnly('PV')),
           attack: z.number().int().optional().describe(creationOnly('Attaque')),
@@ -470,7 +468,6 @@ export function registerRpgTools(ctx: McpToolContext) {
             name: existing.name,
             description: existing.description,
             emoji: existing.emoji,
-            artwork: existing.artwork,
             level: existing.level,
             health: existing.health,
             attack: existing.attack,
@@ -930,7 +927,6 @@ export function registerRpgTools(ctx: McpToolContext) {
           name: z.string().optional().describe(creationOnly('Nom')),
           description: z.string().optional().describe(creationOnly('Description')),
           emoji: z.string().optional(),
-          artwork: z.enum(RPG_ARTWORKS).nullable().optional().describe('Dessin sur les pages du livre, null pour laisser le nom décider'),
           level: z.number().int().optional().describe(creationOnly('Niveau')),
           attack: z.number().int().optional().describe(creationOnly('Attaque')),
           defense: z.number().int().optional().describe(creationOnly('Défense')),
@@ -948,7 +944,6 @@ export function registerRpgTools(ctx: McpToolContext) {
             name: existing.name,
             description: existing.description,
             emoji: existing.emoji,
-            artwork: existing.artwork,
             level: existing.level,
             attack: existing.attack,
             defense: existing.defense,

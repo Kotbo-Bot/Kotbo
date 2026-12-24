@@ -8,7 +8,7 @@
  */
 
 import { toWallClockUtcMs, zonedTimeToInstant, formatWallClockInTimezone } from '@kotbo/contracts';
-import { DEFAULT_RPG_RULES, parseCreatureArtwork, type RpgArtwork } from '@kotbo/shared';
+import { DEFAULT_RPG_RULES } from '@kotbo/shared';
 import { findRaidSpell, type RaidSpell } from './rpgRaidContent.js';
 
 export const RAID_TEAM_MODES = ['CLAN', 'RPG_GUILD'] as const;
@@ -74,7 +74,6 @@ export interface RaidBossInput {
   name?: unknown;
   description?: unknown;
   emoji?: unknown;
-  artwork?: unknown;
   level?: unknown;
   attack?: unknown;
   defense?: unknown;
@@ -87,8 +86,6 @@ export interface NormalizedRaidBoss {
   name: string;
   description: string;
   emoji: string;
-  /** Dessin du livre. `null` : celui que le nom suggère. */
-  artwork: RpgArtwork | null;
   level: number;
   attack: number;
   defense: number;
@@ -142,7 +139,6 @@ export function normalizeRaidBossInput(input: RaidBossInput): RaidBossNormalizeR
       name,
       description,
       emoji: text(input.emoji) || '🐲',
-      artwork: parseCreatureArtwork(input.artwork),
       level: clampInt(input.level, RAID_LEVEL_RANGE, 20),
       attack: clampInt(input.attack, RAID_STAT_RANGE, 60),
       defense: clampInt(input.defense, RAID_STAT_RANGE, 35),

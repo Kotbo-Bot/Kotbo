@@ -166,14 +166,3 @@ export function normalizeFishInput(input: FishInput, locale: BotLocale = 'fr'): 
     },
   };
 }
-
-export function fishRarityLabel(rarity: string, locale: BotLocale): string {
-  switch (rarity) {
-    case 'COMMON': return m.rpg_fish_rarity_common({}, { locale });
-    case 'UNCOMMON': return m.rpg_fish_rarity_uncommon({}, { locale });
-    case 'RARE': return m.rpg_fish_rarity_rare({}, { locale });
-    case 'EPIC': return m.rpg_fish_rarity_epic({}, { locale });
-    case 'LEGENDARY': return m.rpg_fish_rarity_legendary({}, { locale });
-    default: return rarity;
-  }
-}

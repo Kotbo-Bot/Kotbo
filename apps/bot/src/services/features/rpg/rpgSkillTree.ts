@@ -16,7 +16,7 @@
  *  - les identifiants de nœuds et de compétences accordées sont uniques.
  */
 
-import { RPG_CLASS_LIST, type RpgClassId, type RpgSkill } from './rpgClasses.js';
+import type { RpgClassId, RpgSkill } from './rpgClasses.js';
 
 /** Points d'arbre accordés à chaque niveau gagné. */
 export const SKILL_POINTS_PER_LEVEL = 1;
@@ -350,13 +350,6 @@ export function skillsFromNodes(unlocks: { nodeId: string }[]): RpgSkill[] {
   return unlocks
     .map((unlock) => NODE_BY_ID.get(unlock.nodeId)?.grantsSkill)
     .filter((skill): skill is RpgSkill => Boolean(skill));
-}
-
-const SKILL_BY_NAME = new Map([...RPG_CLASS_LIST.flatMap(({ skills }) => skills), ...RPG_SKILL_NODES.flatMap(({ grantsSkill }) => grantsSkill ?? [])].map((skill) => [skill.name, skill]));
-
-/** Compétence de classe ou d'arbre, retrouvée par son nom : les comptes rendus de combat ne gardent que lui. */
-export function findSkillByName(name: string | null | undefined): RpgSkill | null {
-  return SKILL_BY_NAME.get(name ?? '') ?? null;
 }
 
 /** Total de points déjà investis, ce que rend une remise à zéro. */
