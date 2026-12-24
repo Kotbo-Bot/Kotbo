@@ -97,6 +97,7 @@
     ticketTypeId?: string | null;
     channelId?: string | null;
     channelName?: string | null;
+    source?: 'DISCORD' | 'WEB' | 'EMAIL';
     reviewedByName?: string | null;
     rejectionReason?: string | null;
     restoreCount?: number;
@@ -866,6 +867,8 @@
                     {/if}
                     <!-- Sous verrou le bouton reste visible mais inerte : le masquer laisserait croire que la suppression n'existe pas. -->
                     <Button size="sm" variant="danger" icon="delete" disabled={!!deletionLock} disabledReason={m.e1_tickets_delete_locked_hint()} onclick={() => (showDeleteConfirmModal = true)}>{m.e1_tickets_btn_delete()}</Button>
+                  {:else if (selectedTicketDetail?.status === 'CLOSED' || selectedTicketDetail?.status === 'ARCHIVED') && selectedTicketDetail.source && selectedTicketDetail.source !== 'DISCORD'}
+                    <Button size="sm" variant="danger" icon="delete" disabled={!!deletionLock} disabledReason={m.e1_tickets_delete_locked_hint()} onclick={() => (showDeleteConfirmModal = true)}>{m.e1_tickets_btn_delete()}</Button>
                   {/if}
                   {#if selectedTicketDetail?.userId}
                     <Button size="sm" class="tk-infos" icon="sliders" onclick={() => (pane = 'info')}>{m.tkt2_infos()}</Button>
@@ -1082,7 +1085,7 @@
         <Papicon icon="delete" size={36} />
         <h3 class="text-2xl font-semibold">{m.e1_tickets_delete_modal_title()}</h3>
       </div>
-      <p class="text-sm text-on-surface-variant/80 mb-6">{m.e1_tickets_delete_modal_desc()}</p>
+      <p class="text-sm text-on-surface-variant/80 mb-6">{selectedTicketDetail?.channelId ? m.e1_tickets_delete_modal_desc() : m.tickets_delete_web_desc()}</p>
       
       <div class="flex gap-4 mt-8 pt-6 border-t border-outline-variant/20">
         <button onclick={() => showDeleteConfirmModal = false} class="flex-1 py-4 rounded-xl font-bold bg-surface-container hover:bg-surface-container-high transition-colors">{m.common_cancel()}</button>

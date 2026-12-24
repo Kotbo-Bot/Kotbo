@@ -10430,6 +10430,7 @@
   "e1_tickets_close_confirm": "Confirm the closure",
   "e1_tickets_delete_modal_title": "Delete permanently?",
   "e1_tickets_delete_modal_desc": "This action will permanently delete the channel on Discord and generate a standalone Kotbo transcript.",
+  "tickets_delete_web_desc": "This permanently deletes the ticket and its messages. The tracking link will stop working.",
   "e1_tickets_delete_confirm": "Confirm the deletion",
   "e1_tickets_restore_modal_title": "Restore the ticket",
   "e1_tickets_restore_modal_intro": "This action will:",

@@ -1635,6 +1635,18 @@ export function createTicketsRouter(client: Client) {
       }
 
       if (!ticket.channelId) {
+        // Web et e-mail n'ont ni salon ni transcription : supprimer, c'est effacer la ligne et ses messages.
+        if (ticket.source === 'DISCORD') return send(c, { success: true });
+        if (!helpers(c).canDeleteTickets()) {
+          return send(c, { error: 'Accès refusé. Votre rôle ne permet pas de supprimer dans les tickets.' }, 403);
+        }
+        await prisma.ticket.delete({ where: { id: ticket.id } });
+        const guildConfig = await prisma.guild.findUnique({ where: { id: guildId } });
+        if (guildConfig) {
+          const { logTicketEvent } = await import('../../../../services/features/ticketService.js');
+          await logTicketEvent(client, guildConfig, 'DELETED', ticket, { id: user.userId, username: user.username || 'Staff' });
+        }
+        broadcastDashboardStateChange(guildId, 'tickets_updated');
         return send(c, { success: true });
       }
 

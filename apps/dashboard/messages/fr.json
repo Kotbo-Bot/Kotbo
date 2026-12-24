@@ -10430,6 +10430,7 @@
   "e1_tickets_close_confirm": "Confirmer la fermeture",
   "e1_tickets_delete_modal_title": "Supprimer définitivement ?",
   "e1_tickets_delete_modal_desc": "Cette action va supprimer définitivement le salon sur Discord et générer une transcription autonome Kotbo.",
+  "tickets_delete_web_desc": "Cette action efface définitivement le ticket et ses messages. Le lien de suivi ne fonctionnera plus.",
   "e1_tickets_delete_confirm": "Confirmer la suppression",
   "e1_tickets_restore_modal_title": "Restaurer le ticket",
   "e1_tickets_restore_modal_intro": "Cette action va :",
