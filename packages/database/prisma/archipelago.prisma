@@ -19,6 +19,22 @@ model ArchipelagoConfig {
   @@map("archipelago_configs")
 }
 
+/// Ce qu'un membre a vaincu, de mer en mer. À part du marin, comme ses doublons.
+model ArchipelagoBestiary {
+  guildId String
+  userId  String
+  /// Victoires par créature : { "KRAKEN": 2, "CORSAIR": 14 }.
+  kills   Json   @default("{}")
+
+  updatedAt DateTime @updatedAt
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@id([guildId, userId])
+  @@index([userId])
+  @@map("archipelago_bestiaries")
+}
+
 /// Doublons d'un membre : la monnaie du jeu, sans lien avec l'économie du serveur. À part du
 /// marin, qui n'existe que le temps d'une mer.
 model ArchipelagoPurse {
@@ -58,6 +74,10 @@ model ArchipelagoSea {
   whalePhotoDay String?
   /// Dernier palier d'exploration franchi : 0, 50 ou 100.
   milestone  Int      @default(0)
+  /// Dernier jour où le premier geste a annoncé le siège et le pillage.
+  raidNotice String?
+  /// Jour où la ville, pillée la veille, ne paie pas son bonus.
+  pillagedOn String?
 
   startedAt   DateTime  @default(now())
   /// Mer entièrement explorée : la suivante est ouverte.
@@ -67,6 +87,7 @@ model ArchipelagoSea {
   sailors     ArchipelagoSailor[]
   discoveries ArchipelagoDiscovery[]
   krakenHits  ArchipelagoKrakenHit[]
+  raidHits    ArchipelagoRaidHit[]
 
   @@unique([guildId, number])
   @@map("archipelago_seas")
@@ -152,4 +173,21 @@ model ArchipelagoKrakenHit {
   @@index([seaId])
   @@index([userId])
   @@map("archipelago_kraken_hits")
+}
+
+/// Un assaillant repoussé pendant le siège d'une ville : le siège se lève quand il n'en reste plus.
+model ArchipelagoRaidHit {
+  id     String @id @default(cuid())
+  seaId  String
+  /// Jour du siège, « 2026-12-22 ».
+  day    String
+  userId String
+
+  createdAt DateTime @default(now())
+
+  sea ArchipelagoSea @relation(fields: [seaId], references: [id], onDelete: Cascade)
+
+  @@index([seaId, day])
+  @@index([userId])
+  @@map("archipelago_raid_hits")
 }
