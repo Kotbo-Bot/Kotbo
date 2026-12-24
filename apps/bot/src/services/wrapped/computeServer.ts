@@ -389,12 +389,25 @@ async function loadStaffSummary(guildId: string, window: WrappedWindow) {
   return { ticketsResolved: resolved, firstResponseMedianMinutes: med === null ? null : Math.max(1, Math.round(med)), staffCount, poles };
 }
 
+/**
+ * Quêtes réussies sur la période : chaque versement d'une quête personnelle, une quête
+ * répétable pouvant payer plusieurs fois, et chaque quête d'équipe menée à bout.
+ */
+export async function countCompletedQuests(guildId: string, window: WrappedWindow): Promise<number> {
+  const range = dateRange(window);
+  const [members, teams] = await Promise.all([
+    prismaRead.rpgQuestProgress.aggregate({ where: { guildId, claimedAt: range }, _sum: { completions: true } }),
+    prismaRead.rpgQuestTeamProgress.count({ where: { guildId, completedAt: range } }),
+  ]);
+  return (members._sum.completions ?? 0) + teams;
+}
+
 async function loadKotboUsed(guildId: string, window: WrappedWindow, ctx: GuildContext) {
   const range = dateRange(window);
   const dateKey = { gte: window.from, lte: window.to };
   const [shield, quests, tickets, site, giveaways] = await Promise.all([
     prismaRead.shieldRaidLog.count({ where: { guildId, startedAt: range } }),
-    prismaRead.questProgress.count({ where: { guildId, status: 'COMPLETED', updatedAt: range } }),
+    countCompletedQuests(guildId, window),
     ctx.modules.tickets ? prismaRead.ticket.count({ where: { guildId, createdAt: range } }) : 0,
     prismaRead.siteDailyStat.aggregate({ where: { guildId, dimension: 'all', dateKey }, _sum: { views: true } }),
     ctx.modules.giveaways ? prismaRead.giveaway.count({ where: { guildId, endsAt: range } }) : 0,
