@@ -1035,7 +1035,7 @@ describe('palier du déclencheur (N messages, N heures de vocal)', () => {
   });
 
   test('un palier absent ou invalide revient à la valeur par défaut', () => {
-    expect(readTriggerThreshold(graph(undefined))).toBe(getNodeDef('OnMessageMilestone')?.config?.find((f) => f.key === 'threshold')?.defaultValue);
+    expect(readTriggerThreshold(graph(undefined))).toBe(getNodeDef('OnMessageMilestone')?.config?.find((f) => f.key === 'threshold')?.defaultValue as number);
     expect(readTriggerThreshold(graph(-5))).toBe(1);
   });
 

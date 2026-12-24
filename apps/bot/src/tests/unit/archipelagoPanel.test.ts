@@ -85,7 +85,10 @@ describe('boutons de L Archipel', () => {
   });
 
   test('chaque compagnon a son bouton, éteint s il est trop cher, allumé s il est déjà adopté', () => {
-    const pets = (over: object) => buttons(shipComponents(game(over), 'u1', 'fr')).filter((entry) => parseArchipelagoRoute(entry.custom_id)?.action?.kind === 'PET');
+    const pets = (over: object) => buttons(shipComponents(game(over), 'u1', 'fr')).filter((entry) => {
+      const route = parseArchipelagoRoute(entry.custom_id);
+      return route?.kind === 'act' && route.action.kind === 'PET';
+    });
     expect(pets({ doubloons: 0 }).map((entry) => entry.disabled)).toEqual([true, true, true]);
     const owner = pets({ doubloons: 0, ship: { ...NEW_SHIP, pets: ['CAT'], pet: 'CAT' } });
     expect(owner.filter((entry) => !entry.disabled).length).toBe(1);

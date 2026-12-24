@@ -105,8 +105,8 @@ describe('buildStepPayload', () => {
     });
     const payload = await buildStepPayload(step, { guild } as never, 'fr');
     expect(payload?.content).toBe('Choisis tes rôles');
-    expect(payload?.embeds).toHaveLength(1);
-    expect(payload?.components).toHaveLength(1);
+    expect(payload).toHaveProperty('embeds.length', 1);
+    expect(payload).toHaveProperty('components.length', 1);
   });
 
   test('menu supprimé : le texte part seul, et rien ne part sans texte', async () => {

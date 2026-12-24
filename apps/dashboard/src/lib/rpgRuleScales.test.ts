@@ -22,7 +22,7 @@ describe('catalogue des crans', () => {
     for (const scale of scales) {
       expect(scale.steps).toHaveLength(STEP_COUNT);
       for (const [key, value] of Object.entries(scale.steps[NORMAL_STEP])) {
-        expect(value).toBe(DEFAULT_RPG_RULES[key as keyof RpgRules]);
+        expect<unknown>(value).toBe(DEFAULT_RPG_RULES[key as keyof RpgRules]);
       }
     }
   });
