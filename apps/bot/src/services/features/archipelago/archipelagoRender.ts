@@ -109,19 +109,39 @@ function hash(x: number, y: number, seed: number): number {
   return (n ^ (n >>> 16)) >>> 0;
 }
 
-function valueNoise(x: number, y: number, seed: number): number {
-  const i = Math.floor(x);
-  const j = Math.floor(y);
-  const u = (x - i) ** 2 * (3 - 2 * (x - i));
-  const v = (y - j) ** 2 * (3 - 2 * (y - j));
+/**
+ * Bruit d'une octave. Des pixels voisins tombent presque toujours dans la même maille : ses quatre
+ * coins sont gardés d'un appel à l'autre, les recalculer coûtait le plus gros du relief.
+ */
+function valueNoise(seed: number): (x: number, y: number) => number {
+  let i = NaN;
+  let j = NaN;
+  let a = 0;
+  let b = 0;
+  let c = 0;
+  let d = 0;
   const corner = (dx: number, dy: number) => hash(i + dx, j + dy, seed) / 4294967296;
-  const top = corner(0, 0) + (corner(1, 0) - corner(0, 0)) * u;
-  const bottom = corner(0, 1) + (corner(1, 1) - corner(0, 1)) * u;
-  return top + (bottom - top) * v;
+  return (x, y) => {
+    const column = Math.floor(x);
+    const row = Math.floor(y);
+    if (column !== i || row !== j) {
+      i = column;
+      j = row;
+      a = corner(0, 0);
+      b = corner(1, 0);
+      c = corner(0, 1);
+      d = corner(1, 1);
+    }
+    const u = (x - i) ** 2 * (3 - 2 * (x - i));
+    const v = (y - j) ** 2 * (3 - 2 * (y - j));
+    const top = a + (b - a) * u;
+    return top + (c + (d - c) * u - top) * v;
+  };
 }
 
-function noise(x: number, y: number, seed: number): number {
-  return valueNoise(x, y, seed) * 0.6 + valueNoise(x * 2.1, y * 2.1, seed + 1) * 0.28 + valueNoise(x * 4.3, y * 4.3, seed + 2) * 0.12;
+function noise(seed: number): (x: number, y: number) => number {
+  const [coarse, medium, fine] = [valueNoise(seed), valueNoise(seed + 1), valueNoise(seed + 2)];
+  return (x, y) => coarse(x, y) * 0.6 + medium(x * 2.1, y * 2.1) * 0.28 + fine(x * 4.3, y * 4.3) * 0.12;
 }
 
 /** Hasard propre à une case : le même quel que soit le cadrage. */
@@ -186,10 +206,10 @@ export const islandExtent = (island: Island): number => islandReach(island) * 1.
 function elevation(sea: Sea, island: Island): (x: number, y: number) => number {
   const reach = islandReach(island);
   const grain = reach * 0.42;
-  const seed = hash(island.id, 7, sea.seed) & 0xffff;
+  const relief = noise(hash(island.id, 7, sea.seed) & 0xffff);
   return (x, y) => {
     const slope = 1 - Math.hypot(x, y / 0.76) / reach;
-    return slope < -0.7 ? -1 : slope + (noise(x / grain + 50, y / grain + 50, seed) - 0.5) * 0.6;
+    return slope < -0.7 ? -1 : slope + (relief(x / grain + 50, y / grain + 50) - 0.5) * 0.6;
   };
 }
 
@@ -202,6 +222,7 @@ function paintLand(ctx: SKRSContext2D, colors: LandColors, width: number, height
   for (let y = 0; y < rows; y++) for (let x = 0; x < width; x++) field[y * width + x] = level((x - center.x) / zoom, (y - center.y) / zoom);
 
   const image = ctx.createImageData(width, height);
+  const { data } = image;
   const softness = 1.4 / (reach * zoom);
   const cover = (value: number, from: number) => Math.max(0, Math.min(1, (value - from) / softness + 0.5));
   let red = 0;
@@ -236,7 +257,11 @@ function paintLand(ctx: SKRSContext2D, colors: LandColors, width: number, height
       paint(colors.meadow, cover(ground, LEVEL.meadow));
       if (hillEdge >= y + cliff && hillEdge <= y + cliff + hill) paint(colors.hillside, 1);
       paint(colors.hill, cover(field[(y + cliff + hill) * width + x], LEVEL.hill));
-      image.data.set([red, green, blue, 255 * alpha], (y * width + x) * 4);
+      const at = (y * width + x) * 4;
+      data[at] = red;
+      data[at + 1] = green;
+      data[at + 2] = blue;
+      data[at + 3] = 255 * alpha;
     }
   }
   ctx.putImageData(image, 0, 0);
