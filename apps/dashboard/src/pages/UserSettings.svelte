@@ -33,17 +33,7 @@
     { id: 'widget', label: m.us_tab_widget(), icon: 'Layout' },
   ]);
 
-  let savedFeedback = $state(false);
-  let saveTimer: ReturnType<typeof setTimeout> | null = null;
   let importInput = $state<HTMLInputElement | null>(null);
-
-  function showSavedFeedback() {
-    savedFeedback = true;
-    if (saveTimer) clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      savedFeedback = false;
-    }, 2000);
-  }
 
   const customColors = $state<CustomThemeColors>({ ...themeStore.customColors });
   // `null` tant que rien n'est demandé : l'éditeur suit alors le thème actif.
@@ -71,14 +61,12 @@
       themeStore.themeId = value as ThemeId;
       showCustomEditor = value === 'custom';
     }
-    showSavedFeedback();
   }
 
   function applyCustomTheme() {
     themeStore.setCustomColors(customColors);
     themeStore.themeId = 'custom';
     userPrefs.set('theme', 'custom');
-    showSavedFeedback();
   }
 
   function exportPreferences() {
@@ -117,7 +105,6 @@
       }
 
       toast.success(m.us_import_success());
-      showSavedFeedback();
     } catch {
       toast.error(m.us_import_invalid());
     } finally {
@@ -199,7 +186,6 @@
 
   function handleTimezone(value: string) {
     userPrefs.set('timezone', value === 'auto' ? 'auto' : value);
-    showSavedFeedback();
   }
 
   const sidebarBehaviors: { id: SidebarBehavior; label: string; desc: string }[] = [
@@ -578,7 +564,7 @@
           <Button
             variant="danger"
             size="sm"
-            onclick={() => { userPrefs.reset(); themeStore.themeId = userPrefs.prefs.theme; showSavedFeedback(); toast.success(m.us_reset_done()); }}
+            onclick={() => { userPrefs.reset(); themeStore.themeId = userPrefs.prefs.theme; toast.success(m.us_reset_done()); }}
           >
             {m.us_reset_button()}
           </Button>
