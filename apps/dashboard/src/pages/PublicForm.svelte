@@ -238,7 +238,7 @@
   <meta name="robots" content="noindex" />
 </svelte:head>
 
-<div class="pf-root min-h-screen bg-gradient-to-br from-surface to-surface-container-low/50 py-8 px-4" style={rootStyle}>
+<main class="pf-root min-h-screen bg-gradient-to-br from-surface to-surface-container-low/50 py-8 px-4" style={rootStyle}>
 
   {#if injectedCss}
     <!-- eslint-disable-next-line svelte/no-at-html-tags -- CSS sans aucun « < », la balise style ne peut pas être fermée -->
@@ -633,4 +633,4 @@
       </div>
     </div>
   {/if}
-</div>
+</main>

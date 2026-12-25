@@ -794,7 +794,7 @@
 
       <!-- Fallback pages publiques -->
       <Route fallback>
-        <NotFound />
+        <main><NotFound /></main>
       </Route>
       </LegacySiteGate>
     {:else}
@@ -833,11 +833,13 @@
                selectionne, pas la fiche de la personne. -->
           {#if $router.path.startsWith("/site/edit/")}
             <!-- Rédacteur du wiki ou du blog sans accès au dashboard. -->
-            <LazyRoute
-              path="/site/edit/:pageId"
-              load={() => import("./pages/SitePageEditor.svelte")}
-              props={(meta) => ({ pageId: meta.params.pageId })}
-            />
+            <main>
+              <LazyRoute
+                path="/site/edit/:pageId"
+                load={() => import("./pages/SitePageEditor.svelte")}
+                props={(meta) => ({ pageId: meta.params.pageId })}
+              />
+            </main>
           {:else}
             <LazyRoute
               path="/*"

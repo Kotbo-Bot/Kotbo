@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { brandingStore } from '../lib/stores/branding.svelte';
+  import { pageTitle } from '../lib/pageFocus';
   /**
    * Accueil du Wrapped, façon Spotify : la carte du membre lance son Wrapped au toucher, les autres sont des
    * pochettes. Rien d'autre à lire ; la carte du membre se partage d'ici. Les stories s'ouvrent par-dessus.
@@ -213,6 +215,8 @@
   const when = (c: NonNullable<typeof opensIn>) => (c.days > 0 ? m.wr_hub_in_days({ d: c.days, h: c.hours }) : m.wr_hub_in_hours({ h: c.hours, min: c.minutes }));
 </script>
 
+<svelte:head><title>{pageTitle(m.wr_hub_title(), brandingStore.brandName)}</title></svelte:head>
+
 {#snippet guildTile(id: string | null, name: string, hash: string | null | undefined)}
   {@const icon = resolveGuildIconSrc(id, hash)}
   {#if icon}<img class="tile" src={icon} alt="" />{:else}<span class="tile">{name.slice(0, 1)}</span>{/if}
@@ -238,103 +242,105 @@
     {/if}
   </header>
 
-  {#if playing}
-    <div class="px-[max(4vw,16px)] py-8">
-      <WrappedExperience
-        kind={playing.kind}
-        snapshot={playing.snapshot}
-        {guildId}
-        viewerId={authStore.user?.id ?? null}
-        bind:share
-        bind:visibility
-        canManageVisibility={serverRead?.canManageVisibility ?? false}
-        {loadGlobal}
-        onexit={leave}
-      />
-    </div>
-  {:else}
-    <div class="mx-auto grid w-full max-w-[1040px] gap-6 px-[max(4vw,16px)] pb-10 pt-2" class:wr-held={covered}>
-      <h1 class="sr-only">{m.wr_hub_title()}</h1>
-      {#if launching}<p class="text-center text-sm text-on-surface-variant" role="status">{m.wr_wait()}</p>{/if}
-      {#if !guildId}
-        <p class="text-on-surface-variant">{m.wr_no_guild()}</p>
-      {:else if avail === 'unknown' || avail === 'loading'}
-        <div class="wr-hub-grid" aria-busy="true" aria-label={m.wr_loading()}>
-          <Skeleton height="h-[520px]" rounded="rounded-3xl" />
-          <Skeleton height="h-[520px]" rounded="rounded-3xl" />
-        </div>
-      {:else if avail === 'none'}
-        <section class="grid justify-items-start gap-3" aria-live="polite">
-          <h2 class="text-2xl font-extrabold">{m.wr_error_title()}</h2>
-          <p class="text-on-surface-variant">{m.wr_error_desc()}</p>
-          <Button variant="primary" onclick={retry}>{m.wr_retry()}</Button>
-        </section>
-      {:else}
-        {#if locked}
-          <Callout variant="info" title={m.wr_hub_locked_title()}>
-            {opensIn ? m.wr_hub_locked_desc({ when: when(opensIn) }) : m.wr_locked_desc_nodate()}
-          </Callout>
-        {:else if avail === 'unavailable'}
-          <Callout variant="warning" title={m.wr_unavailable_title()}>{m.wr_unavailable_desc()}</Callout>
-        {/if}
-
-        {#key guildId}
-        <div class="wr-hub-grid wr-deal">
-          <section class="grid content-start gap-3" aria-label={m.wr_pick_member()}>
-            <article class="wr-pass holo-sticker" class:closed={closed(heroState)}>
-              <header class="wr-pass-head">
-                <span class="wr-pass-guild">
-                  {#if guildIcon}<img src={guildIcon} alt="" width="22" height="22" />{/if}
-                  <span>{guildName}</span>
-                </span>
-              </header>
-              <div class="wr-pass-seal"><WrappedSticker size={232} /></div>
-              <div class="wr-pass-who">
-                {#if avatar}<img src={avatar} alt="" width="52" height="52" />{/if}
-                <div class="min-w-0">
-                  <p class="wr-pass-name">{memberName}</p>
-                  {#if archetype}<p class="wr-pass-type">{archetypeLabel(archetype.id)}</p>{/if}
-                </div>
-              </div>
-              {#if messages || voice || streak}
-                <dl class="wr-pass-figs">
-                  {#if messages}<div><dt>{m.wr_hub_fig_messages()}</dt><dd>{fmt(messages.total)}</dd></div>{/if}
-                  {#if voice}<div><dt>{m.wr_hub_fig_voice()}</dt><dd>{fmt(Math.round(voice.hours))} h</dd></div>{/if}
-                  {#if streak}<div><dt>{m.wr_hub_fig_streak()}</dt><dd>{streak.longestDays} {m.wr_hub_fig_days()}</dd></div>{/if}
-                </dl>
-              {/if}
-              <span class="wr-pass-go" aria-hidden="true">{locked ? m.wr_hub_soon() : m.wr_launch()}</span>
-              <button type="button" class="wr-pass-hit" aria-label={locked ? m.wr_hub_soon() : m.wr_launch()} aria-busy={launching === 'member'} disabled={closed(heroState)} onclick={(e) => launch('member', e.currentTarget.parentElement)}></button>
-            </article>
-            {#if canShareCard}
-              <div class="mx-auto w-full max-w-[380px]"><Button icon="share" fullWidth onclick={() => (shareOpen = true)}>{m.wr_share()}</Button></div>
-            {/if}
-          </section>
-
-          <div class="wr-covers">
-            {#each covers as cover, i (cover.id)}
-              <button type="button" class="wr-cover a-{cover.accent}" style="--i:{i}" aria-busy={launching === cover.id} disabled={cover.state === 'locked'} onclick={(e) => launch(cover.id, e.currentTarget)}>
-                {#if cover.state === 'locked'}<span class="wr-cover-soon">{m.wr_hub_soon()}</span>{/if}
-                <span class="wr-cover-art" aria-hidden="true">
-                  {#if cover.id === 'server'}
-                    {@render guildTile(guildId, guildName, authStore.currentGuild?.icon)}
-                  {:else if cover.id === 'global'}
-                    {#each otherGuilds as g (g.id)}{@render guildTile(g.id, g.name, g.icon)}{/each}
-                  {:else if cover.id === 'staff'}
-                    {#each staffFaces as face (face)}<img class="face" src={face} alt="" />{:else}<span class="tile"><Papicon icon="shield" size={40} /></span>{/each}
-                  {:else}
-                    <img class="logo" src="{import.meta.env.BASE_URL}favicon.svg" alt="" />
-                  {/if}
-                </span>
-                <span class="wr-cover-title">{cover.title}</span>
-              </button>
-            {/each}
+  <main class="flex flex-1 flex-col">
+    {#if playing}
+      <div class="px-[max(4vw,16px)] py-8">
+        <WrappedExperience
+          kind={playing.kind}
+          snapshot={playing.snapshot}
+          {guildId}
+          viewerId={authStore.user?.id ?? null}
+          bind:share
+          bind:visibility
+          canManageVisibility={serverRead?.canManageVisibility ?? false}
+          {loadGlobal}
+          onexit={leave}
+        />
+      </div>
+    {:else}
+      <div class="mx-auto grid w-full max-w-[1040px] gap-6 px-[max(4vw,16px)] pb-10 pt-2" class:wr-held={covered}>
+        <h1 class="sr-only">{m.wr_hub_title()}</h1>
+        {#if launching}<p class="text-center text-sm text-on-surface-variant" role="status">{m.wr_wait()}</p>{/if}
+        {#if !guildId}
+          <p class="text-on-surface-variant">{m.wr_no_guild()}</p>
+        {:else if avail === 'unknown' || avail === 'loading'}
+          <div class="wr-hub-grid" role="status" aria-busy="true" aria-label={m.wr_loading()}>
+            <Skeleton height="h-[520px]" rounded="rounded-3xl" />
+            <Skeleton height="h-[520px]" rounded="rounded-3xl" />
           </div>
-        </div>
-        {/key}
-      {/if}
-    </div>
-  {/if}
+        {:else if avail === 'none'}
+          <section class="grid justify-items-start gap-3" aria-live="polite">
+            <h2 class="text-2xl font-extrabold">{m.wr_error_title()}</h2>
+            <p class="text-on-surface-variant">{m.wr_error_desc()}</p>
+            <Button variant="primary" onclick={retry}>{m.wr_retry()}</Button>
+          </section>
+        {:else}
+          {#if locked}
+            <Callout variant="info" title={m.wr_hub_locked_title()}>
+              {opensIn ? m.wr_hub_locked_desc({ when: when(opensIn) }) : m.wr_locked_desc_nodate()}
+            </Callout>
+          {:else if avail === 'unavailable'}
+            <Callout variant="warning" title={m.wr_unavailable_title()}>{m.wr_unavailable_desc()}</Callout>
+          {/if}
+
+          {#key guildId}
+          <div class="wr-hub-grid wr-deal">
+            <section class="grid content-start gap-3" aria-label={m.wr_pick_member()}>
+              <article class="wr-pass holo-sticker" class:closed={closed(heroState)}>
+                <header class="wr-pass-head">
+                  <span class="wr-pass-guild">
+                    {#if guildIcon}<img src={guildIcon} alt="" width="22" height="22" />{/if}
+                    <span>{guildName}</span>
+                  </span>
+                </header>
+                <div class="wr-pass-seal"><WrappedSticker size={232} /></div>
+                <div class="wr-pass-who">
+                  {#if avatar}<img src={avatar} alt="" width="52" height="52" />{/if}
+                  <div class="min-w-0">
+                    <p class="wr-pass-name">{memberName}</p>
+                    {#if archetype}<p class="wr-pass-type">{archetypeLabel(archetype.id)}</p>{/if}
+                  </div>
+                </div>
+                {#if messages || voice || streak}
+                  <dl class="wr-pass-figs">
+                    {#if messages}<div><dt>{m.wr_hub_fig_messages()}</dt><dd>{fmt(messages.total)}</dd></div>{/if}
+                    {#if voice}<div><dt>{m.wr_hub_fig_voice()}</dt><dd>{fmt(Math.round(voice.hours))} h</dd></div>{/if}
+                    {#if streak}<div><dt>{m.wr_hub_fig_streak()}</dt><dd>{streak.longestDays} {m.wr_hub_fig_days()}</dd></div>{/if}
+                  </dl>
+                {/if}
+                <span class="wr-pass-go" aria-hidden="true">{locked ? m.wr_hub_soon() : m.wr_launch()}</span>
+                <button type="button" class="wr-pass-hit" aria-label={locked ? m.wr_hub_soon() : m.wr_launch()} aria-busy={launching === 'member'} disabled={closed(heroState)} onclick={(e) => launch('member', e.currentTarget.parentElement)}></button>
+              </article>
+              {#if canShareCard}
+                <div class="mx-auto w-full max-w-[380px]"><Button icon="share" fullWidth onclick={() => (shareOpen = true)}>{m.wr_share()}</Button></div>
+              {/if}
+            </section>
+
+            <div class="wr-covers">
+              {#each covers as cover, i (cover.id)}
+                <button type="button" class="wr-cover a-{cover.accent}" style="--i:{i}" aria-busy={launching === cover.id} disabled={cover.state === 'locked'} onclick={(e) => launch(cover.id, e.currentTarget)}>
+                  {#if cover.state === 'locked'}<span class="wr-cover-soon">{m.wr_hub_soon()}</span>{/if}
+                  <span class="wr-cover-art" aria-hidden="true">
+                    {#if cover.id === 'server'}
+                      {@render guildTile(guildId, guildName, authStore.currentGuild?.icon)}
+                    {:else if cover.id === 'global'}
+                      {#each otherGuilds as g (g.id)}{@render guildTile(g.id, g.name, g.icon)}{/each}
+                    {:else if cover.id === 'staff'}
+                      {#each staffFaces as face (face)}<img class="face" src={face} alt="" />{:else}<span class="tile"><Papicon icon="shield" size={40} /></span>{/each}
+                    {:else}
+                      <img class="logo" src="{import.meta.env.BASE_URL}favicon.svg" alt="" />
+                    {/if}
+                  </span>
+                  <span class="wr-cover-title">{cover.title}</span>
+                </button>
+              {/each}
+            </div>
+          </div>
+          {/key}
+        {/if}
+      </div>
+    {/if}
+  </main>
 
   <!-- Les attributions CC BY de la musique doivent rester accessibles. -->
   <footer class="mt-auto flex justify-center px-4 py-3">

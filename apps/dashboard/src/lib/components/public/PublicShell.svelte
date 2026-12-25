@@ -131,7 +131,9 @@
       <p class="text-sm leading-relaxed text-on-surface-variant whitespace-pre-line">{theme.welcomeText}</p>
     {/if}
 
-    {@render children()}
+    <svelte:element this={embedded ? 'div' : 'main'} class={theme?.density === 'compact' ? 'space-y-5' : 'space-y-8'}>
+      {@render children()}
+    </svelte:element>
 
     {#if !embedded}
       <footer class="flex flex-col sm:flex-row items-center justify-between gap-2 border-t border-outline-variant pt-5 text-xs text-on-surface-variant">

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { pageTitle } from '../lib/pageFocus';
   import { m } from '../lib/i18n';
   /**
    * Mes serveurs : la liste des serveurs Discord que la personne administre,
@@ -333,6 +334,8 @@
   });
 </script>
 
+<svelte:head><title>{pageTitle(isFirstTime ? m.srv_title_first() : m.srv_title_list(), brandingStore.brandName)}</title></svelte:head>
+
 <!--
   Cette page se rend sans MainLayout (voir App.svelte) : elle porte donc
   elle-meme son cadre. Le lien de deconnexion est la pour la meme raison : sans
@@ -379,7 +382,7 @@
   </ListRow>
 {/snippet}
 
-<div class="min-h-screen bg-background text-on-background">
+<main class="min-h-screen bg-background text-on-background">
   <div class="mx-auto w-full max-w-2xl px-4 sm:px-6 py-8 space-y-4">
     <!-- Cette page se rend sans barre laterale : l'en-tete porte aussi la sortie. -->
     <section class="section-card flex items-center justify-between gap-4">
@@ -539,7 +542,7 @@
       if (guildId && brandingStore.isWhiteLabel) watchForArrival(guildId);
     }}
   />
-</div>
+</main>
 
 <style>
   .srvsearch__bar {

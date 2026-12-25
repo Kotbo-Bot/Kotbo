@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { brandingStore } from '../lib/stores/branding.svelte';
+  import { pageTitle } from '../lib/pageFocus';
   import { errorMessage } from '@kotbo/shared';
   import { m, dateLocale } from '../lib/i18n';
   import { onMount } from 'svelte';
@@ -155,6 +157,8 @@
     }
   }
 </script>
+
+<svelte:head><title>{pageTitle(info?.title ?? m.pub_ticket_track_title(), brandingStore.brandName)}</title></svelte:head>
 
 {#snippet content()}
   {#if isTrackMode && trackedTicket}

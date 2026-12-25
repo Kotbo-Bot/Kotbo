@@ -344,6 +344,12 @@
   }
 </script>
 
+<svelte:head>
+  {#if isPublicView}<title>{m.news_page_title()}</title>{/if}
+</svelte:head>
+
+<!-- La vue publique s'affiche hors de MainLayout : elle porte sa zone principale. -->
+<svelte:element this={isPublicView ? 'main' : 'div'}>
 <ModulePage
   title={m.news_page_title()}
   description={isPublicView
@@ -444,14 +450,14 @@
           <div class="space-y-2 rounded-lg border border-outline-variant/10 bg-surface-container-high/20 p-4">
             <p class="text-xs font-semibold text-on-surface-variant">{m.news_publish_mode_label()}</p>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <button
+              <button aria-pressed={publishMode === 'summary'}
                 type="button"
                 onclick={() => (publishMode = 'summary')}
                 class="rounded-xl px-4 py-2.5 text-xs font-bold transition-all border {publishMode === 'summary' ? 'border-primary/40 bg-primary/10 text-primary' : 'border-outline-variant/20 bg-surface text-on-surface-variant'}"
               >
                 {m.news_publish_mode_summary()}
               </button>
-              <button
+              <button aria-pressed={publishMode === 'full_embed'}
                 type="button"
                 onclick={() => (publishMode = 'full_embed')}
                 class="rounded-xl px-4 py-2.5 text-xs font-bold transition-all border {publishMode === 'full_embed' ? 'border-primary/40 bg-primary/10 text-primary' : 'border-outline-variant/20 bg-surface text-on-surface-variant'}"
@@ -1070,3 +1076,4 @@
     {/if}
   {/if}
 </ModulePage>
+</svelte:element>

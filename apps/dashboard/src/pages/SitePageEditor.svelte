@@ -360,6 +360,7 @@
   <EmptyState icon="alert-circle" title={m.ste_err_page_missing()} description={m.ste_editor_load_error()} actionLabel={m.ste_back()} actionIcon="ArrowLeft" actionHref="/site" />
 {:else}
   <div class="spe">
+    <h1 class="sr-only">{page.title || m.ste_editor_title()}</h1>
     <header class="spe-bar">
       <Button variant="ghost" size="sm" icon="arrow-left" href={kindRoot} aria-label={m.ste_back()} />
       <div class="spe-title-wrap">
