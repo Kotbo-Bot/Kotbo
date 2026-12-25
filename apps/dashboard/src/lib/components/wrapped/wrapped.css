@@ -421,6 +421,9 @@
   --u: min(min(100vw, 1180px) / 100, .58dvh);
   --on-surface: #fff;
   --on-surface-variant: var(--mut);
+  /* Sans eux, en thème clair, les boutons gardent un fond blanc sous le texte blanc. */
+  --surface-container: color-mix(in srgb, #fff 10%, transparent);
+  --surface-container-high: color-mix(in srgb, #fff 16%, transparent);
   position: relative;
   width: min(100%, 1180px);
   margin-inline: auto;
