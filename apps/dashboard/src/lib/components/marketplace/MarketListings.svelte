@@ -72,7 +72,7 @@
       ]}
       onchange={(next) => { type = next; void list.load(); }}
     />
-    <select class="input" aria-label={m.mar_sort_label()} bind:value={sort} onchange={() => void list.load()}>
+    <select class="input lg:w-auto" aria-label={m.mar_sort_label()} bind:value={sort} onchange={() => void list.load()}>
       {#each Object.entries(SORTS) as [value, label] (value)}
         <option {value}>{label()}</option>
       {/each}
