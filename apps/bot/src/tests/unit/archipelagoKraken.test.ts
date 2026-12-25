@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { PAGE_DOUBLOONS } from '../../services/features/archipelago/archipelagoBestiary.js';
 import {
   ArchipelagoRefused,
   BROADSIDE_MS,
@@ -185,7 +186,7 @@ describe('prime du kraken', () => {
     expect(outcome.strike?.beaten).toBe(true);
     const pool = KRAKEN_BOUNTY.SMALL;
     expect(outcome.bounty).toEqual(new Map([['ana', (pool * 10) / 15], ['ben', Math.floor((pool * 4) / 15)], ['me', pool / 15]]));
-    expect(outcome.doubloons).toBe(KRAKEN_DOUBLOONS + pool / 15 + KRAKEN_SLAYER_DOUBLOONS);
+    expect(outcome.doubloons).toBe(KRAKEN_DOUBLOONS + pool / 15 + KRAKEN_SLAYER_DOUBLOONS + PAGE_DOUBLOONS);
   });
 
   test('les coups d avant les primes ne comptent pas : leurs parts vont à ceux qu on connaît', () => {

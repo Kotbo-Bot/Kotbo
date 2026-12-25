@@ -35,10 +35,12 @@ function game(over: Partial<ReturnType<typeof createSailor>> = {}) {
 const buttons = (rows: ReturnType<typeof seaComponents>) =>
   rows.flatMap((row) => row.toJSON().components) as APIButtonComponentWithCustomId[];
 
+const berthOf = (island: Island): string =>
+  island.cells.flatMap((cell) => neighbors(cell)).find((cell) => sea.cells.has(cell) && islandAt(sea, cell)?.id === island.id)!;
+
 function shoreOf(type: Island['type']): { island: Island; position: string } {
   const island = sea.islands.find((entry) => entry.type === type)!;
-  const position = island.cells.flatMap((cell) => neighbors(cell)).find((cell) => sea.cells.has(cell) && islandAt(sea, cell)?.id === island.id)!;
-  return { island, position };
+  return { island, position: berthOf(island) };
 }
 
 describe('boutons de L Archipel', () => {
@@ -76,7 +78,7 @@ describe('boutons de L Archipel', () => {
   });
 
   test('pendant un siège, la ville appelle à la défense et dit ce qu il reste d assaillants', () => {
-    const besieged = { ...game({ cargo: ['GEM'] }), progress: { ...progress, townGifts: 9999 }, context: { ...game().context, dayKey: SIEGE } };
+    const besieged = { ...game({ cargo: ['GEM'], position: berthOf(townOf(sea)) }), progress: { ...progress, townGifts: 9999 }, context: { ...game().context, dayKey: SIEGE } };
     const { rows, refusals } = islandComponents(besieged, townOf(sea), 'u1', 'fr');
     const codes = buttons(rows).map((entry) => entry.custom_id.split(':').at(-1));
     expect(codes).toContain('defend');
