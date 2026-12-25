@@ -125,7 +125,7 @@
         <div class="p-2 rounded-xl bg-warning/10 text-on-warning-container">
           <Papicon icon="ChartPieSlice" size={18} />
         </div>
-        <h4 class="text-sm font-semibold text-on-surface">{m.d4_distribution()}</h4>
+        <h3 class="text-sm font-semibold text-on-surface">{m.d4_distribution()}</h3>
       </div>
       <div class="h-32 w-32 relative">
         <Chart data={distributionData} type="doughnut" height={128} options={doughnutOptions} />
@@ -142,7 +142,7 @@
         <div class="p-2 rounded-xl bg-error/10 text-on-error-container">
           <Papicon icon="ChartLineUp" size={18} />
         </div>
-        <h4 class="text-sm font-semibold text-on-surface">{m.d4_trend()}</h4>
+        <h3 class="text-sm font-semibold text-on-surface">{m.d4_trend()}</h3>
       </div>
       <div class="flex-grow h-[140px]">
         <Chart data={trendChartData} type="line" height={140} options={trendOptions} />

@@ -373,7 +373,7 @@
             <div class="bg-surface-container-low/40 border border-outline-variant/10 rounded-xl p-6 space-y-4 flex flex-col justify-between">
               <div>
                 <div class="flex items-start justify-between border-b border-outline-variant/5 pb-2 mb-4">
-                  <h4 class="font-semibold text-on-surface font-sans text-sm">{item.label}</h4>
+                  <h3 class="font-semibold text-on-surface font-sans text-sm">{item.label}</h3>
                   <span class="text-xs font-semibold text-on-surface-variant bg-surface-container px-2.5 py-1 rounded-full shrink-0 ml-2">
                     {m.cfr_responses({ count: item.totalResponses })}
                   </span>

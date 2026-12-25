@@ -1985,7 +1985,7 @@
 
               <!-- Prize & Description -->
               <div class="space-y-1">
-                <h4 class="text-lg font-semibold text-on-surface leading-tight group-hover:text-primary transition-colors duration-300">{giveaway.prize}</h4>
+                <h3 class="text-lg font-semibold text-on-surface leading-tight group-hover:text-primary transition-colors duration-300">{giveaway.prize}</h3>
                 {#if giveaway.description}
                   <p class="text-xs text-on-surface-variant font-medium line-clamp-3 leading-relaxed">{giveaway.description}</p>
                 {/if}

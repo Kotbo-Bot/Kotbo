@@ -807,14 +807,14 @@
 
     <!-- Guides Box (Contextual) -->
     <section class="bg-surface-container-low/30 border border-outline-variant/10 p-6 rounded-xl space-y-2">
-      <h4 class="text-sm font-bold text-on-surface flex items-center gap-2">
+      <h3 class="text-sm font-bold text-on-surface flex items-center gap-2">
         <Papicon icon="Info" size={16} class="text-primary" />
         {#if activeTab === 'autoroles'}
           {m.announcements_guide_autorole_title()}
         {:else}
           {m.announcements_guide_variables_title()}
         {/if}
-      </h4>
+      </h3>
       {#if activeTab === 'autoroles'}
         <p class="text-xs text-on-surface-variant font-medium">
           {m.announcements_guide_autorole_desc()}

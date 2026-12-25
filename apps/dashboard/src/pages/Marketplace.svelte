@@ -171,7 +171,7 @@
           <div class="bg-surface-container-low/30 border border-outline-variant/10 rounded-xl p-5 space-y-3 hover:border-primary/30 transition-colors">
             <!-- Top: name + status badge -->
             <div class="flex justify-between items-center">
-              <h4 class="text-sm font-semibold text-on-surface">{itemLabel(listing)}</h4>
+              <h3 class="text-sm font-semibold text-on-surface">{itemLabel(listing)}</h3>
               <span class="px-2.5 py-0.5 rounded-full text-xs font-medium {getStatusClass(listing.status)}">{getStatusLabel(listing.status)}</span>
             </div>
 

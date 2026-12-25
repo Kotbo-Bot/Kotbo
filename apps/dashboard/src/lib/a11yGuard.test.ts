@@ -343,6 +343,24 @@ describe("garde-fou d'accessibilite", () => {
     expect(offenders).toEqual([]);
   });
 
+  test('les pages ne sautent pas de niveau de titre (RGAA 9.1)', () => {
+    // SectionCard (@kotbo/ui) rend un h3 : l'en-tete de page pose donc un h2.
+    for (const file of ['ModulePage', 'security/SecurityPage']) {
+      expect(sources.find((source) => source.file === `lib/components/${file}.svelte`)?.text).toContain('<h2 class="sr-only">');
+    }
+    // Leur premier h4 vit dans un snippet, affiche sous le h3 d'une carte.
+    const SNIPPETS = new Set(['pages/Drops.svelte', 'pages/Lottery.svelte', 'pages/News.svelte']);
+    const offenders = sources
+      .filter(({ file }) => file.startsWith('pages/'))
+      .flatMap(({ file, text }) => {
+        const levels = [...text.matchAll(/<h([1-6])\b|<SectionCard\b/g)].map((match) => Number(match[1] ?? 3));
+        const jumps = levels.some((level, index) => index > 0 && level > levels[index - 1] + 1);
+        const lateStart = !SNIPPETS.has(file) && levels[0] > 3;
+        return jumps || lateStart ? [`${file} : ${levels.join(' ')}`] : [];
+      });
+    expect(offenders).toEqual([]);
+  });
+
   test('un bouton a icone seule a un nom (RGAA 11.9)', () => {
     const offenders = sources.flatMap(({ file, text }) => {
       let from = 0;

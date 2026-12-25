@@ -182,6 +182,7 @@
     </p>
   </header>
 
+  <h2 class="sr-only">{m.a11y_page_content()}</h2>
   <section class="rounded-xl border border-outline-variant/40 bg-surface-container-low p-5 space-y-4 max-w-2xl mx-auto w-full">
     {#if network}
       <div class="flex justify-end">

@@ -1714,6 +1714,7 @@
     </Callout>
   {/if}
 
+  <h2 class="sr-only">{m.a11y_page_content()}</h2>
   <HomeWellbeingAgenda />
 
   {#if visibleLayout.length === 0 && !isEditing}
@@ -3614,9 +3615,9 @@
                   >
                     <Papicon icon={mod.icon} size={16} />
                   </div>
-                  <h4 class="font-medium text-xs text-on-surface">
+                  <h3 class="font-medium text-xs text-on-surface">
                     {mod.title}
-                  </h4>
+                  </h3>
                 </div>
                 <p class="text-2xs text-on-surface-variant leading-normal">
                   {mod.desc}

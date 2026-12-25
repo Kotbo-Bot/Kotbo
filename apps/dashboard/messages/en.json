@@ -20258,6 +20258,7 @@
   "a11y_tbl_global_words": "Banned words shared by all servers",
   "a11y_tbl_chart_data": "Chart data by period",
   "a11y_tbl_history": "Alert history",
+  "a11y_page_content": "Page content",
   "prg_tier_role": "Role for tier {name}",
   "stp_adopt_for": "Existing item to reuse for {name}",
   "sc_table_name": "Sanction table name",

@@ -90,11 +90,11 @@
           </div>
         {/if}
         <div class="min-w-0">
-          <h1 class="text-lg font-semibold tracking-tight font-headline truncate">{name}</h1>
-          <p class="flex items-center gap-1.5 text-xs text-on-surface-variant">
+          <svelte:element this={embedded ? 'p' : 'h1'} class="text-lg font-semibold tracking-tight font-headline truncate">{name}</svelte:element>
+          <div class="flex items-center gap-1.5 text-xs text-on-surface-variant">
             <span class="text-primary"><Papicon icon={icon} size={14} /></span>
-            <span class="truncate">{subtitle}</span>
-          </p>
+            <svelte:element this={embedded ? 'span' : 'h2'} class="truncate">{subtitle}</svelte:element>
+          </div>
           {#if meta}<div class="mt-1.5">{@render meta()}</div>{/if}
         </div>
       </div>

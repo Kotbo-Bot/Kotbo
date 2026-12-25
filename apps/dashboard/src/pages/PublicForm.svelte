@@ -343,9 +343,9 @@
               </svg>
             </div>
             <div>
-              <h4 class="font-semibold text-on-surface text-sm">
+              <h2 class="font-semibold text-on-surface text-sm">
                 {authRequired ? m.pfm_auth_required() : m.pfm_auth_recommended()}
-              </h4>
+              </h2>
               <p class="text-xs text-on-surface-variant mt-0.5">
                 {authRequired
                   ? m.pfm_auth_required_desc()
@@ -376,7 +376,7 @@
               </div>
             {/if}
             <div>
-              <h4 class="font-semibold text-on-surface text-sm">{m.pfm_logged_in()}</h4>
+              <h2 class="font-semibold text-on-surface text-sm">{m.pfm_logged_in()}</h2>
               <p class="text-xs text-on-surface-variant mt-0.5">{m.pfm_as_before()} <span class="font-bold text-success">{authStore.user?.username}</span> {m.pfm_as_id({ id: authStore.user?.id ?? '' })}</p>
             </div>
           </div>
