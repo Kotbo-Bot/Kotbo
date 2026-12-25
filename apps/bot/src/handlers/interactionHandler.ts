@@ -696,6 +696,7 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
 
     // Bouton "Révoquer" d'une sanction active : lève la sanction côté Discord puis en base
     if (caseRoute.action === 'revoke' && caseRoute.sanctionId) {
+      let revokeFailed = false;
       const sanction = await prisma.sanction.findFirst({
         where: { id: caseRoute.sanctionId, guildId },
       });
@@ -703,23 +704,25 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
       if (sanction && sanction.status === SanctionStatus.ACTIVE) {
         const motif = gvwMessages.x2_ih_case_revoke_reason({ tag: user.tag }, { locale: caseLocale });
 
-        if (sanction.groupId) {
-          // Sanction de groupe (comptes liés) : la révoquer lève toutes celles du groupe.
-          const { liftSanctionGroup } = await import('../services/moderation/linkedSanctionService.js');
-          await liftSanctionGroup(interaction.client, guildId, sanction.groupId, motif);
-        } else if (sanction.type === SanctionType.BAN || sanction.type === SanctionType.TEMP_BAN || sanction.type === SanctionType.SOFTBAN) {
-          await interaction.guild!.members.unban(sanction.targetUserId, motif).catch(() => null);
-        } else if (sanction.type === SanctionType.TIMEOUT) {
-          const target = await interaction.guild!.members.fetch(sanction.targetUserId).catch(() => null);
-          if (target?.isCommunicationDisabled()) {
-            await target.timeout(null, motif).catch(() => null);
+        try {
+          if (sanction.groupId) {
+            // Sanction de groupe (comptes liés) : la révoquer lève toutes celles du groupe et les clôt.
+            const { liftSanctionGroup } = await import('../services/moderation/linkedSanctionService.js');
+            await liftSanctionGroup(interaction.client, guildId, sanction.groupId, motif);
+            const after = await prisma.sanction.findUnique({ where: { id: sanction.id }, select: { status: true } });
+            revokeFailed = after?.status === SanctionStatus.ACTIVE;
+          } else {
+            const { liftOnDiscord } = await import('../services/moderation/sanctionLift.js');
+            await liftOnDiscord(interaction.client, interaction.guild!, sanction, motif);
+            await prisma.sanction.update({
+              where: { id: sanction.id },
+              data: { status: SanctionStatus.RESOLVED, resolvedAt: new Date(), nextActionAt: null },
+            });
           }
+        } catch (err) {
+          revokeFailed = true;
+          logger.warn('Sanctions', `Révocation de ${sanction.id} impossible: ${String(err)}`);
         }
-
-        await prisma.sanction.update({
-          where: { id: sanction.id },
-          data: { status: SanctionStatus.RESOLVED, resolvedAt: new Date() },
-        });
       }
 
       const panel = await buildMemberCasePanel(interaction.guild!, caseRoute.userId, 'sanctions', caseRoute.pageIndex ?? 0);
@@ -730,6 +733,9 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
         files: panel.files,
         flags: [MessageFlags.Ephemeral, MessageFlags.IsComponentsV2],
       });
+      if (revokeFailed) {
+        await interaction.followUp({ content: gvwMessages.x2_ih_case_revoke_failed({}, { locale: caseLocale }), flags: [MessageFlags.Ephemeral] });
+      }
       return;
     }
 

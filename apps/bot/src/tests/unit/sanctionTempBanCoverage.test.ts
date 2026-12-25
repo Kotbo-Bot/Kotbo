@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, setSystemTime, test } from 'bun:test';
 import path from 'node:path';
-import type { Client, EmbedBuilder } from 'discord.js';
+import { DiscordAPIError, type Client, type EmbedBuilder } from 'discord.js';
 import { completeModuleMock } from '../helpers/moduleMock.js';
 
 const GUILD_ID = '987654321098765432';
@@ -127,9 +127,13 @@ mockerModule('../../utils/auditLogger', { queueAuditLog: mock(() => undefined) }
 const { processScheduledSanctions, registerBanSanction } = await import('../../services/moderation/sanctionService.js');
 
 const unban = mock(async (_userId: string, _reason?: string) => undefined);
+const fetchMember = mock(async (_userId: string): Promise<unknown> => null);
+const erreurDiscord = (code: number, status: number) => new DiscordAPIError(
+  { code, message: 'refus' }, code, status, 'DELETE', '/guilds/1/bans/2', { body: undefined, files: undefined },
+);
 
 function fakeClient(): Client {
-  const guild = { id: GUILD_ID, members: { unban } };
+  const guild = { id: GUILD_ID, members: { unban, fetch: fetchMember } };
   return {
     guilds: {
       cache: new Map([[GUILD_ID, guild]]),
@@ -245,6 +249,77 @@ describe('échec de la levée automatique d\'un tempban', () => {
     await processScheduledSanctions(fakeClient());
 
     expect(sanctions.find((row) => row.id === tempBan.id)?.status).toBe('FAILED');
+  });
+
+  const tempBanEchu = (guildId = GUILD_ID) => seed({
+    guildId,
+    type: 'TEMP_BAN',
+    status: 'ACTIVE',
+    createdAt: new Date(T0 - 3 * HOUR_MS),
+    expiresAt: new Date(T0 - 60_000),
+    nextActionAt: new Date(T0 - 60_000),
+  });
+
+  test('une panne passagère de Discord : le tempban reste actif et se lève à la passe suivante', async () => {
+    const tempBan = tempBanEchu();
+    unban.mockImplementationOnce(async () => { throw erreurDiscord(0, 503); });
+
+    await processScheduledSanctions(fakeClient());
+    expect(tempBan.status).toBe('ACTIVE');
+
+    await processScheduledSanctions(fakeClient());
+    expect(tempBan.status).toBe('RESOLVED');
+    expect(unban).toHaveBeenCalledTimes(2);
+  });
+
+  test('un membre déjà débanni à la main clôt le tempban', async () => {
+    const tempBan = tempBanEchu();
+    unban.mockImplementationOnce(async () => { throw erreurDiscord(10026, 404); });
+
+    await processScheduledSanctions(fakeClient());
+
+    expect(tempBan.status).toBe('RESOLVED');
+  });
+
+  test("le tempban d'un serveur que ce processus ne voit pas reste intact", async () => {
+    const ailleurs = tempBanEchu('111111111111111111');
+
+    await processScheduledSanctions(fakeClient());
+
+    expect(ailleurs.status).toBe('ACTIVE');
+    expect(unban).not.toHaveBeenCalled();
+  });
+});
+
+describe('renouvellement des timeouts longs', () => {
+  const timeoutARenouveler = () => seed({
+    type: 'TIMEOUT',
+    status: 'ACTIVE',
+    createdAt: new Date(T0 - 27 * 24 * HOUR_MS),
+    expiresAt: new Date(T0 + 24 * HOUR_MS),
+    nextActionAt: new Date(T0 - 60_000),
+  });
+
+  test('une panne en lisant le membre ne vaut pas départ : le timeout se renouvelle ensuite', async () => {
+    const sanction = timeoutARenouveler();
+    const timeout = mock(async () => undefined);
+    fetchMember.mockImplementationOnce(async () => { throw erreurDiscord(0, 502); });
+    await processScheduledSanctions(fakeClient());
+    expect(sanction.status).toBe('ACTIVE');
+
+    fetchMember.mockImplementationOnce(async () => ({ timeout }));
+    await processScheduledSanctions(fakeClient());
+    expect(timeout).toHaveBeenCalledTimes(1);
+    expect(sanction.nextActionAt!.getTime()).toBeGreaterThan(T0);
+  });
+
+  test('un membre parti met fin au renouvellement', async () => {
+    const sanction = timeoutARenouveler();
+    fetchMember.mockImplementationOnce(async () => { throw erreurDiscord(10007, 404); });
+
+    await processScheduledSanctions(fakeClient());
+
+    expect(sanction.status).toBe('FAILED');
   });
 });
 

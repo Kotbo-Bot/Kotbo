@@ -1,5 +1,5 @@
 import type { Sanction } from '@prisma/client';
-import { DiscordAPIError, EmbedBuilder, Guild, GuildMember, RESTJSONErrorCodes, type Client } from 'discord.js';
+import { EmbedBuilder, Guild, GuildMember, type Client } from 'discord.js';
 import { Prisma, SanctionStatus, SanctionType } from '@prisma/client';
 import { kotboEventBus } from '@kotbo/core';
 import prisma from '../../utils/db.js';
@@ -12,10 +12,12 @@ import { notify, notifyMany } from '../notifications/notifyService.js';
 import { propagateToLinkedAccounts } from './linkedSanctionService.js';
 import { getMissingReportReminderActions, type MissingReportReminderState } from './sanctionReportReminderPolicy.js';
 import { archiveScoreFilter } from './sanctionArchiveService.js';
+import { isTransientFailure } from '../../utils/failureKind.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
 import { LocalizedError } from '../../utils/userFacingError.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { attachSanctionToJail, imprison, processJailReleases, type JailSource } from './jailService.js';
+import { fetchPresentMember, liftBan } from './sanctionLift.js';
 import { REMINDER_WEIGHT, normalizeWarnWeight } from './warnWeight.js';
 import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 
@@ -23,6 +25,12 @@ const MAX_DISCORD_TIMEOUT_MS = 27 * 24 * 60 * 60 * 1000;
 const RENEWAL_BUFFER_MS = 60 * 1000;
 const SANCTION_DEDUPE_WINDOW_MS = 30 * 1000;
 let hasLoggedSanctionSchemaMismatch = false;
+
+/** Action annexe ratée : la sanction tient, mais l'échec laisse une trace. */
+const logFailure = (action: string, ref: string) => (error: unknown): null => {
+  logger.warn('Sanctions', `${action} impossible (${ref}): ${String(error)}`);
+  return null;
+};
 
 type Actor = {
   id: string;
@@ -110,7 +118,7 @@ async function incrementModerationStats(guildId: string, type: SanctionType): Pr
     },
     update: updateData,
   }).catch((error) => {
-    logger.debug('Analytics', `Guild moderation stat error: ${String(error)}`);
+    logger.warn('Analytics', `Guild moderation stat error: ${String(error)}`);
   });
 }
 
@@ -412,7 +420,7 @@ async function emitSanctionReportReminder(params: SanctionReportReminderInput) {
       severity: 'WARNING',
       link: `/security/sanctions?sanction=${encodeURIComponent(params.sanctionId)}`,
       data: { sanctionId: params.sanctionId },
-    }).catch(() => null);
+    }).catch(logFailure('Notification du rapport requis', params.sanctionId));
 
   } catch (error) {
     logger.warn(
@@ -562,9 +570,9 @@ async function propagateSanction(client: Client, originalGuildId: string, sancti
         )
         .setTimestamp();
 
-      await channel.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => null);
+      await channel.send({ embeds: [embed], allowedMentions: { parse: [] } });
     } catch (err) {
-      logger.debug('Sanctions', `Error propagating sanction to guild ${guildConfig.id}: ${String(err)}`);
+      logger.warn('Sanctions', `Propagation de la sanction au serveur ${guildConfig.id} impossible: ${String(err)}`);
     }
   }
 }
@@ -584,7 +592,7 @@ function notifyAppealableSanction(client: Client | undefined, sanction: Sanction
       type: sanction.type,
       reason: sanction.reason,
     });
-  })().catch(() => null);
+  })().catch(logFailure('Message de contestation', sanction.id));
 }
 
 export async function registerWarnSanction(params: {
@@ -644,14 +652,14 @@ export async function registerWarnSanction(params: {
     guildId: params.guildId,
     userId: params.target.id,
     userTag: params.target.tag,
-  }).catch(() => null);
+  }).catch(logFailure('Mise à jour du profil ciblé', sanction.id));
 
   await emitSanctionReportReminder(
     reportReminderPayload(sanction, { evidenceLinks: params.evidenceLinks }),
-  ).catch(() => null);
+  ).catch(logFailure('Rappel de rapport', sanction.id));
 
   if (!params.isSync) {
-    void notifyStaffOfSanction(params.guildId, sanction).catch(() => null);
+    void notifyStaffOfSanction(params.guildId, sanction).catch(logFailure('Alerte du staff', sanction.id));
   }
 
   // Notifier l'utilisateur concerné (si profil existant)
@@ -665,11 +673,12 @@ export async function registerWarnSanction(params: {
     severity: 'WARNING',
     link: '/profile',
     actorId: params.moderator.id,
-  }).catch(() => null);
+  }).catch(logFailure('Notification du membre', sanction.id));
 
   if (params.client && !params.isSync) {
-    void propagateSanction(params.client, params.guildId, sanction).catch(() => null);
-    void propagateToLinkedAccounts({ client: params.client, sanction, evidenceLinks: params.evidenceLinks }).catch(() => null);
+    void propagateSanction(params.client, params.guildId, sanction).catch(logFailure('Propagation aux autres serveurs', sanction.id));
+    void propagateToLinkedAccounts({ client: params.client, sanction, evidenceLinks: params.evidenceLinks })
+      .catch(logFailure('Propagation aux comptes liés', sanction.id));
 
     // Déclencher la vérification automatique si le seuil de warns est atteint.
     // Centralisé ici pour couvrir tous les warns (commande, automod, tableaux…).
@@ -687,7 +696,7 @@ export async function registerWarnSanction(params: {
         targetUser,
         targetMember,
       });
-    })().catch(() => null);
+    })().catch(logFailure('Vérification du seuil d\'avertissements', sanction.id));
   }
 
   if (!params.isSync) notifyAppealableSanction(params.client, sanction);
@@ -749,19 +758,20 @@ export async function registerKickSanction(params: {
     guildId: params.guildId,
     userId: params.target.id,
     userTag: params.target.tag,
-  }).catch(() => null);
+  }).catch(logFailure('Mise à jour du profil ciblé', sanction.id));
 
   await emitSanctionReportReminder(
     reportReminderPayload(sanction, { evidenceLinks: params.evidenceLinks }),
   );
 
   if (!params.isSync) {
-    void notifyStaffOfSanction(params.guildId, sanction).catch(() => null);
+    void notifyStaffOfSanction(params.guildId, sanction).catch(logFailure('Alerte du staff', sanction.id));
   }
 
   if (params.client && !params.isSync) {
-    void propagateSanction(params.client, params.guildId, sanction).catch(() => null);
-    void propagateToLinkedAccounts({ client: params.client, sanction, evidenceLinks: params.evidenceLinks }).catch(() => null);
+    void propagateSanction(params.client, params.guildId, sanction).catch(logFailure('Propagation aux autres serveurs', sanction.id));
+    void propagateToLinkedAccounts({ client: params.client, sanction, evidenceLinks: params.evidenceLinks })
+      .catch(logFailure('Propagation aux comptes liés', sanction.id));
   }
 
   return sanction;
@@ -847,19 +857,20 @@ export async function registerBanSanction(params: {
     guildId: params.guildId,
     userId: params.target.id,
     userTag: params.target.tag,
-  }).catch(() => null);
+  }).catch(logFailure('Mise à jour du profil ciblé', sanction.id));
 
   await emitSanctionReportReminder(
     reportReminderPayload(sanction, { evidenceLinks: params.evidenceLinks }),
   );
 
   if (!params.isSync) {
-    void notifyStaffOfSanction(params.guildId, sanction).catch(() => null);
+    void notifyStaffOfSanction(params.guildId, sanction).catch(logFailure('Alerte du staff', sanction.id));
   }
 
   if (params.client && !params.isSync) {
-    void propagateSanction(params.client, params.guildId, sanction).catch(() => null);
-    void propagateToLinkedAccounts({ client: params.client, sanction, evidenceLinks: params.evidenceLinks }).catch(() => null);
+    void propagateSanction(params.client, params.guildId, sanction).catch(logFailure('Propagation aux autres serveurs', sanction.id));
+    void propagateToLinkedAccounts({ client: params.client, sanction, evidenceLinks: params.evidenceLinks })
+      .catch(logFailure('Propagation aux comptes liés', sanction.id));
   }
 
   return sanction;
@@ -919,19 +930,20 @@ export async function registerSoftbanSanction(params: {
     guildId: params.guildId,
     userId: params.target.id,
     userTag: params.target.tag,
-  }).catch(() => null);
+  }).catch(logFailure('Mise à jour du profil ciblé', sanction.id));
 
   await emitSanctionReportReminder(
     reportReminderPayload(sanction, { evidenceLinks: params.evidenceLinks }),
   );
 
   if (!params.isSync) {
-    void notifyStaffOfSanction(params.guildId, sanction).catch(() => null);
+    void notifyStaffOfSanction(params.guildId, sanction).catch(logFailure('Alerte du staff', sanction.id));
   }
 
   if (params.client && !params.isSync) {
-    void propagateSanction(params.client, params.guildId, sanction).catch(() => null);
-    void propagateToLinkedAccounts({ client: params.client, sanction, evidenceLinks: params.evidenceLinks }).catch(() => null);
+    void propagateSanction(params.client, params.guildId, sanction).catch(logFailure('Propagation aux autres serveurs', sanction.id));
+    void propagateToLinkedAccounts({ client: params.client, sanction, evidenceLinks: params.evidenceLinks })
+      .catch(logFailure('Propagation aux comptes liés', sanction.id));
   }
 
   return sanction;
@@ -1003,19 +1015,20 @@ export async function registerTimeoutSanction(params: {
     guildId: params.guildId,
     userId: params.target.id,
     userTag: params.target.tag,
-  }).catch(() => null);
+  }).catch(logFailure('Mise à jour du profil ciblé', sanction.id));
 
   await emitSanctionReportReminder(
     reportReminderPayload(sanction, { evidenceLinks: params.evidenceLinks }),
   );
 
   if (!params.isSync) {
-    void notifyStaffOfSanction(params.guildId, sanction).catch(() => null);
+    void notifyStaffOfSanction(params.guildId, sanction).catch(logFailure('Alerte du staff', sanction.id));
   }
 
   if (params.client && !params.isSync) {
-    void propagateSanction(params.client, params.guildId, sanction).catch(() => null);
-    void propagateToLinkedAccounts({ client: params.client, sanction, evidenceLinks: params.evidenceLinks }).catch(() => null);
+    void propagateSanction(params.client, params.guildId, sanction).catch(logFailure('Propagation aux autres serveurs', sanction.id));
+    void propagateToLinkedAccounts({ client: params.client, sanction, evidenceLinks: params.evidenceLinks })
+      .catch(logFailure('Propagation aux comptes liés', sanction.id));
   }
 
   if (!params.isSync) notifyAppealableSanction(params.client, sanction);
@@ -1102,19 +1115,20 @@ export async function registerJailSanction(params: {
     guildId: params.guildId,
     userId: params.target.id,
     userTag: params.target.tag,
-  }).catch(() => null);
+  }).catch(logFailure('Mise à jour du profil ciblé', sanction.id));
 
   await emitSanctionReportReminder(
     reportReminderPayload(sanction, { evidenceLinks: params.evidenceLinks }),
   );
   if (!params.isSync) {
-    void notifyStaffOfSanction(params.guildId, sanction).catch(() => null);
+    void notifyStaffOfSanction(params.guildId, sanction).catch(logFailure('Alerte du staff', sanction.id));
     notifyAppealableSanction(params.client, sanction);
   }
   // Seule une quarantaine décidée par le staff suit les comptes liés : celles
   // posées par un filtre (profil, tag, âge du compte) visent un compte précis.
   if (params.client && !params.isSync && (params.source ?? 'MANUAL') === 'MANUAL') {
-    void propagateToLinkedAccounts({ client: params.client, sanction, evidenceLinks: params.evidenceLinks }).catch(() => null);
+    void propagateToLinkedAccounts({ client: params.client, sanction, evidenceLinks: params.evidenceLinks })
+      .catch(logFailure('Propagation aux comptes liés', sanction.id));
   }
 
   return sanction;
@@ -1229,7 +1243,7 @@ export async function registerImportedSanction(params: {
     guildId: params.guildId,
     userId: params.target.id,
     userTag: params.target.tag,
-  }).catch(() => null);
+  }).catch(logFailure('Mise à jour du profil ciblé', sanction.id));
 
   return sanction;
 }
@@ -1289,11 +1303,20 @@ export async function processScheduledSanctions(client: Client): Promise<void> {
   }
 }
 
+/**
+ * Le planificateur tourne sur chaque shard et chaque instance : chacun ne traite
+ * que ses serveurs, sinon l'un conclurait à tort qu'un serveur n'existe plus.
+ */
+function ownGuildsFilter(client: Client) {
+  return { guildId: { in: [...client.guilds.cache.keys()] } };
+}
+
 async function processTimeoutRenewals(client: Client): Promise<void> {
   const now = new Date();
 
   const sanctions = await prisma.sanction.findMany({
     where: {
+      ...ownGuildsFilter(client),
       type: SanctionType.TIMEOUT,
       status: SanctionStatus.ACTIVE,
       expiresAt: { not: null },
@@ -1308,20 +1331,10 @@ async function processTimeoutRenewals(client: Client): Promise<void> {
     if (!expiresAt) continue;
 
     try {
-      const guild = await client.guilds.fetch(sanction.guildId).catch(() => null);
-      if (!guild) {
-        await prisma.sanction.update({
-          where: { id: sanction.id },
-          data: {
-            status: SanctionStatus.FAILED,
-            resolvedAt: new Date(),
-            resolutionNote: 'Serveur introuvable pour renouveler le timeout.'
-          }
-        });
-        continue;
-      }
+      const guild = client.guilds.cache.get(sanction.guildId);
+      if (!guild || guild.available === false) continue;
 
-      const member = await guild.members.fetch(sanction.targetUserId).catch(() => null);
+      const member = await fetchPresentMember(guild, sanction.targetUserId);
       if (!member) {
         await prisma.sanction.update({
           where: { id: sanction.id },
@@ -1337,7 +1350,9 @@ async function processTimeoutRenewals(client: Client): Promise<void> {
       const o = { locale: await resolveGuildLocale(sanction.guildId, guild.preferredLocale) };
       const remainingMs = expiresAt.getTime() - now.getTime();
       if (remainingMs <= 0) {
-        await member.timeout(null, m.y5_sanctionService_audit_timeout_expired({}, o)).catch(() => null);
+        // Discord laisse expirer le timeout de lui-même : un refus ici ne change rien pour le membre.
+        await member.timeout(null, m.y5_sanctionService_audit_timeout_expired({}, o))
+          .catch(logFailure('Retrait du timeout expiré', sanction.id));
         await prisma.sanction.update({
           where: { id: sanction.id },
           data: {
@@ -1367,6 +1382,11 @@ async function processTimeoutRenewals(client: Client): Promise<void> {
         }
       });
     } catch (error) {
+      // Panne passagère : la sanction reste active et la prochaine passe réessaie.
+      if (isTransientFailure(error)) {
+        logger.warn('Sanctions', `Erreur renouvellement timeout ${sanction.id}, nouvel essai à la prochaine passe: ${String(error)}`);
+        continue;
+      }
       logger.error('Sanctions', `Erreur renouvellement timeout ${sanction.id}:`, error);
       await prisma.sanction.update({
         where: { id: sanction.id },
@@ -1376,7 +1396,7 @@ async function processTimeoutRenewals(client: Client): Promise<void> {
           nextActionAt: null,
           resolutionNote: `Échec du renouvellement du timeout: ${publicErrorMessage(error, 'erreur inconnue')}`
         }
-      }).catch(() => null);
+      }).catch(logFailure('Passage en échec', sanction.id));
     }
   }
 }
@@ -1386,6 +1406,7 @@ async function processTempBans(client: Client): Promise<void> {
 
   const sanctions = await prisma.sanction.findMany({
     where: {
+      ...ownGuildsFilter(client),
       type: SanctionType.TEMP_BAN,
       status: SanctionStatus.ACTIVE,
       expiresAt: { lte: now }
@@ -1396,19 +1417,8 @@ async function processTempBans(client: Client): Promise<void> {
 
   for (const sanction of sanctions) {
     try {
-      const guild = await client.guilds.fetch(sanction.guildId).catch(() => null);
-      if (!guild) {
-        await prisma.sanction.update({
-          where: { id: sanction.id },
-          data: {
-            status: SanctionStatus.FAILED,
-            resolvedAt: new Date(),
-            nextActionAt: null,
-            resolutionNote: 'Serveur introuvable pour débannir automatiquement.'
-          }
-        });
-        continue;
-      }
+      const guild = client.guilds.cache.get(sanction.guildId);
+      if (!guild || guild.available === false) continue;
 
       // Filet de sécurité (ban arrivé par un autre chemin) : ne pas débannir si un ban
       // définitif postérieur ou un TEMP_BAN actif plus long couvre encore ce membre.
@@ -1442,12 +1452,7 @@ async function processTempBans(client: Client): Promise<void> {
       }
 
       const locale = await resolveGuildLocale(sanction.guildId, guild.preferredLocale);
-      await guild.members.unban(sanction.targetUserId, m.y5_sanctionService_audit_tempban_expired({}, { locale })).catch((err) => {
-        // Seul 10026 (Unknown Ban) vaut levée : toute autre erreur remonte vers le
-        // catch qui marque FAILED, pour ne pas annoncer « levé » un membre resté banni.
-        if (err instanceof DiscordAPIError && err.code === RESTJSONErrorCodes.UnknownBan) return;
-        throw err;
-      });
+      await liftBan(guild, sanction.targetUserId, m.y5_sanctionService_audit_tempban_expired({}, { locale }));
 
       await prisma.sanction.update({
         where: { id: sanction.id },
@@ -1459,6 +1464,11 @@ async function processTempBans(client: Client): Promise<void> {
         }
       });
     } catch (error) {
+      // Panne passagère : la sanction reste active et la prochaine passe réessaie.
+      if (isTransientFailure(error)) {
+        logger.warn('Sanctions', `Erreur de levée tempban ${sanction.id}, nouvel essai à la prochaine passe: ${String(error)}`);
+        continue;
+      }
       logger.error('Sanctions', `Erreur de levée tempban ${sanction.id}:`, error);
       await prisma.sanction.update({
         where: { id: sanction.id },
@@ -1468,7 +1478,7 @@ async function processTempBans(client: Client): Promise<void> {
           nextActionAt: null,
           resolutionNote: `Échec de levée du tempban: ${publicErrorMessage(error, 'erreur inconnue')}`
         }
-      }).catch(() => null);
+      }).catch(logFailure('Passage en échec', sanction.id));
     }
   }
 }
@@ -1770,7 +1780,7 @@ export async function announceSanctionReportToStaff(
     .setFooter({ text: m.y5_sanctionService_report_footer({ server: mainGuildName, id: report.id }, o) })
     .setTimestamp();
 
-  await channel.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => null);
+  await channel.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch(logFailure('Envoi du rapport', report.id));
 }
 
 /**

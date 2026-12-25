@@ -8354,6 +8354,7 @@
   "x2_ih_approval_rejected_by": "❌ Rejetée par <@{userId}>.",
   "x2_ih_case_closed": "📁 Casier fermé.",
   "x2_ih_case_no_permission": "❌ Tu n'as pas les permissions nécessaires pour ouvrir un casier utilisateur.",
+  "x2_ih_case_revoke_failed": "Discord n'a pas levé cette sanction : elle reste active. Vérifie les permissions du bot, puis réessaie.",
   "x2_ih_case_revoke_reason": "Sanction révoquée via le casier par {tag}",
   "x2_ih_case_server_only": "❌ Le casier utilisateur est disponible uniquement sur un serveur.",
   "x2_ih_case_user_fallback": "Utilisateur",

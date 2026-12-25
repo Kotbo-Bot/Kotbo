@@ -8354,6 +8354,7 @@
   "x2_ih_approval_rejected_by": "❌ Rejected by <@{userId}>.",
   "x2_ih_case_closed": "📁 Record closed.",
   "x2_ih_case_no_permission": "❌ You don't have the required permissions to open a user record.",
+  "x2_ih_case_revoke_failed": "Discord didn't lift this sanction: it is still active. Check the bot's permissions, then try again.",
   "x2_ih_case_revoke_reason": "Sanction revoked via the user record by {tag}",
   "x2_ih_case_server_only": "❌ The user record is only available in a server.",
   "x2_ih_case_user_fallback": "User",
