@@ -11,7 +11,7 @@
  */
 import { Hono, type Context } from 'hono';
 import type { Client } from 'discord.js';
-import { parseMarketSettingsPatch } from '@kotbo/shared';
+import { parseMarketSettingsPatch, type MarketSettings } from '@kotbo/shared';
 import { logger } from '../../../utils/logger.js';
 import { getGuildName, pushAudit } from '../../shared.js';
 import { moderateListing } from '../../../services/economy/marketplaceService.js';
@@ -35,6 +35,23 @@ const PAGE_MAX = 10_000;
 const SEARCH_MAX = 100;
 const REASON_MAX = 300;
 const FORBIDDEN = { error: 'Permissions insuffisantes', code: 'mar_forbidden' } as const;
+
+/** Noms des réglages au journal d'activité. */
+const SETTING_NAMES: Record<keyof MarketSettings, string> = {
+  marketplaceTaxPercent: 'taxe',
+  marketMaxDurationHours: 'durée maximale',
+  marketMaxListings: 'annonces par membre',
+  marketMinUnitPrice: 'prix minimum',
+  marketMaxUnitPrice: 'prix maximum',
+  marketBlockedItemIds: 'objets interdits',
+  marketLockBidAuctions: 'blocage du retrait',
+  marketBidStepPercent: 'pas d\'enchère',
+  marketAntiSnipeMin: 'prolongation de fin',
+  marketDmEnabled: 'messages privés',
+  marketAnnounceChannelId: 'salon des annonces',
+  marketAnnounceListings: 'annonce des mises en vente',
+  marketBigSalePrice: 'annonce des grosses ventes',
+};
 
 const isMarketSort = (value: string | undefined): value is MarketSort => value !== undefined && Object.hasOwn(MARKET_SORTS, value);
 
@@ -133,7 +150,7 @@ export function createMarketplaceRouter(client: Client) {
 
       const config = await updateMarketSettings(guildId, patch);
       if (!config) return send(c, { error: 'Le prix minimum dépasse le prix maximum', code: 'mar_price_range' }, 400);
-      await audit(c, guildId, 'Mise à jour configuration Marché', `Réglages modifiés : ${Object.keys(patch).join(', ')}.`);
+      await audit(c, guildId, 'Mise à jour configuration Marché', `Réglages modifiés : ${(Object.keys(patch) as (keyof MarketSettings)[]).map((key) => SETTING_NAMES[key]).join(', ')}.`);
       return send(c, { config });
     } catch (err) {
       logger.error('MarketplaceAPI', 'Error saving marketplace settings:', err);
@@ -144,8 +161,9 @@ export function createMarketplaceRouter(client: Client) {
   router.post(`${base}/listings/:listingId/withdraw`, ...gate, async (c) => {
     const guildId = c.req.param('guildId')!;
     try {
-      const canModerate = c.var.effectiveAccess.canManageSettings
-        || (await rightsOf(c, guildId)).marketplace?.canModerate === true;
+      const access = c.var.effectiveAccess;
+      const right = access.canManageSettings || (await rightsOf(c, guildId)).marketplace?.canModerate;
+      const canModerate = right === true || (access.canModerateContent && right !== false);
       if (!canModerate) return send(c, FORBIDDEN, 403);
 
       const body = await readBody<{ reason?: unknown }>(c);

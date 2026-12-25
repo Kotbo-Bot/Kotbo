@@ -11,7 +11,7 @@
   import { pageTabItems } from '../lib/config/pageTabs';
   import { m } from '../lib/i18n';
   import { marketNumber, type OpenMember } from '../lib/marketplace/marketLabels';
-  import { dashboardStore } from '../lib/stores/dashboard.svelte';
+  import { canConfigureFeature, canModerateFeature } from '../lib/permissions.svelte';
   import { memberCaseModal } from '../lib/stores/memberCaseModal.svelte';
   import { gotoTab, resolveTabFromUrl } from '../lib/tabRouting';
 
@@ -23,10 +23,8 @@
   /** Une fois ouverts, les réglages restent montés : changer d'onglet ne perd pas une saisie. */
   let settingsOpened = $state(false);
 
-  const canManage = $derived(
-    !!dashboardStore.state.access?.canManageSettings || !!dashboardStore.state.featureAccess?.marketplace?.canConfigure,
-  );
-  const canModerate = $derived(canManage || !!dashboardStore.state.featureAccess?.marketplace?.canModerate);
+  const canManage = $derived(canConfigureFeature('marketplace'));
+  const canModerate = $derived(canManage || canModerateFeature('marketplace'));
 
   /** Clic sur un membre : ouvre sa fiche, seulement pour qui a accès à « Membres ». */
   const onOpenMember = $derived<OpenMember>(

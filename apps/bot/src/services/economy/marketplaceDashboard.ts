@@ -4,6 +4,7 @@ import { marketSettings, type MarketSettings } from '@kotbo/shared';
 import type { Prisma } from '@prisma/client';
 import prisma, { prismaRead } from '../../utils/db.js';
 import { getOrCreateEconomyConfig } from '../features/economyService.js';
+import { resolveSearchedUserIds } from '../moderation/memberIdentityService.js';
 import { attachItemsToListings } from './marketplaceService.js';
 import { dailySales, periodStart, suspiciousPairs, suspiciousPrices, topItems, topSellers } from './marketplacePolicy.js';
 
@@ -25,20 +26,15 @@ export type MarketListQuery = { page: number; search: string };
 /** Objets et membres dont le nom contient la recherche ; l'annonce ne porte que leurs identifiants. */
 async function searchMatches(guildId: string, search: string): Promise<{ itemIds: string[]; userIds: string[] } | null> {
   if (!search) return null;
-  const contains = { contains: search, mode: 'insensitive' } as const;
-  const [items, members] = await Promise.all([
+  const [items, userIds] = await Promise.all([
     prismaRead.rpgItem.findMany({
-      where: { OR: [{ guildId: null }, { guildId }], name: contains },
+      where: { OR: [{ guildId: null }, { guildId }], name: { contains: search, mode: 'insensitive' } },
       select: { id: true },
       take: SEARCH_MATCH_MAX,
     }),
-    prismaRead.memberProfile.findMany({
-      where: { guildId, OR: [{ displayName: contains }, { globalName: contains }, { username: contains }] },
-      select: { userId: true },
-      take: SEARCH_MATCH_MAX,
-    }),
+    resolveSearchedUserIds(guildId, search, SEARCH_MATCH_MAX),
   ]);
-  return { itemIds: items.map((item) => item.id), userIds: [...members.map((member) => member.userId), search] };
+  return { itemIds: items.map((item) => item.id), userIds };
 }
 
 const activeWhere = (guildId: string) => ({ guildId, status: 'ACTIVE', expiresAt: { gt: new Date() } }) as const;
