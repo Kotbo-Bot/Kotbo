@@ -21984,7 +21984,7 @@
   "wr_retry": "Try again",
   "wr_back": "Back",
   "wr_home": "Home",
-  "wr_no_guild": "Pick a server first to see your Wrapped.",
+  "wr_no_guild": "No Wrapped to show: Kotbo does not track stats on any of your servers.",
   "wr_public_note": "Wrapped shared by {name}.",
   "wr_banner_title": "Your 2026 Wrapped is ready",
   "wr_banner_desc": "Your year on {guild}, as stories. Private by default.",

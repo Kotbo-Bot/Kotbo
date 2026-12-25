@@ -464,6 +464,37 @@ export function createUserRouter(client: Client) {
     }
   });
 
+  // Serveurs dont la personne est membre, droits ou non : `/api/user/guilds` ne rend que ceux où elle a
+  // accès au dashboard, ce qui laissait un simple membre sans serveur sur son Wrapped.
+  router.get('/api/user/member-guilds', async (c) => {
+    const user = c.var.dashboardUser;
+    try {
+      if (!user.discordToken) return send(c, { guilds: [] });
+      const [oauthGuilds, presentGuildIds] = await Promise.all([
+        fetchOAuthGuilds(user.discordToken),
+        resolvePresentGuildIds(client),
+      ]);
+      const mine = oauthGuilds.filter((g) => presentGuildIds.has(g.id) && !isOutOfDomainScope(g.id) && !isDomainOnlyElsewhere(g.id));
+      const tracked = await prisma.guild.findMany({
+        where: {
+          id: { in: mine.map((g) => g.id) },
+          analyticsEnabled: true,
+          ...(isWhiteLabelInstance() ? { instanceId: getCurrentInstance().id } : {}),
+        },
+        select: { id: true },
+      });
+      const trackedIds = new Set(tracked.map((g) => g.id));
+      const guilds = mine
+        .filter((g) => trackedIds.has(g.id))
+        .map((g) => ({ id: g.id, name: g.name, icon: g.icon ?? null }))
+        .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+      return send(c, { guilds });
+    } catch (err) {
+      logger.error('API', 'Unexpected error in /api/user/member-guilds:', err);
+      return fail(c, err, 'Une erreur interne est survenue', 'API');
+    }
+  });
+
   // GET /api/user/guilds
   router.get('/api/user/guilds', async (c) => {
     const user = c.var.dashboardUser;

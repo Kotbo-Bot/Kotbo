@@ -93,6 +93,8 @@ export interface WrappedAnnounceRunSummary { due: boolean; processed: number; se
 export const fetchMemberWrapped = (guildId: string) => apiRequest<WrappedMemberReadResponse>(`${USER}/guilds/${guildId}/me`, { silent: true });
 export const fetchServerWrapped = (guildId: string) => apiRequest<WrappedServerReadResponse>(`${USER}/guilds/${guildId}/server`, { silent: true });
 export const fetchStaffWrapped = (guildId: string) => apiRequest<WrappedStaffReadResponse>(`${USER}/guilds/${guildId}/staff`, { silent: true });
+/** Les serveurs dont je suis membre, y compris sans accès au dashboard. */
+export const fetchMemberGuilds = () => apiRequest<{ guilds: Array<{ id: string; name: string; icon: string | null }> }>('/api/user/member-guilds', { silent: true });
 /** Disponibilité légère : ne calcule rien, contrairement à `/me`. */
 export const fetchGuildStatus = (guildId: string) => apiRequest<WrappedGuildStatus>(`${USER}/guilds/${guildId}/status`, { silent: true });
 export const fetchAnnounceSettings = (guildId: string) => apiRequest<WrappedAnnounceRead>(`${USER}/guilds/${guildId}/announce`, { silent: true });

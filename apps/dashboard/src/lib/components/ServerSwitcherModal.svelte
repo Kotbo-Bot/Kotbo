@@ -5,6 +5,8 @@
   import { fade, scale } from 'svelte/transition';
   import { router } from 'tinro';
   import type { SessionGuild } from '@kotbo/contracts';
+
+  type PickableGuild = Pick<SessionGuild, 'id' | 'name' | 'icon'> & Partial<SessionGuild>;
   import Papicon from './Papicon.svelte';
   import { authStore } from '../stores/auth.svelte';
   import { serverSwitcherStore } from '../stores/serverSwitcher.svelte';
@@ -14,7 +16,16 @@
   import { BottomSheet } from '@kotbo/ui';
 
   /** `false` pour une page qui suit seule le changement de serveur. */
-  let { reload = true }: { reload?: boolean } = $props();
+  let { reload = true, guilds, selectedId, onselect }: {
+    reload?: boolean;
+    /** Liste propre à la page (le Wrapped d'un membre sans accès au dashboard) ; la sélection est alors la sienne. */
+    guilds?: PickableGuild[];
+    selectedId?: string | null;
+    onselect?: (guildId: string) => void;
+  } = $props();
+
+  const list = $derived<PickableGuild[]>(guilds ?? authStore.guilds);
+  const activeId = $derived(selectedId ?? authStore.selectedGuildId);
 
   let query = $state('');
   let selectedIndex = $state(0);
@@ -25,7 +36,7 @@
 
   const open = $derived(serverSwitcherStore.open);
 
-  type GuildGroup = { main: SessionGuild; staffChild: SessionGuild | null };
+  type GuildGroup = { main: PickableGuild; staffChild: PickableGuild | null };
 
   // shortcut: favoris stockés par navigateur (localStorage), pas synchronisés entre appareils.
   const FAV_KEY = 'kotbo:favoriteGuilds';
@@ -52,14 +63,14 @@
   // Un serveur staff est imbriqué sous son serveur principal plutôt que listé à plat.
   const guildGroups = $derived.by((): GuildGroup[] => {
     const staffChildByMainId = new Map(
-      authStore.guilds
+      list
         .filter((g) => g.isStaffServer && g.pairedGuildId)
         .map((g) => [g.pairedGuildId, g]),
     );
 
     // Un serveur staff n'a sa propre ligne top-level que si son principal n'est pas accessible.
-    const groups = authStore.guilds
-      .filter((g) => !g.isStaffServer || !authStore.guilds.some((m) => m.id === g.pairedGuildId))
+    const groups = list
+      .filter((g) => !g.isStaffServer || !list.some((m) => m.id === g.pairedGuildId))
       .map((main) => ({ main, staffChild: staffChildByMainId.get(main.id) ?? null }));
     // Les favoris passent en premier (tri stable : l'ordre d'origine est conservé dans chaque moitié).
     const isFav = (g: GuildGroup) => favorites.includes(g.main.id);
@@ -78,7 +89,7 @@
   // Liste à plat des lignes visibles (principal + staff imbriqué déplié) pour la navigation clavier.
   const visibleRows = $derived.by(() => {
     const q = query.toLowerCase().trim();
-    const rows: Array<{ guild: SessionGuild; nested: boolean }> = [];
+    const rows: Array<{ guild: PickableGuild; nested: boolean }> = [];
     for (const { main, staffChild } of filteredGroups) {
       rows.push({ guild: main, nested: false });
       const forceExpand = !!q && staffChild?.name.toLowerCase().includes(q);
@@ -128,11 +139,12 @@
   }
 
   function selectGuild(guildId: string) {
-    if (guildId === authStore.selectedGuildId) {
+    if (guildId === activeId) {
       close();
       return;
     }
-    authStore.setGuild(guildId);
+    if (onselect) onselect(guildId);
+    else authStore.setGuild(guildId);
     close();
     if (reload) window.location.reload();
   }
@@ -252,7 +264,7 @@
         {#each visibleRows as row, idx (row.guild.id)}
           {@const guild = row.guild}
           {@const isSelected = idx === selectedIndex}
-          {@const isActive = guild.id === authStore.selectedGuildId}
+          {@const isActive = guild.id === activeId}
           {@const iconUrl = resolveGuildIconSrc(guild.id, guild.icon)}
           {@const group = row.nested ? null : filteredGroups.find((g) => g.main.id === guild.id)}
           {@const isExpanded = expandedGroups.has(guild.id)}
