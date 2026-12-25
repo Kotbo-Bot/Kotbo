@@ -7,7 +7,7 @@
 </script>
 
 <div class="foot r" style="--d:{d}">
-  {#each items as [value, label] (label)}
+  {#each items as [value, label], i (i)}
     <span><b>{typeof value === 'number' ? nf(dateLocale()).format(value) : value}</b>{label}</span>
   {/each}
 </div>
