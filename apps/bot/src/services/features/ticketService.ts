@@ -11,7 +11,7 @@ import { formatSupportHours, outOfHoursNotice, outOfHoursRefusal } from './ticke
 import { notPausedWhere, RESET_AUTOMATIONS } from './ticketCloseRequestService.js';
 import { approvalsComplete, normalizeApprovalsRequired } from './ticketHelpdesk.js';
 import { fieldVisible } from './ticketTypeInput.js';
-import { panelDescriptionRoom, publishTicketPanel } from './ticketPanelPublish.js';
+import { clipText, FALLBACK_EMOJI, panelDescriptionRoom, panelMediaUrl, panelTypes, publishTicketPanel, sendPanelMessage } from './ticketPanelPublish.js';
 import { ticketGuildChannelId } from './ticketGuildChannel.js';
 import { ensureBotCanPost } from '../../utils/channelAccess.js';
 import prisma from '../../utils/db.js';
@@ -571,6 +571,12 @@ export function ticketDefaultTexts(locale: BotLocale) {
   };
 }
 
+/** Couleur enregistrée, ou celle par défaut quand elle est illisible. */
+function panelColor(hex: string): number {
+  const digits = /^#?([0-9a-f]{6})$/i.exec(hex.trim())?.[1];
+  return digits ? parseInt(digits, 16) : COLORS_RAW.primary;
+}
+
 export async function sendTicketSetupEmbed(client: Client, guildId: string, typeId?: string): Promise<void> {
   const guildConfig = await prisma.guild.findUnique({ where: { id: guildId } });
   const ownType = typeId && guildConfig
@@ -598,7 +604,7 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string, type
   }
 
   const colorHex = ownType?.embedColor || guildConfig.ticketEmbedColor || '#5865F2';
-  const color = typeof colorHex === 'string' ? parseInt(colorHex.replace('#', ''), 16) : COLORS_RAW.primary;
+  const color = panelColor(colorHex);
 
   // Un texte ecrit par l'admin est republie tel quel, sans traduction : il lui
   // appartient. La langue du serveur ne sert qu'aux textes que le bot compose
@@ -618,21 +624,21 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string, type
   const panelDesc = guildConfig.ticketEmbedDesc?.trim() || defaults.ticketEmbedDesc;
   const panelButton = guildConfig.ticketEmbedButtonText?.trim() || defaults.ticketEmbedButtonText;
 
-  const ticketTypes = ownType ? [ownType] : normalizeTicketPanelTypes(guildConfig.ticketTypes, {
+  const ticketTypes = ownType ? [ownType] : panelTypes(normalizeTicketPanelTypes(guildConfig.ticketTypes, {
     label: panelButton,
     description: panelDesc,
     categoryId: guildConfig.ticketCategoryId ?? null,
     staffRoleId: guildConfig.ticketStaffRoleId ?? null,
     emoji: '📩',
     buttonStyle: 'PRIMARY',
-  });
+  }));
 
-  const title = resolveEmojiShortcodes(ownType ? ownType.panelTitle || ownType.label : panelTitle);
+  const title = clipText(resolveEmojiShortcodes(ownType ? ownType.panelTitle || ownType.label : panelTitle), 256);
   let desc = resolveEmojiShortcodes(ownType ? ownType.panelDesc || ownType.description || panelDesc : panelDesc);
   if (!ownType && ticketTypes.length > 0 && guildConfig.ticketPanelShowTypes !== false) {
     desc += `\n\n${m.panel_tickets_types_heading({}, { locale })}\n`;
     ticketTypes.forEach(t => {
-      desc += `${t.emoji || '📩'} **${t.label}** - ${t.description}\n`;
+      desc += `${t.emoji || FALLBACK_EMOJI} **${t.label}**${t.description ? ` - ${t.description}` : ''}\n`;
     });
   }
 
@@ -641,18 +647,18 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string, type
   const hoursBlock = hours ? `\n\n${hours}` : '';
   const panelFooter = ownType?.embedFooter || guildConfig.ticketEmbedFooter;
   const footerText = panelFooter
-    ? resolveEmojiShortcodes(panelFooter).substring(0, 2048)
+    ? clipText(resolveEmojiShortcodes(panelFooter), 2048)
     : m.panel_tickets_default_footer({}, { locale });
-  const authorName = resolveEmojiShortcodes(guildConfig.ticketEmbedAuthorName).substring(0, 256);
-  const descRoom = panelDescriptionRoom([title.substring(0, 256), authorName, footerText, hoursBlock]);
+  const authorName = clipText(resolveEmojiShortcodes(guildConfig.ticketEmbedAuthorName), 256);
+  const descRoom = panelDescriptionRoom([title, authorName, footerText, hoursBlock]);
   const embed = new EmbedBuilder()
-    .setTitle(title.substring(0, 256))
-    .setDescription(`${desc.substring(0, descRoom)}${hoursBlock}`)
+    .setTitle(title)
+    .setDescription(`${clipText(desc, descRoom)}${hoursBlock}`)
     .setFooter({ text: footerText })
     .setColor(color);
 
-  const panelThumbnail = ownType?.embedThumbnail || guildConfig.ticketEmbedThumbnail;
-  const panelImage = ownType?.embedImage || guildConfig.ticketEmbedImage;
+  const panelThumbnail = panelMediaUrl(ownType?.embedThumbnail || guildConfig.ticketEmbedThumbnail);
+  const panelImage = panelMediaUrl(ownType?.embedImage || guildConfig.ticketEmbedImage);
   if (panelThumbnail) {
     embed.setThumbnail(panelThumbnail);
   }
@@ -662,7 +668,7 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string, type
   if (authorName) {
     embed.setAuthor({
       name: authorName,
-      iconURL: guildConfig.ticketEmbedAuthorIcon || undefined
+      iconURL: panelMediaUrl(guildConfig.ticketEmbedAuthorIcon) ?? undefined
     });
   }
 
@@ -677,7 +683,7 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string, type
       .addOptions(
         ticketTypes.map((type) => ({
           label: type.label.slice(0, 80),
-          description: type.description?.slice(0, 100) || undefined,
+          description: clipText(type.description ?? '', 100) || undefined,
           value: type.id,
           emoji: resolveEmojiShortcodes(type.emoji) || undefined,
         }))
@@ -722,7 +728,7 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string, type
     const removed = await publishTicketPanel(channel, payload, typePanelIds);
     if (removed > 0) logger.info('Ticket', `${removed} ancien(s) panneau(x) remplacé(s) dans #${channel.name} (${guildId})`);
   } else {
-    await channel.send(payload);
+    await sendPanelMessage(channel, payload);
   }
   logger.success('Ticket', `Embed d'ouverture envoyé avec succès dans #${channel.name} (${guildId})`);
 }
@@ -757,7 +763,7 @@ function buildTicketWelcomeContainer(
   const footerText = replaceTemplates(ticketType.embedFooter || guildConfig.ticketWelcomeFooter?.trim() || defaults.ticketWelcomeFooter);
   
   const welcomeColorHex = ticketType.embedColor || guildConfig.ticketWelcomeColor || '#5865F2';
-  const color = typeof welcomeColorHex === 'string' ? parseInt(welcomeColorHex.replace('#', ''), 16) : COLORS_RAW.primary;
+  const color = panelColor(welcomeColorHex);
 
   const notice = outOfHoursNotice(guildConfig, locale);
   const embed = new EmbedBuilder()
@@ -769,12 +775,12 @@ function buildTicketWelcomeContainer(
     embed.setFooter({ text: footerText.substring(0, 2048) });
   }
 
-  const thumbnail = ticketType.embedThumbnail || guildConfig.ticketWelcomeThumbnail;
+  const thumbnail = panelMediaUrl(ticketType.embedThumbnail || guildConfig.ticketWelcomeThumbnail);
   if (thumbnail) {
     embed.setThumbnail(thumbnail);
   }
 
-  const image = ticketType.embedImage || guildConfig.ticketWelcomeImage;
+  const image = panelMediaUrl(ticketType.embedImage || guildConfig.ticketWelcomeImage);
   if (image) {
     embed.setImage(image);
   }
@@ -2564,7 +2570,7 @@ async function buildTicketWorkspace(
       : m.y3_ticket_creator({ id: user.id, user: user.username }, { locale });
 
     const welcomeColorHex = guildConfig.ticketWelcomeColor || '#5865F2';
-    const color = typeof welcomeColorHex === 'string' ? parseInt(welcomeColorHex.replace('#', ''), 16) : COLORS_RAW.primary;
+    const color = panelColor(welcomeColorHex);
 
     const staffEmbed = new EmbedBuilder()
       .setTitle(m.y3_ticket_new_dm_ticket_title({ type: ticketType.label }, { locale }))

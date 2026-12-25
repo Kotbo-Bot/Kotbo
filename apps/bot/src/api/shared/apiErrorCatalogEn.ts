@@ -293,6 +293,8 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
   'Choisis au moins un événement': 'Pick at least one event',
   'Choisis la personne à tutorer parmi le staff': 'Pick the staff member to tutor',
   'Choisis le rôle à ajouter': 'Pick the role to add',
+  'Un panneau affiche 25 types de tickets au maximum': 'A panel shows 25 ticket types at most',
+  'Discord refuse une image du panneau : vérifie que son lien mène bien à une image publique': 'Discord refused a panel image: check that its link leads to a public image',
   'Choisis le salon du panneau de ce type et enregistre avant de l\'envoyer': 'Pick this type\'s panel channel and save before sending it',
   'Choisis le salon où poser le calendrier': 'Pick the channel where the calendar goes',
   'Choisis un emoji pour remercier par réaction': 'Pick an emoji for thanking by reaction',
@@ -1530,6 +1532,8 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
 
 /** Textes à variables : `{0}` et suivants reprennent les valeurs dans l'ordre du français. */
 export const API_ERROR_PATTERNS_EN: Readonly<Record<string, string>> = {
+  'Un texte du panneau est vide ou trop long pour Discord ({0})': 'A panel text is empty or too long for Discord ({0})',
+  'Discord refuse un élément du panneau ({0}, {1})': 'Discord refused a panel item ({0}, {1})',
   'Action invalide "{0}" dans le tableau "{1}"': 'Invalid action "{0}" in the table "{1}"',
   'Article {0} introuvable': 'Article {0} not found',
   'Aucun prix Stripe configuré pour l\'offre {0}': 'No Stripe price is configured for the {0} plan',

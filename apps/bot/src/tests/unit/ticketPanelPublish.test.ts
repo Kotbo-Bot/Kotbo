@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { panelDescriptionRoom, publishTicketPanel } from '../../services/features/ticketPanelPublish.js';
+import { DiscordAPIError, type MessageCreateOptions } from 'discord.js';
+import { clipText, FALLBACK_EMOJI, panelDescriptionRoom, panelMediaUrl, panelTypes, publishTicketPanel, sendPanelMessage } from '../../services/features/ticketPanelPublish.js';
 
 const BOT_ID = 'kotbo';
 
@@ -74,5 +75,104 @@ describe('place laissée à la description', () => {
     const room = panelDescriptionRoom(others);
     expect(room).toBeGreaterThan(1000);
     expect(room + 256 + 2048).toBeLessThan(4000);
+  });
+});
+
+describe('refus du panneau par Discord', () => {
+  const refus = (errors: unknown) => new DiscordAPIError(
+    { code: 50035, message: 'Invalid Form Body', errors } as never,
+    50035, 400, 'POST', '/channels/1/messages', { body: undefined, files: undefined },
+  );
+  /** Erreur placée au chemin donné, dans la forme que renvoie Discord. */
+  const erreurA = (chemin: string, code: string): unknown =>
+    chemin.split('.').reduceRight<unknown>((node, key) => ({ [key]: node }), { _errors: [{ code, message: '' }] });
+
+  const payload = () => ({
+    flags: 32768,
+    components: [{
+      toJSON: () => ({
+        type: 17,
+        components: [
+          { type: 10, content: 'Titre' },
+          { type: 1, components: [{ type: 2, emoji: { name: '\u{1F527}' } }, { type: 2, emoji: { id: '1', name: 'supprime' } }] },
+        ],
+      }),
+    }],
+  }) as unknown as MessageCreateOptions;
+
+  function salon(...refusals: Error[]) {
+    const envois: MessageCreateOptions[] = [];
+    return {
+      envois,
+      send: async (message: MessageCreateOptions) => {
+        envois.push(message);
+        const refusal = refusals.shift();
+        if (refusal) throw refusal;
+        return { id: 'nouveau' };
+      },
+    };
+  }
+  const EMOJI = 'components.0.components.1.components.1.emoji.id';
+  const emojisDe = (message: MessageCreateOptions) =>
+    (message.components as unknown as Array<{ components: Array<{ components: Array<{ emoji: unknown }> }> }>)[0].components[1].components.map((b) => b.emoji);
+
+  test('remplace le seul emoji refusé et renvoie le panneau', async () => {
+    const channel = salon(refus(erreurA(EMOJI, 'BUTTON_COMPONENT_INVALID_EMOJI')));
+    expect(await sendPanelMessage(channel, payload())).toEqual({ id: 'nouveau' });
+    expect(channel.envois).toHaveLength(2);
+    expect(emojisDe(channel.envois[1])).toEqual([{ name: '\u{1F527}' }, { name: FALLBACK_EMOJI }]);
+    expect(channel.envois[1].flags).toBe(32768);
+  });
+
+  test("remplace l'emoji d'une option de menu", async () => {
+    const menu = { components: [{ components: [{ options: [{ emoji: { name: 'texte' } }] }] }] } as unknown as MessageCreateOptions;
+    const channel = salon(refus(erreurA('components.0.components.0.options.0.emoji.name', 'COMPONENT_INVALID_EMOJI')));
+    await sendPanelMessage(channel, menu);
+    expect(JSON.stringify(channel.envois[1])).toContain(FALLBACK_EMOJI);
+  });
+
+  test("s'arrête quand Discord refuse encore le même emoji", async () => {
+    const channel = salon(...Array.from({ length: 5 }, () => refus(erreurA(EMOJI, 'COMPONENT_INVALID_EMOJI'))));
+    await expect(sendPanelMessage(channel, payload())).rejects.toThrow('Discord refuse un élément du panneau');
+    expect(channel.envois).toHaveLength(2);
+  });
+
+  test("nomme l'image refusée, même après un emoji remplacé", async () => {
+    const channel = salon(
+      refus(erreurA(EMOJI, 'COMPONENT_INVALID_EMOJI')),
+      refus(erreurA('components.0.components.2.items.0.media.url', 'URL_TYPE_INVALID_URL')),
+    );
+    await expect(sendPanelMessage(channel, payload())).rejects.toThrow('image du panneau');
+  });
+
+  test('nomme le texte refusé', async () => {
+    const channel = salon(refus(erreurA('components.0.components.0.content', 'BASE_TYPE_BAD_LENGTH')));
+    await expect(sendPanelMessage(channel, payload())).rejects.toThrow('vide ou trop long');
+  });
+
+  test('laisse passer telle quelle une autre erreur', async () => {
+    const panne = new Error('réseau');
+    const channel = salon(panne);
+    await expect(sendPanelMessage(channel, payload())).rejects.toBe(panne);
+    expect(channel.envois).toHaveLength(1);
+  });
+});
+
+describe('préparation du panneau', () => {
+  test("une coupe ne laisse pas de moitié d'emoji", () => {
+    expect(clipText(`ab${FALLBACK_EMOJI}`, 3)).toBe('ab');
+    expect(clipText(`ab${FALLBACK_EMOJI}`, 4)).toBe(`ab${FALLBACK_EMOJI}`);
+  });
+
+  test('écarte une adresse que Discord refuserait', () => {
+    expect(panelMediaUrl(' https://exemple.fr/a.png ')).toBe('https://exemple.fr/a.png');
+    for (const url of [null, '', '/uploads/a.png', 'exemple.fr/a.png', 'https://a b.png', 'https://', `https://a.fr/${'x'.repeat(2048)}`]) {
+      expect(panelMediaUrl(url)).toBeNull();
+    }
+  });
+
+  test('retire les identifiants en double et refuse au-delà de 25 types', () => {
+    expect(panelTypes([{ id: 'a', n: 1 }, { id: 'b', n: 2 }, { id: 'a', n: 3 }])).toEqual([{ id: 'a', n: 1 }, { id: 'b', n: 2 }]);
+    expect(() => panelTypes(Array.from({ length: 26 }, (_, i) => ({ id: String(i) })))).toThrow('25 types');
   });
 });
