@@ -387,7 +387,7 @@
               {#if field.description}<p class="text-xs text-on-surface-variant mb-3">{field.description}</p>{/if}
 
               {#if field.type === 'short_text' || field.type === 'email' || field.type === 'number'}
-                <input aria-label={field.label} type={field.type === 'email' ? 'email' : field.type === 'number' ? 'number' : 'text'}
+                <input aria-label={field.label} autocomplete={field.type === 'email' ? 'email' : undefined} type={field.type === 'email' ? 'email' : field.type === 'number' ? 'number' : 'text'}
                   placeholder={field.placeholder || ''}
                   class="w-full bg-surface-container rounded-xl px-4 py-2.5 text-sm border-b-2 border-primary/30 focus:border-primary outline-none transition-colors" />
               {:else if field.type === 'paragraph'}
@@ -665,7 +665,7 @@
         <div class="p-4 border-b border-outline-variant/10">
           <div class="flex items-center justify-between mb-2">
             <p class="text-body-sm font-medium text-on-surface-variant">{m.fb_sections()}</p>
-            <button onclick={addSection}
+            <button aria-label={m.a11y_add_section()} onclick={addSection}
               class="p-1 rounded-lg hover:bg-surface-container transition-colors text-primary">
               <Papicon icon="add" size={16} />
             </button>
@@ -678,8 +678,8 @@
                   {section.title || m.fb_section_default_title({ number: sIdx + 1 })}
                 </button>
                 {#if sections.length > 1}
-                  <button onclick={() => removeSection(sIdx)}
-                    class="opacity-0 group-hover:opacity-100 p-1 rounded-lg hover:bg-error/20 text-error transition-all">
+                  <button aria-label={m.a11y_delete_item({ name: section.title || m.fb_section_default_title({ number: sIdx + 1 }) })} onclick={() => removeSection(sIdx)}
+                    class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 rounded-lg hover:bg-error/20 text-error transition-all">
                     <Papicon icon="close" size={14} />
                   </button>
                 {/if}
@@ -824,7 +824,7 @@
                           <input aria-label={m.fb_option_default({ number: optIdx + 1 })} value={opt} oninput={(e) => updateOption(field.id, optIdx, (e.target as HTMLInputElement).value)}
                             class="flex-1 bg-transparent border-b border-field-border focus:border-primary/50 outline-none text-sm pb-0.5"
                             placeholder={m.fb_option_default({ number: optIdx + 1 })} />
-                          <button onclick={() => removeOption(field.id, optIdx)}
+                          <button aria-label={m.a11y_remove_item({ name: opt || m.fb_option_default({ number: optIdx + 1 }) })} onclick={() => removeOption(field.id, optIdx)}
                             class="p-0.5 rounded hover:bg-error/10 text-error transition-colors">
                             <Papicon icon="close" size={12} />
                           </button>
@@ -912,7 +912,7 @@
                                   <option value={si}>{s.title || m.fb_section_default_title({ number: si + 1 })}</option>
                                 {/each}
                               </select>
-                              <button onclick={() => { const logic=[...(field.logic||[])]; logic.splice(rIdx,1); updateField(field.id,'logic',logic); }}
+                              <button aria-label={m.a11y_remove_rule({ number: rIdx + 1 })} onclick={() => { const logic=[...(field.logic||[])]; logic.splice(rIdx,1); updateField(field.id,'logic',logic); }}
                                 class="text-error hover:text-error transition-colors">
                                 <Papicon icon="close" size={12} />
                               </button>

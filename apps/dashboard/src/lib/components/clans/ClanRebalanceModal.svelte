@@ -185,7 +185,7 @@
     transition:scale={{ start: 0.97, duration: 150 }}
   >
     <button
-      onclick={onclose}
+      aria-label={m.common_close()} onclick={onclose}
       class="absolute top-6 right-6 p-2 rounded-full bg-surface-container-high/40 hover:bg-error/15 hover:text-error text-on-surface-variant transition-colors cursor-pointer"
     >
       <Papicon icon="Cross" size={18} />

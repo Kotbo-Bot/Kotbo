@@ -853,7 +853,7 @@
 
       <div class="flex items-center gap-1">
         <button
-          onclick={() => { if (page > 1) { page -= 1; void search(); } }}
+          aria-label={m.mcx_previous()} onclick={() => { if (page > 1) { page -= 1; void search(); } }}
           disabled={page === 1 || loadingSearch}
           class="flex h-10 w-10 items-center justify-center rounded-xl bg-surface-container-low text-on-surface-variant transition-colors hover:bg-surface-container disabled:opacity-30"
         >
@@ -865,7 +865,7 @@
         </div>
 
         <button
-          onclick={() => { if (page < totalPages) { page += 1; void search(); } }}
+          aria-label={m.mcx_next()} onclick={() => { if (page < totalPages) { page += 1; void search(); } }}
           disabled={page === totalPages || loadingSearch}
           class="flex h-10 w-10 items-center justify-center rounded-xl bg-surface-container-low text-on-surface-variant transition-colors hover:bg-surface-container disabled:opacity-30"
         >

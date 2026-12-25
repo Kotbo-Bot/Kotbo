@@ -177,7 +177,7 @@
               <option value="name">{m.d7_dam_sort_alpha()}</option>
             </select>
             <button 
-              onclick={() => sortOrder = sortOrder === 'asc' ? 'desc' : 'asc'}
+              aria-label={sortOrder === 'asc' ? m.da_sort_asc() : m.a11y_sort_desc()} onclick={() => sortOrder = sortOrder === 'asc' ? 'desc' : 'asc'}
               class="px-4 py-3 rounded-lg bg-surface-container-high/40 hover:bg-surface-container-high text-on-surface transition-colors flex items-center justify-center gap-2 border border-outline-variant/5"
             >
               <Papicon icon={sortOrder === 'desc' ? 'SortDescending' : 'SortAscending'} size={18} />

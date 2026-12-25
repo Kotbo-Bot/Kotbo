@@ -4168,7 +4168,7 @@
                     </button>
                     <button
                       type="button"
-                      onclick={() => handleDeleteTitle(title)}
+                      aria-label={m.a11y_delete_item({ name: title.name })} onclick={() => handleDeleteTitle(title)}
                       class="px-3 py-2 bg-error/10 hover:bg-error/20 text-on-error-container rounded-lg text-2xs font-bold disabled:opacity-50"
                     >
                       <Papicon icon="trash" size={12} />
@@ -4344,7 +4344,7 @@
                     </button>
                     <button
                       type="button"
-                      onclick={() => handleDeleteQuest(quest)}
+                      aria-label={m.a11y_delete_item({ name: quest.name })} onclick={() => handleDeleteQuest(quest)}
                       class="px-3 py-2 bg-error/10 hover:bg-error/20 text-on-error-container rounded-lg text-2xs font-bold disabled:opacity-50"
                     >
                       <Papicon icon="trash" size={12} />
@@ -5148,7 +5148,7 @@
                       </button>
                       <button
                         type="button"
-                        onclick={() => handleDeleteRaidBoss(boss)}
+                        aria-label={m.a11y_delete_item({ name: boss.name })} onclick={() => handleDeleteRaidBoss(boss)}
                         class="px-3 py-2 bg-error/10 hover:bg-error/20 text-on-error-container rounded-lg text-2xs font-bold disabled:opacity-50"
                       >
                         <Papicon icon="trash" size={12} />
@@ -7037,7 +7037,7 @@
             />
             <button
               type="button"
-              onclick={() => removeRecipeIngredient(index)}
+              aria-label={m.a11y_delete_ingredient({ number: index + 1 })} onclick={() => removeRecipeIngredient(index)}
               disabled={editingRecipe.ingredients.length <= 1}
               class="px-2.5 py-2 rounded-lg border border-outline-variant/20 text-on-surface-variant hover:text-error disabled:opacity-30"
             >

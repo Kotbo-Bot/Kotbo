@@ -496,6 +496,13 @@
             ariaLabel={m.lgj_expand_always()}
           />
         </ListRow>
+        <ListRow icon="Keyboard" label={m.a11y_single_keys()} description={m.a11y_single_keys_desc()}>
+          <ToggleSwitch
+            checked={userPrefs.prefs.singleKeyShortcuts}
+            onToggle={(v: boolean) => handleToggle('singleKeyShortcuts', v)}
+            ariaLabel={m.a11y_single_keys()}
+          />
+        </ListRow>
         <ListRow
           icon="Keyboard"
           label={m.us_keyboard_shortcuts()}

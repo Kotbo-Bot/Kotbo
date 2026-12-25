@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { userPrefs } from '../stores/userPreferences.svelte';
   import { dialogFocus } from '../actions/dialogFocus';
   import { portal } from '../actions/portal';
   import { tick } from 'svelte';
@@ -380,7 +381,7 @@ import { getLocale } from '../i18n';
       active.getAttribute('contenteditable') === 'true'
     );
 
-    const isSlash = e.key === '/' && !open && !isEditing;
+    const isSlash = userPrefs.prefs.singleKeyShortcuts && e.key === '/' && !open && !isEditing;
     const isCtrlK = (e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K');
     if (!isSlash && !isCtrlK) return;
 

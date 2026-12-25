@@ -1292,7 +1292,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
             <p class="text-2xs text-on-surface-variant">@{det.username || det.id}</p>
           </div>
         </div>
-        <button onclick={() => reportModalDetection = null} class="p-1.5 rounded-lg hover:bg-surface-container-high transition-colors text-on-surface-variant">
+        <button aria-label={m.common_close()} onclick={() => reportModalDetection = null} class="p-1.5 rounded-lg hover:bg-surface-container-high transition-colors text-on-surface-variant">
           <Papicon icon="X" size={16} />
         </button>
       </div>

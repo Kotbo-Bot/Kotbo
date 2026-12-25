@@ -370,7 +370,7 @@
                             </div>
                           </div>
                           <button
-                            onclick={() => handleDeleteMapping(link.id, mapping.id)}
+                            aria-label={m.a11y_delete_item({ name: mapping.staffRoleName ?? '' })} onclick={() => handleDeleteMapping(link.id, mapping.id)}
                             class="p-1.5 rounded-md hover:bg-error/10 transition-colors"
                           >
                             <Papicon icon="x" size={14} class="text-error" />

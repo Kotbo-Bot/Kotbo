@@ -783,7 +783,7 @@
                         <button
                           type="button"
                           class="p-1.5 rounded-lg hover:bg-surface-container-high/50 transition-colors"
-                          onclick={(e) => toggleActionMenu(invite.code, e)}
+                          aria-label={m.a11y_invite_actions({ code: invite.code })} onclick={(e) => toggleActionMenu(invite.code, e)}
                         >
                           <Papicon icon="MoreVertical" size={16} class="text-on-surface-variant" />
                         </button>

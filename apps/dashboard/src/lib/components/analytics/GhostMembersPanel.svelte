@@ -604,7 +604,7 @@
             <Papicon icon="Trash" size={18} class="text-error" />
             {m.ghost_prune_title()}
           </h3>
-          <button onclick={() => (pruneOpen = false)} class="p-1.5 rounded-lg hover:bg-surface-container-high text-on-surface-variant">
+          <button aria-label={m.common_close()} onclick={() => (pruneOpen = false)} class="p-1.5 rounded-lg hover:bg-surface-container-high text-on-surface-variant">
             <Papicon icon="X" size={16} />
           </button>
         </div>

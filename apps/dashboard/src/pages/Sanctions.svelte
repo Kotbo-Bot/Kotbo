@@ -1210,6 +1210,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
             <Papicon icon="search" size={18} class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant" />
             <FormInput
               type="search"
+              ariaLabel={m.sc_search_ph()}
               bind:value={searchQuery}
               placeholder={m.sc_search_ph()}
               className="w-full rounded-xl border border-field-border bg-surface-container-low pl-10 pr-4 py-2.5 text-sm text-on-surface outline-none transition focus:border-primary/40 focus:ring-2 focus:ring-primary/10"
@@ -1762,7 +1763,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
                                 {#if currentTable.tiers.length > group.count}
                                   <button 
                                     onclick={() => removeTierGroup(selectedTableIndex, group.start, group.count)}
-                                    class="text-on-surface-variant hover:text-error active:scale-95 transition-all p-1.5 rounded-lg hover:bg-error/10 opacity-0 group-hover:opacity-100 cursor-pointer flex items-center justify-center mx-auto"
+                                    class="text-on-surface-variant hover:text-error active:scale-95 transition-all p-1.5 rounded-lg hover:bg-error/10 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer flex items-center justify-center mx-auto"
                                     title={m.sc_delete_tier()}
                                   >
                                     <Papicon icon="trash" size={13} />

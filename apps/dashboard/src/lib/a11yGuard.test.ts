@@ -338,6 +338,32 @@ describe("garde-fou d'accessibilite", () => {
     expect(offenders).toEqual([]);
   });
 
+  test('un bouton a icone seule a un nom (RGAA 11.9)', () => {
+    const offenders = sources.flatMap(({ file, text }) => {
+      let from = 0;
+      return openingTags(text, 'button').flatMap((tag) => {
+        const index = text.indexOf(tag, from);
+        from = index + tag.length;
+        if (/aria-label|title=|aria-hidden="true"|\{\.\.\./.test(tag)) return [];
+        const body = text.slice(from, text.indexOf('</button>', from)).trim();
+        const iconOnly = /^(<Papicon\b[^>]*\/>\s*)+$/.test(body);
+        return iconOnly ? [`${file}:${text.slice(0, index).split('\n').length}`] : [];
+      });
+    });
+    expect(offenders).toEqual([]);
+  });
+
+  test('les raccourcis a une seule touche se coupent dans les parametres (RGAA 12.10)', () => {
+    const offenders = sources
+      .filter(({ text }) => /\bwbShortcut\(|\b(e|event)\.key(\.toLowerCase\(\))? === '[a-z/?]'(?! &&[^;]*\bmod\b)/.test(text))
+      .filter(({ text }) => !/singleKeyShortcuts/.test(text) && !/(ctrlKey|metaKey)/.test(text))
+      .map(({ file }) => file);
+    expect(offenders).toEqual([]);
+    for (const file of ['App.svelte', 'pages/Recruitment.svelte', 'pages/Wellbeing.svelte', 'lib/components/CommandPalette.svelte', 'lib/components/tickets/TicketInboxList.svelte']) {
+      expect(sources.find((source) => source.file === file)?.text).toContain('userPrefs.prefs.singleKeyShortcuts');
+    }
+  });
+
   test('pas d\'aria-labelledby vers un id "modal-title" partage', () => {
     const offenders = sources.filter(({ text }) => /aria-labelledby="modal-title"/.test(text)).map(({ file }) => file);
     expect(offenders).toEqual([]);

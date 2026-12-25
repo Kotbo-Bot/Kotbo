@@ -2834,7 +2834,7 @@
                         <span class="font-mono text-sm font-bold text-on-surface truncate">🔊 {chan.name}</span>
                         <button
                           type="button"
-                          onclick={() => {
+                          aria-label={m.a11y_rename_item({ name: chan.name })} onclick={() => {
                             editingChannel = chan.id;
                             newChannelName = chan.name;
                           }}

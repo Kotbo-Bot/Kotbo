@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { userPrefs } from '../lib/stores/userPreferences.svelte';
   import { modKey } from '../lib/platform';
   import { onMount, untrack, type ComponentProps } from 'svelte';
   import { DEMO_BASE } from '../lib/demo/mode';
@@ -227,7 +228,7 @@
 
   // J / K passent d'une candidature a l'autre, hors saisie et hors modale.
   function onWindowKeydown(event: KeyboardEvent) {
-    if (activeTab !== 'candidatures' || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (!userPrefs.prefs.singleKeyShortcuts || activeTab !== 'candidatures' || event.metaKey || event.ctrlKey || event.altKey) return;
     if (validateTarget || rejectTarget || oralPassTarget || oralFailTarget || configOpen) return;
     if ((event.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return;
     if (event.key === 'j') move(1);

@@ -818,7 +818,7 @@
                         oninput={(e) => updateCase(index, e.currentTarget.value)}
                         class="flex-1 px-2 py-1 rounded-lg bg-surface-container-highest border border-field-border text-2xs text-on-surface"
                       />
-                      <button onclick={() => removeCase(index)} class="px-1.5 rounded text-error hover:bg-error/10">
+                      <button aria-label={m.a11y_remove_case({ number: index + 1 })} onclick={() => removeCase(index)} class="px-1.5 rounded text-error hover:bg-error/10">
                         <Papicon icon="Cross" size={11} />
                       </button>
                     </div>
@@ -968,6 +968,7 @@
           </div>
         </div>
         <button
+          aria-label={m.common_close()}
           onclick={() => (showTemplateModal = false)}
           class="p-1.5 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-highest transition-colors"
         >

@@ -7,6 +7,7 @@
   sujet, ancienneté. `j` / `k` parcourent la liste au clavier.
 -->
 <script lang="ts">
+  import { userPrefs } from '../../stores/userPreferences.svelte';
   import { modKey } from '../../platform';
   import { focusSearchOnShortcut } from '../../searchShortcut';
   import { onDestroy, onMount } from 'svelte';
@@ -158,8 +159,9 @@
     const target = event.target as HTMLElement | null;
     if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
     if (event.ctrlKey || event.metaKey) return;
-    const down = event.key === 'j' || (event.altKey && event.key === 'ArrowDown');
-    const up = event.key === 'k' || (event.altKey && event.key === 'ArrowUp');
+    const letters = userPrefs.prefs.singleKeyShortcuts;
+    const down = (letters && event.key === 'j') || (event.altKey && event.key === 'ArrowDown');
+    const up = (letters && event.key === 'k') || (event.altKey && event.key === 'ArrowUp');
     if (!down && !up) return;
     if (tickets.length === 0) return;
     event.preventDefault();

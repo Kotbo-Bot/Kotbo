@@ -492,7 +492,7 @@
         <!-- Cover photo -->
         <div class="h-24 w-full bg-gradient-to-r from-[#1877f2] via-[#3b82f6] to-[#00c6ff] relative">
           <button 
-            onclick={() => selectedNodeId = null}
+            aria-label={m.common_close()} onclick={() => selectedNodeId = null}
             class="absolute top-2 right-2 p-1.5 rounded-full bg-black/30 hover:bg-black/50 text-white/80 hover:text-white transition-colors"
           >
             <Papicon icon="x" size={14} />

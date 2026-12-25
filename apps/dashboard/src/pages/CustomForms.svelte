@@ -535,7 +535,7 @@
           <h3 class="text-xl font-semibold text-on-surface font-sans">{m.cf_create_modal_title()}</h3>
           <p class="text-on-surface-variant text-sm font-sans">{m.cf_create_modal_subtitle()}</p>
         </div>
-        <button onclick={() => showCreateModal = false} class="w-10 h-10 rounded-full flex items-center justify-center hover:bg-surface-hover transition-colors">
+        <button aria-label={m.common_close()} onclick={() => showCreateModal = false} class="w-10 h-10 rounded-full flex items-center justify-center hover:bg-surface-hover transition-colors">
           <Papicon icon="close" size={20} />
         </button>
       </div>

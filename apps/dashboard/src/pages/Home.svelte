@@ -2242,7 +2242,7 @@
                       </div>
                     </div>
                     <button
-                      onclick={() => handleMarkAsRead(notif.id)}
+                      aria-label={m.a11y_mark_read({ title: notif.title })} onclick={() => handleMarkAsRead(notif.id)}
                       class="w-5 h-5 rounded bg-success/10 text-on-success-container hover:bg-success/20 transition-colors flex items-center justify-center shrink-0 cursor-pointer"
                     >
                       <Papicon icon="check" size={10} />
@@ -3584,7 +3584,7 @@
             {m.home_module_library()}
           </h2>
           <button
-            onclick={() => (showAddModuleModal = false)}
+            aria-label={m.common_close()} onclick={() => (showAddModuleModal = false)}
             class="p-1 rounded-full text-on-surface-variant hover:bg-surface-container transition-colors cursor-pointer"
           >
             <Papicon icon="close" size={16} />
@@ -3735,7 +3735,7 @@
             {m.home_layout_presets()}
           </h2>
           <button
-            onclick={() => (showPresetsModal = false)}
+            aria-label={m.common_close()} onclick={() => (showPresetsModal = false)}
             class="p-1 rounded-full text-on-surface-variant hover:bg-surface-container transition-colors cursor-pointer"
           >
             <Papicon icon="close" size={16} />

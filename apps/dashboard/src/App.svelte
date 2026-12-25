@@ -429,6 +429,8 @@
         return;
       }
 
+      if (!userPrefs.prefs.singleKeyShortcuts) return;
+
       // Handle G then key sequences
       if (e.key.toLowerCase() === 'g' && !e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
         gKeyPressed = true;

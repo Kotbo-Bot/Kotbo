@@ -668,7 +668,7 @@
             </span>
           </div>
           <button
-            onclick={() => selectedNodeId = null}
+            aria-label={m.common_close()} onclick={() => selectedNodeId = null}
             class="ml-auto p-1 rounded-md detail-close-btn"
           >
             <Papicon icon="x" size={14} />

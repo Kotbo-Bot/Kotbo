@@ -115,7 +115,9 @@
   {:else if part === 'scope'}
   <div class="flex flex-col gap-3">
     <div class="filter-bar__select">
+      <label for="filter-channel" class="sr-only">{m.anx_filter_channel_all()}</label>
       <SearchableSelect
+        id="filter-channel"
         bind:value={filters.channel}
         options={channelOptions}
         placeholder={m.anx_filter_channel_all()}
@@ -123,7 +125,9 @@
       />
     </div>
     <div class="filter-bar__select">
+      <label for="filter-role" class="sr-only">{m.anx_filter_role_all()}</label>
       <SearchableSelect
+        id="filter-role"
         bind:value={filters.role}
         options={roleOptions}
         placeholder={m.anx_filter_role_all()}
