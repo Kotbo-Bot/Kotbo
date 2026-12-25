@@ -132,8 +132,8 @@ const erreurDiscord = (code: number, status: number) => new DiscordAPIError(
   { code, message: 'refus' }, code, status, 'DELETE', '/guilds/1/bans/2', { body: undefined, files: undefined },
 );
 
-function fakeClient(): Client {
-  const guild = { id: GUILD_ID, members: { unban, fetch: fetchMember } };
+function fakeClient(available = true): Client {
+  const guild = { id: GUILD_ID, available, members: { unban, fetch: fetchMember } };
   return {
     guilds: {
       cache: new Map([[GUILD_ID, guild]]),
@@ -288,6 +288,23 @@ describe('échec de la levée automatique d\'un tempban', () => {
 
     expect(ailleurs.status).toBe('ACTIVE');
     expect(unban).not.toHaveBeenCalled();
+  });
+});
+
+describe('serveur momentanément indisponible', () => {
+  test('ses sanctions attendent son retour', async () => {
+    const tempBan = seed({
+      type: 'TEMP_BAN',
+      status: 'ACTIVE',
+      createdAt: new Date(T0 - 3 * HOUR_MS),
+      expiresAt: new Date(T0 - 60_000),
+    });
+
+    await processScheduledSanctions(fakeClient(false));
+    expect(tempBan.status).toBe('ACTIVE');
+
+    await processScheduledSanctions(fakeClient());
+    expect(tempBan.status).toBe('RESOLVED');
   });
 });
 

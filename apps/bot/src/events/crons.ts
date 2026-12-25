@@ -201,10 +201,6 @@ export async function registerCrons(client: Client): Promise<void> {
   }
 
   registerBackgroundJobHandlers({
-    sanctions: async () => {
-      logger.debug('Cron', 'Traitement des sanctions planifiées...');
-      await processScheduledSanctions(client);
-    },
     youtube: async () => {
       logger.debug('Cron', 'Vérification YouTube...');
       await checkYoutubeFollows(client);

@@ -638,7 +638,7 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string, type
   if (!ownType && ticketTypes.length > 0 && guildConfig.ticketPanelShowTypes !== false) {
     desc += `\n\n${m.panel_tickets_types_heading({}, { locale })}\n`;
     ticketTypes.forEach(t => {
-      desc += `${t.emoji || FALLBACK_EMOJI} **${t.label}**${t.description ? ` - ${t.description}` : ''}\n`;
+      desc += `${resolveEmojiShortcodes(t.emoji) || FALLBACK_EMOJI} **${t.label}**${t.description ? ` - ${t.description}` : ''}\n`;
     });
   }
 

@@ -1306,9 +1306,12 @@ export async function processScheduledSanctions(client: Client): Promise<void> {
 /**
  * Le planificateur tourne sur chaque shard et chaque instance : chacun ne traite
  * que ses serveurs, sinon l'un conclurait à tort qu'un serveur n'existe plus.
+ * Un serveur momentanément indisponible attend : en tête du tri, ses sanctions
+ * bloqueraient le lot.
  */
-function ownGuildsFilter(client: Client) {
-  return { guildId: { in: [...client.guilds.cache.keys()] } };
+function reachableGuildsFilter(client: Client) {
+  const ids = [...client.guilds.cache].filter(([, guild]) => guild.available !== false).map(([id]) => id);
+  return { guildId: { in: ids } };
 }
 
 async function processTimeoutRenewals(client: Client): Promise<void> {
@@ -1316,7 +1319,7 @@ async function processTimeoutRenewals(client: Client): Promise<void> {
 
   const sanctions = await prisma.sanction.findMany({
     where: {
-      ...ownGuildsFilter(client),
+      ...reachableGuildsFilter(client),
       type: SanctionType.TIMEOUT,
       status: SanctionStatus.ACTIVE,
       expiresAt: { not: null },
@@ -1332,7 +1335,7 @@ async function processTimeoutRenewals(client: Client): Promise<void> {
 
     try {
       const guild = client.guilds.cache.get(sanction.guildId);
-      if (!guild || guild.available === false) continue;
+      if (!guild) continue;
 
       const member = await fetchPresentMember(guild, sanction.targetUserId);
       if (!member) {
@@ -1406,7 +1409,7 @@ async function processTempBans(client: Client): Promise<void> {
 
   const sanctions = await prisma.sanction.findMany({
     where: {
-      ...ownGuildsFilter(client),
+      ...reachableGuildsFilter(client),
       type: SanctionType.TEMP_BAN,
       status: SanctionStatus.ACTIVE,
       expiresAt: { lte: now }
@@ -1418,7 +1421,7 @@ async function processTempBans(client: Client): Promise<void> {
   for (const sanction of sanctions) {
     try {
       const guild = client.guilds.cache.get(sanction.guildId);
-      if (!guild || guild.available === false) continue;
+      if (!guild) continue;
 
       // Filet de sécurité (ban arrivé par un autre chemin) : ne pas débannir si un ban
       // définitif postérieur ou un TEMP_BAN actif plus long couvre encore ce membre.
