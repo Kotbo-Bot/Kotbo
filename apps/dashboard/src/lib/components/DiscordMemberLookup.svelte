@@ -201,7 +201,7 @@
   {/if}
 
   {#if error}
-    <p class="text-xs text-error mt-2 px-1">{error}</p>
+    <p role="alert" class="text-xs text-error mt-2 px-1">{error}</p>
   {/if}
 
   {#if suggestions.length > 0}

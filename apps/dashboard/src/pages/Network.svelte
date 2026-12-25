@@ -193,7 +193,7 @@
     {/if}
 
     {#if loadError}
-      <p class="text-sm text-error">{loadError}</p>
+      <p role="alert" class="text-sm text-error">{loadError}</p>
       <Button size="sm" variant="secondary" onclick={() => void loadNetwork()}>{m.common_retry()}</Button>
     {:else if !network}
       <form onsubmit={createOrRenameNetwork} class="flex flex-wrap gap-2">

@@ -1815,7 +1815,7 @@
                         { id: 'tag', label: m.mcm_history_tag(), icon: 'tag', count: historyCounts.tag },
                         { id: 'pronouns', label: m.mcm_history_pronouns(), icon: 'heart', count: historyCounts.pronouns },
                       ] as filter (filter.id)}
-                        <button
+                        <button aria-pressed={historyFilter === filter.id}
                           type="button"
                           class="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors {historyFilter === filter.id ? 'bg-primary text-on-primary' : 'bg-surface-container text-on-surface hover:bg-surface-container-high'}"
                           onclick={() => (historyFilter = filter.id)}

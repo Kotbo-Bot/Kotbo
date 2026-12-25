@@ -213,7 +213,7 @@
       </div>
 
       {#if loadingMessages}
-        <div class="grid gap-3 sm:grid-cols-3" aria-label={m.sev_searching_aria()}>
+        <div class="grid gap-3 sm:grid-cols-3" role="status" aria-label={m.sev_searching_aria()}>
           {#each Array(3) as _}
             <div class="h-20 animate-pulse rounded-xl bg-surface-container-high/35"></div>
           {/each}
@@ -282,7 +282,7 @@
           <aside class="border-b border-outline-variant/10 bg-surface-container-high/10 p-3 md:border-b-0 md:border-r">
             <p class="px-2 pb-2 pt-1 text-xs font-medium text-on-surface-variant">{m.sev_filter_by_channel()}</p>
             <nav class="flex gap-2 overflow-x-auto pb-1 md:max-h-[29rem] md:flex-col md:overflow-y-auto md:pr-1" aria-label={m.sev_channel_filters_aria()}>
-              <button
+              <button aria-pressed={activeChannelId === 'all'}
                 type="button"
                 onclick={() => (activeChannelId = 'all')}
                 class="flex min-w-max items-center justify-between gap-4 rounded-lg px-3 py-2.5 text-left text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-primary {activeChannelId === 'all' ? 'bg-primary/10 text-primary' : 'text-on-surface-variant hover:bg-surface-container-high/45 hover:text-on-surface'}"
@@ -291,7 +291,7 @@
                 <span class="tabular-nums">{totalLoadedCount}</span>
               </button>
               {#each channelResults as channel (channel.channelId)}
-                <button
+                <button aria-pressed={activeChannelId === channel.channelId}
                   type="button"
                   onclick={() => (activeChannelId = channel.channelId)}
                   class="flex min-w-max items-center justify-between gap-4 rounded-lg px-3 py-2.5 text-left text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-primary {activeChannelId === channel.channelId ? 'bg-primary/10 text-primary' : 'text-on-surface-variant hover:bg-surface-container-high/45 hover:text-on-surface'}"
@@ -377,7 +377,7 @@
 
   {:else if step === 'generating'}
     <div class="flex flex-col items-center justify-center gap-4 px-6 py-20">
-      <div class="grid w-full max-w-lg gap-3" aria-label={m.sev_generating()}>
+      <div class="grid w-full max-w-lg gap-3" role="status" aria-label={m.sev_generating()}>
         <div class="h-14 animate-pulse rounded-xl bg-surface-container-high/40"></div>
         <div class="h-14 animate-pulse rounded-xl bg-surface-container-high/25"></div>
       </div>

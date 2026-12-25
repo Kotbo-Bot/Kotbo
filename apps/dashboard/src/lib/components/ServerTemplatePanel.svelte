@@ -1139,7 +1139,7 @@
   <!-- La langue effective est cochee, quel que soit le mode : c'est celle dans
        laquelle les salons vont etre nommes. La mention dit d'ou elle vient. -->
   {@const active = language?.locale === code}
-  <button
+  <button aria-pressed={active}
     type="button"
     disabled={languageLoading}
     onclick={() => setLanguage({ language: code })}
@@ -1163,7 +1163,7 @@
   <!-- Aucun des deux n'est retenu tant que le role Membre est decoche : il n'y
        a alors rien a accorder, et se dire « actif » serait faux. -->
   {@const active = hasMemberRole && captchaOn === on}
-  <button
+  <button aria-pressed={active}
     type="button"
     onclick={() => setVerification(on)}
     disabled={selectionLocked}

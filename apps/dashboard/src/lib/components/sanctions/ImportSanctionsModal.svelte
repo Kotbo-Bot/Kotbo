@@ -157,7 +157,7 @@
       </div>
 
       {#if parseError}
-        <div class="rounded-lg bg-error/10 text-on-error-container text-xs font-medium p-3">{parseError}</div>
+        <div role="alert" class="rounded-lg bg-error/10 text-on-error-container text-xs font-medium p-3">{parseError}</div>
       {/if}
     </div>
 

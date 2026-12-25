@@ -496,7 +496,7 @@
     <!-- ── Sélecteur de périodicité ──────────────────────────────────────── -->
     <div class="flex justify-center">
       <div class="flex gap-1 p-1 rounded-lg bg-surface-container-low border border-outline-variant/40">
-        <button
+        <button aria-pressed={interval === 'month'}
           onclick={() => (interval = 'month')}
           class="px-4 h-8 rounded-md text-xs font-medium transition-colors {interval === 'month'
             ? 'bg-primary text-on-primary'
@@ -504,7 +504,7 @@
         >
           {m.bill_monthly()}
         </button>
-        <button
+        <button aria-pressed={interval === 'year'}
           onclick={() => (interval = 'year')}
           class="px-4 h-8 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 {interval === 'year'
             ? 'bg-primary text-on-primary'

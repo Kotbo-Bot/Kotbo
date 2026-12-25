@@ -464,7 +464,7 @@
       {/snippet}
 
       <div class="flex flex-wrap gap-1.5 mb-4">
-        <button
+        <button aria-pressed={severityFilter === 'ALL'}
           type="button"
           class="px-2.5 py-1 rounded-full text-xs font-medium border transition-colors
           {severityFilter === 'ALL'

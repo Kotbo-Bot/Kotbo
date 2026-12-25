@@ -698,7 +698,7 @@
   </section>
 
   {#if searchError}
-    <div class="rounded-lg border border-error/20 bg-error/5 px-4 py-3 text-sm font-medium text-on-error-container flex items-center gap-3">
+    <div role="alert" class="rounded-lg border border-error/20 bg-error/5 px-4 py-3 text-sm font-medium text-on-error-container flex items-center gap-3">
       <Papicon icon="alert-circle" size={18} />
       {searchError}
     </div>

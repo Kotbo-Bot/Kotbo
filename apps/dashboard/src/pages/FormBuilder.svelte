@@ -394,7 +394,7 @@
                 <textarea aria-label={field.label} placeholder={field.placeholder || ''}
                   class="w-full bg-surface-container rounded-xl px-4 py-2.5 text-sm border-b-2 border-primary/30 focus:border-primary outline-none transition-colors resize-none h-24"></textarea>
               {:else if field.type === 'multiple_choice'}
-                <div class="space-y-2">
+                <div role="radiogroup" aria-label={field.label} class="space-y-2">
                   {#each field.options || [] as opt}
                     <label class="flex items-center gap-3 cursor-pointer">
                       <input type="radio" name={field.id} class="accent-primary w-4 h-4" />
@@ -403,7 +403,7 @@
                   {/each}
                 </div>
               {:else if field.type === 'checkboxes'}
-                <div class="space-y-2">
+                <div role="group" aria-label={field.label} class="space-y-2">
                   {#each field.options || [] as opt}
                     <label class="flex items-center gap-3 cursor-pointer">
                       <input type="checkbox" class="accent-primary w-4 h-4 rounded" />
@@ -421,7 +421,7 @@
               {:else if field.type === 'linear_scale'}
                 <div class="flex items-center gap-4 mt-2">
                   {#if field.scaleMinLabel}<span class="text-xs text-on-surface-variant">{field.scaleMinLabel}</span>{/if}
-                  <div class="flex gap-3 flex-1 justify-center">
+                  <div role="radiogroup" aria-label={field.label} class="flex gap-3 flex-1 justify-center">
                     {#each Array.from({ length: (field.scaleMax ?? 5) - (field.scaleMin ?? 1) + 1 }, (_, i) => (field.scaleMin ?? 1) + i) as n}
                       <label class="flex flex-col items-center gap-1 cursor-pointer">
                         <input type="radio" name={field.id} class="accent-primary" />
@@ -578,7 +578,7 @@
         <!-- Apparence (formulaires autonomes uniquement) -->
         {#if isCustomFormMode}
           <div class="border-b border-outline-variant/10">
-            <button onclick={() => showAppearance = !showAppearance}
+            <button aria-expanded={showAppearance} onclick={() => showAppearance = !showAppearance}
               class="w-full p-4 flex items-center justify-between hover:bg-surface-container/50 transition-colors">
               <p class="text-body-sm font-medium text-on-surface-variant flex items-center gap-2">
                 <Papicon icon="palette" size={14} /> {m.fb_appearance()}
@@ -673,7 +673,7 @@
           <div class="space-y-1">
             {#each sections as section, sIdx}
               <div class="flex items-center gap-2 group">
-                <button onclick={() => activeSection = sIdx}
+                <button aria-pressed={activeSection === sIdx} onclick={() => activeSection = sIdx}
                   class="flex-1 text-left px-3 py-2 rounded-xl text-sm font-semibold transition-all {activeSection === sIdx ? 'bg-primary text-on-primary' : 'hover:bg-surface-container text-on-surface/80'}">
                   {section.title || m.fb_section_default_title({ number: sIdx + 1 })}
                 </button>

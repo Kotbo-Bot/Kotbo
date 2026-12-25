@@ -645,7 +645,7 @@
 
       <!-- Filtres de catégories -->
       <div class="flex items-center gap-1 bg-surface-container-highest/60 p-1 rounded-xl border border-outline-variant/15">
-        <button
+        <button aria-pressed={selectedCategoryFilter === 'all'}
           onclick={() => (selectedCategoryFilter = 'all')}
           class="px-2.5 py-1 rounded-lg text-2xs font-medium transition-all {selectedCategoryFilter === 'all'
             ? 'bg-primary text-on-primary shadow-sm'
@@ -654,7 +654,7 @@
           {m.wf_filter_all_blocks()}
         </button>
         {#each CATEGORIES as cat}
-          <button
+          <button aria-pressed={selectedCategoryFilter === cat}
             onclick={() => (selectedCategoryFilter = cat)}
             class="px-2.5 py-1 rounded-lg text-2xs font-medium transition-all flex items-center gap-1 {selectedCategoryFilter === cat
               ? 'bg-primary text-on-primary shadow-sm'

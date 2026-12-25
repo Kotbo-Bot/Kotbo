@@ -880,7 +880,7 @@
               <div class="space-y-1.5">
                 <div class="flex items-center justify-between ml-2 mb-1">
                   <label for="wMsg" class="text-xs font-semibold text-on-surface-variant">{m.announcements_message_content()}</label>
-                  <button
+                  <button aria-expanded={showWelcomePresets}
                     onclick={() => showWelcomePresets = !showWelcomePresets}
                     class="text-2xs font-bold text-primary/70 hover:text-primary flex items-center gap-1.5 transition-colors"
                     use:explainDisabled={(!canManageSettings) ? m.common_reason_no_permission() : ''}
@@ -987,7 +987,7 @@
               <div class="space-y-1.5">
                 <div class="flex items-center justify-between ml-2 mb-1">
                   <label for="lMsg" class="text-xs font-semibold text-on-surface-variant">{m.announcements_message_content()}</label>
-                  <button
+                  <button aria-expanded={showLeavePresets}
                     onclick={() => showLeavePresets = !showLeavePresets}
                     class="text-2xs font-bold text-primary/70 hover:text-primary flex items-center gap-1.5 transition-colors"
                     use:explainDisabled={(!canManageSettings) ? m.common_reason_no_permission() : ''}
@@ -1063,7 +1063,7 @@
               <div class="space-y-1.5">
                 <div class="flex items-center justify-between ml-2 mb-1">
                   <label for="bMsg" class="text-xs font-semibold text-on-surface-variant">{m.announcements_boost_content_label()}</label>
-                  <button
+                  <button aria-expanded={showBoostPresets}
                     onclick={() => showBoostPresets = !showBoostPresets}
                     class="text-2xs font-bold text-primary/70 hover:text-primary flex items-center gap-1.5 transition-colors"
                     use:explainDisabled={(!canManageSettings) ? m.common_reason_no_permission() : ''}
@@ -1356,7 +1356,7 @@
                     <div class="space-y-1.5">
                       <span class="text-xs font-semibold text-on-surface-variant ml-2">{m.announcements_thread_mode_label()}</span>
                       <div class="inline-flex w-full rounded-lg border border-outline-variant/10 bg-surface-container-high/40 p-1 gap-1">
-                        <button
+                        <button aria-pressed={threadConfig.threadMode === 'public'}
                           type="button"
                           onclick={() => threadConfig.threadMode = 'public'}
                           use:explainDisabled={(!canManageSettings) ? m.common_reason_no_permission() : ''}
@@ -1364,7 +1364,7 @@
                         >
                           {m.announcements_thread_mode_public()}
                         </button>
-                        <button
+                        <button aria-pressed={threadConfig.threadMode === 'private'}
                           type="button"
                           onclick={() => threadConfig.threadMode = 'private'}
                           use:explainDisabled={(!canManageSettings) ? m.common_reason_no_permission() : ''}
@@ -1495,7 +1495,7 @@
                         <div class="space-y-1.5">
                           <span class="text-xs font-semibold text-on-surface-variant ml-2">{m.announcements_thread_menu_style_label()}</span>
                           <div class="inline-flex w-full rounded-lg border border-outline-variant/10 bg-surface-container-high/40 p-1 gap-1">
-                            <button
+                            <button aria-pressed={threadConfig.menuStyle === 'buttons'}
                               type="button"
                               onclick={() => threadConfig.menuStyle = 'buttons'}
                               use:explainDisabled={(!canManageSettings) ? m.common_reason_no_permission() : ''}
@@ -1503,7 +1503,7 @@
                             >
                               {m.announcements_thread_menu_style_buttons()}
                             </button>
-                            <button
+                            <button aria-pressed={threadConfig.menuStyle === 'select'}
                               type="button"
                               onclick={() => threadConfig.menuStyle = 'select'}
                               use:explainDisabled={(!canManageSettings) ? m.common_reason_no_permission() : ''}
@@ -1827,7 +1827,7 @@
                       <div class="space-y-1.5">
                         <span class="text-xs font-semibold text-on-surface-variant ml-1">{m.announcements_thread_page_action()}</span>
                         <div class="inline-flex w-full rounded-lg border border-outline-variant/10 bg-surface-container-high/40 p-1 gap-1">
-                          <button
+                          <button aria-pressed={page.actionType === 'EMBED'}
                             type="button"
                             onclick={() => page.actionType = 'EMBED'}
                             use:explainDisabled={(!canManageSettings) ? m.common_reason_no_permission() : ''}
@@ -1835,7 +1835,7 @@
                           >
                             {m.announcements_thread_action_embed()}
                           </button>
-                          <button
+                          <button aria-pressed={page.actionType === 'ROLE'}
                             type="button"
                             onclick={() => page.actionType = 'ROLE'}
                             use:explainDisabled={(!canManageSettings) ? m.common_reason_no_permission() : ''}
@@ -1843,7 +1843,7 @@
                           >
                             {m.announcements_thread_action_role()}
                           </button>
-                          <button
+                          <button aria-pressed={page.actionType === 'LINK'}
                             type="button"
                             onclick={() => page.actionType = 'LINK'}
                             use:explainDisabled={(!canManageSettings) ? m.common_reason_no_permission() : ''}
@@ -1910,10 +1910,10 @@
                             <div class="space-y-1">
                               <span class="text-xs font-semibold text-on-surface-variant ml-1 block">{m.announcements_thread_page_role_behavior()}</span>
                               <div class="grid grid-cols-2 sm:grid-cols-4 w-full rounded-lg border border-outline-variant/10 bg-surface-container-high/40 p-1 gap-1">
-                                <button type="button" onclick={() => page.roleAction = 'ADD'} use:explainDisabled={(!canManageSettings) ? m.common_reason_no_permission() : ''} class="flex-1 px-2 py-2 rounded-md text-xs font-medium transition-all {page.roleAction === 'ADD' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-on-surface'}">{m.announcements_role_action_add()}</button>
-                                <button type="button" onclick={() => page.roleAction = 'REMOVE'} use:explainDisabled={(!canManageSettings) ? m.common_reason_no_permission() : ''} class="flex-1 px-2 py-2 rounded-md text-xs font-medium transition-all {page.roleAction === 'REMOVE' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-on-surface'}">{m.announcements_role_action_remove()}</button>
-                                <button type="button" onclick={() => page.roleAction = 'TOGGLE'} use:explainDisabled={(!canManageSettings) ? m.common_reason_no_permission() : ''} class="flex-1 px-2 py-2 rounded-md text-xs font-medium transition-all {page.roleAction === 'TOGGLE' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-on-surface'}">{m.announcements_role_action_toggle()}</button>
-                                <button type="button" onclick={() => page.roleAction = 'EXCLUSIVE'} use:explainDisabled={(!canManageSettings) ? m.common_reason_no_permission() : ''} class="flex-1 px-2 py-2 rounded-md text-xs font-medium transition-all {page.roleAction === 'EXCLUSIVE' ? 'bg-amber-700 text-white' : 'text-on-surface-variant hover:text-on-surface'}">{m.announcements_role_action_exclusive()}</button>
+                                <button aria-pressed={page.roleAction === 'ADD'} type="button" onclick={() => page.roleAction = 'ADD'} use:explainDisabled={(!canManageSettings) ? m.common_reason_no_permission() : ''} class="flex-1 px-2 py-2 rounded-md text-xs font-medium transition-all {page.roleAction === 'ADD' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-on-surface'}">{m.announcements_role_action_add()}</button>
+                                <button aria-pressed={page.roleAction === 'REMOVE'} type="button" onclick={() => page.roleAction = 'REMOVE'} use:explainDisabled={(!canManageSettings) ? m.common_reason_no_permission() : ''} class="flex-1 px-2 py-2 rounded-md text-xs font-medium transition-all {page.roleAction === 'REMOVE' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-on-surface'}">{m.announcements_role_action_remove()}</button>
+                                <button aria-pressed={page.roleAction === 'TOGGLE'} type="button" onclick={() => page.roleAction = 'TOGGLE'} use:explainDisabled={(!canManageSettings) ? m.common_reason_no_permission() : ''} class="flex-1 px-2 py-2 rounded-md text-xs font-medium transition-all {page.roleAction === 'TOGGLE' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-on-surface'}">{m.announcements_role_action_toggle()}</button>
+                                <button aria-pressed={page.roleAction === 'EXCLUSIVE'} type="button" onclick={() => page.roleAction = 'EXCLUSIVE'} use:explainDisabled={(!canManageSettings) ? m.common_reason_no_permission() : ''} class="flex-1 px-2 py-2 rounded-md text-xs font-medium transition-all {page.roleAction === 'EXCLUSIVE' ? 'bg-amber-700 text-white' : 'text-on-surface-variant hover:text-on-surface'}">{m.announcements_role_action_exclusive()}</button>
                               </div>
                             </div>
                           </div>
@@ -1963,8 +1963,8 @@
                       {:else if page.actionType === 'LINK'}
                         <div class="space-y-3 animate-in fade-in duration-200">
                           <div class="inline-flex w-full rounded-lg border border-outline-variant/10 bg-surface-container-high/40 p-1 gap-1">
-                            <button type="button" onclick={() => page.linkMode = 'channel'} use:explainDisabled={(!canManageSettings) ? m.common_reason_no_permission() : ''} class="flex-1 px-3 py-2 rounded-md text-xs font-medium transition-all {page.linkMode === 'channel' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-on-surface'}" aria-label={m.announcements_link_server_channel()}>{m.announcements_link_server_channel()}</button>
-                            <button type="button" onclick={() => page.linkMode = 'url'} use:explainDisabled={(!canManageSettings) ? m.common_reason_no_permission() : ''} class="flex-1 px-3 py-2 rounded-md text-xs font-medium transition-all {page.linkMode === 'url' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-on-surface'}" aria-label={m.announcements_link_external_url()}>{m.announcements_link_external_url()}</button>
+                            <button aria-pressed={page.linkMode === 'channel'} type="button" onclick={() => page.linkMode = 'channel'} use:explainDisabled={(!canManageSettings) ? m.common_reason_no_permission() : ''} class="flex-1 px-3 py-2 rounded-md text-xs font-medium transition-all {page.linkMode === 'channel' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-on-surface'}" aria-label={m.announcements_link_server_channel()}>{m.announcements_link_server_channel()}</button>
+                            <button aria-pressed={page.linkMode === 'url'} type="button" onclick={() => page.linkMode = 'url'} use:explainDisabled={(!canManageSettings) ? m.common_reason_no_permission() : ''} class="flex-1 px-3 py-2 rounded-md text-xs font-medium transition-all {page.linkMode === 'url' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-on-surface'}" aria-label={m.announcements_link_external_url()}>{m.announcements_link_external_url()}</button>
                           </div>
                           {#if page.linkMode === 'channel'}
                             <div class="space-y-1">

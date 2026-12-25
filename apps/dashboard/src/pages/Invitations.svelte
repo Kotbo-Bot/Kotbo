@@ -584,7 +584,7 @@
 
   <div class="space-y-6">
     {#if error}
-      <div class="p-4 rounded-lg bg-error/10 text-on-error-container text-sm font-bold">{error}</div>
+      <div role="alert" class="p-4 rounded-lg bg-error/10 text-on-error-container text-sm font-bold">{error}</div>
     {/if}
 
     <!-- Stats compactes -->

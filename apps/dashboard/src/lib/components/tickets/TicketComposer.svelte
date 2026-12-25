@@ -5,6 +5,7 @@
   toujours cliquable) et les macros s'effacent : tout l'espace va au texte.
 -->
 <script lang="ts">
+  import { menuKeys } from '../../actions/menuKeys';
   import Papicon from '../Papicon.svelte';
   import { Button } from '../ui';
   import { m } from '../../i18n';
@@ -125,7 +126,7 @@
     </button>
 
     {#if identityOpen}
-      <div class="composer__menu" role="menu" aria-label={m.tickets_reply_as()}>
+      <div use:menuKeys={() => (identityOpen = false)} class="composer__menu" role="menu" aria-label={m.tickets_reply_as()}>
         <p class="px-3.5 pt-2.5 pb-1 text-2xs font-semibold text-on-surface-variant">{m.tickets_reply_as()}</p>
         <button type="button" role="menuitemradio" aria-checked={!profileId} class="composer__item" onclick={() => { profileId = ''; identityOpen = false; }}>
           <img src={myAvatar} alt="" class="w-8 h-8 rounded-full object-cover shrink-0" />

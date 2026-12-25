@@ -1147,7 +1147,7 @@
       </label>
       <div id="ticket-lock-duration" class="grid grid-cols-2 gap-2 mb-6">
         {#each [['7d', m.e1_tickets_lock_duration_7d()], ['30d', m.e1_tickets_lock_duration_30d()], ['90d', m.e1_tickets_lock_duration_90d()], ['permanent', m.e1_tickets_lock_duration_permanent()]] as [value, label]}
-          <button
+          <button aria-pressed={lockDuration === value}
             type="button"
             onclick={() => lockDuration = value as typeof lockDuration}
             class="py-2.5 rounded-lg text-xs font-semibold transition-all border {lockDuration === value ? 'bg-amber-700 text-white border-warning' : 'bg-surface-container border-outline-variant/20 text-on-surface-variant hover:bg-surface-container-high'}"

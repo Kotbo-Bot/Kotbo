@@ -239,7 +239,7 @@
   <!-- Liste -->
   <div class="rounded-xl border border-outline-variant/10 bg-surface-container-low/40 overflow-hidden">
     {#if loading && entries.length === 0}
-      <div class="divide-y divide-outline-variant/10" aria-busy="true" aria-label={m.e1_tickets_bl_loading()}>
+      <div class="divide-y divide-outline-variant/10" role="status" aria-busy="true" aria-label={m.e1_tickets_bl_loading()}>
         {#each [0, 1, 2] as i (i)}
           <div class="flex items-center gap-3 p-3.5">
             <Skeleton circle width="w-11" height="h-11" />

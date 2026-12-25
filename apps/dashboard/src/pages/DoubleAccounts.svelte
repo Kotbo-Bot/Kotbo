@@ -716,7 +716,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
         { key: 'VALIDATED' as const, label: m.da_filter_validated(), color: 'text-success' },
         { key: 'REJECTED' as const, label: m.da_filter_rejected(), color: 'text-error' },
       ] as f (f.key)}
-        <button
+        <button aria-pressed={filterStatus === f.key}
           onclick={() => filterStatus = f.key}
           class="rounded-lg px-3 py-1.5 text-xs font-bold transition-all {filterStatus === f.key ? `bg-surface ${f.color} shadow-sm` : 'text-on-surface-variant hover:text-on-surface'}"
         >

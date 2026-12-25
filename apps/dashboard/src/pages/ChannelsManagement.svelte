@@ -2637,7 +2637,7 @@
             <p class="text-2xs text-on-surface-variant">{m.cm_tv_own_delay_hint({ min: TEMP_VOICE_HANDOVER_DELAY_BOUNDS.min, max: TEMP_VOICE_HANDOVER_DELAY_BOUNDS.max })}</p>
           </div>
 
-          <div class="space-y-2 max-w-xl">
+          <div role="radiogroup" aria-label={m.cm_tv_own_who_label()} class="space-y-2 max-w-xl">
             <span class="text-xs font-bold text-on-surface/80 block">{m.cm_tv_own_who_label()}</span>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {#each CLAIM_WHO_MODES as mode (mode.key)}
@@ -2938,7 +2938,7 @@
                  « Prévenir par » dans l'onglet voisin : le choix et ce qu'il
                  coûte se lisent ensemble, sans ouvrir un menu déroulant. -->
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-3xl items-start">
-              <div class="space-y-2">
+              <div role="radiogroup" aria-label={m.cm_tv_panel_components_label()} class="space-y-2">
                 <span class="text-xs font-bold text-on-surface/80 block">{m.cm_tv_panel_components_label()}</span>
                 <div class="space-y-2">
                   {#each PANEL_COMPONENTS_MODES as mode (mode.key)}
@@ -2967,7 +2967,7 @@
                 <p class="text-2xs text-on-surface-variant">{m.cm_tv_panel_components_hint()}</p>
               </div>
 
-              <div class="space-y-2">
+              <div role="radiogroup" aria-label={m.cm_tv_panel_mode_label()} class="space-y-2">
                 <span class="text-xs font-bold text-on-surface/80 block">{m.cm_tv_panel_mode_label()}</span>
                 <div class="space-y-2">
                   {#each PANEL_MODES as mode (mode.key)}
@@ -2993,7 +2993,7 @@
                 </div>
               </div>
 
-              <div class="space-y-2">
+              <div role="radiogroup" aria-label={m.cm_tv_panel_state_layout_label()} class="space-y-2">
                 <span class="text-xs font-bold text-on-surface/80 block">{m.cm_tv_panel_state_layout_label()}</span>
                 <div class="space-y-2">
                   {#each STATE_LAYOUT_MODES as mode (mode.key)}
@@ -3028,7 +3028,7 @@
                 </p>
               </div>
 
-              <div class="space-y-2 md:col-span-2">
+              <div role="radiogroup" aria-label={m.cm_tv_owner_mention_label()} class="space-y-2 md:col-span-2">
                 <span class="text-xs font-bold text-on-surface/80 block">{m.cm_tv_owner_mention_label()}</span>
                 <p class="text-2xs text-on-surface-variant">{m.cm_tv_owner_mention_desc()}</p>
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -3055,7 +3055,7 @@
                 </div>
               </div>
 
-              <div class="space-y-2">
+              <div role="radiogroup" aria-label={m.cm_tv_panel_state_colors_label()} class="space-y-2">
                 <span class="text-xs font-bold text-on-surface/80 block">{m.cm_tv_panel_state_colors_label()}</span>
                 <div class="space-y-2">
                   {#each STATE_COLORS_MODES as mode (mode.key)}
@@ -3131,7 +3131,7 @@
 
               <!-- Prévenir par : trois options avec description, même forme que
                    le chat textuel du salon dans TempVoicePolicyEditor. -->
-              <div class="space-y-2">
+              <div role="radiogroup" aria-label={m.cm_ar_notify_label()} class="space-y-2">
                 <span class="text-xs font-bold text-on-surface/80 block">{m.cm_ar_notify_label()}</span>
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {#each NOTIFY_MODES as mode (mode.key)}

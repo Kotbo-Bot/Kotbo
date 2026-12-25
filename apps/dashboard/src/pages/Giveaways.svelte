@@ -2232,7 +2232,7 @@
 
             <div class="flex gap-1 mb-2">
               {#each endModes as mode (mode.id)}
-                <button
+                <button aria-pressed={form.endMode === mode.id}
                   type="button"
                   onclick={() => setEndMode(mode.id)}
                   class="px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer {form.endMode === mode.id ? 'bg-primary/15 text-primary' : 'bg-surface-container-high/35 text-on-surface-variant hover:bg-primary/10'}"
@@ -2402,7 +2402,7 @@
                 <span class="field-label">{m.giv_form_style_source()}</span>
                 <div class="flex flex-wrap gap-2">
                   {#each appearanceModes as mode (mode.id)}
-                    <button
+                    <button aria-pressed={form.appearanceMode === mode.id}
                       type="button"
                       onclick={() => setAppearanceMode(mode.id)}
                       class="px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer {form.appearanceMode === mode.id ? 'bg-primary/15 text-primary' : 'bg-surface-container-high/35 text-on-surface-variant hover:bg-primary/10'}"

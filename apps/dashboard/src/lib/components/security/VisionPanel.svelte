@@ -322,7 +322,7 @@
     icon="ImageOff"
   >
     <div class="space-y-2">
-      <button
+      <button aria-pressed={openedList === null}
         type="button"
         class="w-full flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition-colors {openedList === null ? 'border-primary/50 bg-primary/5' : 'border-outline-variant/30 hover:border-outline-variant'}"
         onclick={() => openList(null)}

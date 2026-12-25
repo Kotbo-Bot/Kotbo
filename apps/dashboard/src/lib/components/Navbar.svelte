@@ -278,7 +278,6 @@
         aria-label={authStore.user?.username
           ? m.nbx_open_profile_named({ name: authStore.user.username })
           : m.nbx_open_profile()}
-        aria-haspopup="menu"
         aria-expanded={userMenuOpen}
       >
         <div
@@ -319,14 +318,13 @@
       {#if userMenuOpen}
         <div
           transition:fly={{ y: -6, duration: 150 }}
-          role="menu"
+          role="group"
           aria-label={m.nav_account()}
           class="tafac-panel absolute right-0 top-12 w-76 max-h-[calc(100dvh-5rem)] overflow-y-auto z-50"
         >
           <!-- Identité : la carte entière mène au profil. -->
           <a
             href={authStore.user?.id ? `/profile/${authStore.user.id}` : "/profile"}
-            role="menuitem"
             class="flex items-center gap-3 px-4 py-3.5 border-b border-outline-variant hover:bg-surface-hover transition-colors"
             onclick={() => (userMenuOpen = false)}
           >
@@ -353,7 +351,6 @@
           <div class="p-1.5">
             <a
               href="/me"
-              role="menuitem"
               class="pick-row"
               onclick={() => (userMenuOpen = false)}
             >
@@ -362,7 +359,6 @@
             </a>
             <a
               href="/userSettings"
-              role="menuitem"
               class="pick-row"
               onclick={() => (userMenuOpen = false)}
             >
@@ -402,7 +398,6 @@
           <div class="border-t border-outline-variant p-1.5">
             <button
               type="button"
-              role="menuitem"
               class="pick-row"
               onclick={startTutorial}
             >
@@ -414,7 +409,6 @@
               href={SUPPORT_SERVER_URL}
               target="_blank"
               rel="noopener noreferrer"
-              role="menuitem"
               class="pick-row"
               onclick={() => (userMenuOpen = false)}
             >
@@ -427,7 +421,6 @@
               href="https://docs.kotbo.fr/"
               target="_blank"
               rel="noopener noreferrer"
-              role="menuitem"
               class="pick-row"
               onclick={() => (userMenuOpen = false)}
             >
@@ -437,7 +430,6 @@
             </a>
             <button
               type="button"
-              role="menuitem"
               class="pick-row"
               onclick={() => {
                 userMenuOpen = false;
@@ -452,7 +444,6 @@
               href={TOPGG_VOTE_URL}
               target="_blank"
               rel="noopener noreferrer"
-              role="menuitem"
               class="pick-row"
               onclick={() => (userMenuOpen = false)}
             >
@@ -467,7 +458,6 @@
           <div class="border-t border-outline-variant p-1.5">
             <button
               type="button"
-              role="menuitem"
               class="pick-row"
               onclick={logout}
             >

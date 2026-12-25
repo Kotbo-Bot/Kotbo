@@ -1539,7 +1539,8 @@
                   />
                   <div class="flex gap-1.5 flex-wrap">
                     {#each COLOR_PRESETS as preset (preset.hex)}
-                      <button
+                      <button aria-pressed={color.toUpperCase() ===
+                        preset.hex.toUpperCase()}
                         type="button"
                         onclick={() => (color = preset.hex)}
                         title="{preset.label} ({preset.hex})"
@@ -1680,6 +1681,7 @@
                         <input
                           type="text"
                           maxlength={80}
+                          aria-label="Option {idx + 1}"
                           placeholder="Option {idx + 1}"
                           value={opt}
                           oninput={(e) => {
@@ -1720,6 +1722,7 @@
                   <input
                     type="text"
                     maxlength={80}
+                    aria-label="Libellé du bouton d’envoi"
                     bind:value={feedbackLabel}
                     placeholder="Donner mon avis"
                     class="w-full h-9 px-3 rounded-xl bg-surface-container-lowest border border-field-border text-sm text-on-surface focus:outline-none focus:border-primary/60"
@@ -1734,6 +1737,7 @@
                   >
                   <input
                     type="datetime-local"
+                    aria-label="Clôture automatique (optionnel)"
                     bind:value={pollClosesAt}
                     class="w-full h-9 px-3 rounded-xl bg-surface-container-lowest border border-field-border text-sm text-on-surface focus:outline-none focus:border-primary/60"
                   />
@@ -2673,7 +2677,7 @@
 
     <div class="flex flex-wrap gap-1.5">
       {#each [{ value: "ALL" as const, label: "Tous", count: deliveries.length }, { value: "SENT" as const, label: "Envoyés", count: deliveries.filter((d) => d.status === "SENT").length }, { value: "FAILED" as const, label: "Échecs", count: deliveries.filter((d) => d.status === "FAILED").length }, { value: "SKIPPED" as const, label: "Ignorés", count: deliveries.filter((d) => d.status === "SKIPPED").length }] as filter (filter.value)}
-        <button
+        <button aria-pressed={deliveryFilter === filter.value}
           type="button"
           onclick={() => (deliveryFilter = filter.value)}
           class="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold transition

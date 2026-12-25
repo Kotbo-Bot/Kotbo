@@ -2783,7 +2783,7 @@
 
             <!-- Messages d'erreur locaux / globaux -->
             {#if importFileError}
-              <div class="bg-error/10 text-on-error-container text-xs font-bold px-4 py-3 rounded-lg border border-error/20 flex items-center gap-2">
+              <div role="alert" class="bg-error/10 text-on-error-container text-xs font-bold px-4 py-3 rounded-lg border border-error/20 flex items-center gap-2">
                 <Papicon icon="x" size={13} />
                 <span>{importFileError}</span>
               </div>

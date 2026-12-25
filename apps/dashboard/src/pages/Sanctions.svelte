@@ -1572,7 +1572,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
 
               <div class="space-y-2 max-h-[300px] overflow-y-auto pr-2">
                 {#each guildSettings.sanctionTables as table, i}
-                  <button
+                  <button aria-pressed={selectedTableIndex === i}
                     type="button"
                     class="flex items-center justify-between w-full text-left p-4 rounded-lg transition-all cursor-pointer {selectedTableIndex === i ? 'bg-primary/10 border border-primary/20 text-primary' : 'bg-surface-container-high/30 border border-transparent text-on-surface hover:bg-surface-container-high/60'}"
                     onclick={() => selectedTableIndex = i}

@@ -428,6 +428,11 @@ import { getLocale } from '../i18n';
             bind:value={query}
             oninput={() => selectedIndex = 0}
             onkeydown={handleKeydown}
+            role="combobox"
+            aria-expanded={flatItems().length > 0}
+            aria-controls="command-palette-list"
+            aria-autocomplete="list"
+            aria-activedescendant={flatItems().length > 0 ? `command-palette-list-${selectedIndex}` : undefined}
             type="text"
             placeholder={m.cp_search_ph()}
             class="min-h-11 flex-1 min-w-0 rounded-r-full bg-transparent pr-4 text-sm text-on-surface placeholder:text-on-surface-variant focus-visible:outline-none!"
@@ -439,19 +444,24 @@ import { getLocale } from '../i18n';
       <!-- Results -->
       <div bind:this={listEl} class="max-h-[55vh] overflow-y-auto pb-1.5">
         {#if noMatch}
-          <p class="flex items-center gap-2 px-4 pt-2 pb-1 text-sm text-on-surface-variant">
+          <p role="status" class="flex items-center gap-2 px-4 pt-2 pb-1 text-sm text-on-surface-variant">
             <Papicon icon="SearchX" size={15} class="shrink-0" />
             {m.cp_no_result({ query: query.trim() })}
           </p>
         {/if}
+        <div id="command-palette-list" role="listbox" aria-label={m.cp_search_ph()}>
         {#each Object.entries(filteredItems()) as [group, items]}
-          <div class="px-1.5 pb-1">
-            <p class="text-xs font-semibold text-on-surface-variant px-2.5 py-1.5">{group}</p>
+          <div role="group" aria-label={group} class="px-1.5 pb-1">
+            <p aria-hidden="true" class="text-xs font-semibold text-on-surface-variant px-2.5 py-1.5">{group}</p>
             {#each items as item}
               {@const globalIdx = flatItems().indexOf(item)}
               {@const isSelected = globalIdx === selectedIndex}
               <button
                 type="button"
+                id="command-palette-list-{globalIdx}"
+                role="option"
+                aria-selected={isSelected}
+                tabindex="-1"
                 onclick={() => runItem(item)}
                 onmouseenter={() => selectedIndex = globalIdx}
                 data-selected={isSelected}
@@ -465,13 +475,13 @@ import { getLocale } from '../i18n';
                   {/if}
                 </span>
                 {#if isSelected}
-                  <kbd class="kbd-key hidden sm:inline-flex">↵</kbd>
+                  <kbd aria-hidden="true" class="kbd-key hidden sm:inline-flex">↵</kbd>
                 {/if}
               </button>
             {/each}
           </div>
         {/each}
-
+        </div>
       </div>
 
       <!-- Footer hint -->

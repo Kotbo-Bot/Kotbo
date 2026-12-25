@@ -250,6 +250,11 @@
             bind:value={query}
             oninput={() => (selected = 0)}
             onkeydown={onKeydown}
+            role="combobox"
+            aria-expanded={rows.length > 0}
+            aria-controls="stats-search-list"
+            aria-autocomplete="list"
+            aria-activedescendant={rows.length > 0 ? `stats-search-list-${selected}` : undefined}
             type="text"
             placeholder={m.anx_ask_ph()}
             class="min-h-11 flex-1 min-w-0 rounded-r-full bg-transparent pr-4 text-sm text-on-surface placeholder:text-on-surface-variant focus-visible:outline-none!"
@@ -258,19 +263,19 @@
         <button type="button" class="kbd-key hidden sm:inline-flex cursor-pointer" onclick={close} aria-label={m.common_close()}>Esc</button>
       </div>
 
-      <div class="max-h-[65vh] overflow-y-auto pb-1.5">
+      <div id="stats-search-list" role="listbox" aria-label={m.anx_ask()} class="max-h-[65vh] overflow-y-auto pb-1.5">
         {#each rows as row, i (row.id)}
           {#if row.group !== rows[i - 1]?.group}
-            <p class="px-4 py-1.5 text-xs font-semibold text-on-surface-variant">{row.group}</p>
+            <p aria-hidden="true" class="px-4 py-1.5 text-xs font-semibold text-on-surface-variant">{row.group}</p>
           {/if}
-          <div class="px-1.5">
-            <button type="button" class="pick-row" data-selected={i === selected} onclick={row.run} onmouseenter={() => (selected = i)}>
+          <div role="presentation" class="px-1.5">
+            <button type="button" id="stats-search-list-{i}" role="option" aria-selected={i === selected} tabindex="-1" class="pick-row" data-selected={i === selected} onclick={row.run} onmouseenter={() => (selected = i)}>
               <span class="icon-disc" aria-hidden="true"><Papicon icon={row.icon} size={15} /></span>
               <span class="flex-1 min-w-0">
                 <span class="pick-row__label truncate">{row.label}</span>
                 <span class="pick-row__desc truncate">{row.desc}</span>
               </span>
-              {#if i === selected}<kbd class="kbd-key hidden sm:inline-flex">↵</kbd>{/if}
+              {#if i === selected}<kbd aria-hidden="true" class="kbd-key hidden sm:inline-flex">↵</kbd>{/if}
             </button>
           </div>
         {/each}

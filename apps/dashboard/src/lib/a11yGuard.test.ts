@@ -126,10 +126,56 @@ describe("garde-fou d'accessibilite", () => {
     expect(offenders).toEqual([]);
   });
 
-  test('un onglet ecrit a la main annonce lequel est actif (RGAA 7.1)', () => {
+  test('une page affichee hors de MainLayout a un titre et une zone principale (RGAA 8.5, 9.2)', () => {
+    const app = readFileSync(join(SRC, 'App.svelte'), 'utf8');
+    const publicRoutes = app.slice(app.indexOf('<LegacySiteGate'), app.indexOf('</LegacySiteGate>'));
+    const names = [...publicRoutes.matchAll(/pages\/(\w+)\.svelte/g)].map(([, name]) => name);
+    const pages = new Set([...names, 'Login', 'Servers', 'Wrapped', 'MemberSpace']);
+    const missing = [...pages].flatMap((name) => {
+      const text = readFileSync(join(SRC, 'pages', `${name}.svelte`), 'utf8');
+      return [
+        ...(/<main\b|'main'|<PublicShell\b/.test(text) ? [] : [`${name} sans <main>`]),
+        ...(/<title>/.test(text) ? [] : [`${name} sans titre`]),
+      ];
+    });
+    expect(names.length).toBeGreaterThan(15);
+    expect(missing).toEqual([]);
+  });
+
+  test('un bouton ne depend pas du seul pointeur (RGAA 7.3)', () => {
+    // onpointerdown sans onclick : Entree et Espace ne declenchent rien.
     const offenders = sources.flatMap(({ file, text }) =>
       openingTags(text, 'button')
-        .filter((tag) => /onclick=\{\(\) => \(?(?:activeTab|tab) = /.test(tag) && /\{(?:activeTab|tab) === /.test(tag) && !/aria-(pressed|selected|current|checked)/.test(tag))
+        .filter((tag) => /\bon(pointer|mouse)down=/.test(tag) && !/\bonclick\b|\bonkeydown\b/.test(tag))
+        .map(() => file),
+    );
+    expect(offenders).toEqual([]);
+  });
+
+  test('une recherche pilotee aux fleches annonce la suggestion active (RGAA 7.1)', () => {
+    for (const file of ['MemberSearchSelect.svelte', 'CommandPalette.svelte', 'analytics/StatsSearch.svelte']) {
+      const search = fileText(file);
+      expect(search).toContain('role="combobox"');
+      expect(search).toContain('aria-activedescendant=');
+      expect(search).toContain('role="option"');
+    }
+  });
+
+  test('la carte de la tour se modifie au clavier (RGAA 7.3)', () => {
+    const map = readFileSync(join(SRC, 'lib/components/economy/RpgTowerMapEditor.svelte'), 'utf8');
+    expect(map).toContain('onkeydown={onMapKeydown}');
+    expect(map).not.toContain('role="gridcell"');
+  });
+
+  test('un bouton de choix annonce s il est actif, pas seulement par sa couleur (RGAA 3.1, 7.1)', () => {
+    // onclick={() => (mode = 'a')} + class {mode === 'a' ? ...} : la couleur seule disait le choix.
+    const offenders = sources.flatMap(({ file, text }) =>
+      openingTags(text, 'button')
+        .filter((tag) => !/aria-(pressed|selected|current|checked)/.test(tag))
+        .filter((tag) => {
+          const [, state, value] = /onclick=\{\(\) => \(?([\w.]+) = ('[^']*'|[\w.]+)/.exec(tag) ?? [];
+          return Boolean(state) && tag.includes(`{${state} === ${value} ?`);
+        })
         .map(() => file),
     );
     expect(offenders).toEqual([]);
@@ -275,13 +321,24 @@ describe("garde-fou d'accessibilite", () => {
       'lib/components/MainLayout.svelte',
       'lib/components/admin/AdminShell.svelte',
       'lib/components/onboarding/WizardShell.svelte',
+      // App.svelte : la 404 publique et l'editeur de site hors de MainLayout.
+      'App.svelte',
       'pages/Login.svelte',
       'pages/MemberSpace.svelte',
+      'pages/PublicAppeal.svelte',
+      'pages/PublicForm.svelte',
+      'pages/PublicProfile.svelte',
       'pages/PublicShop.svelte',
       'pages/PublicTicketForm.svelte',
+      'pages/QuizPublic.svelte',
       'pages/SanctionEvidenceFile.svelte',
+      'pages/Servers.svelte',
+      'pages/TournamentPublic.svelte',
+      'pages/TranscriptDetail.svelte',
       'pages/TranscriptPublic.svelte',
       'pages/Verify.svelte',
+      'pages/Wrapped.svelte',
+      'pages/WrappedPublic.svelte',
     ];
     const offenders = sources
       .filter(({ file, text }) => !OWN_MAIN.includes(file) && openingTags(text, 'main').length > 0)

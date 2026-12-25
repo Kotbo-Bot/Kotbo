@@ -563,7 +563,7 @@
           </div>
 
           <!-- Apercu facon carte de profil Discord -->
-          <div class="lg:sticky lg:top-4 self-start" aria-label={m.cbd_preview()}>
+          <div class="lg:sticky lg:top-4 self-start" role="group" aria-label={m.cbd_preview()}>
             <p class="text-xs font-medium text-on-surface-variant mb-1.5">{m.cbd_preview()}</p>
             <div class="rounded-xl overflow-hidden border border-outline-variant bg-surface-container">
               <div class="h-24 bg-primary/30">

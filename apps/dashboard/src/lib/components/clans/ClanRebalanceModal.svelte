@@ -205,7 +205,7 @@
         <p class="text-xs font-semibold text-on-surface-variant ml-1">{m.clan_rebalance_mode_label()}</p>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
           {#each modes as option (option.id)}
-            <button
+            <button aria-pressed={mode === option.id}
               type="button"
               onclick={() => selectMode(option.id)}
               class="text-left px-3 py-2 rounded-lg border transition-colors cursor-pointer {mode === option.id
@@ -298,7 +298,7 @@
     </section>
 
     {#if error}
-      <p class="text-xs font-semibold text-on-error-container bg-error/10 border border-error/20 rounded-lg px-3 py-2">{error}</p>
+      <p role="alert" class="text-xs font-semibold text-on-error-container bg-error/10 border border-error/20 rounded-lg px-3 py-2">{error}</p>
     {/if}
 
     <!-- 2. Aperçu -->

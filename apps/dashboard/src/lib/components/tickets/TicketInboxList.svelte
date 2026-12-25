@@ -7,6 +7,7 @@
   sujet, ancienneté. `j` / `k` parcourent la liste au clavier.
 -->
 <script lang="ts">
+  import { menuKeys } from '../../actions/menuKeys';
   import { userPrefs } from '../../stores/userPreferences.svelte';
   import { modKey } from '../../platform';
   import { focusSearchOnShortcut } from '../../searchShortcut';
@@ -223,8 +224,7 @@
     <button
       type="button"
       id={`${prefix}-${ticket.id}`}
-      role="option"
-      aria-selected={selectedId === ticket.id}
+      aria-current={selectedId === ticket.id ? 'true' : undefined}
       class="inbox-row inbox-row--in {selectedId === ticket.id ? 'inbox-row--active' : ''}"
       style="--i: {Math.min(index, 8)};"
       onclick={() => pick(ticket.id)}
@@ -274,7 +274,7 @@
     <button
       type="button"
       class="inbox-view"
-      aria-haspopup="listbox"
+      aria-haspopup="menu"
       aria-expanded={menuOpen}
       aria-label={m.th_views()}
       onclick={() => (menuOpen = !menuOpen)}
@@ -287,11 +287,11 @@
     </button>
 
     {#if menuOpen && !$isPhone}
-      <div class="inbox-menu" role="listbox" aria-label={m.th_views()}>
+      <div use:menuKeys={() => (menuOpen = false)} class="inbox-menu" role="menu" aria-label={m.th_views()}>
         {#each groups as group (group.title)}
           <p class="px-3.5 pt-2.5 pb-1 text-2xs font-semibold text-on-surface-variant">{group.title}</p>
           {#each group.entries as entry (entry.value)}
-            <button type="button" role="option" aria-selected={entry.value === view} class="inbox-menu__item" onclick={() => pickView(entry.value)}>
+            <button type="button" role="menuitemradio" aria-checked={entry.value === view} class="inbox-menu__item" onclick={() => pickView(entry.value)}>
               <span class={entry.value === view ? 'font-semibold' : ''}>{entry.label}</span>
               <span class="flex items-center gap-2.5 text-on-surface-variant">
                 {#if entry.count !== undefined}<span class="tabular-nums text-body-sm">{entry.count}</span>{/if}
@@ -340,7 +340,7 @@
     </button>
   </div>
 
-  <div class="flex-1 overflow-y-auto border-t border-outline-variant/40" role="listbox" aria-label={m.th_views()}>
+  <div class="flex-1 overflow-y-auto border-t border-outline-variant/40" role="group" aria-label={m.th_views()}>
     {#if loading && tickets.length === 0}
       {#each Array(6) as _}
         <div class="inbox-row"><span class="w-9 h-9 rounded-full bg-surface-container animate-pulse"></span><span class="flex-1 space-y-2"><span class="block h-3 w-2/5 rounded-full bg-surface-container animate-pulse"></span><span class="block h-2.5 w-4/5 rounded-full bg-surface-container animate-pulse"></span></span></div>
@@ -363,7 +363,7 @@
 
 {#if $isPhone}
   <SearchSheet open={searchOpen} title={m.th_search()} {query} placeholder={m.th_search_placeholder()} oninput={updateQuery} onkeydown={onSearchKey} onclose={() => (searchOpen = false)}>
-    <div role="listbox" aria-label={m.th_views()}>
+    <div role="group" aria-label={m.th_views()}>
       {#if tickets.length === 0 && !loading}
         <div class="flex flex-col items-start gap-1 px-4 py-8 text-on-surface-variant">
           <p class="text-body-sm font-medium text-on-surface">{m.th_empty()}</p>
