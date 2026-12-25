@@ -1245,17 +1245,17 @@ savedBetSettings = {
           {:else}
             <!-- Clans table -->
             <div class="overflow-x-auto">
-              <table class="w-full text-left border-collapse">
+              <table aria-label={m.clan_list_heading()} class="w-full text-left border-collapse">
                 <thead>
                   <tr class="border-b border-outline-variant/10 text-xs font-semibold text-on-surface-variant">
-                    <th class="pb-3">{m.clan_col_name()}</th>
-                    <th class="pb-3">{m.clan_col_role()}</th>
-                    <th class="pb-3">{m.clan_col_general_channel()}</th>
-                    <th class="pb-3">{m.clan_col_leader_role()}</th>
-                    <th class="pb-3 text-center">{m.clan_col_members()}</th>
-                    <th class="pb-3 text-right">{m.clan_col_total_xp()}</th>
+                    <th scope="col" class="pb-3">{m.clan_col_name()}</th>
+                    <th scope="col" class="pb-3">{m.clan_col_role()}</th>
+                    <th scope="col" class="pb-3">{m.clan_col_general_channel()}</th>
+                    <th scope="col" class="pb-3">{m.clan_col_leader_role()}</th>
+                    <th scope="col" class="pb-3 text-center">{m.clan_col_members()}</th>
+                    <th scope="col" class="pb-3 text-right">{m.clan_col_total_xp()}</th>
                     {#if canManageSettings}
-                      <th class="pb-3 text-right">{m.clan_col_actions()}</th>
+                      <th scope="col" class="pb-3 text-right">{m.clan_col_actions()}</th>
                     {/if}
                   </tr>
                 </thead>
@@ -1532,11 +1532,11 @@ savedBetSettings = {
                     </div>
 
                     <div class="rounded-lg border border-outline-variant/10 bg-surface-container-high/20 overflow-hidden">
-                      <table class="w-full text-left">
+                      <table aria-label={m.a11y_tbl_level_points()} class="w-full text-left">
                         <thead>
                           <tr class="border-b border-outline-variant/10">
-                            <th class="px-4 py-2 text-xs font-semibold text-on-surface-variant">{m.clan_preview_level()}</th>
-                            <th class="px-4 py-2 text-right text-xs font-semibold text-on-surface-variant">{m.clan_preview_points()}</th>
+                            <th scope="col" class="px-4 py-2 text-xs font-semibold text-on-surface-variant">{m.clan_preview_level()}</th>
+                            <th scope="col" class="px-4 py-2 text-right text-xs font-semibold text-on-surface-variant">{m.clan_preview_points()}</th>
                           </tr>
                         </thead>
                         <tbody class="divide-y divide-outline-variant/5">

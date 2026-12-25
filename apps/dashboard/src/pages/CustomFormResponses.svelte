@@ -318,13 +318,13 @@
           </div>
         {:else}
           <div class="rounded-lg border border-outline-variant/20 overflow-x-auto shadow-sm">
-            <table class="w-full text-sm">
+            <table aria-label={m.cfr_title()} class="w-full text-sm">
               <thead>
                 <tr class="bg-surface-container-low/60 border-b border-outline-variant/10">
-                  <th class="text-left px-5 py-3 font-semibold text-on-surface-variant text-xs">ID</th>
-                  <th class="text-left px-5 py-3 font-semibold text-on-surface-variant text-xs">{m.cfr_col_user()}</th>
-                  <th class="text-left px-5 py-3 font-semibold text-on-surface-variant text-xs">{m.cfr_col_date()}</th>
-                  <th class="text-left px-5 py-3 font-semibold text-on-surface-variant text-xs"></th>
+                  <th scope="col" class="text-left px-5 py-3 font-semibold text-on-surface-variant text-xs">ID</th>
+                  <th scope="col" class="text-left px-5 py-3 font-semibold text-on-surface-variant text-xs">{m.cfr_col_user()}</th>
+                  <th scope="col" class="text-left px-5 py-3 font-semibold text-on-surface-variant text-xs">{m.cfr_col_date()}</th>
+                  <td class="text-left px-5 py-3 font-semibold text-on-surface-variant text-xs"></td>
                 </tr>
               </thead>
               <tbody>

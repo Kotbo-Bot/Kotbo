@@ -489,16 +489,16 @@
         <div class="p-10 text-center text-sm text-on-surface-variant">{m.ghost_no_members()}</div>
       {:else}
         <div class="overflow-x-auto">
-          <table class="w-full text-sm">
+          <table aria-label={m.ghost_table_title()} class="w-full text-sm">
             <thead>
               <tr class="text-xs text-on-surface-variant border-b border-outline-variant/10">
-                <th class="text-left font-bold px-4 py-3">{m.ghost_table_member()}</th>
-                <th class="text-left font-bold px-4 py-3">{m.ghost_table_status()}</th>
-                <th class="text-left font-bold px-4 py-3 whitespace-nowrap">{m.ghost_table_last_message()}</th>
-                <th class="text-left font-bold px-4 py-3 whitespace-nowrap">{m.ghost_table_last_silent()}</th>
-                <th class="text-right font-bold px-4 py-3">{m.ghost_table_messages()}</th>
-                <th class="text-right font-bold px-4 py-3">{m.ghost_table_voice()}</th>
-                <th class="text-left font-bold px-4 py-3">{m.ghost_table_protections()}</th>
+                <th scope="col" class="text-left font-bold px-4 py-3">{m.ghost_table_member()}</th>
+                <th scope="col" class="text-left font-bold px-4 py-3">{m.ghost_table_status()}</th>
+                <th scope="col" class="text-left font-bold px-4 py-3 whitespace-nowrap">{m.ghost_table_last_message()}</th>
+                <th scope="col" class="text-left font-bold px-4 py-3 whitespace-nowrap">{m.ghost_table_last_silent()}</th>
+                <th scope="col" class="text-right font-bold px-4 py-3">{m.ghost_table_messages()}</th>
+                <th scope="col" class="text-right font-bold px-4 py-3">{m.ghost_table_voice()}</th>
+                <th scope="col" class="text-left font-bold px-4 py-3">{m.ghost_table_protections()}</th>
               </tr>
             </thead>
             <tbody>

@@ -5483,19 +5483,19 @@
           </div>
         {:else}
           <div class="overflow-x-auto">
-            <table class="w-full text-left border-collapse text-xs">
+            <table aria-label={m.eco_players_title()} class="w-full text-left border-collapse text-xs">
               <thead>
                 <tr
                   class="border-b border-outline-variant/10 text-on-surface-variant font-semibold text-xs"
                 >
-                  <th class="py-4 px-4">{m.eco_col_rank()}</th>
-                  <th class="py-4 px-4">{m.eco_col_player()}</th>
-                  <th class="py-4 px-4">{m.eco_col_balance()}</th>
-                  <th class="py-4 px-4">{m.eco_col_stats_gear()}</th>
-                  <th class="py-4 px-4">{m.eco_col_hp_energy()}</th>
-                  <th class="py-4 px-4">{m.eco_col_location_guild()}</th>
+                  <th scope="col" class="py-4 px-4">{m.eco_col_rank()}</th>
+                  <th scope="col" class="py-4 px-4">{m.eco_col_player()}</th>
+                  <th scope="col" class="py-4 px-4">{m.eco_col_balance()}</th>
+                  <th scope="col" class="py-4 px-4">{m.eco_col_stats_gear()}</th>
+                  <th scope="col" class="py-4 px-4">{m.eco_col_hp_energy()}</th>
+                  <th scope="col" class="py-4 px-4">{m.eco_col_location_guild()}</th>
                   {#if canManageSettings}
-                    <th class="py-4 px-4 text-right">{m.eco_col_actions()}</th>
+                    <th scope="col" class="py-4 px-4 text-right">{m.eco_col_actions()}</th>
                   {/if}
                 </tr>
               </thead>

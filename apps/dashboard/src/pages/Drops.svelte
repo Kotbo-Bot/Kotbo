@@ -1205,14 +1205,14 @@
               <p class="py-8 text-center text-xs text-on-surface-variant italic">{m.drop_history_empty()}</p>
             {:else}
               <div class="overflow-x-auto">
-                <table class="w-full text-left border-collapse">
+                <table aria-label={m.drop_history_heading()} class="w-full text-left border-collapse">
                   <thead>
                     <tr class="text-xs font-semibold text-on-surface-variant">
-                      <th class="py-2 pr-4">{m.drop_history_col_date()}</th>
-                      <th class="py-2 pr-4">{m.drop_history_col_type()}</th>
-                      <th class="py-2 pr-4">{m.drop_history_col_mode()}</th>
-                      <th class="py-2 pr-4">{m.drop_history_col_amount()}</th>
-                      <th class="py-2">{m.drop_history_col_claims()}</th>
+                      <th scope="col" class="py-2 pr-4">{m.drop_history_col_date()}</th>
+                      <th scope="col" class="py-2 pr-4">{m.drop_history_col_type()}</th>
+                      <th scope="col" class="py-2 pr-4">{m.drop_history_col_mode()}</th>
+                      <th scope="col" class="py-2 pr-4">{m.drop_history_col_amount()}</th>
+                      <th scope="col" class="py-2">{m.drop_history_col_claims()}</th>
                     </tr>
                   </thead>
                   <tbody>

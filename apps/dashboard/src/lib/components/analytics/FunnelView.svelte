@@ -107,7 +107,7 @@
 
       <SectionCard title={m.anx_funnel_sources_title()} description={m.anx_funnel_sources_desc()} flush>
         <div class="table-wrap">
-          <table class="data-table">
+          <table aria-label={m.anx_funnel_sources_title()} class="data-table">
             <thead>
               <tr>
                 <th scope="col">{m.anx_funnel_source()}</th>

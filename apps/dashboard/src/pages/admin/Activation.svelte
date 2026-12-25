@@ -263,7 +263,7 @@
     resultLabel="code"
   />
 
-  <AdminTable
+  <AdminTable label="Codes d’activation"
     {columns}
     rows={filtered}
     {loading}

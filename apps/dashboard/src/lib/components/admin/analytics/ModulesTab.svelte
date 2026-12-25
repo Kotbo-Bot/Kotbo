@@ -246,7 +246,7 @@
         resultCount={filteredModules.length}
         resultLabel="module"
       />
-      <AdminTable
+      <AdminTable label="Usage des modules"
         columns={COLUMNS}
         rows={filteredModules}
         bind:sortKey

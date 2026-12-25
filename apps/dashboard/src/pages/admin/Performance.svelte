@@ -116,7 +116,7 @@
     resultLabel="requête"
   />
 
-  <AdminTable
+  <AdminTable label="Requêtes les plus coûteuses"
     {columns}
     {rows}
     loading={loading && !data}

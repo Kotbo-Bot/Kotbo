@@ -646,16 +646,16 @@
               </div>
 
               <div class="overflow-x-auto">
-                <table class="w-full text-left border-collapse">
+                <table aria-label={m.clan_public_bettors_title()} class="w-full text-left border-collapse">
                   <thead>
                     <tr class="text-xs font-semibold text-on-surface-variant">
-                      <th class="px-6 py-3">#</th>
-                      <th class="px-6 py-3">{m.clan_public_col_user()}</th>
-                      <th class="px-6 py-3 text-center">{m.clan_public_bettors_col_record()}</th>
-                      <th class="px-6 py-3 text-center">{m.clan_public_bettors_col_streak()}</th>
-                      <th class="px-6 py-3 text-right">{m.clan_public_bettors_col_net()}</th>
+                      <th scope="col" class="px-6 py-3">#</th>
+                      <th scope="col" class="px-6 py-3">{m.clan_public_col_user()}</th>
+                      <th scope="col" class="px-6 py-3 text-center">{m.clan_public_bettors_col_record()}</th>
+                      <th scope="col" class="px-6 py-3 text-center">{m.clan_public_bettors_col_streak()}</th>
+                      <th scope="col" class="px-6 py-3 text-right">{m.clan_public_bettors_col_net()}</th>
                       {#if showBettorRewards}
-                        <th class="px-6 py-3 text-right">{m.clan_public_bettors_col_reward()}</th>
+                        <th scope="col" class="px-6 py-3 text-right">{m.clan_public_bettors_col_reward()}</th>
                       {/if}
                     </tr>
                   </thead>
@@ -938,13 +938,13 @@
           </div>
         {:else}
           <div class="overflow-x-auto">
-            <table class="w-full text-left border-collapse">
+            <table aria-label={m.clan_public_recent_scores_title()} class="w-full text-left border-collapse">
               <thead>
                 <tr class="text-xs font-semibold text-on-surface-variant">
-                  <th class="px-6 py-3">{m.clan_public_col_date()}</th>
-                  <th class="px-6 py-3">{m.clan_public_col_user()}</th>
-                  <th class="px-6 py-3">{m.clan_public_col_source()}</th>
-                  <th class="px-6 py-3 text-right">{m.clan_public_col_score()}</th>
+                  <th scope="col" class="px-6 py-3">{m.clan_public_col_date()}</th>
+                  <th scope="col" class="px-6 py-3">{m.clan_public_col_user()}</th>
+                  <th scope="col" class="px-6 py-3">{m.clan_public_col_source()}</th>
+                  <th scope="col" class="px-6 py-3 text-right">{m.clan_public_col_score()}</th>
                 </tr>
               </thead>
               <tbody>

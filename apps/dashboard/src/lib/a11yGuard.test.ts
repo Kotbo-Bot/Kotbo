@@ -305,9 +305,7 @@ describe("garde-fou d'accessibilite", () => {
     expect(profile).toContain('m.nbx_open_profile_named(');
   });
 
-  test('les tableaux de donnees ont un titre (RGAA 5.4) : cliquet', () => {
-    // Plafond : il ne remonte jamais, le baisser quand un tableau recoit son titre.
-    const CEILING = 63;
+  test('les tableaux de donnees ont un titre (RGAA 5.4)', () => {
     const untitled = sources.flatMap(({ file, text }) => {
       let from = 0;
       return openingTags(text, 'table').flatMap((tag) => {
@@ -318,8 +316,15 @@ describe("garde-fou d'accessibilite", () => {
         return titled ? [] : [`${file}:${text.slice(0, index).split('\n').length}`];
       });
     });
-    expect(untitled.length).toBeLessThanOrEqual(CEILING);
-    expect(untitled.some((at) => at.startsWith('pages/Sanctions.svelte'))).toBe(false);
+    expect(untitled).toEqual([]);
+  });
+
+  test('les en-tetes de tableau indiquent leur portee et ne sont pas vides (RGAA 5.6, 5.7)', () => {
+    const offenders = sources.flatMap(({ file, text }) => [
+      ...openingTags(text, 'th').filter((tag) => !/\bscope=/.test(tag)).map(() => file),
+      ...(/<th\b[^>]*><\/th>/.test(text) ? [`${file} : en-tete vide`] : []),
+    ]);
+    expect(offenders).toEqual([]);
   });
 
   test('la bordure des champs contraste a 3:1 avec le fond (RGAA 3.3)', () => {

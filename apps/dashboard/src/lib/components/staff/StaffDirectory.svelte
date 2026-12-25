@@ -282,7 +282,7 @@
   {:else}
     <!-- Tableau (ecrans larges) -->
     <div class="section-card hidden overflow-hidden md:block">
-      <table class="staff-table w-full">
+      <table aria-label={m.sm_tab_members()} class="staff-table w-full">
         <thead>
           <tr>
             <th scope="col">{m.sm_col_member()}</th>

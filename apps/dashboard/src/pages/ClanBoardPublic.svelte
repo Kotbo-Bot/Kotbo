@@ -1096,15 +1096,15 @@
                   {/if}
                 </div>
                 <div class="overflow-x-auto">
-                  <table class="w-full text-sm">
+                  <table aria-label={m.clan_public_bettors_title()} class="w-full text-sm">
                     <thead>
                       <tr class="text-2xs font-mono font-semibold uppercase tracking-[0.12em] text-on-surface-variant border-b border-outline-variant/50">
-                        <th class="px-6 py-3 text-left">{m.clan_public_col_user()}</th>
-                        <th class="px-6 py-3 text-center">{m.clan_public_bettors_col_record()}</th>
-                        <th class="px-6 py-3 text-center">{m.clan_public_bettors_col_streak()}</th>
-                        <th class="px-6 py-3 text-right">{m.clan_public_bettors_col_net()}</th>
+                        <th scope="col" class="px-6 py-3 text-left">{m.clan_public_col_user()}</th>
+                        <th scope="col" class="px-6 py-3 text-center">{m.clan_public_bettors_col_record()}</th>
+                        <th scope="col" class="px-6 py-3 text-center">{m.clan_public_bettors_col_streak()}</th>
+                        <th scope="col" class="px-6 py-3 text-right">{m.clan_public_bettors_col_net()}</th>
                         {#if showBettorRewards}
-                          <th class="px-6 py-3 text-right">{m.clan_public_bettors_col_reward()}</th>
+                          <th scope="col" class="px-6 py-3 text-right">{m.clan_public_bettors_col_reward()}</th>
                         {/if}
                       </tr>
                     </thead>

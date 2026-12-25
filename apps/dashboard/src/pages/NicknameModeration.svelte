@@ -626,13 +626,13 @@
         {#if customWords.length > 0}
           <div class="section-card-flush">
             <div class="overflow-x-auto">
-            <table class="data-table">
+            <table aria-label={m.a11y_tbl_custom_words()} class="data-table">
               <thead>
                 <tr>
-                  <th>{m.nm_col_word()}</th>
-                  <th>{m.nm_col_category()}</th>
-                  <th class="text-center">{m.nm_col_active()}</th>
-                  <th></th>
+                  <th scope="col">{m.nm_col_word()}</th>
+                  <th scope="col">{m.nm_col_category()}</th>
+                  <th scope="col" class="text-center">{m.nm_col_active()}</th>
+                  <td></td>
                 </tr>
               </thead>
               <tbody>
@@ -682,12 +682,12 @@
               <span>{m.nm_global_readonly()}</span>
             </div>
             <div class="overflow-x-auto">
-            <table class="data-table">
+            <table aria-label={m.a11y_tbl_global_words()} class="data-table">
               <thead>
                 <tr>
-                  <th>{m.nm_col_word()}</th>
-                  <th>{m.nm_col_category()}</th>
-                  <th class="text-center">{m.nm_col_active()}</th>
+                  <th scope="col">{m.nm_col_word()}</th>
+                  <th scope="col">{m.nm_col_category()}</th>
+                  <th scope="col" class="text-center">{m.nm_col_active()}</th>
                 </tr>
               </thead>
               <tbody>

@@ -809,15 +809,15 @@
 
 {#snippet cardTable(cards: CardStats[], withLeft: boolean)}
   <div class="overflow-x-auto">
-    <table class="w-full text-2xs">
+    <table aria-label={m.eco_tower_sim_card()} class="w-full text-2xs">
       <thead>
         <tr class="text-left text-on-surface-variant">
-          <th class="py-1 pr-3 font-semibold">{m.eco_tower_sim_card()}</th>
-          <th class="py-1 px-2 font-semibold text-right">{m.eco_tower_sim_card_arrivals()}</th>
-          <th class="py-1 px-2 font-semibold text-right">{m.eco_tower_sim_card_cleared()}</th>
-          <th class="py-1 px-2 font-semibold text-right">{m.eco_tower_sim_card_deaths()}</th>
-          {#if withLeft}<th class="py-1 px-2 font-semibold text-right">{m.eco_tower_card_left()}</th>{/if}
-          <th class="py-1 pl-2 font-semibold w-1/3">{m.eco_tower_sim_card_death_rate()}</th>
+          <th scope="col" class="py-1 pr-3 font-semibold">{m.eco_tower_sim_card()}</th>
+          <th scope="col" class="py-1 px-2 font-semibold text-right">{m.eco_tower_sim_card_arrivals()}</th>
+          <th scope="col" class="py-1 px-2 font-semibold text-right">{m.eco_tower_sim_card_cleared()}</th>
+          <th scope="col" class="py-1 px-2 font-semibold text-right">{m.eco_tower_sim_card_deaths()}</th>
+          {#if withLeft}<th scope="col" class="py-1 px-2 font-semibold text-right">{m.eco_tower_card_left()}</th>{/if}
+          <th scope="col" class="py-1 pl-2 font-semibold w-1/3">{m.eco_tower_sim_card_death_rate()}</th>
         </tr>
       </thead>
       <tbody>

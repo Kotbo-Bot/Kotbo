@@ -1726,13 +1726,13 @@
             {/if}
 
             <div class="overflow-hidden rounded-lg border border-outline-variant/10 bg-surface-container-low/10">
-              <table class="w-full border-collapse text-left">
+              <table aria-label={m.lv_multipliers_title()} class="w-full border-collapse text-left">
                 <thead>
                   <tr class="bg-surface-container-high/50 border-b border-outline-variant/10">
-                    <th class="px-6 py-3 text-xs font-semibold text-on-surface-variant">{m.lv_role()}</th>
-                    <th class="px-6 py-3 text-xs font-semibold text-on-surface-variant">{m.lv_multiplier()}</th>
+                    <th scope="col" class="px-6 py-3 text-xs font-semibold text-on-surface-variant">{m.lv_role()}</th>
+                    <th scope="col" class="px-6 py-3 text-xs font-semibold text-on-surface-variant">{m.lv_multiplier()}</th>
                     {#if canManageSettings}
-                      <th class="px-6 py-3 text-right text-xs font-semibold text-on-surface-variant">{m.lv_actions()}</th>
+                      <th scope="col" class="px-6 py-3 text-right text-xs font-semibold text-on-surface-variant">{m.lv_actions()}</th>
                     {/if}
                   </tr>
                 </thead>
@@ -2199,13 +2199,13 @@
         {/if}
 
         <div class="overflow-hidden rounded-xl border border-outline-variant/10 bg-surface-container-low/10">
-          <table class="w-full border-collapse text-left">
+          <table aria-label={m.lv_rewards_title()} class="w-full border-collapse text-left">
             <thead>
               <tr class="bg-surface-container-high/50 border-b border-outline-variant/10">
-                <th class="px-5 py-4 text-xs font-semibold text-on-surface-variant">{m.lv_level()}</th>
-                <th class="px-5 py-4 text-xs font-semibold text-on-surface-variant">{m.lv_role()}</th>
+                <th scope="col" class="px-5 py-4 text-xs font-semibold text-on-surface-variant">{m.lv_level()}</th>
+                <th scope="col" class="px-5 py-4 text-xs font-semibold text-on-surface-variant">{m.lv_role()}</th>
                 {#if canManageSettings}
-                  <th class="px-5 py-4 text-right text-xs font-semibold text-on-surface-variant">–</th>
+                  <th scope="col" class="px-5 py-4 text-right text-xs font-semibold text-on-surface-variant">–</th>
                 {/if}
               </tr>
             </thead>
@@ -2833,12 +2833,12 @@
               </div>
 
               <div class="overflow-hidden rounded-lg border border-outline-variant/10 bg-surface-container-low/10 max-h-72 overflow-y-auto">
-                <table class="w-full border-collapse text-left">
+                <table aria-label={m.lv_import_failed_title({ count: importResults.failedCount })} class="w-full border-collapse text-left">
                   <thead>
                     <tr class="bg-surface-container-high/50 border-b border-outline-variant/10">
-                      <th class="px-5 py-3 text-xs font-semibold text-on-surface-variant">Username</th>
-                      <th class="px-5 py-3 text-xs font-semibold text-on-surface-variant">Display Name</th>
-                      <th class="px-5 py-3 text-xs font-semibold text-on-surface-variant">{m.lv_reason()}</th>
+                      <th scope="col" class="px-5 py-3 text-xs font-semibold text-on-surface-variant">Username</th>
+                      <th scope="col" class="px-5 py-3 text-xs font-semibold text-on-surface-variant">Display Name</th>
+                      <th scope="col" class="px-5 py-3 text-xs font-semibold text-on-surface-variant">{m.lv_reason()}</th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-outline-variant/5">

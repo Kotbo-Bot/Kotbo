@@ -315,12 +315,12 @@
         </p>
 
         <div class="overflow-x-auto">
-          <table class="w-full text-left text-sm border-collapse">
+          <table aria-label={m.clan_rebalance_title()} class="w-full text-left text-sm border-collapse">
             <thead>
               <tr class="text-xs text-on-surface-variant">
-                <th class="py-1.5 font-bold">{m.clan_rebalance_col_clan()}</th>
-                <th class="py-1.5 font-bold text-right">{m.clan_rebalance_col_before()}</th>
-                <th class="py-1.5 font-bold text-right">{m.clan_rebalance_col_after()}</th>
+                <th scope="col" class="py-1.5 font-bold">{m.clan_rebalance_col_clan()}</th>
+                <th scope="col" class="py-1.5 font-bold text-right">{m.clan_rebalance_col_before()}</th>
+                <th scope="col" class="py-1.5 font-bold text-right">{m.clan_rebalance_col_after()}</th>
               </tr>
             </thead>
             <tbody>

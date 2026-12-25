@@ -215,7 +215,7 @@
     <Button variant="primary" icon="Plus" onclick={() => { resetForm(); showCreateModal = true; }}>Nouvelle instance</Button>
   {/snippet}
 
-  <AdminTable
+  <AdminTable label="Instances en marque blanche"
     {columns}
     rows={instances}
     {loading}

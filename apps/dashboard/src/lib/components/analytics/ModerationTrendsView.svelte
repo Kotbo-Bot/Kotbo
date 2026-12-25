@@ -70,7 +70,7 @@
     <div class="mod-grid">
       <SectionCard title={m.anx_modt_moderators()} description={m.anx_modt_moderators_desc()} flush>
         <div class="table-wrap">
-          <table class="data-table">
+          <table aria-label={m.anx_modt_moderators()} class="data-table">
             <thead>
               <tr>
                 <th scope="col">{m.anx_modt_moderator()}</th>

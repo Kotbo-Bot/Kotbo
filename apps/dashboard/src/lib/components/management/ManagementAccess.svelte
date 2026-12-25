@@ -364,16 +364,16 @@
                             {isOpen(feature) ? m.ma_hint_open() : m.ma_hint_restricted()}
                           </p>
                           <div class="overflow-x-auto">
-                            <table class="w-full text-left border-collapse min-w-[26rem]">
+                            <table aria-label={m.a11y_tbl_access({ name: moduleName(feature.featureKey, feature.featureName) })} class="w-full text-left border-collapse min-w-[26rem]">
                               <thead>
                                 <tr class="text-2xs font-medium text-on-surface-variant">
-                                  <th class="py-2 pr-4 font-medium">{m.ma_col_role()}</th>
+                                  <th scope="col" class="py-2 pr-4 font-medium">{m.ma_col_role()}</th>
                                   {#each permissions as perm}
-                                    <th class="py-2 px-2 text-center font-medium" title={perm.desc}>
+                                    <th scope="col" class="py-2 px-2 text-center font-medium" title={perm.desc}>
                                       <span class="inline-flex items-center gap-1"><Papicon icon={perm.icon} size={11} /> {perm.label}</span>
                                     </th>
                                   {/each}
-                                  <th class="py-2 pl-2 font-medium"><span class="sr-only">{m.ma_remove_rule()}</span></th>
+                                  <th scope="col" class="py-2 pl-2 font-medium"><span class="sr-only">{m.ma_remove_rule()}</span></th>
                                 </tr>
                               </thead>
                               <tbody class="divide-y divide-outline-variant/5">
@@ -463,16 +463,16 @@
                   <div class="px-4 pb-4 space-y-3">
                     <p class="text-xs text-on-surface-variant leading-relaxed">{role.kind === 'key' ? m.ma_key_hint() : m.ma_role_hint()}</p>
                     <div class="overflow-x-auto">
-                      <table class="w-full text-left border-collapse min-w-[26rem]">
+                      <table aria-label={m.a11y_tbl_access({ name: role.name })} class="w-full text-left border-collapse min-w-[26rem]">
                         <thead>
                           <tr class="text-2xs font-medium text-on-surface-variant">
-                            <th class="py-2 pr-4 font-medium">{m.ma_col_module()}</th>
+                            <th scope="col" class="py-2 pr-4 font-medium">{m.ma_col_module()}</th>
                             {#each permissions as perm}
-                              <th class="py-2 px-2 text-center font-medium" title={perm.desc}>
+                              <th scope="col" class="py-2 px-2 text-center font-medium" title={perm.desc}>
                                 <span class="inline-flex items-center gap-1"><Papicon icon={perm.icon} size={11} /> {perm.label}</span>
                               </th>
                             {/each}
-                            <th class="py-2 pl-2 font-medium"><span class="sr-only">{m.ma_remove_rule()}</span></th>
+                            <th scope="col" class="py-2 pl-2 font-medium"><span class="sr-only">{m.ma_remove_rule()}</span></th>
                           </tr>
                         </thead>
 
@@ -481,7 +481,7 @@
                           {#if items.length > 0}
                             <tbody class="divide-y divide-outline-variant/5">
                               <tr>
-                                <th colspan={permissions.length + 2} class="pt-4 pb-1 text-left">
+                                <th scope="rowgroup" colspan={permissions.length + 2} class="pt-4 pb-1 text-left">
                                   <span class="flex items-center gap-2 text-xs font-semibold text-on-surface-variant">
                                     <Papicon icon={categoryIcons[group.category] || 'Grid'} size={12} />
                                     {categoryLabel(group.category)}

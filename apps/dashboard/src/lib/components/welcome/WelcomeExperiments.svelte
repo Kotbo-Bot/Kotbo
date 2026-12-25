@@ -303,16 +303,16 @@
           </div>
         {/if}
         <div class="overflow-x-auto">
-          <table class="wx-table">
+          <table aria-label={m.wx_results_title({ name: selected.name })} class="wx-table">
             <thead>
               <tr>
-                <th>{m.wx_col_variant()}</th>
-                <th>{m.wx_col_assigned()}</th>
+                <th scope="col">{m.wx_col_variant()}</th>
+                <th scope="col">{m.wx_col_assigned()}</th>
                 {#each METRICS as metric (metric)}
-                  <th class={metric === results.primaryMetric ? 'wx-primary' : ''}>{METRIC_LABEL[metric]()}</th>
+                  <th scope="col" class={metric === results.primaryMetric ? 'wx-primary' : ''}>{METRIC_LABEL[metric]()}</th>
                 {/each}
-                <th>{m.wx_col_messages()}</th>
-                {#if data?.canEdit}<th></th>{/if}
+                <th scope="col">{m.wx_col_messages()}</th>
+                {#if data?.canEdit}<td></td>{/if}
               </tr>
             </thead>
             <tbody>

@@ -259,7 +259,7 @@
       reason="nothing-matches"
     />
   {:else}
-    <AdminTable
+    <AdminTable label="Abonnements des serveurs"
       {columns}
       rows={filtered}
       {loading}

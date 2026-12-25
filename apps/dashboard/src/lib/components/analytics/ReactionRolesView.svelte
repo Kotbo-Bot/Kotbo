@@ -114,7 +114,7 @@
           <input id="rr-search" type="search" class="input w-full sm:w-72" placeholder={m.anx_rr_search()} bind:value={search} />
         </div>
         <div class="table-wrap">
-          <table class="data-table">
+          <table aria-label={m.anx_rr_table()} class="data-table">
             <thead>
               <tr>
                 <th scope="col">{m.anx_rr_role()}</th>

@@ -368,14 +368,14 @@
 
         <!-- Tableau des joueurs -->
         <div class="border border-outline-variant rounded-xl overflow-x-auto">
-          <table class="w-full text-left border-collapse">
+          <table aria-label={m.leveling_public_members_title()} class="w-full text-left border-collapse">
             <thead>
               <tr class="bg-surface-container border-b border-outline-variant text-xs font-semibold text-on-surface-variant">
-                <th class="px-5 py-3.5 w-16 text-center">{m.leveling_public_col_rank()}</th>
-                <th class="px-6 py-3.5">{m.leveling_public_col_member()}</th>
-                <th class="px-6 py-3.5 w-24">{m.leveling_public_col_level()}</th>
-                <th class="px-6 py-3.5 w-24">{m.leveling_public_col_xp()}</th>
-                <th class="px-6 py-3.5 w-48">{m.leveling_public_col_progress()}</th>
+                <th scope="col" class="px-5 py-3.5 w-16 text-center">{m.leveling_public_col_rank()}</th>
+                <th scope="col" class="px-6 py-3.5">{m.leveling_public_col_member()}</th>
+                <th scope="col" class="px-6 py-3.5 w-24">{m.leveling_public_col_level()}</th>
+                <th scope="col" class="px-6 py-3.5 w-24">{m.leveling_public_col_xp()}</th>
+                <th scope="col" class="px-6 py-3.5 w-48">{m.leveling_public_col_progress()}</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-outline-variant/50 bg-surface-container-low">

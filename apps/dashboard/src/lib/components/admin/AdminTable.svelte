@@ -16,6 +16,7 @@
 
 
   let {
+    label,
     columns,
     rows = [],
     loading = false,
@@ -28,6 +29,8 @@
     row,
     footer,
   }: {
+    /** Titre lu par les lecteurs d'ecran (RGAA 5.4). */
+    label: string;
     columns: AdminTableColumn[];
     rows?: unknown[];
     loading?: boolean;
@@ -67,7 +70,7 @@
 
 <div class="admin-surface overflow-hidden">
   <div class="overflow-x-auto">
-    <table class="w-full min-w-max text-sm border-collapse">
+    <table aria-label={label} class="w-full min-w-max text-sm border-collapse">
       <thead>
         <tr class="border-b border-outline-variant">
           {#each columns as column (column.key)}
@@ -93,8 +96,10 @@
                     class={sortKey === column.sortKey ? 'text-primary' : 'opacity-40'}
                   />
                 </button>
-              {:else}
+              {:else if column.label}
                 {column.label}
+              {:else}
+                <span class="sr-only">Actions</span>
               {/if}
             </th>
           {/each}

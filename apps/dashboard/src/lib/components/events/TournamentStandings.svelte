@@ -9,14 +9,14 @@
 </script>
 
 <div class="overflow-x-auto rounded-xl border border-outline-variant bg-surface-container-low">
-  <table class="w-full text-left text-sm">
+  <table aria-label={m.a11y_tbl_standings()} class="w-full text-left text-sm">
     <thead class="border-b border-outline-variant text-xs text-on-surface-variant">
       <tr>
-        <th class="px-4 py-3 font-medium">{m.tn_col_place()}</th>
-        <th class="px-4 py-3 font-medium">{tournament.settings.teamSize > 1 ? m.tn_col_team() : m.tn_col_player()}</th>
-        <th class="px-4 py-3 text-center font-medium">{m.tn_col_wins()}</th>
-        <th class="px-4 py-3 text-center font-medium">{m.tn_col_losses()}</th>
-        <th class="px-4 py-3 text-center font-medium">{m.tn_col_sets()}</th>
+        <th scope="col" class="px-4 py-3 font-medium">{m.tn_col_place()}</th>
+        <th scope="col" class="px-4 py-3 font-medium">{tournament.settings.teamSize > 1 ? m.tn_col_team() : m.tn_col_player()}</th>
+        <th scope="col" class="px-4 py-3 text-center font-medium">{m.tn_col_wins()}</th>
+        <th scope="col" class="px-4 py-3 text-center font-medium">{m.tn_col_losses()}</th>
+        <th scope="col" class="px-4 py-3 text-center font-medium">{m.tn_col_sets()}</th>
       </tr>
     </thead>
     <tbody class="divide-y divide-outline-variant">

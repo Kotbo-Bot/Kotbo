@@ -318,7 +318,7 @@
   <section class="bg-surface-container-low/40 border border-outline-variant/30 rounded-xl p-5 space-y-3">
     <h3 class="text-base font-semibold flex items-center gap-2"><Papicon icon="Users" size={16} /> {m.wb_who_title()}</h3>
     <div class="overflow-x-auto">
-      <table class="w-full text-sm">
+      <table aria-label={m.wb_who_title()} class="w-full text-sm">
         <thead>
           <tr class="text-left text-xs text-on-surface-variant">
             <th scope="col" class="py-1.5 pr-3 font-medium">{m.wb_who_col_who()}</th>

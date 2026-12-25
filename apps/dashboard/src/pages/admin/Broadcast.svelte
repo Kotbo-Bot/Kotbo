@@ -2464,7 +2464,7 @@
       </div>
     </div>
   {:else}
-    <AdminTable
+    <AdminTable label="Historique des annonces"
       columns={historyColumns}
       rows={sortedHistory}
       {loading}

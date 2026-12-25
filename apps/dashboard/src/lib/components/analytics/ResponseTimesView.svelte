@@ -170,7 +170,7 @@
 
         <SectionCard title={m.anx_resp_channels()} description={m.anx_resp_channels_desc()} flush>
           <div class="table-wrap">
-            <table class="data-table">
+            <table aria-label={m.anx_resp_channels()} class="data-table">
               <thead>
                 <tr>
                   <th scope="col">{m.anx_top_channel()}</th>

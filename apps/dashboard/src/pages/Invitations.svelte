@@ -692,18 +692,18 @@
               {/each}
             </div>
           {:else}
-            <table class="w-full">
+            <table aria-label={m.iv_page_title()} class="w-full">
               <thead>
                 <tr class="text-left text-xs font-medium text-on-surface-variant border-b border-outline-variant/10">
-                  <th class="pb-3 pr-4">{m.iv_col_code()}</th>
-                  <th class="pb-3 pr-4">{m.iv_col_source()}</th>
-                  <th class="pb-3 pr-4">{m.iv_col_creator()}</th>
-                  <th class="pb-3 pr-4">{m.iv_col_status()}</th>
-                  <th class="pb-3 pr-4 text-right">{m.iv_col_joins()}</th>
-                  <th class="pb-3 pr-4 text-right">{m.iv_col_uses()}</th>
-                  <th class="pb-3 pr-4 text-right">{m.iv_retention()}</th>
-                  <th class="pb-3 pr-4">{m.iv_col_last_join()}</th>
-                  <th class="pb-3"></th>
+                  <th scope="col" class="pb-3 pr-4">{m.iv_col_code()}</th>
+                  <th scope="col" class="pb-3 pr-4">{m.iv_col_source()}</th>
+                  <th scope="col" class="pb-3 pr-4">{m.iv_col_creator()}</th>
+                  <th scope="col" class="pb-3 pr-4">{m.iv_col_status()}</th>
+                  <th scope="col" class="pb-3 pr-4 text-right">{m.iv_col_joins()}</th>
+                  <th scope="col" class="pb-3 pr-4 text-right">{m.iv_col_uses()}</th>
+                  <th scope="col" class="pb-3 pr-4 text-right">{m.iv_retention()}</th>
+                  <th scope="col" class="pb-3 pr-4">{m.iv_col_last_join()}</th>
+                  <td class="pb-3"></td>
                 </tr>
               </thead>
               <tbody class="text-sm">
@@ -914,14 +914,14 @@
 
           {#if sourceStats.length > 0}
             <div class="overflow-x-auto">
-              <table class="w-full min-w-[720px]">
+              <table aria-label={m.iv_source_performance()} class="w-full min-w-[720px]">
                 <thead>
                   <tr class="text-left text-xs font-semibold text-on-surface-variant border-b border-outline-variant/10">
-                    <th class="px-5 py-3">{m.iv_col_source()}</th>
-                    <th class="px-4 py-3">{m.iv_chart_links()}</th>
-                    <th class="px-4 py-3 text-right">{m.iv_chart_joins()}</th>
-                    <th class="px-4 py-3 text-right">{m.iv_chart_remaining()}</th>
-                    <th class="px-5 py-3 text-right">{m.iv_retention()}</th>
+                    <th scope="col" class="px-5 py-3">{m.iv_col_source()}</th>
+                    <th scope="col" class="px-4 py-3">{m.iv_chart_links()}</th>
+                    <th scope="col" class="px-4 py-3 text-right">{m.iv_chart_joins()}</th>
+                    <th scope="col" class="px-4 py-3 text-right">{m.iv_chart_remaining()}</th>
+                    <th scope="col" class="px-5 py-3 text-right">{m.iv_retention()}</th>
                   </tr>
                 </thead>
                 <tbody>

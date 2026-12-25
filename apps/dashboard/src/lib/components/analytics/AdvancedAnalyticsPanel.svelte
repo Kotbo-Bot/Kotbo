@@ -250,14 +250,14 @@
         <EmptyState icon="usersFour" title={m.an_adv_cohorts_empty()} description={m.an_adv_cohorts_empty_desc()} reason="accumulating" />
       {:else}
         <div class="overflow-x-auto">
-          <table class="w-full text-sm">
+          <table aria-label={m.an_adv_cohorts_title()} class="w-full text-sm">
             <thead>
               <tr class="text-left text-xs text-on-surface-variant border-b border-outline-variant">
-                <th class="px-5 py-3">{m.an_adv_col_week()}</th>
-                <th class="px-3 py-3 text-right">{m.an_adv_col_joins()}</th>
-                <th class="px-3 py-3 text-right">{m.an_adv_col_d1()}</th>
-                <th class="px-3 py-3 text-right">{m.an_adv_col_d7()}</th>
-                <th class="px-5 py-3 text-right">{m.an_adv_col_d30()}</th>
+                <th scope="col" class="px-5 py-3">{m.an_adv_col_week()}</th>
+                <th scope="col" class="px-3 py-3 text-right">{m.an_adv_col_joins()}</th>
+                <th scope="col" class="px-3 py-3 text-right">{m.an_adv_col_d1()}</th>
+                <th scope="col" class="px-3 py-3 text-right">{m.an_adv_col_d7()}</th>
+                <th scope="col" class="px-5 py-3 text-right">{m.an_adv_col_d30()}</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-outline-variant/40">
@@ -496,12 +496,12 @@
         <EmptyState icon="compass" title={m.an_adv_coactivation_empty()} reason="accumulating" />
       {:else}
         <div class="overflow-x-auto p-5">
-          <table class="text-2xs">
+          <table aria-label={m.an_adv_coactivation_title()} class="text-2xs">
             <thead>
               <tr>
-                <th class="p-1"></th>
+                <td class="p-1"></td>
                 {#each data.coActivation.channels as c}
-                  <th class="p-1 font-medium text-on-surface-variant max-w-16 truncate align-bottom" title={channelName(c)}>
+                  <th scope="col" class="p-1 font-medium text-on-surface-variant max-w-16 truncate align-bottom" title={channelName(c)}>
                     <button
                       type="button"
                       onclick={() => channelDetailsModal.show(c, rawChannelName(c))}
@@ -515,14 +515,14 @@
               {#each data.coActivation.channels as rowC, i}
                 {@const maxVal = Math.max(1, ...data.coActivation.matrix.flat())}
                 <tr>
-                  <td class="p-1 pr-2 font-medium whitespace-nowrap max-w-32 truncate">
+                  <th scope="row" class="text-left p-1 pr-2 font-medium whitespace-nowrap max-w-32 truncate">
                     <button
                       type="button"
                       onclick={() => channelDetailsModal.show(rowC, rawChannelName(rowC))}
                       class="text-on-surface-variant hover:text-primary transition-colors"
                       title={channelName(rowC)}
                     >{channelName(rowC)}</button>
-                  </td>
+                  </th>
                   {#each data.coActivation.channels as _, j}
                     {@const v = data.coActivation.matrix[i][j]}
                     <td class="p-0.5">

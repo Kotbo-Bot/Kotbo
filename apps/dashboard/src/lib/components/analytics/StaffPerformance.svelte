@@ -42,19 +42,19 @@
     </div>
 
     <div class="overflow-x-auto no-scrollbar rounded-lg border border-outline-variant/5">
-      <table class="w-full text-left border-collapse">
+      <table aria-label={m.sp_title()} class="w-full text-left border-collapse">
         <thead class="bg-surface-container-high/40 text-xs font-medium text-on-surface-variant">
           <tr>
-            <th class="px-6 py-4">{m.sp_col_staff_member()}</th>
+            <th scope="col" class="px-6 py-4">{m.sp_col_staff_member()}</th>
             {#each metrics as metric}
-              <th class="px-6 py-4 text-center">
+              <th scope="col" class="px-6 py-4 text-center">
                 <div class="flex items-center justify-center gap-1.5">
                   <Papicon icon={metric.icon} size={12} class={metric.color} />
                   {metric.label}
                 </div>
               </th>
             {/each}
-            <th class="px-6 py-4 text-center">{m.sp_col_score()}</th>
+            <th scope="col" class="px-6 py-4 text-center">{m.sp_col_score()}</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-outline-variant/5">

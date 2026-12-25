@@ -751,13 +751,13 @@
               {:else}
                 <p class="text-xs text-on-surface-variant">{m.cbd_dns_desc()}</p>
                 <div class="overflow-x-auto">
-                  <table class="w-full text-xs">
+                  <table aria-label={m.a11y_tbl_dns()} class="w-full text-xs">
                     <thead>
                       <tr class="text-left text-on-surface-variant">
-                        <th class="py-1.5 pr-3 font-medium">{m.cbd_dns_type()}</th>
-                        <th class="py-1.5 pr-3 font-medium">{m.cbd_dns_name()}</th>
-                        <th class="py-1.5 pr-3 font-medium">{m.cbd_dns_value()}</th>
-                        <th class="py-1.5 font-medium"><span class="sr-only">{m.cbd_dns_check()}</span></th>
+                        <th scope="col" class="py-1.5 pr-3 font-medium">{m.cbd_dns_type()}</th>
+                        <th scope="col" class="py-1.5 pr-3 font-medium">{m.cbd_dns_name()}</th>
+                        <th scope="col" class="py-1.5 pr-3 font-medium">{m.cbd_dns_value()}</th>
+                        <th scope="col" class="py-1.5 font-medium"><span class="sr-only">{m.cbd_dns_check()}</span></th>
                       </tr>
                     </thead>
                     <tbody class="font-mono">

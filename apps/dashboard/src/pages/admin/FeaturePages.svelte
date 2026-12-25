@@ -306,7 +306,7 @@
     resultLabel="page"
   />
 
-  <AdminTable
+  <AdminTable label="Pages du tableau de bord"
     columns={pageColumns}
     rows={visible}
     {loading}

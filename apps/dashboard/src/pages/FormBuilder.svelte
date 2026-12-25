@@ -437,19 +437,19 @@
                 <input aria-label={field.label} type="time" class="w-full bg-surface-container rounded-xl px-4 py-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary border border-field-border" />
               {:else if field.type === 'multiple_choice_grid' || field.type === 'checkbox_grid'}
                 <div class="overflow-x-auto mt-2">
-                  <table class="w-full text-sm">
+                  <table aria-label={field.label} class="w-full text-sm">
                     <thead>
                       <tr>
-                        <th class="text-left py-1 pr-4 text-on-surface-variant"></th>
+                        <td class="text-left py-1 pr-4 text-on-surface-variant"></td>
                         {#each field.columns || [] as col}
-                          <th class="text-center py-1 px-2 text-xs font-semibold text-on-surface-variant">{col.label}</th>
+                          <th scope="col" class="text-center py-1 px-2 text-xs font-semibold text-on-surface-variant">{col.label}</th>
                         {/each}
                       </tr>
                     </thead>
                     <tbody>
                       {#each field.rows || [] as row}
                         <tr class="border-t border-outline-variant/10">
-                          <td class="py-2 pr-4 text-on-surface/80">{row.label}</td>
+                          <th scope="row" class="py-2 pr-4 text-left font-normal text-on-surface/80">{row.label}</th>
                           {#each field.columns || [] as _col}
                             <td class="py-2 px-2 text-center">
                               <input aria-label={m.fb_grid_cell({ row: row.label, col: _col.label })} type={field.type === 'checkbox_grid' ? 'checkbox' : 'radio'} name={`${field.id}_${row.id}`} class="accent-primary" />

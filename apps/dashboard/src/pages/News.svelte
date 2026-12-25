@@ -767,16 +767,16 @@
               </div>
             {:else}
               <div class="overflow-x-auto rounded-xl border border-outline-variant/10">
-                <table class="w-full border-collapse text-left">
+                <table aria-label={m.news_page_title()} class="w-full border-collapse text-left">
                   <thead>
                     <tr class="bg-surface-container-high/40 text-xs font-medium text-on-surface-variant">
-                      <th class="px-6 py-4">{m.news_table_col_article()}</th>
-                      <th class="px-6 py-4">{m.news_table_col_category()}</th>
-                      <th class="px-6 py-4">{m.news_table_col_author()}</th>
-                      <th class="px-6 py-4">{m.news_table_col_pubdate()}</th>
-                      <th class="px-6 py-4">{m.news_table_col_status()}</th>
+                      <th scope="col" class="px-6 py-4">{m.news_table_col_article()}</th>
+                      <th scope="col" class="px-6 py-4">{m.news_table_col_category()}</th>
+                      <th scope="col" class="px-6 py-4">{m.news_table_col_author()}</th>
+                      <th scope="col" class="px-6 py-4">{m.news_table_col_pubdate()}</th>
+                      <th scope="col" class="px-6 py-4">{m.news_table_col_status()}</th>
                       {#if canEdit}
-                        <th class="px-6 py-4 text-right">{m.news_table_col_actions()}</th>
+                        <th scope="col" class="px-6 py-4 text-right">{m.news_table_col_actions()}</th>
                       {/if}
                     </tr>
                   </thead>

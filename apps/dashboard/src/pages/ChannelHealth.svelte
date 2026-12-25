@@ -375,17 +375,17 @@ onMount(async () => {
           {m.channel_health_all_channels_heading()}
         </h3>
         <div class="overflow-x-auto">
-          <table class="w-full">
+          <table aria-label={m.channel_health_all_channels_heading()} class="w-full">
             <thead>
               <tr class="border-b border-outline-variant/10">
-                <th class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.channel_health_th_channel()}</th>
-                <th class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.channel_health_th_status()}</th>
-                <th class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.channel_health_th_msg_day()}</th>
-                <th class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.channel_health_th_users()}</th>
-                <th class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.channel_health_th_total_msgs()}</th>
-                <th class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.channel_health_th_trend()}</th>
-                <th class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.channel_health_th_confidence()}</th>
-                <th class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.channel_health_th_actions()}</th>
+                <th scope="col" class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.channel_health_th_channel()}</th>
+                <th scope="col" class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.channel_health_th_status()}</th>
+                <th scope="col" class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.channel_health_th_msg_day()}</th>
+                <th scope="col" class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.channel_health_th_users()}</th>
+                <th scope="col" class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.channel_health_th_total_msgs()}</th>
+                <th scope="col" class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.channel_health_th_trend()}</th>
+                <th scope="col" class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.channel_health_th_confidence()}</th>
+                <th scope="col" class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.channel_health_th_actions()}</th>
               </tr>
             </thead>
             <tbody>
@@ -496,14 +496,14 @@ onMount(async () => {
         </h3>
         <div class="bg-surface-container-low/30 border border-outline-variant/10 rounded-xl p-6">
           <div class="overflow-x-auto">
-            <table class="w-full">
+            <table aria-label={m.channel_health_history_heading()} class="w-full">
               <thead>
                 <tr class="border-b border-outline-variant/10">
-                  <th class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.channel_health_th_date()}</th>
-                  <th class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.channel_health_th_channel()}</th>
-                  <th class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.channel_health_th_type()}</th>
-                  <th class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.channel_health_th_status()}</th>
-                  <th class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.channel_health_th_confidence()}</th>
+                  <th scope="col" class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.channel_health_th_date()}</th>
+                  <th scope="col" class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.channel_health_th_channel()}</th>
+                  <th scope="col" class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.channel_health_th_type()}</th>
+                  <th scope="col" class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.channel_health_th_status()}</th>
+                  <th scope="col" class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.channel_health_th_confidence()}</th>
                 </tr>
               </thead>
               <tbody>

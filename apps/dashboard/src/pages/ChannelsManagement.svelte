@@ -2703,14 +2703,14 @@
             {:else}
               <!-- Desktop Table -->
               <div class="hidden md:block overflow-x-auto w-full">
-                <table class="w-full text-left border-collapse text-xs">
+                <table aria-label={m.cm_active_temp_channels_title()} class="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr class="border-b border-outline-variant/15 text-xs font-medium text-on-surface-variant">
-                      <th class="py-3 px-4">{m.cm_col_channel_name()}</th>
-                      <th class="py-3 px-4">{m.cm_col_creator()}</th>
-                      <th class="py-3 px-4 text-center">{m.cm_col_members()}</th>
-                      <th class="py-3 px-4">{m.cm_col_reservation()}</th>
-                      <th class="py-3 px-4 text-right">{m.cm_col_actions()}</th>
+                      <th scope="col" class="py-3 px-4">{m.cm_col_channel_name()}</th>
+                      <th scope="col" class="py-3 px-4">{m.cm_col_creator()}</th>
+                      <th scope="col" class="py-3 px-4 text-center">{m.cm_col_members()}</th>
+                      <th scope="col" class="py-3 px-4">{m.cm_col_reservation()}</th>
+                      <th scope="col" class="py-3 px-4 text-right">{m.cm_col_actions()}</th>
                     </tr>
                   </thead>
                   <tbody>

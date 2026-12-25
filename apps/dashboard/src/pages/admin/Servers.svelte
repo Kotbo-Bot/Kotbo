@@ -452,7 +452,7 @@
     resultLabel="serveur"
   />
 
-  <AdminTable
+  <AdminTable label="Serveurs"
     {columns}
     rows={filtered}
     {loading}
