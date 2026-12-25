@@ -350,7 +350,9 @@
                       <div class="mt-1"><OriginBadge guildId={r.originGuildId} /></div>
                     </td>
                     <td class="px-5 py-3 text-right">
-                      <Papicon icon="chevron_right" size={16} class="text-on-surface-variant/30 inline-block" />
+                      <button type="button" class="rounded-lg p-1.5 text-on-surface-variant hover:bg-surface-container" aria-label={m.a11y_open_response({ name: r.username || r.userId || m.cfr_anonymous() })} onclick={(event) => { event.stopPropagation(); selectedResponse = r; }}>
+                        <Papicon icon="chevron_right" size={16} />
+                      </button>
                     </td>
                   </tr>
                 {/each}

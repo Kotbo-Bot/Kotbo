@@ -735,16 +735,18 @@
           <!-- Fields -->
           {#each sectionFields(activeSection) as field (field.id)}
             {@const isActive = activeFieldId === field.id}
+            <!-- Le focus dans le bloc l'active au clavier. -->
+            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
             <div
-              role="button"
-              tabindex="0"
+              role="group"
+              aria-label={field.label}
               draggable={!$isMobile}
               ondragstart={(e) => onDragStart(e, field.id)}
               ondragover={(e) => onDragOver(e, field.id)}
               ondrop={(e) => onDrop(e, field.id)}
               ondragleave={() => dragOverId = null}
               onclick={() => activeFieldId = field.id}
-              onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') activeFieldId = field.id; }}
+              onfocusin={() => activeFieldId = field.id}
               class="rounded-lg bg-surface border-2 shadow-sm cursor-pointer transition-all outline-none focus:ring-2 focus:ring-primary/40
  {isActive ? 'border-primary shadow-primary/10' : 'border-outline-variant/20 hover:border-outline-variant/40'}
                 {dragOverId === field.id ? 'scale-[1.01] border-primary/60' : ''}">

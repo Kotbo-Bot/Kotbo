@@ -188,10 +188,8 @@
     );
   }
 
-  function trackKey(person: string, event: KeyboardEvent) {
-    if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
-    event.preventDefault();
-    onSelect(person, slotDate(day, 9 * 60), slotDate(day, 10 * 60), (event.currentTarget as HTMLElement).getBoundingClientRect());
+  function selectMorning(person: string, target: HTMLElement) {
+    onSelect(person, slotDate(day, 9 * 60), slotDate(day, 10 * 60), target.getBoundingClientRect());
   }
 
   onMount(() => {
@@ -232,12 +230,16 @@
           class="tm-track"
           style="--hours: {hours.length}"
           data-person={row.person.id}
-          role="button"
-          tabindex="0"
-          aria-label={m.pln_b_add_for({ name: row.person.name })}
+          role="group"
+          aria-label={row.person.name}
           onpointerdown={(e) => startSelection(row.person.id, e)}
-          onkeydown={(e) => trackKey(row.person.id, e)}
         >
+          <button
+            type="button"
+            class="tm-add"
+            aria-label={m.pln_b_add_for({ name: row.person.name })}
+            onclick={(e) => selectMorning(row.person.id, e.currentTarget)}
+          ></button>
           {#if selection && selection.person === row.person.id}
             <div class="tm-selection" style={across(selectionRange(selection.a, selection.b))}></div>
           {/if}
@@ -384,6 +386,13 @@
     white-space: nowrap;
     color: var(--on-surface);
     transition: top 0.15s;
+  }
+
+  /* Acces clavier a la ligne ; la souris vise la ligne elle-meme. */
+  .tm-add {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
   }
 
   .tm-block {

@@ -20259,6 +20259,8 @@
   "a11y_tbl_chart_data": "Données de la courbe par période",
   "a11y_tbl_history": "Historique des alertes",
   "a11y_page_content": "Contenu de la page",
+  "a11y_add_slot": "Poser un créneau : {day}",
+  "a11y_open_response": "Ouvrir la réponse de {name}",
   "prg_tier_role": "Rôle du palier {name}",
   "stp_adopt_for": "Élément existant à reprendre pour {name}",
   "sc_table_name": "Nom du tableau de sanctions",

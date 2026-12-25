@@ -416,7 +416,7 @@
                         class="w-8 h-8 rounded-full object-cover border border-outline-variant"
                       />
                       <div class="min-w-0">
-                        <span class="font-bold text-on-surface text-sm truncate block">{userLvl.displayName || userLvl.username || m.leveling_public_unknown_member()}</span>
+                        <button type="button" class="font-bold text-on-surface text-sm truncate block max-w-full text-left hover:text-primary" onclick={(event) => { event.stopPropagation(); selectMember(userLvl.userId); }}>{userLvl.displayName || userLvl.username || m.leveling_public_unknown_member()}</button>
                         {#if userLvl.username && userLvl.displayName !== userLvl.username}
                           <span class="text-2xs text-on-surface-variant font-mono">@{userLvl.username}</span>
                         {/if}

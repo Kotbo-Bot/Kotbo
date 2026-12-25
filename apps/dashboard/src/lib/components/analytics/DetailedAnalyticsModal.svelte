@@ -1,5 +1,6 @@
 <script lang="ts">
   import UserDisplay from '../UserDisplay.svelte';
+  import { dialogFocus } from '../../actions/dialogFocus';
   import { portal } from '../../actions/portal';
   import { memberAvatarSrc } from '../../discordMedia';
   import Papicon from '../Papicon.svelte';
@@ -119,7 +120,17 @@
 {#if open}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div use:portal class="fixed inset-0 z-100 flex items-center justify-center p-4 sm:p-6" onclick={onClose}>
+  <div
+    use:portal
+    use:dialogFocus={{}}
+    role="dialog"
+    aria-modal="true"
+    aria-label={title}
+    tabindex="-1"
+    class="fixed inset-0 z-100 flex items-center justify-center p-4 sm:p-6"
+    onclick={onClose}
+    onkeydown={(event) => { if (event.key === 'Escape') onClose(); }}
+  >
     <div class="absolute inset-0 bg-surface/80"></div>
     
     <div 

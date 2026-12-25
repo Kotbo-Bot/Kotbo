@@ -901,17 +901,17 @@
                   {@const childrenDone = children.filter((child) => isDoneColumn(child.columnId)).length}
                   {@const blocked = !done && blockersOf(item.id).length > 0}
                   {@const comments = item._count?.events ?? 0}
+                  <!-- Le titre porte l'acces clavier ; le clic sur la carte n'est qu'un confort a la souris. -->
+                  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
                   <div
                     class="dl-card {dropAt?.columnId === column.id && dropAt.index === index && drag?.kind === 'item' ? 'dl-card--drop' : ''} {drag?.kind === 'item' && drag.id === item.id ? 'opacity-40' : ''}"
                     draggable={canDrag}
                     ondragstart={(event) => startDrag(event, 'item', item.id)}
                     ondragend={endDrag}
                     ondragover={(event) => overCard(event, column.id, index)}
-                    role="button"
-                    tabindex="0"
-                    aria-label={m.dl_card_open({ title: item.title })}
+                    role="group"
+                    aria-label={item.title}
                     onclick={() => openCard(item)}
-                    onkeydown={(event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); openCard(item); } }}
                   >
                     <div class="flex items-center gap-1.5 text-2xs text-on-surface-variant">
                       <span style="color: {TYPE_META[item.type].color}" title={TYPE_META[item.type].label()}><Papicon icon={TYPE_META[item.type].icon} size={12} /></span>
@@ -936,7 +936,7 @@
                       </div>
                     {/if}
                     <div class="flex items-start gap-2">
-                      <p class="min-w-0 flex-1 text-body-sm text-on-surface wrap-break-word {done ? 'line-through' : ''}">{item.title}</p>
+                      <button type="button" class="min-w-0 flex-1 text-body-sm text-on-surface wrap-break-word {done ? 'line-through' : ''} text-left" aria-label={m.dl_card_open({ title: item.title })} onclick={(event) => { event.stopPropagation(); openCard(item); }}>{item.title}</button>
                       {#if canEdit}
                         <!-- Le menu ne doit pas ouvrir la fiche de la carte. -->
                         <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -1505,10 +1505,6 @@
   }
   .dl-card:hover {
     border-color: color-mix(in srgb, var(--color-outline-variant) 60%, transparent);
-  }
-  .dl-card:focus-visible {
-    outline: 2px solid var(--color-primary);
-    outline-offset: 2px;
   }
   .dl-card--drop {
     box-shadow: 0 -3px 0 0 var(--color-primary);

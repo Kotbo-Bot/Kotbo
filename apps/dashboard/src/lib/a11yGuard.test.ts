@@ -361,6 +361,19 @@ describe("garde-fou d'accessibilite", () => {
     expect(offenders).toEqual([]);
   });
 
+  test('une ligne de tableau cliquable s\'ouvre aussi au clavier (RGAA 7.3)', () => {
+    const offenders = sources.flatMap(({ file, text }) => {
+      let from = 0;
+      return openingTags(text, 'tr').flatMap((tag) => {
+        const index = text.indexOf(tag, from);
+        from = index + tag.length;
+        if (!/\bonclick=/.test(tag) || /\btabindex=/.test(tag)) return [];
+        return text.slice(from, text.indexOf('</tr>', from)).includes('<button') ? [] : [`${file}:${text.slice(0, index).split('\n').length}`];
+      });
+    });
+    expect(offenders).toEqual([]);
+  });
+
   test('un bouton a icone seule a un nom (RGAA 11.9)', () => {
     const offenders = sources.flatMap(({ file, text }) => {
       let from = 0;
