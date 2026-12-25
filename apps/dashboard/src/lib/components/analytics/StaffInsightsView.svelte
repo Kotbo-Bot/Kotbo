@@ -69,7 +69,7 @@
           <p class="px-5 py-6 text-body-sm text-on-surface-variant">{m.anx_staff_load_empty()}</p>
         {:else}
           <div class="table-wrap">
-            <table class="data-table">
+            <table aria-label={m.anx_staff_load()} class="data-table">
               <thead>
                 <tr>
                   <th scope="col">{m.anx_staff_member()}</th>
@@ -97,7 +97,7 @@
 
       <SectionCard title={m.anx_staff_coverage()} description={m.anx_staff_coverage_desc({ tz: data.timezone })}>
         <div class="cov-wrap">
-          <table class="cov">
+          <table aria-label={m.anx_staff_coverage()} class="cov">
             <thead>
               <tr>
                 <th scope="col"><span class="sr-only">{m.anx_staff_day()}</span></th>

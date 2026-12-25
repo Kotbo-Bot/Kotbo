@@ -563,7 +563,7 @@
           </div>
 
           <!-- Apercu facon carte de profil Discord -->
-          <div class="lg:sticky lg:top-4 self-start" aria-label={m.cbd_preview()}>
+          <div class="lg:sticky lg:top-4 self-start" role="group" aria-label={m.cbd_preview()}>
             <p class="text-xs font-medium text-on-surface-variant mb-1.5">{m.cbd_preview()}</p>
             <div class="rounded-xl overflow-hidden border border-outline-variant bg-surface-container">
               <div class="h-24 bg-primary/30">
@@ -751,13 +751,13 @@
               {:else}
                 <p class="text-xs text-on-surface-variant">{m.cbd_dns_desc()}</p>
                 <div class="overflow-x-auto">
-                  <table class="w-full text-xs">
+                  <table aria-label={m.a11y_tbl_dns()} class="w-full text-xs">
                     <thead>
                       <tr class="text-left text-on-surface-variant">
-                        <th class="py-1.5 pr-3 font-medium">{m.cbd_dns_type()}</th>
-                        <th class="py-1.5 pr-3 font-medium">{m.cbd_dns_name()}</th>
-                        <th class="py-1.5 pr-3 font-medium">{m.cbd_dns_value()}</th>
-                        <th class="py-1.5 font-medium"><span class="sr-only">{m.cbd_dns_check()}</span></th>
+                        <th scope="col" class="py-1.5 pr-3 font-medium">{m.cbd_dns_type()}</th>
+                        <th scope="col" class="py-1.5 pr-3 font-medium">{m.cbd_dns_name()}</th>
+                        <th scope="col" class="py-1.5 pr-3 font-medium">{m.cbd_dns_value()}</th>
+                        <th scope="col" class="py-1.5 font-medium"><span class="sr-only">{m.cbd_dns_check()}</span></th>
                       </tr>
                     </thead>
                     <tbody class="font-mono">

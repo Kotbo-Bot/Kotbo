@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialogFocus } from '../../actions/dialogFocus';
   import { m } from '../../i18n';
   import Papicon from '../Papicon.svelte';
   import { ACTION_GROUP_LABELS, availableActions, type ActionGroup } from '@kotbo/shared';
@@ -37,13 +38,13 @@
 <div class="fixed inset-0 z-50 flex items-start justify-center p-4 pt-24 bg-black/50 backdrop-blur-sm" role="presentation" onclick={onClose}>
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div
+  <div use:dialogFocus={{ onEscape: onClose }} role="dialog" aria-modal="true" aria-labelledby="wf-step-picker-title" tabindex="-1"
     class="w-full max-w-2xl max-h-[70vh] overflow-y-auto rounded-3xl bg-surface-container border border-outline-variant/20 shadow-2xl"
     onclick={(event) => event.stopPropagation()}
   >
     <div class="sticky top-0 p-4 bg-surface-container border-b border-outline-variant/15 space-y-3">
       <div class="flex items-center justify-between">
-        <h3 class="text-sm font-bold text-on-surface">{m.wf_step_picker_title()}</h3>
+        <h3 id="wf-step-picker-title" class="text-sm font-bold text-on-surface">{m.wf_step_picker_title()}</h3>
         <button type="button" onclick={onClose} class="p-1.5 rounded-lg text-on-surface-variant hover:text-on-surface" aria-label={m.wf_close()}>
           <Papicon icon="Cross" size={14} />
         </button>

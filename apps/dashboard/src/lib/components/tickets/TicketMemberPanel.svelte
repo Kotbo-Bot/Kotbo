@@ -75,7 +75,7 @@
       ? `url("${profile.bannerUrl}") center / cover`
       : profile?.accentColor
         ? `#${profile.accentColor.toString(16).padStart(6, '0')}`
-        : 'var(--primary)',
+        : 'var(--color-primary)',
   );
 
   const formatDate = (iso: string | null | undefined) =>

@@ -112,15 +112,15 @@
 <Modal bind:open={modalOpen} title={editingId ? m.rpan_edit() : m.rpan_new()} size="md" closeOnBackdropClick={!saving}>
   <div class="space-y-4">
     <label class="block">
-      <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.rpan_field_title()}</span>
+      <span class="text-xs font-bold text-on-surface-variant ml-1 mb-2 block">{m.rpan_field_title()}</span>
       <FormInput type="text" bind:value={draft.title} placeholder={m.rpan_field_title_ph()} className="w-full" />
     </label>
     <div>
-      <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.rpan_field_channel()}</span>
+      <span class="text-xs font-bold text-on-surface-variant ml-1 mb-2 block">{m.rpan_field_channel()}</span>
       <SearchableSelect bind:value={draft.channelId} options={channels} placeholder={m.rpan_field_channel()} />
     </div>
     <div>
-      <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.rpan_field_forms()}</span>
+      <span class="text-xs font-bold text-on-surface-variant ml-1 mb-2 block">{m.rpan_field_forms()}</span>
       <MultiSelect bind:values={draft.formIds} options={forms} />
     </div>
     <div class="flex justify-end gap-2 pt-1">

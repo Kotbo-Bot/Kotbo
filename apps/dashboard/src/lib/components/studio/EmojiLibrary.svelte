@@ -112,7 +112,7 @@
               <span class="min-w-0 flex-1 truncate text-sm">{emoji.name}</span>
               <Button size="sm" variant="ghost" icon="copy" onclick={() => copy(emoji.mention)}>{m.studio_copy_one()}</Button>
               <Button size="sm" variant="ghost" disabled={!roleId || !!busyId || emoji.animated} onclick={() => useAsRoleIcon(emoji)}>{m.studio_use_role()}</Button>
-              <Button size="sm" variant="ghost" disabled={!!busyId || set?.canUpload === false} onclick={() => removeAll([emoji], emoji.name)}>✕</Button>
+              <Button size="sm" variant="ghost" disabled={!!busyId || set?.canUpload === false} aria-label={m.a11y_remove_item({ name: emoji.name })} onclick={() => removeAll([emoji], emoji.name)}>✕</Button>
             </li>
           {/each}
         </ul>

@@ -391,7 +391,7 @@
     resultLabel="mot"
   />
 
-  <AdminTable
+  <AdminTable label="Mots globaux"
     columns={wordColumns}
     rows={paginatedGlobalBannedWords}
     loading={globalBannedWordsLoading && !globalBannedWordsLoaded}
@@ -408,7 +408,7 @@
             value={entry.word}
             aria-label="Mot"
             oninput={(event) => updateGlobalWordField(entry.id, { word: (event.currentTarget as HTMLInputElement).value })}
-            class="input font-mono {entry.enabled ? '' : 'opacity-60'}"
+            class="input font-mono {entry.enabled ? '' : 'opacity-80'}"
             maxlength="100"
           />
         </td>
@@ -516,7 +516,7 @@
             </Button>
           </div>
 
-          <AdminTable columns={wordColumns} rows={globalImportDrafts}>
+          <AdminTable label="Prévisualisation de l’import" columns={wordColumns} rows={globalImportDrafts}>
             {#snippet row(item, _index)}
               {@const draft = item as ImportDraft}
               <tr class="border-b border-outline-variant/12">

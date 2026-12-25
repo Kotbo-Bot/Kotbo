@@ -170,7 +170,7 @@
       </SectionCard>
       <SectionCard title={m.anx_cmp_table()} flush>
         <div class="table-wrap">
-          <table class="data-table">
+          <table aria-label={m.anx_cmp_table()} class="data-table">
             <thead>
               <tr>
                 <th scope="col">{m.anx_cmp_metric()}</th>

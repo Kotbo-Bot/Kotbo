@@ -238,7 +238,7 @@
           </button>
           <span class="justify-self-end md:justify-self-start">
             {#if isTicket(t)}
-              <span class="px-2 py-0.5 rounded-full text-2xs font-semibold uppercase bg-blue-500/10 text-blue-400 border border-blue-500/20">{m.e1_tickets_badge_ticket()}</span>
+              <span class="px-2 py-0.5 rounded-full text-2xs font-semibold uppercase bg-blue-500/10 text-on-info-container border border-blue-500/20">{m.e1_tickets_badge_ticket()}</span>
             {:else}
               <span class="px-2 py-0.5 rounded-full text-2xs font-semibold uppercase bg-success/10 text-on-success-container border border-success/20">/transcript</span>
             {/if}

@@ -54,7 +54,7 @@
     <SearchableSelect id="{idPrefix}-channel" bind:value={channelId} options={options.channels} placeholder={m.anx_rcpt_channel_placeholder()} className="input w-full" showId={false} />
   </label>
   <div class="field">
-    <span class="field__label" id="{idPrefix}-users-label">{m.anx_rcpt_users()}</span>
+    <label class="field__label" for="{idPrefix}-users">{m.anx_rcpt_users()}</label>
     <MultiSelect id="{idPrefix}-users" bind:values={userIds} options={options.staff} placeholder={m.anx_rcpt_users_placeholder()} />
     <span class="field__hint">{m.anx_rcpt_users_hint()}</span>
   </div>

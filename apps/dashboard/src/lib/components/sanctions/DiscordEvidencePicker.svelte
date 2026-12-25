@@ -189,13 +189,13 @@
         <p class="text-sm font-semibold text-on-surface">
           {m.sev_intro_title()}
         </p>
-        <p class="mt-1.5 text-xs leading-relaxed text-on-surface-variant/65">
+        <p class="mt-1.5 text-xs leading-relaxed text-on-surface-variant">
           {m.sev_intro_desc()}
         </p>
       </div>
 
       <div class="max-w-md rounded-xl bg-surface-container-high/25 p-5 ring-1 ring-outline-variant/10">
-        <label for="evidence-message-limit" class="text-xs font-medium text-on-surface-variant/55">
+        <label for="evidence-message-limit" class="text-xs font-medium text-on-surface-variant">
           {m.sev_limit_label()}
         </label>
         <div class="mt-2 flex items-center gap-3">
@@ -213,7 +213,7 @@
       </div>
 
       {#if loadingMessages}
-        <div class="grid gap-3 sm:grid-cols-3" aria-label={m.sev_searching_aria()}>
+        <div class="grid gap-3 sm:grid-cols-3" role="status" aria-label={m.sev_searching_aria()}>
           {#each Array(3) as _}
             <div class="h-20 animate-pulse rounded-xl bg-surface-container-high/35"></div>
           {/each}
@@ -253,7 +253,7 @@
               ? m.sev_messages_from_other({ count: totalLoadedCount, target: targetTag || m.sev_target_fallback() })
               : m.sev_messages_from_one({ count: totalLoadedCount, target: targetTag || m.sev_target_fallback() })}
           </p>
-          <p class="mt-0.5 text-xs text-on-surface-variant/55">
+          <p class="mt-0.5 text-xs text-on-surface-variant">
             {searchedChannelCount > 1
               ? m.sev_channels_scanned_other({ count: searchedChannelCount, withMessages: channelResults.length })
               : m.sev_channels_scanned_one({ count: searchedChannelCount, withMessages: channelResults.length })}
@@ -270,7 +270,7 @@
             <Papicon icon="message-square" size={22} />
           </div>
           <p class="mt-4 text-sm font-semibold text-on-surface">{m.sev_no_recent_message()}</p>
-          <p class="mt-1 max-w-md text-xs leading-relaxed text-on-surface-variant/55">
+          <p class="mt-1 max-w-md text-xs leading-relaxed text-on-surface-variant">
             {searchedChannelCount > 1 ? m.sev_empty_hint_other({ count: searchedChannelCount }) : m.sev_empty_hint_one({ count: searchedChannelCount })}
           </p>
           <button type="button" onclick={() => (step = 'search')} class="btn btn-primary btn-sm mt-6">
@@ -280,24 +280,24 @@
       {:else}
         <div class="grid min-h-0 flex-1 md:grid-cols-[14rem_minmax(0,1fr)]">
           <aside class="border-b border-outline-variant/10 bg-surface-container-high/10 p-3 md:border-b-0 md:border-r">
-            <p class="px-2 pb-2 pt-1 text-xs font-medium text-on-surface-variant/45">{m.sev_filter_by_channel()}</p>
+            <p class="px-2 pb-2 pt-1 text-xs font-medium text-on-surface-variant">{m.sev_filter_by_channel()}</p>
             <nav class="flex gap-2 overflow-x-auto pb-1 md:max-h-[29rem] md:flex-col md:overflow-y-auto md:pr-1" aria-label={m.sev_channel_filters_aria()}>
-              <button
+              <button aria-pressed={activeChannelId === 'all'}
                 type="button"
                 onclick={() => (activeChannelId = 'all')}
-                class="flex min-w-max items-center justify-between gap-4 rounded-lg px-3 py-2.5 text-left text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-primary {activeChannelId === 'all' ? 'bg-primary/10 text-primary' : 'text-on-surface-variant/65 hover:bg-surface-container-high/45 hover:text-on-surface'}"
+                class="flex min-w-max items-center justify-between gap-4 rounded-lg px-3 py-2.5 text-left text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-primary {activeChannelId === 'all' ? 'bg-primary/10 text-primary' : 'text-on-surface-variant hover:bg-surface-container-high/45 hover:text-on-surface'}"
               >
                 <span>{m.sev_all_channels()}</span>
-                <span class="tabular-nums opacity-65">{totalLoadedCount}</span>
+                <span class="tabular-nums">{totalLoadedCount}</span>
               </button>
               {#each channelResults as channel (channel.channelId)}
-                <button
+                <button aria-pressed={activeChannelId === channel.channelId}
                   type="button"
                   onclick={() => (activeChannelId = channel.channelId)}
-                  class="flex min-w-max items-center justify-between gap-4 rounded-lg px-3 py-2.5 text-left text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-primary {activeChannelId === channel.channelId ? 'bg-primary/10 text-primary' : 'text-on-surface-variant/65 hover:bg-surface-container-high/45 hover:text-on-surface'}"
+                  class="flex min-w-max items-center justify-between gap-4 rounded-lg px-3 py-2.5 text-left text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-primary {activeChannelId === channel.channelId ? 'bg-primary/10 text-primary' : 'text-on-surface-variant hover:bg-surface-container-high/45 hover:text-on-surface'}"
                 >
                   <span class="max-w-36 truncate"># {channel.channelName}</span>
-                  <span class="tabular-nums opacity-65">{channel.messages.length}</span>
+                  <span class="tabular-nums">{channel.messages.length}</span>
                 </button>
               {/each}
             </nav>
@@ -377,7 +377,7 @@
 
   {:else if step === 'generating'}
     <div class="flex flex-col items-center justify-center gap-4 px-6 py-20">
-      <div class="grid w-full max-w-lg gap-3" aria-label={m.sev_generating()}>
+      <div class="grid w-full max-w-lg gap-3" role="status" aria-label={m.sev_generating()}>
         <div class="h-14 animate-pulse rounded-xl bg-surface-container-high/40"></div>
         <div class="h-14 animate-pulse rounded-xl bg-surface-container-high/25"></div>
       </div>

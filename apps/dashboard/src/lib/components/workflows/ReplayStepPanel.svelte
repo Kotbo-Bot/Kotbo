@@ -85,7 +85,7 @@
               ? 'bg-primary/10 text-on-surface font-semibold'
               : 'text-on-surface-variant hover:bg-surface-container-highest/60'}"
           >
-            <span class="tabular-nums w-4 text-right opacity-60">{position + 1}</span>
+            <span class="tabular-nums w-4 text-right">{position + 1}</span>
             <span class="w-1.5 h-1.5 rounded-full shrink-0 {STATUS[entry.status].dot}"></span>
             <span class="truncate">{nodeLabel(entry.nodeType)}</span>
           </button>

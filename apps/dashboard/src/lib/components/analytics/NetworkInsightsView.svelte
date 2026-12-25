@@ -101,7 +101,7 @@
           {#each data.pairs as pair (pair.a.userId + pair.b.userId)}
             <li class="net-pair">
               <button type="button" disabled={!onOpenMember} class="net-chip" onclick={() => onOpenMember?.(pair.a.userId, nameOf(pair.a))}><UserDisplay userId={pair.a.userId} name={pair.a.name} avatarUrl={pair.a.avatarUrl} size="xs" /></button>
-              <span class="text-on-surface-variant" aria-label={pair.reciprocal ? m.anx_net_mutual() : m.anx_net_one_way()} title={pair.reciprocal ? m.anx_net_mutual() : m.anx_net_one_way()}>{pair.reciprocal ? '⇄' : '→'}</span>
+              <span role="img" class="text-on-surface-variant" aria-label={pair.reciprocal ? m.anx_net_mutual() : m.anx_net_one_way()} title={pair.reciprocal ? m.anx_net_mutual() : m.anx_net_one_way()}>{pair.reciprocal ? '⇄' : '→'}</span>
               <button type="button" disabled={!onOpenMember} class="net-chip" onclick={() => onOpenMember?.(pair.b.userId, nameOf(pair.b))}><UserDisplay userId={pair.b.userId} name={pair.b.name} avatarUrl={pair.b.avatarUrl} size="xs" /></button>
               <span class="net-pair__count">{m.anx_net_pair_counts({ replies: fmtNumber(pair.replies), mentions: fmtNumber(pair.mentions) })}</span>
             </li>

@@ -211,7 +211,7 @@
     {:else}
       <div class="overflow-x-auto">
         <table aria-label="Snapshots Wrapped" class="w-full text-sm">
-          <thead><tr class="text-left text-on-surface-variant"><th class="py-2 pr-4 font-semibold">Type</th><th class="pr-4 font-semibold">Parcours</th><th class="pr-4 font-semibold">Dernier calcul</th><th class="pr-4 font-semibold">Durée</th><th class="pr-4 font-semibold">Taille</th><th class="font-semibold">Gel</th></tr></thead>
+          <thead><tr class="text-left text-on-surface-variant"><th scope="col" class="py-2 pr-4 font-semibold">Type</th><th scope="col" class="pr-4 font-semibold">Parcours</th><th scope="col" class="pr-4 font-semibold">Dernier calcul</th><th scope="col" class="pr-4 font-semibold">Durée</th><th scope="col" class="pr-4 font-semibold">Taille</th><th scope="col" class="font-semibold">Gel</th></tr></thead>
           <tbody>
             {#each status.generations as g (`${g.kind}-${g.userId}-${g.guildId}`)}
               <tr class="border-t border-outline-variant">

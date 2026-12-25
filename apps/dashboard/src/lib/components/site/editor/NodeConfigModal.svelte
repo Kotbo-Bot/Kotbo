@@ -395,8 +395,8 @@
         {/snippet}
       </Field>
       <div class="flex gap-2 text-body-sm">
-        <Button size="sm" variant={linkMode === 'page' ? 'primary' : 'ghost'} onclick={() => (linkMode = 'page')}>{m.ste_link_page()}</Button>
-        <Button size="sm" variant={linkMode === 'url' ? 'primary' : 'ghost'} onclick={() => (linkMode = 'url')}>{m.ste_link_url()}</Button>
+        <Button aria-pressed={linkMode === 'page'} size="sm" variant={linkMode === 'page' ? 'primary' : 'ghost'} onclick={() => (linkMode = 'page')}>{m.ste_link_page()}</Button>
+        <Button aria-pressed={linkMode === 'url'} size="sm" variant={linkMode === 'url' ? 'primary' : 'ghost'} onclick={() => (linkMode = 'url')}>{m.ste_link_url()}</Button>
       </div>
       {#if linkMode === 'page'}
         <Field label={m.ste_link_page()}>

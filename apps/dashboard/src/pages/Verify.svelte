@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { pageTitle } from '../lib/pageFocus';
   import { m } from '../lib/i18n';
   import PrivacyNotice from '../lib/components/PrivacyNotice.svelte';
   import { onMount } from 'svelte';
@@ -220,6 +221,8 @@
     { icon: 'clock', title: m.vfy_expires_in({ time: getTimeRemaining() }), desc: m.vfy_expires_desc() },
   ]);
 </script>
+
+<svelte:head><title>{pageTitle(sessionInfo?.title ?? '', brandingStore.brandName)}</title></svelte:head>
 
 <div class="admin-wash min-h-screen w-full bg-background text-on-surface font-body flex flex-col px-4 sm:px-8 py-6">
   <div class="flex items-center gap-2.5">

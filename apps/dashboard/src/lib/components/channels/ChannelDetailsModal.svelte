@@ -492,7 +492,7 @@
 
         <SectionCard title={m.chd_daily_table()} flush>
           <div class="max-h-80 overflow-y-auto">
-            <table class="data-table">
+            <table aria-label={m.chd_daily_table()} class="data-table">
               <thead>
                 <tr>
                   <th scope="col">{m.chd_col_date()}</th>

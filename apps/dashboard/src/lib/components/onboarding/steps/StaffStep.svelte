@@ -245,7 +245,7 @@
         <p class="text-body-sm font-semibold text-on-surface mb-2.5">{m.onb_staff_pick()}</p>
 
         {#if roles.length === 0}
-          <p class="rounded-2xl border border-dashed border-outline-variant/40 px-4 py-6 text-center text-body-sm text-on-surface-variant/55 leading-relaxed">
+          <p class="rounded-2xl border border-dashed border-outline-variant/40 px-4 py-6 text-center text-body-sm text-on-surface-variant leading-relaxed">
             {m.onb_staff_empty()}
           </p>
         {:else}
@@ -263,7 +263,7 @@
               </ToggleCard>
             {/each}
           </div>
-          <p class="mt-2 text-xs text-on-surface-variant/45 tabular-nums">
+          <p class="mt-2 text-xs text-on-surface-variant tabular-nums">
             {m.onb_staff_selected({ count: selection.length })}
           </p>
         {/if}
@@ -322,11 +322,11 @@
                 class="w-2 h-2 rounded-full shrink-0"
                 style="background-color: {role.color && role.color !== '#000000' ? role.color : '#64748b'}"
               ></span>
-              <span class="text-body-sm text-on-surface-variant/80 flex-1 min-w-0 truncate">{role.name}</span>
-              <span class="text-2xs tabular-nums text-on-surface-variant/35"></span>
+              <span class="text-body-sm text-on-surface-variant flex-1 min-w-0 truncate">{role.name}</span>
+              <span class="text-2xs tabular-nums text-on-surface-variant"></span>
             </div>
           {:else}
-            <p class="text-xs text-on-surface-variant/40 py-3">{m.obx_sf_none()}</p>
+            <p class="text-xs text-on-surface-variant py-3">{m.obx_sf_none()}</p>
           {/each}
         </div>
 

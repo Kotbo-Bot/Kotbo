@@ -168,7 +168,7 @@
             type="button"
             onclick={() => { wizard.answer({ currencyName: suggestion.name, currencyEmoji: suggestion.emoji }) }}
             class="inline-flex items-center gap-1.5 rounded-full border border-outline-variant/40 px-3 py-1.5
-                   text-xs font-medium text-on-surface-variant/75 hover:border-primary/45 hover:text-on-surface transition-colors"
+                   text-xs font-medium text-on-surface-variant hover:border-primary/45 hover:text-on-surface transition-colors"
           >
             <span>{suggestion.emoji}</span>
             {suggestion.name}
@@ -210,7 +210,7 @@
       />
     </DiscordPreview>
 
-    <p class="mt-3 flex items-start gap-2 text-xs text-on-surface-variant/55 leading-relaxed">
+    <p class="mt-3 flex items-start gap-2 text-xs text-on-surface-variant leading-relaxed">
       <Papicon icon="info" size={13} class="mt-0.5 shrink-0 text-on-surface-variant/35" />
       <span>
         {m.onb_economy_preview_daily_range({

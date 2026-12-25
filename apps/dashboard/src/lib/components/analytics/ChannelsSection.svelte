@@ -110,7 +110,7 @@
         </Button>
       {/snippet}
       <div class="overflow-x-auto">
-        <table class="tree-table" data-mobile-table="own">
+        <table aria-label={m.anx_channels_title()} class="tree-table" data-mobile-table="own">
           <thead>
             <tr>
               <th scope="col">{m.anx_col_channel()}</th>

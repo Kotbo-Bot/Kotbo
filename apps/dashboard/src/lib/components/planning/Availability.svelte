@@ -56,6 +56,11 @@
     paint = !mine.has(i);
     set(i);
   };
+  // Clic sans pointeur (Entrée, Espace, lecteur d'écran) : `down` et `set` ne l'ont pas vu.
+  const keyToggle = (i: number) => {
+    down(i);
+    paint = null;
+  };
 
   async function save() {
     saving = true;
@@ -113,6 +118,7 @@
               class="h-5 border border-outline-variant/40 {mine.has(i) ? 'bg-primary' : ''}"
               onpointerdown={() => down(i)}
               onpointerenter={() => set(i)}
+              onclick={(event) => { if (event.detail === 0) keyToggle(i); }}
             ></button>
           {/each}
         {/each}

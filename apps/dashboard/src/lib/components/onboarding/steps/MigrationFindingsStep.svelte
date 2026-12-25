@@ -150,7 +150,7 @@
           <li class="flex items-start gap-2.5 rounded-xl border border-outline-variant/25 bg-surface-container-lowest/25 px-3.5 py-2.5">
             <Papicon icon="alert-triangle" size={13} class="mt-0.5 shrink-0 text-warning/70" />
             <div class="min-w-0">
-              <p class="text-body-sm font-medium text-on-surface-variant/80">{step.label}</p>
+              <p class="text-body-sm font-medium text-on-surface-variant">{step.label}</p>
               <p class="mt-0.5 text-xs text-on-surface-variant leading-relaxed">{step.why}</p>
             </div>
           </li>

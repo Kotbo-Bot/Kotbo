@@ -283,12 +283,12 @@
     <!-- Tab switcher (editor / preview) -->
     {#if showPreview}
       <div class="flex items-center bg-surface-container-high/30 rounded-lg p-0.5">
-        <button
+        <button aria-pressed={activeTab === 'editor'}
           type="button"
           onclick={() => activeTab = 'editor'}
           class="px-3 py-1 rounded-md text-xs font-medium transition-all {activeTab === 'editor' ? 'bg-primary/15 text-primary' : 'text-on-surface-variant hover:text-on-surface-variant'}"
         >{m.d1_dme_editor()}</button>
-        <button
+        <button aria-pressed={activeTab === 'preview'}
           type="button"
           onclick={() => activeTab = 'preview'}
           class="px-3 py-1 rounded-md text-xs font-medium transition-all {activeTab === 'preview' ? 'bg-primary/15 text-primary' : 'text-on-surface-variant hover:text-on-surface-variant'}"
@@ -297,7 +297,7 @@
     {/if}
 
     <!-- Char count -->
-    <span class="text-2xs font-mono text-on-surface-variant/40 ml-2 tabular-nums">{charCount}</span>
+    <span class="text-2xs font-mono text-on-surface-variant ml-2 tabular-nums">{charCount}</span>
   </div>
 
   <!-- Agenda templates -->
@@ -329,7 +329,7 @@
         {disabled}
         {rows}
         onkeydown={handleKeydown}
-        class="w-full h-full min-h-[200px] bg-transparent px-4 py-3 text-sm text-on-surface font-mono leading-relaxed resize-y focus:outline-none focus-visible:ring-2 focus-visible:ring-primary placeholder:text-on-surface-variant/30 disabled:opacity-50 disabled:cursor-not-allowed"
+        class="w-full h-full min-h-[200px] bg-transparent px-4 py-3 text-sm text-on-surface font-mono leading-relaxed resize-y focus:outline-none focus-visible:ring-2 focus-visible:ring-primary placeholder:text-on-surface-variant disabled:opacity-50 disabled:cursor-not-allowed"
         style="tab-size: 2;"
       ></textarea>
     {:else}
@@ -344,7 +344,7 @@
             </MessageFrame>
           </DiscordScope>
         {:else}
-          <div class="flex flex-col items-center justify-center py-10 text-on-surface-variant/30">
+          <div class="flex flex-col items-center justify-center py-10 text-on-surface-variant">
             <Papicon icon="eye" size={28} class="mb-2" />
             <p class="text-xs font-medium">{m.d1_dme_preview_placeholder()}</p>
           </div>
@@ -355,7 +355,7 @@
 
   <!-- Footer hint bar -->
   <div class="flex items-center justify-between px-3 py-1.5 border-t border-outline-variant/10 bg-surface-container-high/10">
-    <div class="flex items-center gap-3 text-2xs text-on-surface-variant/40 font-medium">
+    <div class="flex items-center gap-3 text-2xs text-on-surface-variant font-medium">
       <span class="flex items-center gap-1">
         <kbd class="px-1 py-0.5 rounded bg-surface-container-high/40 text-2xs font-mono">{modKey}+B</kbd> {m.d1_dme_bold()}
       </span>
@@ -366,7 +366,7 @@
         <kbd class="px-1 py-0.5 rounded bg-surface-container-high/40 text-2xs font-mono">Tab</kbd> {m.d1_dme_indent()}
       </span>
     </div>
-    <span class="text-2xs text-on-surface-variant/30 font-medium">{m.d1_dme_markdown_discord()}</span>
+    <span class="text-2xs text-on-surface-variant font-medium">{m.d1_dme_markdown_discord()}</span>
   </div>
 </div>
 

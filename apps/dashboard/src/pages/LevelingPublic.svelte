@@ -143,7 +143,7 @@
     {:else if errorMsg}
       <!-- Erreur épurée -->
       <div class="bg-surface-container-low border border-red-200 dark:border-red-950 p-12 rounded-lg text-center space-y-4 shadow-sm">
-        <div class="w-12 h-12 bg-red-50 dark:bg-red-950/35 rounded-full flex items-center justify-center text-red-500 dark:text-red-400 mx-auto">
+        <div class="w-12 h-12 bg-red-50 dark:bg-red-950/35 rounded-full flex items-center justify-center text-on-error-container mx-auto">
           <Papicon icon="AlertTriangle" size={20} />
         </div>
         <div class="space-y-1.5">
@@ -278,7 +278,7 @@
               <div class="relative pub-card border-t-2 border-amber-400 dark:border-amber-500 rounded-xl p-6 flex flex-col justify-between order-1 sm:order-2">
                 <div class="flex items-start justify-between">
                   <div class="space-y-3 w-full">
-                    <span class="text-2xl font-semibold text-amber-500 flex items-center gap-1.5">
+                    <span class="text-2xl font-semibold text-on-warning-container flex items-center gap-1.5">
                       <span>{m.leveling_public_rank_1()}</span>
                       <span class="text-amber-500"><Papicon icon="Crown" size={18} /></span>
                     </span>
@@ -292,14 +292,14 @@
                         <p class="font-semibold text-on-surface truncate text-base" title={levels[0].displayName}>
                           {levels[0].displayName || levels[0].username || m.leveling_public_unknown_member()}
                         </p>
-                        <p class="text-xs text-amber-500 dark:text-amber-400 font-bold">{m.leveling_public_level_n({ n: getLevelFromXp(levels[0].xp) })}</p>
+                        <p class="text-xs text-on-warning-container font-bold">{m.leveling_public_level_n({ n: getLevelFromXp(levels[0].xp) })}</p>
                       </div>
                     </div>
                   </div>
                 </div>
                 <div class="mt-4 text-xs font-mono text-on-surface-variant border-t border-outline-variant/50 pt-3 flex justify-between">
                   <span>{m.leveling_public_total_xp_label()}</span>
-                  <span class="font-bold text-amber-500 dark:text-amber-400">{formatXp(levels[0].xp)}</span>
+                  <span class="font-bold text-on-warning-container">{formatXp(levels[0].xp)}</span>
                 </div>
               </div>
             {/if}
@@ -309,7 +309,7 @@
               <div class="relative pub-card border-t-2 border-amber-600 dark:border-amber-700/80 rounded-xl p-6 flex flex-col justify-between order-3">
                 <div class="flex items-start justify-between">
                   <div class="space-y-3 w-full">
-                    <span class="text-xl font-semibold text-amber-700/80 dark:text-amber-600">{m.leveling_public_rank_3()}</span>
+                    <span class="text-xl font-semibold text-on-warning-container">{m.leveling_public_rank_3()}</span>
                     <div class="flex items-center gap-3">
                       <img
                         src={memberAvatarSrc(levels[2].avatarUrl, levels[2].displayName || levels[2].username, levels[2].userId)}
@@ -368,14 +368,14 @@
 
         <!-- Tableau des joueurs -->
         <div class="border border-outline-variant rounded-xl overflow-x-auto">
-          <table class="w-full text-left border-collapse">
+          <table aria-label={m.leveling_public_members_title()} class="w-full text-left border-collapse">
             <thead>
               <tr class="bg-surface-container border-b border-outline-variant text-xs font-semibold text-on-surface-variant">
-                <th class="px-5 py-3.5 w-16 text-center">{m.leveling_public_col_rank()}</th>
-                <th class="px-6 py-3.5">{m.leveling_public_col_member()}</th>
-                <th class="px-6 py-3.5 w-24">{m.leveling_public_col_level()}</th>
-                <th class="px-6 py-3.5 w-24">{m.leveling_public_col_xp()}</th>
-                <th class="px-6 py-3.5 w-48">{m.leveling_public_col_progress()}</th>
+                <th scope="col" class="px-5 py-3.5 w-16 text-center">{m.leveling_public_col_rank()}</th>
+                <th scope="col" class="px-6 py-3.5">{m.leveling_public_col_member()}</th>
+                <th scope="col" class="px-6 py-3.5 w-24">{m.leveling_public_col_level()}</th>
+                <th scope="col" class="px-6 py-3.5 w-24">{m.leveling_public_col_xp()}</th>
+                <th scope="col" class="px-6 py-3.5 w-48">{m.leveling_public_col_progress()}</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-outline-variant/50 bg-surface-container-low">
@@ -397,11 +397,11 @@
                   <!-- Rang -->
                   <td class="px-5 py-4 text-center font-bold text-on-surface-variant font-mono text-sm">
                     {#if index === 0}
-                      <span class="text-amber-500">1</span>
+                      <span class="text-on-warning-container">1</span>
                     {:else if index === 1}
                       <span class="text-on-surface-variant">2</span>
                     {:else if index === 2}
-                      <span class="text-amber-700">3</span>
+                      <span class="text-on-warning-container">3</span>
                     {:else}
                       {index + 1}
                     {/if}
@@ -416,7 +416,7 @@
                         class="w-8 h-8 rounded-full object-cover border border-outline-variant"
                       />
                       <div class="min-w-0">
-                        <span class="font-bold text-on-surface text-sm truncate block">{userLvl.displayName || userLvl.username || m.leveling_public_unknown_member()}</span>
+                        <button type="button" class="font-bold text-on-surface text-sm truncate block max-w-full text-left hover:text-primary" onclick={(event) => { event.stopPropagation(); selectMember(userLvl.userId); }}>{userLvl.displayName || userLvl.username || m.leveling_public_unknown_member()}</button>
                         {#if userLvl.username && userLvl.displayName !== userLvl.username}
                           <span class="text-2xs text-on-surface-variant font-mono">@{userLvl.username}</span>
                         {/if}

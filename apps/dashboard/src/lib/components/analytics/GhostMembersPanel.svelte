@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialogFocus } from '../../actions/dialogFocus';
   import { explainDisabled } from '../../actions/explainDisabled';
   import { onMount } from 'svelte';
   import Papicon from '../Papicon.svelte';
@@ -291,7 +292,7 @@
     <div class="h-64 rounded-2xl bg-surface-container-high/40 animate-pulse"></div>
   </div>
 {:else if error}
-  <div class="p-6 rounded-2xl bg-error/10 border border-error/20 text-red-300 flex items-center gap-3">
+  <div class="p-6 rounded-2xl bg-error/10 border border-error/20 text-on-error-container flex items-center gap-3">
     <Papicon icon="Warning" size={20} />
     <span>{error}</span>
   </div>
@@ -324,7 +325,7 @@
           </button>
           <button
             onclick={openPrune}
-            class="px-4 py-2.5 rounded-xl text-xs font-semibold bg-error/15 text-red-300 border border-error/25 hover:bg-error/25 transition-all flex items-center gap-2"
+            class="px-4 py-2.5 rounded-xl text-xs font-semibold bg-error/15 text-on-error-container border border-error/25 hover:bg-error/25 transition-all flex items-center gap-2"
           >
             <Papicon icon="Trash" size={14} />
             {m.ghost_prune_open()}
@@ -351,7 +352,7 @@
             <span class="text-xs font-semibold text-on-surface-variant">{sharePct(count)} %</span>
           </div>
           <div class="text-2xl font-bold text-on-surface">{count.toLocaleString(dateLocale())}</div>
-          <div class="text-xs font-medium text-on-surface-variant/80 mt-0.5">{meta.label()}</div>
+          <div class="text-xs font-medium text-on-surface-variant mt-0.5">{meta.label()}</div>
           <div class="text-2xs text-on-surface-variant mt-1 leading-snug">{meta.desc()}</div>
           <div class="mt-3 h-1.5 rounded-full bg-surface-container-highest overflow-hidden">
             <div class="h-full rounded-full transition-all duration-500" style="width: {sharePct(count)}%; background: {meta.color}"></div>
@@ -417,7 +418,7 @@
               id="ghost-protected-roles"
               bind:values={form.protectedRoleIds}
               options={availableRoles.map((r) => ({ id: r.id, name: `@${r.name}` }))}
-              accentClass="bg-success/20 text-emerald-300 border-success/40"
+              accentClass="bg-success/20 text-on-success-container border-success/40"
             />
             <p class="text-2xs text-on-surface-variant">{m.ghost_protected_roles_help()}</p>
           </div>
@@ -452,7 +453,7 @@
     <!-- Tableau des membres -->
     <section class="rounded-2xl bg-surface-container-high/50 border border-outline-variant/10 overflow-hidden">
       <div class="p-4 flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant/10">
-        <h3 class="text-sm font-bold text-on-surface">{m.ghost_table_title()} <span class="text-on-surface-variant/40 font-normal">({membersTotal})</span></h3>
+        <h3 class="text-sm font-bold text-on-surface">{m.ghost_table_title()} <span class="text-on-surface-variant font-normal">({membersTotal})</span></h3>
         <div class="flex items-center gap-2 flex-wrap">
           <button
             onclick={() => selectStatus('')}
@@ -489,16 +490,16 @@
         <div class="p-10 text-center text-sm text-on-surface-variant">{m.ghost_no_members()}</div>
       {:else}
         <div class="overflow-x-auto">
-          <table class="w-full text-sm">
+          <table aria-label={m.ghost_table_title()} class="w-full text-sm">
             <thead>
               <tr class="text-xs text-on-surface-variant border-b border-outline-variant/10">
-                <th class="text-left font-bold px-4 py-3">{m.ghost_table_member()}</th>
-                <th class="text-left font-bold px-4 py-3">{m.ghost_table_status()}</th>
-                <th class="text-left font-bold px-4 py-3 whitespace-nowrap">{m.ghost_table_last_message()}</th>
-                <th class="text-left font-bold px-4 py-3 whitespace-nowrap">{m.ghost_table_last_silent()}</th>
-                <th class="text-right font-bold px-4 py-3">{m.ghost_table_messages()}</th>
-                <th class="text-right font-bold px-4 py-3">{m.ghost_table_voice()}</th>
-                <th class="text-left font-bold px-4 py-3">{m.ghost_table_protections()}</th>
+                <th scope="col" class="text-left font-bold px-4 py-3">{m.ghost_table_member()}</th>
+                <th scope="col" class="text-left font-bold px-4 py-3">{m.ghost_table_status()}</th>
+                <th scope="col" class="text-left font-bold px-4 py-3 whitespace-nowrap">{m.ghost_table_last_message()}</th>
+                <th scope="col" class="text-left font-bold px-4 py-3 whitespace-nowrap">{m.ghost_table_last_silent()}</th>
+                <th scope="col" class="text-right font-bold px-4 py-3">{m.ghost_table_messages()}</th>
+                <th scope="col" class="text-right font-bold px-4 py-3">{m.ghost_table_voice()}</th>
+                <th scope="col" class="text-left font-bold px-4 py-3">{m.ghost_table_protections()}</th>
               </tr>
             </thead>
             <tbody>
@@ -518,7 +519,7 @@
                       {/if}
                       <div class="min-w-0">
                         <div class="font-medium text-on-surface truncate group-hover/member:text-primary transition-colors">{member.displayName || member.username}</div>
-                        <div class="text-2xs text-on-surface-variant/40 truncate">{member.userId}</div>
+                        <div class="text-2xs text-on-surface-variant truncate">{member.userId}</div>
                       </div>
                     </button>
                   </td>
@@ -535,7 +536,7 @@
                   <td class="px-4 py-3">
                     <div class="flex flex-wrap gap-1">
                       {#each member.protections as protection}
-                        <span class="px-1.5 py-0.5 rounded text-2xs font-medium bg-success/15 text-emerald-300 whitespace-nowrap">
+                        <span class="px-1.5 py-0.5 rounded text-2xs font-medium bg-success/15 text-on-success-container whitespace-nowrap">
                           {PROTECTION_LABELS[protection]()}
                         </span>
                       {/each}
@@ -580,10 +581,10 @@
               <div class="flex items-center gap-2 min-w-0">
                 <span
                   class="px-2 py-0.5 rounded font-semibold whitespace-nowrap {run.status === 'COMPLETED'
-                    ? 'bg-success/15 text-emerald-300'
+                    ? 'bg-success/15 text-on-success-container'
                     : run.status === 'PARTIAL'
-                      ? 'bg-warning/15 text-amber-300'
-                      : 'bg-error/15 text-red-300'}"
+                      ? 'bg-warning/15 text-on-warning-container'
+                      : 'bg-error/15 text-on-error-container'}"
                 >{run.status}</span>
                 <span class="text-on-surface truncate">{m.ghost_history_entry({ n: run.successCount, t: run.totalTargeted })}</span>
               </div>
@@ -598,13 +599,13 @@
   <!-- Modale de nettoyage en deux étapes -->
   {#if pruneOpen}
     <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <div class="w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-2xl bg-surface-container border border-outline-variant/20 shadow-2xl">
+      <div use:dialogFocus={{ onEscape: () => { pruneOpen = false; } }} role="dialog" aria-modal="true" aria-labelledby="ghost-prune-title" tabindex="-1" class="w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-2xl bg-surface-container border border-outline-variant/20 shadow-2xl">
         <div class="p-5 border-b border-outline-variant/10 flex items-center justify-between">
-          <h3 class="text-base font-bold text-on-surface flex items-center gap-2">
+          <h3 id="ghost-prune-title" class="text-base font-bold text-on-surface flex items-center gap-2">
             <Papicon icon="Trash" size={18} class="text-error" />
             {m.ghost_prune_title()}
           </h3>
-          <button onclick={() => (pruneOpen = false)} class="p-1.5 rounded-lg hover:bg-surface-container-high text-on-surface-variant">
+          <button aria-label={m.common_close()} onclick={() => (pruneOpen = false)} class="p-1.5 rounded-lg hover:bg-surface-container-high text-on-surface-variant">
             <Papicon icon="X" size={16} />
           </button>
         </div>
@@ -641,12 +642,12 @@
               <div class="px-4 py-3 rounded-xl bg-surface-container-high border border-outline-variant/10 text-xs text-on-surface">
                 {m.ghost_prune_summary({ n: preview.candidates.length, p: preview.protectedCount })}
                 {#if preview.truncated}
-                  <p class="mt-1 text-amber-300">{m.ghost_prune_truncated()}</p>
+                  <p class="mt-1 text-on-warning-container">{m.ghost_prune_truncated()}</p>
                 {/if}
               </div>
 
               {#if preview.candidates.length === 0}
-                <p class="px-4 py-3 rounded-xl bg-success/10 border border-success/20 text-emerald-300 text-xs">
+                <p class="px-4 py-3 rounded-xl bg-success/10 border border-success/20 text-on-success-container text-xs">
                   {m.ghost_prune_empty()}
                 </p>
               {:else}
@@ -654,14 +655,14 @@
                   {#each preview.candidates as candidate (candidate.userId)}
                     <div class="flex items-center justify-between gap-2 px-3 py-2 text-xs">
                       <span class="text-on-surface truncate">{candidate.displayName || candidate.username}</span>
-                      <span class="text-on-surface-variant/40 whitespace-nowrap">{formatDate(candidate.lastAnyActivityAt)}</span>
+                      <span class="text-on-surface-variant whitespace-nowrap">{formatDate(candidate.lastAnyActivityAt)}</span>
                     </div>
                   {/each}
                 </div>
 
                 <!-- Étape 2 : confirmation chiffrée -->
                 <div class="space-y-2">
-                  <label for="ghost-confirm" class="block text-xs text-on-surface-variant/80">
+                  <label for="ghost-confirm" class="block text-xs text-on-surface-variant">
                     {m.ghost_prune_confirm_label()}
                     <strong class="text-on-surface"> {preview.candidates.length}</strong>
                   </label>
@@ -686,13 +687,13 @@
         <div class="p-5 border-t border-outline-variant/10 flex justify-end gap-2">
           <button
             onclick={() => (pruneOpen = false)}
-            class="px-4 py-2.5 rounded-xl text-xs font-semibold bg-surface-container-high text-on-surface-variant/80 hover:text-on-surface transition-all"
+            class="px-4 py-2.5 rounded-xl text-xs font-semibold bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-all"
           >{m.ghost_prune_cancel()}</button>
           <button
             onclick={runPrune}
             disabled={pruning}
             use:explainDisabled={(!confirmMatches) ? m.common_reason_confirm() : ''}
-            class="px-4 py-2.5 rounded-xl text-xs font-semibold bg-red-500 text-white hover:bg-red-600 transition-all disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-2"
+            class="px-4 py-2.5 rounded-xl text-xs font-semibold bg-red-700 text-white hover:bg-red-800 transition-all disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-2"
           >
             <Papicon icon={pruning ? 'Loader' : 'Trash'} size={14} class={pruning ? 'animate-spin' : ''} />
             {pruning ? m.ghost_prune_executing() : m.ghost_prune_execute({ n: preview?.candidates.length ?? 0 })}

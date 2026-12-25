@@ -1264,6 +1264,35 @@
     else if (painting) apply(x, y);
   }
 
+  // ── Clavier : un curseur parcourt la carte, Entrée ou Espace applique l'outil ──
+  const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+  let cursor = $state({ x: 0, y: 0 });
+  let cursorShown = $state(false);
+  const cursorLabel = $derived.by(() => {
+    if (!cursorShown) return '';
+    const room = occupied.get(`${cursor.x},${cursor.y}`);
+    return m.eco_tower_map_cell({ col: cursor.x + 1, row: cursor.y + 1, content: room ? roomTitle(room) : m.eco_tower_map_cell_empty() });
+  });
+
+  function onMapKeydown(event: KeyboardEvent) {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const step = ARROWS[event.key];
+    if (!step && event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    cursorShown = true;
+    // L'étage a pu rétrécir ou changer depuis le dernier déplacement.
+    const [dx, dy] = step ?? [0, 0];
+    cursor = {
+      x: Math.min(layout.width - 1, Math.max(0, cursor.x + dx)),
+      y: Math.min(layout.height - 1, Math.max(0, cursor.y + dy)),
+    };
+    if (step) return;
+    erasing = false;
+    stroke = capture();
+    apply(cursor.x, cursor.y);
+    stroke = null;
+  }
+
   function resize(width: number, height: number) {
     remember();
     const w = Math.min(sizeLimits.max, Math.max(sizeLimits.min, Math.trunc(width) || sizeLimits.min));
@@ -1410,14 +1439,14 @@
         </label>
       </div>
       {#if importError}
-        <span class="text-2xs text-error flex items-center gap-1"><Papicon icon="AlertTriangle" size={11} /> {m.eco_tower_map_import_invalid()}</span>
+        <span role="alert" class="text-2xs text-error flex items-center gap-1"><Papicon icon="AlertTriangle" size={11} /> {m.eco_tower_map_import_invalid()}</span>
       {/if}
       <!-- La brume impose le brouillard sans toucher au réglage : il revient tel quel sans elle. -->
       <div class="flex items-center gap-2 px-2" title={layout.modifier === 'MIST' ? m.eco_tower_fog_forced_tip() : m.eco_tower_fog_tip()}>
         <ToggleSwitch checked={layout.fog || layout.modifier === 'MIST'} disabled={disabled || layout.modifier === 'MIST'} ariaLabel={m.eco_tower_fog()} onToggle={(value: boolean) => { remember(); layout.fog = value; dirty = true; }} />
         <span class="text-xs font-semibold flex items-center gap-1"><Papicon icon="Eye" size={12} /> {m.eco_tower_fog()}</span>
       </div>
-      <div class="flex items-center gap-2 px-2 {current === 0 ? 'opacity-50' : ''}" title={current === 0 ? m.eco_tower_floor_variant_first() : m.eco_tower_floor_variant_tip()}>
+      <div class="flex items-center gap-2 px-2 {current === 0 ? 'opacity-80' : ''}" title={current === 0 ? m.eco_tower_floor_variant_first() : m.eco_tower_floor_variant_tip()}>
         <ToggleSwitch checked={layout.variant} disabled={disabled || current === 0} ariaLabel={m.eco_tower_floor_variant()} onToggle={(value: boolean) => { remember(); layout.variant = value; dirty = true; }} />
         <span class="text-xs font-semibold flex items-center gap-1"><Papicon icon="Copy" size={12} /> {m.eco_tower_floor_variant()}</span>
       </div>
@@ -1445,7 +1474,7 @@
           {#each THEMES as theme}<option value={theme}>{themeLabel(theme)}</option>{/each}
         </select>
       </div>
-      <button type="button" onclick={() => { showDeaths = !showDeaths; }} disabled={deathsTotal === 0} title={m.eco_tower_death_map_tip()}
+      <button aria-pressed={showDeaths} type="button" onclick={() => { showDeaths = !showDeaths; }} disabled={deathsTotal === 0} title={m.eco_tower_death_map_tip()}
         class="px-3 py-2 text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 disabled:opacity-50 {showDeaths ? 'bg-error/20 text-error' : 'bg-outline-variant/10 hover:bg-outline-variant/25'}">
         <Papicon icon="Skull" size={12} /> {m.eco_tower_death_map({ count: deathsTotal })}
       </button>
@@ -1458,10 +1487,10 @@
     <!-- Palette : les outils toujours à portée, puis les salles rangées par famille. -->
     <div class="rounded-xl border border-outline-variant/15 bg-surface-container-high/20 overflow-hidden">
       <div class="flex flex-wrap items-center gap-2 p-2 border-b border-outline-variant/10">
-        <button type="button" onclick={() => pickTool('SELECT')} title={m.eco_tower_map_tool_select_tip()} class="px-3 py-1.5 rounded-lg text-xs font-bold border transition-all flex items-center gap-1.5 {tool === 'SELECT' ? 'border-primary bg-primary/15' : 'border-transparent hover:bg-outline-variant/10'}">
+        <button aria-pressed={tool === 'SELECT'} type="button" onclick={() => pickTool('SELECT')} title={m.eco_tower_map_tool_select_tip()} class="px-3 py-1.5 rounded-lg text-xs font-bold border transition-all flex items-center gap-1.5 {tool === 'SELECT' ? 'border-primary bg-primary/15' : 'border-transparent hover:bg-outline-variant/10'}">
           <Papicon icon="MousePointer" size={12} /> {m.eco_tower_map_tool_select()}
         </button>
-        <button type="button" onclick={() => pickTool('ERASE')} title={m.eco_tower_map_tool_erase_tip()} class="px-3 py-1.5 rounded-lg text-xs font-bold border transition-all flex items-center gap-1.5 {tool === 'ERASE' ? 'border-error bg-error/15 text-on-error-container' : 'border-transparent hover:bg-outline-variant/10'}">
+        <button aria-pressed={tool === 'ERASE'} type="button" onclick={() => pickTool('ERASE')} title={m.eco_tower_map_tool_erase_tip()} class="px-3 py-1.5 rounded-lg text-xs font-bold border transition-all flex items-center gap-1.5 {tool === 'ERASE' ? 'border-error bg-error/15 text-on-error-container' : 'border-transparent hover:bg-outline-variant/10'}">
           <Papicon icon="Eraser" size={12} /> {m.eco_tower_map_tool_erase()}
         </button>
         <button type="button" onclick={undo} disabled={disabled} use:explainDisabled={(past.length === 0) ? m.common_reason_select_one() : ''} title={m.eco_tower_map_undo_tip({ mod: modKey })} aria-label={m.eco_tower_map_undo()}
@@ -1483,7 +1512,7 @@
           {#each CATEGORIES as entry (entry.id)}
             {@const placed = entry.types.reduce((sum, type) => sum + counts[type], 0)}
             <button type="button" role="tab" aria-selected={category === entry.id} title={categoryTip(entry.id)} onclick={() => { category = entry.id; }}
-              class="px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 {category === entry.id ? 'bg-primary text-on-primary shadow-sm' : 'text-on-surface-variant/80 hover:bg-outline-variant/10'}">
+              class="px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 {category === entry.id ? 'bg-primary text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-outline-variant/10'}">
               <Papicon icon={entry.icon} size={12} /> {categoryLabel(entry.id)}
               {#if placed > 0}<span class="text-2xs px-1.5 rounded-full {category === entry.id ? 'bg-on-primary/20' : 'bg-outline-variant/20'}">{placed}</span>{/if}
             </button>
@@ -1493,7 +1522,7 @@
       {#each CATEGORIES.filter((entry) => entry.id === category) as entry (entry.id)}
         <div class="p-2 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
           {#each entry.types as type}
-            <button type="button" onclick={() => pickTool(type)} title={tip(type)}
+            <button aria-pressed={tool === type} type="button" onclick={() => pickTool(type)} title={tip(type)}
               class="group text-left p-2 rounded-lg border transition-all flex items-start gap-2 {tool === type ? 'bg-surface-container-high/60' : 'border-outline-variant/10 hover:border-outline-variant/30'}"
               style={tool === type ? `border-color: ${COLOR[type]}; box-shadow: inset 3px 0 0 ${COLOR[type]}` : ''}>
               <span class="shrink-0 w-7 h-7 rounded-md flex items-center justify-center" style="background: {COLOR[type]}26; color: {COLOR[type]}">
@@ -1501,7 +1530,7 @@
               </span>
               <span class="min-w-0">
                 <span class="flex items-center gap-1 text-xs font-bold">{label(type)}{#if counts[type] > 0}<span class="text-2xs text-on-surface-variant font-mono">×{counts[type]}</span>{/if}</span>
-                <span class="block text-2xs text-on-surface-variant/55 leading-snug line-clamp-2">{tip(type)}</span>
+                <span class="block text-2xs text-on-surface-variant leading-snug line-clamp-2">{tip(type)}</span>
               </span>
             </button>
           {/each}
@@ -1510,9 +1539,10 @@
           <p class="px-3 pb-2 text-2xs text-on-surface-variant flex items-start gap-1.5"><Papicon icon="Info" size={11} /> {m.eco_tower_category_exits_rule()}</p>
         {/if}
       {/each}
-      <p class="px-3 py-1.5 border-t border-outline-variant/10 text-2xs text-on-surface-variant/55 flex items-center gap-1.5"><Papicon icon="Keyboard" size={11} /> {m.eco_tower_map_shortcuts({ mod: modKey })}</p>
+      <p class="px-3 py-1.5 border-t border-outline-variant/10 text-2xs text-on-surface-variant flex items-center gap-1.5"><Papicon icon="Keyboard" size={11} /> {m.eco_tower_map_shortcuts({ mod: modKey })}</p>
     </div>
     <p class="text-2xs text-on-surface-variant">{m.eco_tower_map_hint()}</p>
+    <p id="tower-map-keyboard" class="text-2xs text-on-surface-variant">{m.eco_tower_map_keyboard()}</p>
   {/if}
 
   <div class="grid grid-cols-1 xl:grid-cols-[220px_1fr_300px] gap-6">
@@ -1625,12 +1655,18 @@
 
     <!-- Carte de l'étage ouvert -->
     <div class="bg-surface-container-high/20 border border-outline-variant/10 rounded-xl p-3 overflow-auto">
+      <p class="sr-only" aria-live="polite">{cursorLabel}</p>
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
       <svg
         viewBox="0 0 {frameW} {frameH + CRENEL}"
-        class="w-full max-w-[720px] mx-auto select-none touch-none"
-        role="grid"
-        tabindex="-1"
+        class="w-full max-w-[720px] mx-auto select-none touch-none focus-visible:outline-2 focus-visible:outline-primary"
+        role="application"
+        tabindex="0"
         aria-label={m.eco_tower_map_title()}
+        aria-describedby="tower-map-keyboard"
+        onkeydown={onMapKeydown}
+        onfocus={(event) => (cursorShown = event.currentTarget.matches(':focus-visible'))}
+        onblur={() => (cursorShown = false)}
         oncontextmenu={(event) => { if (canManage && !disabled) event.preventDefault(); }}
       >
         <!-- La tour en pierre : créneaux, maçonnerie, puis l'étage dans son cadre. -->
@@ -1654,8 +1690,7 @@
               x={x * CELL + 2} y={y * CELL + 2} width={CELL - 4} height={CELL - 4} rx="8"
               class="fill-outline-variant/5 stroke-outline-variant/15 {canManage ? 'cursor-pointer hover:fill-outline-variant/20' : ''}"
               stroke-width="1"
-              role="gridcell"
-              tabindex="-1"
+              role="presentation"
               onpointerdown={(event) => pointerDown(event, x, y)}
               onpointerenter={() => pointerEnter(x, y)}
             />
@@ -1663,7 +1698,7 @@
         {/each}
 
         {#each links as link}
-          <line x1={link.x1} y1={link.y1} x2={link.x2} y2={link.y2} stroke="currentColor" class="text-on-surface-variant/30" stroke-width="6" stroke-linecap="round" pointer-events="none" />
+          <line x1={link.x1} y1={link.y1} x2={link.x2} y2={link.y2} stroke="currentColor" class="text-on-surface-variant" stroke-width="6" stroke-linecap="round" pointer-events="none" />
         {/each}
         {#if warpLink}
           <line x1={warpLink.x1} y1={warpLink.y1} x2={warpLink.x2} y2={warpLink.y2} stroke="#2dd4bf" stroke-opacity="0.7" stroke-width="3" stroke-dasharray="8 6" stroke-linecap="round" pointer-events="none" />
@@ -1675,8 +1710,7 @@
           {@const iconSize = room.type === 'BOSS' ? 40 : 22}
           <g
             class={canManage ? 'cursor-pointer' : ''}
-            role="gridcell"
-            tabindex="-1"
+            role="presentation"
             onpointerdown={(event) => pointerDown(event, room.x, room.y)}
             onpointerenter={() => { if (rect || room.type !== 'BOSS') pointerEnter(room.x, room.y); }}
           >
@@ -1743,6 +1777,10 @@
             {/if}
           </g>
         {/each}
+        {#if cursorShown}
+          <rect x={cursor.x * CELL + 2} y={cursor.y * CELL + 2} width={CELL - 4} height={CELL - 4} rx="8" fill="none"
+            class="stroke-on-surface" stroke-width="4" pointer-events="none" />
+        {/if}
         {#if rectBox}
           <rect x={rectBox.x * CELL + 2} y={rectBox.y * CELL + 2} width={rectBox.w * CELL - 4} height={rectBox.h * CELL - 4} rx="8"
             fill={rectColor} fill-opacity="0.15" stroke={rectColor} stroke-width="2" stroke-dasharray="6 4" pointer-events="none" />
@@ -1803,7 +1841,7 @@
                 <span class="text-xs font-semibold text-on-surface-variant">{m.eco_tower_map_wander_radius()} · <span class="font-mono">{selected.wanderRadius}</span></span>
                 <div class="flex flex-wrap gap-1.5">
                   {#each [1, 2, 3, 4, 5, 6] as radius}
-                    <button type="button" disabled={disabled} use:explainDisabled={(!canManage) ? m.common_reason_no_permission() : ''} onclick={() => updateSelected({ wanderRadius: radius })}
+                    <button aria-pressed={selected.wanderRadius === radius} type="button" disabled={disabled} use:explainDisabled={(!canManage) ? m.common_reason_no_permission() : ''} onclick={() => updateSelected({ wanderRadius: radius })}
                       class="px-2.5 py-1 rounded-lg text-2xs font-bold border font-mono {selected.wanderRadius === radius ? 'border-primary bg-primary/15' : 'border-outline-variant/15'}">{radius}</button>
                   {/each}
                 </div>
@@ -1815,7 +1853,7 @@
                 <span class="text-xs font-semibold text-on-surface-variant">{m.eco_tower_map_captive()}</span>
                 <div class="flex flex-wrap gap-1.5">
                   {#each CAPTIVES as captive}
-                    <button type="button" disabled={disabled} use:explainDisabled={(!canManage) ? m.common_reason_no_permission() : ''} onclick={() => updateSelected({ captive })}
+                    <button aria-pressed={selected.captive === captive} type="button" disabled={disabled} use:explainDisabled={(!canManage) ? m.common_reason_no_permission() : ''} onclick={() => updateSelected({ captive })}
                       class="px-2 py-1 rounded-lg text-2xs font-bold border {selected.captive === captive ? 'border-primary bg-primary/15' : 'border-outline-variant/15'}">{captiveLabel(captive)}</button>
                   {/each}
                 </div>
@@ -1848,7 +1886,7 @@
               <span class="text-xs font-semibold text-on-surface-variant" title={m.eco_tower_map_traits_tip()}>{m.eco_tower_map_traits({ max: TRAITS_MAX })}</span>
               <div class="flex flex-wrap gap-1.5">
                 {#each TRAITS as trait}
-                  <button type="button" disabled={disabled || (!selected.traits.includes(trait) && selected.traits.length >= TRAITS_MAX)} use:explainDisabled={(!canManage) ? m.common_reason_no_permission() : ''} title={traitTip(trait)} onclick={() => toggleTrait(trait)}
+                  <button aria-pressed={selected.traits.includes(trait)} type="button" disabled={disabled || (!selected.traits.includes(trait) && selected.traits.length >= TRAITS_MAX)} use:explainDisabled={(!canManage) ? m.common_reason_no_permission() : ''} title={traitTip(trait)} onclick={() => toggleTrait(trait)}
                     class="px-2 py-1 rounded-lg text-2xs font-bold border disabled:opacity-40 {selected.traits.includes(trait) ? 'border-error bg-error/15 text-on-error-container' : 'border-outline-variant/15'}">{traitLabel(trait)}</button>
                 {/each}
               </div>
@@ -1859,7 +1897,7 @@
                 <span class="text-xs font-semibold text-on-surface-variant">{m.eco_tower_map_mechanic()}</span>
                 <div class="flex flex-wrap gap-1.5">
                   {#each MECHANICS as mechanic}
-                    <button type="button" disabled={disabled} use:explainDisabled={(!canManage) ? m.common_reason_no_permission() : ''} title={mechanicTip(mechanic)} onclick={() => updateSelected({ mechanic })}
+                    <button aria-pressed={selected.mechanic === mechanic} type="button" disabled={disabled} use:explainDisabled={(!canManage) ? m.common_reason_no_permission() : ''} title={mechanicTip(mechanic)} onclick={() => updateSelected({ mechanic })}
                       class="px-2 py-1 rounded-lg text-2xs font-bold border {selected.mechanic === mechanic ? 'border-primary bg-primary/15' : 'border-outline-variant/15'}">{mechanicLabel(mechanic)}</button>
                   {/each}
                 </div>
@@ -1880,7 +1918,7 @@
               <span class="text-xs font-semibold text-on-surface-variant">{m.eco_tower_map_waves()}</span>
               <div class="flex flex-wrap gap-1.5">
                 {#each WAVES as waves}
-                  <button type="button" disabled={disabled} use:explainDisabled={(!canManage) ? m.common_reason_no_permission() : ''} onclick={() => updateSelected({ waves })}
+                  <button aria-pressed={selected.waves === waves} type="button" disabled={disabled} use:explainDisabled={(!canManage) ? m.common_reason_no_permission() : ''} onclick={() => updateSelected({ waves })}
                     class="px-2.5 py-1 rounded-lg text-2xs font-bold border font-mono {selected.waves === waves ? 'border-primary bg-primary/15' : 'border-outline-variant/15'}">{waves}</button>
                 {/each}
               </div>
@@ -1897,7 +1935,7 @@
               <span class="text-xs font-semibold text-on-surface-variant">{m.eco_tower_map_event()}</span>
               <div class="flex flex-wrap gap-1.5">
                 {#each EVENTS as event}
-                  <button type="button" disabled={disabled} use:explainDisabled={(!canManage) ? m.common_reason_no_permission() : ''} title={eventTip(event)} onclick={() => updateSelected({ event })}
+                  <button aria-pressed={selected.event === event} type="button" disabled={disabled} use:explainDisabled={(!canManage) ? m.common_reason_no_permission() : ''} title={eventTip(event)} onclick={() => updateSelected({ event })}
                     class="px-2 py-1 rounded-lg text-2xs font-bold border {selected.event === event ? 'border-primary bg-primary/15' : 'border-outline-variant/15'}">{eventLabel(event)}</button>
                 {/each}
               </div>
@@ -1907,7 +1945,7 @@
               <span class="text-xs font-semibold text-on-surface-variant">{m.eco_tower_map_chest()}</span>
               <div class="flex gap-1.5">
                 {#each [['BOTH', m.eco_tower_map_chest_both()], ['GOLD', m.eco_tower_map_chest_gold()], ['GEAR', m.eco_tower_map_chest_gear()]] as [kind, text]}
-                  <button type="button" disabled={disabled} use:explainDisabled={(!canManage) ? m.common_reason_no_permission() : ''} onclick={() => updateSelected({ chest: kind as ChestKind })}
+                  <button aria-pressed={selected.chest === kind} type="button" disabled={disabled} use:explainDisabled={(!canManage) ? m.common_reason_no_permission() : ''} onclick={() => updateSelected({ chest: kind as ChestKind })}
                     class="flex-1 px-2 py-1.5 rounded-lg text-2xs font-bold border {selected.chest === kind ? 'border-primary bg-primary/15' : 'border-outline-variant/15'}">{text}</button>
                 {/each}
               </div>

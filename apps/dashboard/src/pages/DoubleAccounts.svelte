@@ -716,7 +716,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
         { key: 'VALIDATED' as const, label: m.da_filter_validated(), color: 'text-success' },
         { key: 'REJECTED' as const, label: m.da_filter_rejected(), color: 'text-error' },
       ] as f (f.key)}
-        <button
+        <button aria-pressed={filterStatus === f.key}
           onclick={() => filterStatus = f.key}
           class="rounded-lg px-3 py-1.5 text-xs font-bold transition-all {filterStatus === f.key ? `bg-surface ${f.color} shadow-sm` : 'text-on-surface-variant hover:text-on-surface'}"
         >
@@ -756,7 +756,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
  {link.status === 'VALIDATED' ? 'bg-success/10 text-on-success-container' : link.status === 'PENDING' ? 'bg-warning/10 text-on-warning-container' : 'bg-error/10 text-on-error-container'}">
                 {link.status === 'VALIDATED' ? m.da_link_validated() : link.status === 'PENDING' ? m.da_link_pending() : m.da_link_rejected()}
               </span>
-              <span class="text-2xs text-on-surface-variant/30">{new Date(link.createdAt).toLocaleDateString(dateLocale())}</span>
+              <span class="text-2xs text-on-surface-variant">{new Date(link.createdAt).toLocaleDateString(dateLocale())}</span>
             </div>
 
             <!-- Users link -->
@@ -780,15 +780,15 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
             <div class="flex items-center gap-2 pt-3 border-t border-outline-variant/5">
               {#if link.status === 'PENDING'}
                 <button onclick={() => handleUpdateStatus(link.id, 'VALIDATED')} disabled={saveAction.state.loading}
-                  class="flex-1 py-2 rounded-lg bg-success/10 text-on-success-container text-xs font-medium hover:bg-emerald-500 hover:text-white transition-all flex items-center justify-center gap-1.5 disabled:opacity-50">
+                  class="flex-1 py-2 rounded-lg bg-success/10 text-on-success-container text-xs font-medium hover:bg-emerald-700 hover:text-white transition-all flex items-center justify-center gap-1.5 disabled:opacity-50">
                   <Papicon icon="Check" size={12} /> {m.da_validate()}
                 </button>
                 <button onclick={() => handleUpdateStatus(link.id, 'REJECTED')} disabled={saveAction.state.loading}
-                  class="flex-1 py-2 rounded-lg bg-error/10 text-on-error-container text-xs font-medium hover:bg-rose-500 hover:text-white transition-all flex items-center justify-center gap-1.5 disabled:opacity-50">
+                  class="flex-1 py-2 rounded-lg bg-error/10 text-on-error-container text-xs font-medium hover:bg-rose-700 hover:text-white transition-all flex items-center justify-center gap-1.5 disabled:opacity-50">
                   <Papicon icon="X" size={12} /> {m.da_reject()}
                 </button>
               {:else}
-                <span class="flex-1 text-xs font-medium text-on-surface-variant/20">{link.type}</span>
+                <span class="flex-1 text-xs font-medium text-on-surface-variant">{link.type}</span>
                 <button onclick={() => handleDelete(link.id)} disabled={saveAction.state.loading}
                   class="p-2 rounded-lg text-error hover:bg-error/10 transition-colors disabled:opacity-50" title={m.da_delete()}>
                   <Papicon icon="Trash2" size={14} />
@@ -805,15 +805,15 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
     <!-- Stats -->
     <div class="grid grid-cols-3 gap-3 mb-6">
       <div class="rounded-lg border border-outline-variant/10 bg-surface-container-low/40 p-4 text-center">
-        <p class="text-xs font-medium text-on-surface-variant/40">{m.da_suspects()}</p>
+        <p class="text-xs font-medium text-on-surface-variant">{m.da_suspects()}</p>
         <p class="mt-1 text-xl font-bold text-on-surface">{detectionStats.total}</p>
       </div>
       <div class="rounded-lg border border-outline-variant/10 bg-surface-container-low/40 p-4 text-center">
-        <p class="text-xs font-medium text-on-surface-variant/40">{m.da_present()}</p>
+        <p class="text-xs font-medium text-on-surface-variant">{m.da_present()}</p>
         <p class="mt-1 text-xl font-bold text-success">{detectionStats.onServer}</p>
       </div>
       <div class="rounded-lg border border-outline-variant/10 bg-surface-container-low/40 p-4 text-center">
-        <p class="text-xs font-medium text-on-surface-variant/40">{m.da_left()}</p>
+        <p class="text-xs font-medium text-on-surface-variant">{m.da_left()}</p>
         <p class="mt-1 text-xl font-bold text-warning">{detectionStats.left}</p>
       </div>
     </div>
@@ -1000,7 +1000,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
                 {#if d.suspectedAlts && d.suspectedAlts.length > 0}
                   <div class="flex flex-wrap items-center gap-1.5 mt-2">
                     <Papicon icon="Link2" size={11} class="text-on-surface-variant/30" />
-                    <span class="text-2xs font-bold text-on-surface-variant/40">Alt(s) :</span>
+                    <span class="text-2xs font-bold text-on-surface-variant">Alt(s) :</span>
                     {#each d.suspectedAlts as alt}
                       <button disabled={!memberCaseModal.canOpen} onclick={() => memberCaseModal.show(alt.userId, alt.username || alt.userId)}
                         class="flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-container-high/50 text-2xs font-bold text-on-surface enabled:hover:text-primary transition-colors">
@@ -1018,7 +1018,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
                       <p class="text-2xs text-on-surface-variant"><span class="font-mono {scoreColor(r.score)}">{r.score}pts</span> {r.label.replace(/<@\d+>/g, (m) => { const alt = d.suspectedAlts?.find(a => m.includes(a.userId)); return alt?.username ? `@${alt.username}` : m; })}</p>
                     {/each}
                     {#if d.evidence.reasons.length > 2}
-                      <p class="text-2xs text-on-surface-variant/30">{m.da_more_signals({ count: d.evidence.reasons.length - 2 })}</p>
+                      <p class="text-2xs text-on-surface-variant">{m.da_more_signals({ count: d.evidence.reasons.length - 2 })}</p>
                     {/if}
                   </div>
                 {/if}
@@ -1030,17 +1030,17 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
               {#if d.suspectedAlts && d.suspectedAlts.length > 0}
                 <button onclick={() => { const alt = d.suspectedAlts?.[0]; if (alt) handleLinkDetection(d, alt.userId); }}
                   disabled={saveAction.state.loading}
-                  class="flex-1 py-2 rounded-lg bg-success/10 text-on-success-container text-xs font-medium hover:bg-emerald-500 hover:text-white transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 min-w-25">
+                  class="flex-1 py-2 rounded-lg bg-success/10 text-on-success-container text-xs font-medium hover:bg-emerald-700 hover:text-white transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 min-w-25">
                   <Papicon icon="Link2" size={12} /> {m.da_link()}
                 </button>
               {/if}
               <button onclick={() => openReport(d)}
-                class="flex-1 py-2 rounded-lg bg-primary/10 text-primary text-xs font-medium hover:bg-primary hover:text-white transition-all flex items-center justify-center gap-1.5 min-w-25">
+                class="flex-1 py-2 rounded-lg bg-primary/10 text-primary text-xs font-medium hover:bg-primary hover:text-on-primary transition-all flex items-center justify-center gap-1.5 min-w-25">
                 <Papicon icon="FileSearch" size={12} /> {m.da_report()}
               </button>
               <button onclick={() => handleDismissDetection(d)}
                 disabled={saveAction.state.loading}
-                class="py-2 px-3 rounded-lg border border-outline-variant/10 text-xs font-medium text-on-surface-variant/40 hover:text-on-surface hover:border-primary/20 transition-all flex items-center justify-center gap-1.5 disabled:opacity-50">
+                class="py-2 px-3 rounded-lg border border-outline-variant/10 text-xs font-medium text-on-surface-variant hover:text-on-surface hover:border-primary/20 transition-all flex items-center justify-center gap-1.5 disabled:opacity-50">
                 <Papicon icon="X" size={12} /> {m.da_ignore()}
               </button>
             </div>
@@ -1226,15 +1226,15 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
         <!-- Roles -->
         <div class="grid gap-4 grid-cols-1 sm:grid-cols-3">
           <label class="space-y-1.5">
-            <span class="text-xs font-medium text-on-surface-variant/40">{m.da_validation_role()}</span>
+            <span class="text-xs font-medium text-on-surface-variant">{m.da_validation_role()}</span>
             <SearchableSelect bind:value={workflowDraft.validationRoleId} options={dashboardStore.state.discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} placeholder={m.da_no_role()} className="w-full" />
           </label>
           <label class="space-y-1.5">
-            <span class="text-xs font-medium text-on-surface-variant/40">{m.da_sanction_role()}</span>
+            <span class="text-xs font-medium text-on-surface-variant">{m.da_sanction_role()}</span>
             <SearchableSelect bind:value={workflowDraft.sanctionRoleId} options={dashboardStore.state.discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} placeholder={m.da_no_role()} className="w-full" />
           </label>
           <label class="space-y-1.5">
-            <span class="text-xs font-medium text-on-surface-variant/40">{m.da_ds_role()}</span>
+            <span class="text-xs font-medium text-on-surface-variant">{m.da_ds_role()}</span>
             <SearchableSelect bind:value={workflowDraft.dsRoleId} options={dashboardStore.state.discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} placeholder={m.da_no_role()} className="w-full" />
           </label>
         </div>
@@ -1275,8 +1275,8 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
 <!-- Detection Report Modal -->
 {#if reportModalDetection}
   {@const det = reportModalDetection}
-  <div class="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60" onclick={(e) => { if (e.target === e.currentTarget) reportModalDetection = null; }} role="button" tabindex="-1" onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { if (e.target === e.currentTarget) reportModalDetection = null; } }}>
-    <div class="bg-surface border border-outline-variant/20 rounded-t-2xl sm:rounded-2xl w-full max-w-lg max-h-[85vh] overflow-y-auto shadow-xl animate-in slide-in-from-bottom-4 duration-300">
+  <div class="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60" onclick={(e) => { if (e.target === e.currentTarget) reportModalDetection = null; }} role="presentation">
+    <div use:dialogFocus={{ onEscape: () => { reportModalDetection = null; } }} role="dialog" aria-modal="true" aria-labelledby="da-report-title" tabindex="-1" class="bg-surface border border-outline-variant/20 rounded-t-2xl sm:rounded-2xl w-full max-w-lg max-h-[85vh] overflow-y-auto shadow-xl animate-in slide-in-from-bottom-4 duration-300">
       <!-- Header -->
       <div class="sticky top-0 bg-surface border-b border-outline-variant/10 px-5 py-4 flex items-center justify-between z-10">
         <div class="flex items-center gap-3">
@@ -1288,11 +1288,11 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
             </div>
           {/if}
           <div>
-            <h3 class="text-sm font-bold text-on-surface">{m.da_detection_report()}</h3>
+            <h3 id="da-report-title" class="text-sm font-bold text-on-surface">{m.da_detection_report()}</h3>
             <p class="text-2xs text-on-surface-variant">@{det.username || det.id}</p>
           </div>
         </div>
-        <button onclick={() => reportModalDetection = null} class="p-1.5 rounded-lg hover:bg-surface-container-high transition-colors text-on-surface-variant/40">
+        <button aria-label={m.common_close()} onclick={() => reportModalDetection = null} class="p-1.5 rounded-lg hover:bg-surface-container-high transition-colors text-on-surface-variant">
           <Papicon icon="X" size={16} />
         </button>
       </div>
@@ -1318,7 +1318,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
         <!-- Suspected alts -->
         {#if det.suspectedAlts && det.suspectedAlts.length > 0}
           <div>
-            <h4 class="text-xs font-medium text-on-surface-variant/40 mb-2">{m.da_associated_alts()}</h4>
+            <h4 class="text-xs font-medium text-on-surface-variant mb-2">{m.da_associated_alts()}</h4>
             <div class="space-y-2">
               {#each det.suspectedAlts as alt}
                 <div class="flex items-center justify-between gap-2 p-3 rounded-lg bg-surface-container-low/50 border border-outline-variant/5">
@@ -1329,7 +1329,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
                   </button>
                   <button onclick={() => { handleLinkDetection(det, alt.userId); reportModalDetection = null; }}
                     disabled={saveAction.state.loading}
-                    class="shrink-0 px-3 py-1.5 rounded-lg bg-success/10 text-on-success-container text-xs font-medium hover:bg-emerald-500 hover:text-white transition-all disabled:opacity-50 flex items-center gap-1">
+                    class="shrink-0 px-3 py-1.5 rounded-lg bg-success/10 text-on-success-container text-xs font-medium hover:bg-emerald-700 hover:text-white transition-all disabled:opacity-50 flex items-center gap-1">
                     <Papicon icon="Link2" size={11} /> {m.da_link()}
                   </button>
                 </div>
@@ -1341,7 +1341,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
         <!-- Heuristics detail -->
         {#if det.evidence && det.evidence.reasons.length > 0}
           <div>
-            <h4 class="text-xs font-medium text-on-surface-variant/40 mb-2">{m.da_heuristics_detail()}</h4>
+            <h4 class="text-xs font-medium text-on-surface-variant mb-2">{m.da_heuristics_detail()}</h4>
             <div class="space-y-1.5">
               {#each [...det.evidence.reasons].sort((a, b) => b.score - a.score) as reason}
                 <div class="p-3 rounded-lg bg-surface-container-low/40 border border-outline-variant/5">
@@ -1349,13 +1349,13 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
                     <div class="min-w-0 flex-1">
                       <p class="text-xs font-bold text-on-surface">{reason.label.replace(/<@\d+>/g, (m) => { const alt = det.suspectedAlts?.find(a => m.includes(a.userId)); return alt?.username ? `@${alt.username}` : m; })}</p>
                       {#if reason.detail}
-                        <p class="text-2xs text-on-surface-variant/40 mt-0.5">{reason.detail}</p>
+                        <p class="text-2xs text-on-surface-variant mt-0.5">{reason.detail}</p>
                       {/if}
                     </div>
                     <span class="shrink-0 px-2 py-0.5 rounded text-2xs font-bold {scoreColor(reason.score)} {scoreBg(reason.score)}">{reason.score}pts</span>
                   </div>
                   <div class="mt-1.5">
-                    <span class="px-1.5 py-0.5 rounded text-xs font-semibold bg-surface-container-high text-on-surface-variant/30">{reason.type.replace(/_/g, ' ')}</span>
+                    <span class="px-1.5 py-0.5 rounded text-xs font-semibold bg-surface-container-high text-on-surface-variant">{reason.type.replace(/_/g, ' ')}</span>
                   </div>
                 </div>
               {/each}
@@ -1365,22 +1365,22 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
 
         <!-- Member info -->
         <div>
-          <h4 class="text-xs font-medium text-on-surface-variant/40 mb-2">{m.da_information()}</h4>
+          <h4 class="text-xs font-medium text-on-surface-variant mb-2">{m.da_information()}</h4>
           <div class="grid grid-cols-2 gap-2 text-2xs">
             <div class="p-2.5 rounded-lg bg-surface-container-low/40">
-              <span class="text-on-surface-variant/40">{m.da_created()}</span>
+              <span class="text-on-surface-variant">{m.da_created()}</span>
               <p class="font-bold text-on-surface">{formatRelative(det.accountCreatedAt)}</p>
             </div>
             <div class="p-2.5 rounded-lg bg-surface-container-low/40">
-              <span class="text-on-surface-variant/40">{m.da_joined()}</span>
+              <span class="text-on-surface-variant">{m.da_joined()}</span>
               <p class="font-bold text-on-surface">{formatRelative(det.guildJoinedAt)}</p>
             </div>
             <div class="p-2.5 rounded-lg bg-surface-container-low/40">
-              <span class="text-on-surface-variant/40">{m.da_account_age()}</span>
+              <span class="text-on-surface-variant">{m.da_account_age()}</span>
               <p class="font-bold text-warning">{det.accountAgeLabel}</p>
             </div>
             <div class="p-2.5 rounded-lg bg-surface-container-low/40">
-              <span class="text-on-surface-variant/40">{m.da_messages()}</span>
+              <span class="text-on-surface-variant">{m.da_messages()}</span>
               <p class="font-bold text-on-surface">{det.messageCount}</p>
             </div>
           </div>
@@ -1391,7 +1391,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
           <!-- Sans accès à « Membres », pas de dossier à ouvrir : le bouton n'est pas proposé. -->
           {#if memberCaseModal.canOpen}
             <button onclick={() => { memberCaseModal.show(det.id, det.displayName || det.username || m.da_member_fallback()); reportModalDetection = null; }}
-              class="flex-1 py-2.5 rounded-lg bg-primary/10 text-primary text-xs font-bold hover:bg-primary hover:text-white transition-all flex items-center justify-center gap-1.5">
+              class="flex-1 py-2.5 rounded-lg bg-primary/10 text-primary text-xs font-bold hover:bg-primary hover:text-on-primary transition-all flex items-center justify-center gap-1.5">
               <Papicon icon="FileText" size={13} /> {m.da_open_case()}
             </button>
           {/if}
@@ -1427,7 +1427,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
 
       <!-- Corps -->
       <div class="px-6 pb-2 space-y-3">
-        <p class="text-sm text-on-surface-variant/80">
+        <p class="text-sm text-on-surface-variant">
           {m.da_modal_body_1()} <strong>{m.da_telemetry()}</strong> {m.da_modal_body_2()}
         </p>
         <ul class="text-xs text-on-surface-variant space-y-1.5">
@@ -1435,7 +1435,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
           <li class="flex items-start gap-2"><Papicon icon="Check" size={13} class="text-success shrink-0 mt-0.5" /> {m.da_modal_bullet_2()}</li>
           <li class="flex items-start gap-2"><Papicon icon="Check" size={13} class="text-success shrink-0 mt-0.5" /> {m.da_modal_bullet_3()}</li>
         </ul>
-        <div class="flex items-start gap-2 p-3 rounded-lg bg-warning/5 border border-warning/15 text-2xs text-amber-300/90">
+        <div class="flex items-start gap-2 p-3 rounded-lg bg-warning/5 border border-warning/15 text-2xs text-on-warning-container">
           <Papicon icon="Info" size={13} class="shrink-0 mt-0.5" />
           <span>{m.da_modal_retention()}</span>
         </div>

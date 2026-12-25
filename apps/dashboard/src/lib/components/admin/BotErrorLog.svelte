@@ -231,7 +231,7 @@
               <div id={`bot-error-${group.id}`} class="ml-9 mr-2 mb-3 space-y-3">
                 {#each occurrences.items as occurrence (occurrence.id)}
                   <div class="rounded-xl bg-[#0d1117] border border-white/5 p-3">
-                    <p class="text-xs text-white/50 mb-2">
+                    <p class="text-xs text-white/70 mb-2">
                       {formatFull(occurrence.createdAt)}
                       {#if occurrence.guildId}· <a class="underline" href="/admin/servers/{occurrence.guildId}">serveur {occurrence.guildId}</a>{/if}
                       {#if occurrence.userId}· utilisateur {occurrence.userId}{/if}

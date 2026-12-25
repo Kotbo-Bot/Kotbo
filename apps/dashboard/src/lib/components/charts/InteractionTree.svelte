@@ -381,6 +381,11 @@
     return { mentions, replies, reactions, total: mentions + replies + reactions, connections: connections.size };
   });
 
+  function toggleNode(node: { id: string; isCenter?: boolean }) {
+    selectedNodeId = selectedNodeId === node.id ? null : node.id;
+    if (!node.isCenter) onSelectNode(node.id);
+  }
+
   onMount(() => {
     const resizeObserver = new ResizeObserver((entries) => {
       for (const entry of entries) {
@@ -532,9 +537,6 @@
         <!-- Nodes -->
         <g>
           {#each displayNodes as node (node.id)}
-            <!-- svelte-ignore a11y_mouse_events_have_key_events -->
-            <!-- svelte-ignore a11y_click_events_have_key_events -->
-            <!-- svelte-ignore a11y_no_static_element_interactions -->
             <g
               transform="translate({node.x}, {node.y})"
               class="cursor-pointer transition-opacity duration-300 pointer-events-auto"
@@ -542,18 +544,22 @@
               onmousedown={(e) => e.stopPropagation()}
               onmouseover={() => hoveredNodeId = node.id}
               onmouseout={() => hoveredNodeId = null}
+              role="button"
+              tabindex="0"
+              aria-label={node.label}
+              aria-pressed={selectedNodeId === node.id}
+              onfocus={() => hoveredNodeId = node.id}
+              onblur={() => hoveredNodeId = null}
               onclick={(e) => {
                 e.stopPropagation();
                 const dx = Math.abs(e.clientX - downX);
                 const dy = Math.abs(e.clientY - downY);
-                if (dx < 6 && dy < 6) {
-                  if (node.isCenter) {
-                    selectedNodeId = selectedNodeId === node.id ? null : node.id;
-                  } else {
-                    selectedNodeId = selectedNodeId === node.id ? null : node.id;
-                    onSelectNode(node.id);
-                  }
-                }
+                if (dx < 6 && dy < 6) toggleNode(node);
+              }}
+              onkeydown={(e) => {
+                if (e.key !== 'Enter' && e.key !== ' ') return;
+                e.preventDefault();
+                toggleNode(node);
               }}
             >
               <!-- Hover/Select glow ring -->
@@ -668,7 +674,7 @@
             </span>
           </div>
           <button
-            onclick={() => selectedNodeId = null}
+            aria-label={m.common_close()} onclick={() => selectedNodeId = null}
             class="ml-auto p-1 rounded-md detail-close-btn"
           >
             <Papicon icon="x" size={14} />
@@ -741,7 +747,7 @@
   }
 
   .graph-empty {
-    color: rgba(0, 0, 0, 0.15);
+    color: rgba(0, 0, 0, 0.65);
   }
 
   /* ─── Header ─── */
@@ -750,14 +756,14 @@
   }
 
   .graph-title {
-    background: linear-gradient(90deg, #3b82f6, #a78bfa);
+    background: linear-gradient(90deg, #1d4ed8, #6d28d9);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
     background-clip: text;
   }
 
   .graph-subtitle {
-    color: rgba(0, 0, 0, 0.4);
+    color: rgba(0, 0, 0, 0.65);
   }
 
   /* ─── Controls ─── */
@@ -766,7 +772,7 @@
     border-radius: 6px;
     border: 1px solid rgba(0, 0, 0, 0.08);
     background: rgba(255, 255, 255, 0.7);
-    color: rgba(0, 0, 0, 0.5);
+    color: rgba(0, 0, 0, 0.65);
     font-size: 10px;
     transition: all 0.2s;
     cursor: pointer;
@@ -783,7 +789,7 @@
   .legend-reaction { background: #34d399; box-shadow: 0 0 4px #34d399; }
 
   .graph-legend-text {
-    color: rgba(0, 0, 0, 0.4);
+    color: rgba(0, 0, 0, 0.65);
   }
 
   /* ─── Node Styles ─── */
@@ -841,15 +847,15 @@
   }
 
   .detail-name { color: #0f172a; }
-  .detail-role { color: #3b82f6; }
+  .detail-role { color: #1d4ed8; }
 
   .detail-close-btn {
-    color: rgba(0, 0, 0, 0.3);
+    color: rgba(0, 0, 0, 0.65);
     transition: all 0.2s;
   }
   .detail-close-btn:hover {
     background: rgba(0, 0, 0, 0.04);
-    color: rgba(0, 0, 0, 0.6);
+    color: rgba(0, 0, 0, 0.65);
   }
 
   .detail-stat-card {
@@ -862,14 +868,14 @@
     align-items: center;
     gap: 2px;
   }
-  .detail-stat-label { color: rgba(0, 0, 0, 0.45); }
+  .detail-stat-label { color: rgba(0, 0, 0, 0.65); }
   .detail-stat-value { color: #0f172a; }
 
   .detail-total-row {
     border-top: 1px solid rgba(0, 0, 0, 0.06);
   }
-  .detail-total-label { color: rgba(0, 0, 0, 0.45); }
-  .detail-total-value { color: #3b82f6; }
+  .detail-total-label { color: rgba(0, 0, 0, 0.65); }
+  .detail-total-value { color: #1d4ed8; }
 
   /* ─── Edge Tooltip ─── */
   .graph-edge-tooltip {
@@ -883,7 +889,7 @@
   .edge-tooltip-header {
     border-bottom: 1px solid rgba(0, 0, 0, 0.06);
   }
-  .edge-tooltip-title { color: #3b82f6; }
+  .edge-tooltip-title { color: #1d4ed8; }
   .edge-tooltip-path { color: #0f172a; }
   .edge-tooltip-count { color: #334155; }
 
@@ -912,17 +918,21 @@
   }
 
   :global(.dark) .graph-empty {
-    color: rgba(255, 255, 255, 0.15);
+    color: rgba(255, 255, 255, 0.7);
+  }
+
+  :global(.dark) .graph-title {
+    background-image: linear-gradient(90deg, #60a5fa, #a78bfa);
   }
 
   :global(.dark) .graph-subtitle {
-    color: rgba(255, 255, 255, 0.35);
+    color: rgba(255, 255, 255, 0.7);
   }
 
   :global(.dark) .graph-btn {
     background: rgba(30, 41, 59, 0.6);
     border-color: rgba(255, 255, 255, 0.06);
-    color: rgba(255, 255, 255, 0.5);
+    color: rgba(255, 255, 255, 0.7);
   }
   :global(.dark) .graph-btn:hover {
     background: rgba(51, 65, 85, 0.8);
@@ -931,7 +941,7 @@
   }
 
   :global(.dark) .graph-legend-text {
-    color: rgba(255, 255, 255, 0.35);
+    color: rgba(255, 255, 255, 0.7);
   }
 
   :global(.dark) .node-base {
@@ -977,24 +987,24 @@
   :global(.dark) .detail-role { color: #a78bfa; }
 
   :global(.dark) .detail-close-btn {
-    color: rgba(255, 255, 255, 0.3);
+    color: rgba(255, 255, 255, 0.7);
   }
   :global(.dark) .detail-close-btn:hover {
     background: rgba(255, 255, 255, 0.06);
-    color: rgba(255, 255, 255, 0.6);
+    color: rgba(255, 255, 255, 0.7);
   }
 
   :global(.dark) .detail-stat-card {
     background: rgba(255, 255, 255, 0.03);
     border-color: rgba(255, 255, 255, 0.05);
   }
-  :global(.dark) .detail-stat-label { color: rgba(255, 255, 255, 0.4); }
+  :global(.dark) .detail-stat-label { color: rgba(255, 255, 255, 0.7); }
   :global(.dark) .detail-stat-value { color: #f1f5f9; }
 
   :global(.dark) .detail-total-row {
     border-top-color: rgba(255, 255, 255, 0.06);
   }
-  :global(.dark) .detail-total-label { color: rgba(255, 255, 255, 0.4); }
+  :global(.dark) .detail-total-label { color: rgba(255, 255, 255, 0.7); }
   :global(.dark) .detail-total-value { color: #a78bfa; }
 
   :global(.dark) .graph-edge-tooltip {

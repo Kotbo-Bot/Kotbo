@@ -182,6 +182,7 @@
     </p>
   </header>
 
+  <h2 class="sr-only">{m.a11y_page_content()}</h2>
   <section class="rounded-xl border border-outline-variant/40 bg-surface-container-low p-5 space-y-4 max-w-2xl mx-auto w-full">
     {#if network}
       <div class="flex justify-end">
@@ -192,7 +193,7 @@
     {/if}
 
     {#if loadError}
-      <p class="text-sm text-error">{loadError}</p>
+      <p role="alert" class="text-sm text-error">{loadError}</p>
       <Button size="sm" variant="secondary" onclick={() => void loadNetwork()}>{m.common_retry()}</Button>
     {:else if !network}
       <form onsubmit={createOrRenameNetwork} class="flex flex-wrap gap-2">

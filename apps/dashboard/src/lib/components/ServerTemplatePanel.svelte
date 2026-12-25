@@ -1006,7 +1006,7 @@
                         {moduleName(mod)}
                       </span>
                       {#if desc}
-                        <span class="block text-xs text-on-surface-variant/55">{desc}</span>
+                        <span class="block text-xs text-on-surface-variant">{desc}</span>
                       {/if}
                       {#if linkName}
                         <span class="block text-xs text-primary/80">{m.st_module_linked({ channel: `#${linkName}` })}</span>
@@ -1051,7 +1051,7 @@
                 {@const visible = group.channels.filter((channel) => isChecked(channel.key))}
                 {#if visible.length > 0}
                   <div class="space-y-0.5">
-                    <p class="flex items-center gap-1 px-1 pt-1 text-xs font-semibold text-on-surface-variant/45">
+                    <p class="flex items-center gap-1 px-1 pt-1 text-xs font-semibold text-on-surface-variant">
                       <Papicon icon="ChevronDown" size={10} />
                       {group.category.name}
                     </p>
@@ -1065,7 +1065,7 @@
 
             {#if selectedRoles.length > 0}
               <div class="space-y-0.5 pt-2 border-t border-outline-variant/10">
-                <p class="px-1 pt-1 text-xs font-semibold text-on-surface-variant/45">
+                <p class="px-1 pt-1 text-xs font-semibold text-on-surface-variant">
                   {m.st_roles_title()}
                 </p>
                 {#each selectedRoles as role (role.key)}
@@ -1079,7 +1079,7 @@
 
             {#if selectedModules.length > 0}
               <div class="space-y-0.5 pt-2 border-t border-outline-variant/10">
-                <p class="px-1 pt-1 text-xs font-semibold text-on-surface-variant/45">
+                <p class="px-1 pt-1 text-xs font-semibold text-on-surface-variant">
                   {m.st_section_modules()}
                 </p>
                 {#each selectedModules as mod (mod.key)}
@@ -1139,7 +1139,7 @@
   <!-- La langue effective est cochee, quel que soit le mode : c'est celle dans
        laquelle les salons vont etre nommes. La mention dit d'ou elle vient. -->
   {@const active = language?.locale === code}
-  <button
+  <button aria-pressed={active}
     type="button"
     disabled={languageLoading}
     onclick={() => setLanguage({ language: code })}
@@ -1151,7 +1151,7 @@
     <span class="min-w-0 space-y-0.5">
       <span class="block text-body-sm font-medium text-on-surface">{languageLabel(code)}</span>
       {#if active}
-        <span class="block text-xs text-on-surface-variant/55">
+        <span class="block text-xs text-on-surface-variant">
           {language?.mode === 'manual' ? m.home_botlanguage_mode_manual() : m.home_botlanguage_mode_auto()}
         </span>
       {/if}
@@ -1163,7 +1163,7 @@
   <!-- Aucun des deux n'est retenu tant que le role Membre est decoche : il n'y
        a alors rien a accorder, et se dire « actif » serait faux. -->
   {@const active = hasMemberRole && captchaOn === on}
-  <button
+  <button aria-pressed={active}
     type="button"
     onclick={() => setVerification(on)}
     disabled={selectionLocked}
@@ -1174,7 +1174,7 @@
     </span>
     <span class="min-w-0 space-y-0.5">
       <span class="block text-body-sm font-medium text-on-surface">{name}</span>
-      <span class="block text-xs text-on-surface-variant/55">{desc}</span>
+      <span class="block text-xs text-on-surface-variant">{desc}</span>
     </span>
   </button>
 {/snippet}
@@ -1211,7 +1211,7 @@
           {/if}
         </span>
         {#if wiring}
-          <span class="block text-xs text-on-surface-variant/55">{wiring}</span>
+          <span class="block text-xs text-on-surface-variant">{wiring}</span>
         {/if}
       </span>
     </button>
@@ -1229,7 +1229,7 @@
             disabled={isTraced(item.key)}
             onchange={(event) => setAdopt(item.key, event.currentTarget.value)}
             class="min-w-0 flex-1 rounded-lg border border-field-border bg-surface-container-lowest/50 px-2.5 py-1.5
-                   text-xs text-on-surface-variant/85 disabled:opacity-50"
+                   text-xs text-on-surface-variant disabled:opacity-50"
           >
             <option value="">{m.stp_adopt_create({ name: item.kind === 'role' ? `@${item.name}` : item.name })}</option>
             {#each candidates as candidate (candidate.id)}
@@ -1239,7 +1239,7 @@
           {#if isTraced(item.key)}
             <span class="shrink-0 text-2xs text-primary/70">{m.stp_traced()}</span>
           {:else if adopt[item.key] && template?.matches?.[item.key]?.id === adopt[item.key]}
-            <span class="shrink-0 text-2xs text-on-surface-variant/45">{m.stp_detected()}</span>
+            <span class="shrink-0 text-2xs text-on-surface-variant">{m.stp_detected()}</span>
           {/if}
         </div>
       {/if}

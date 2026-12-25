@@ -691,13 +691,13 @@ export function verifyKotbo(rawBody, header, secret, toleranceSec = 300) {
       </dl>
       <div>
         <div class="flex items-center justify-between mb-1.5">
-          <h4 class="text-body-sm font-medium text-on-surface">{m.owh_detail_request()}</h4>
+          <h3 class="text-body-sm font-medium text-on-surface">{m.owh_detail_request()}</h3>
           <Button size="sm" variant="ghost" icon="copy" onclick={() => detail && copy(pretty(detail.payload))}>{m.owh_copy()}</Button>
         </div>
         <pre class="owh-code max-h-72">{pretty(detail.payload)}</pre>
       </div>
       <div>
-        <h4 class="text-body-sm font-medium text-on-surface mb-1.5">{m.owh_detail_response()}</h4>
+        <h3 class="text-body-sm font-medium text-on-surface mb-1.5">{m.owh_detail_response()}</h3>
         {#if detail.responseBody}
           <pre class="owh-code max-h-56">{prettyBody(detail.responseBody)}</pre>
         {:else}
@@ -813,7 +813,7 @@ export function verifyKotbo(rawBody, header, secret, toleranceSec = 300) {
   }
   .owh-check input {
     margin-top: 0.2rem;
-    accent-color: var(--primary);
+    accent-color: var(--color-primary);
   }
 
   @media (max-width: 640px) {

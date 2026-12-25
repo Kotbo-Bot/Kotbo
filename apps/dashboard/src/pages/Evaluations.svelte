@@ -123,16 +123,16 @@
     <div class="bg-surface-container-low/30 border border-outline-variant/10 rounded-xl p-6 space-y-4 mb-6">
       <h3 class="text-base font-semibold flex items-center gap-2.5">{m.evx_latest()}</h3>
       <div class="overflow-x-auto">
-        <table class="w-full">
+        <table aria-label={m.evx_latest()} class="w-full">
           <thead>
             <tr class="border-b border-outline-variant/10">
-              <th class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.evx_col_staff()}</th>
-              <th class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.evx_col_activity()}</th>
-              <th class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.evx_col_moderation()}</th>
-              <th class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.evx_col_presence()}</th>
-              <th class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.evx_col_global()}</th>
-              <th class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.evx_col_trend()}</th>
-              <th class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.evx_col_period()}</th>
+              <th scope="col" class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.evx_col_staff()}</th>
+              <th scope="col" class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.evx_col_activity()}</th>
+              <th scope="col" class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.evx_col_moderation()}</th>
+              <th scope="col" class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.evx_col_presence()}</th>
+              <th scope="col" class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.evx_col_global()}</th>
+              <th scope="col" class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.evx_col_trend()}</th>
+              <th scope="col" class="px-3 py-2.5 text-left text-xs font-medium text-on-surface-variant">{m.evx_col_period()}</th>
             </tr>
           </thead>
           <tbody>

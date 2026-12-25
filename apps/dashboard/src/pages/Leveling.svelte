@@ -1541,7 +1541,7 @@
                 {/if}
               </span>
             {:else}
-              <span class="text-xs text-on-surface-variant/40 ml-2 font-medium">{empty}</span>
+              <span class="text-xs text-on-surface-variant ml-2 font-medium">{empty}</span>
             {/each}
           </div>
         {/snippet}
@@ -1634,7 +1634,7 @@
                   {/if}
                 </span>
               {:else}
-                <span class="text-xs text-on-surface-variant/40 ml-2 font-medium">{m.lv_no_ignored_channel()}</span>
+                <span class="text-xs text-on-surface-variant ml-2 font-medium">{m.lv_no_ignored_channel()}</span>
               {/each}
             </div>
             {#if canManageSettings}
@@ -1667,7 +1667,7 @@
                   {/if}
                 </span>
               {:else}
-                <span class="text-xs text-on-surface-variant/40 ml-2 font-medium">{m.lv_no_ignored_role()}</span>
+                <span class="text-xs text-on-surface-variant ml-2 font-medium">{m.lv_no_ignored_role()}</span>
               {/each}
             </div>
             {#if canManageSettings}
@@ -1726,13 +1726,13 @@
             {/if}
 
             <div class="overflow-hidden rounded-lg border border-outline-variant/10 bg-surface-container-low/10">
-              <table class="w-full border-collapse text-left">
+              <table aria-label={m.lv_multipliers_title()} class="w-full border-collapse text-left">
                 <thead>
                   <tr class="bg-surface-container-high/50 border-b border-outline-variant/10">
-                    <th class="px-6 py-3 text-xs font-semibold text-on-surface-variant">{m.lv_role()}</th>
-                    <th class="px-6 py-3 text-xs font-semibold text-on-surface-variant">{m.lv_multiplier()}</th>
+                    <th scope="col" class="px-6 py-3 text-xs font-semibold text-on-surface-variant">{m.lv_role()}</th>
+                    <th scope="col" class="px-6 py-3 text-xs font-semibold text-on-surface-variant">{m.lv_multiplier()}</th>
                     {#if canManageSettings}
-                      <th class="px-6 py-3 text-right text-xs font-semibold text-on-surface-variant">{m.lv_actions()}</th>
+                      <th scope="col" class="px-6 py-3 text-right text-xs font-semibold text-on-surface-variant">{m.lv_actions()}</th>
                     {/if}
                   </tr>
                 </thead>
@@ -2199,13 +2199,13 @@
         {/if}
 
         <div class="overflow-hidden rounded-xl border border-outline-variant/10 bg-surface-container-low/10">
-          <table class="w-full border-collapse text-left">
+          <table aria-label={m.lv_rewards_title()} class="w-full border-collapse text-left">
             <thead>
               <tr class="bg-surface-container-high/50 border-b border-outline-variant/10">
-                <th class="px-5 py-4 text-xs font-semibold text-on-surface-variant">{m.lv_level()}</th>
-                <th class="px-5 py-4 text-xs font-semibold text-on-surface-variant">{m.lv_role()}</th>
+                <th scope="col" class="px-5 py-4 text-xs font-semibold text-on-surface-variant">{m.lv_level()}</th>
+                <th scope="col" class="px-5 py-4 text-xs font-semibold text-on-surface-variant">{m.lv_role()}</th>
                 {#if canManageSettings}
-                  <th class="px-5 py-4 text-right text-xs font-semibold text-on-surface-variant">–</th>
+                  <th scope="col" class="px-5 py-4 text-right text-xs font-semibold text-on-surface-variant">–</th>
                 {/if}
               </tr>
             </thead>
@@ -2301,8 +2301,8 @@
               placeholder={m.lv_levelup_message_ph({ user: '{user}', level: '{level}' })}
               disabled={!canManageSettings}
             />
-            <p class="text-2xs text-on-surface-variant/40 ml-2">{m.lv_variables_label()} <code class="bg-surface-container px-1 py-0.5 rounded text-primary dark:text-blue-300">{`{user}`}</code> {m.lv_variables_mention()}, <code class="bg-surface-container px-1 py-0.5 rounded text-primary dark:text-blue-300">{`{username}`}</code>, <code class="bg-surface-container px-1 py-0.5 rounded text-primary dark:text-blue-300">{`{level}`}</code>, <code class="bg-surface-container px-1 py-0.5 rounded text-primary dark:text-blue-300">{`{leaderboard}`}</code> {m.lv_variables_leaderboard()}</p>
-            <p class="text-2xs text-on-surface-variant/40 ml-2">{m.lv_levelup_message_hint()}</p>
+            <p class="text-2xs text-on-surface-variant ml-2">{m.lv_variables_label()} <code class="bg-surface-container px-1 py-0.5 rounded text-primary dark:text-blue-300">{`{user}`}</code> {m.lv_variables_mention()}, <code class="bg-surface-container px-1 py-0.5 rounded text-primary dark:text-blue-300">{`{username}`}</code>, <code class="bg-surface-container px-1 py-0.5 rounded text-primary dark:text-blue-300">{`{level}`}</code>, <code class="bg-surface-container px-1 py-0.5 rounded text-primary dark:text-blue-300">{`{leaderboard}`}</code> {m.lv_variables_leaderboard()}</p>
+            <p class="text-2xs text-on-surface-variant ml-2">{m.lv_levelup_message_hint()}</p>
           </div>
         </div>
       </section>
@@ -2440,7 +2440,7 @@
                   
                   <div class="flex items-center justify-between border-t border-outline-variant/5 pt-3 text-xs">
                     <span class="text-on-surface-variant font-semibold">{m.lv_level_n({ level: podium[1].level })}</span>
-                    <span class="text-on-surface-variant/80 font-mono font-medium">{podium[1].xp.toLocaleString()} XP</span>
+                    <span class="text-on-surface-variant font-mono font-medium">{podium[1].xp.toLocaleString()} XP</span>
                   </div>
                 </div>
               </div>
@@ -2523,7 +2523,7 @@
                   
                   <div class="flex items-center justify-between border-t border-outline-variant/5 pt-3 text-xs">
                     <span class="text-on-surface-variant font-semibold">{m.lv_level_n({ level: podium[2].level })}</span>
-                    <span class="text-on-surface-variant/80 font-mono font-medium">{podium[2].xp.toLocaleString()} XP</span>
+                    <span class="text-on-surface-variant font-mono font-medium">{podium[2].xp.toLocaleString()} XP</span>
                   </div>
                 </div>
               </div>
@@ -2568,7 +2568,7 @@
                   <button type="button" class="min-w-0 text-left text-sm font-semibold text-on-surface truncate enabled:hover:text-primary transition-colors" disabled={!memberCaseModal.canOpen} onclick={() => openMember(userLvl)}>{userLvl.displayName || userLvl.username || m.lv_unknown_member()}</button>
                   <MemberTag userId={userLvl.userId} />
                   {#if userLvl.username && userLvl.displayName !== userLvl.username}
-                    <span class="text-2xs text-on-surface-variant/40 truncate font-semibold font-mono">@{userLvl.username}</span>
+                    <span class="text-2xs text-on-surface-variant truncate font-semibold font-mono">@{userLvl.username}</span>
                   {/if}
                 </div>
 
@@ -2584,7 +2584,7 @@
                       style="width: {percent}%"
                     ></div>
                   </div>
-                  <span class="text-2xs font-bold text-on-surface-variant/40 whitespace-nowrap font-mono tracking-wide">{currentProgress.toLocaleString()} / {neededProgress.toLocaleString()} XP</span>
+                  <span class="text-2xs font-bold text-on-surface-variant whitespace-nowrap font-mono tracking-wide">{currentProgress.toLocaleString()} / {neededProgress.toLocaleString()} XP</span>
                 </div>
               </div>
 
@@ -2748,8 +2748,8 @@
             {:else}
             <!-- Glisser-déposer / Sélecteur de fichier -->
             <div
-              role="button"
-              tabindex="0"
+              role="group"
+              aria-label={m.lv_import_file()}
               class="w-full border-2 border-dashed border-outline-variant/20 rounded-xl p-8 text-center hover:bg-surface-container-high/20 transition-all cursor-pointer flex flex-col items-center justify-center space-y-2 relative {isDragging ? 'border-primary bg-primary/5 scale-[1.01]' : ''}"
               ondragover={(e) => { e.preventDefault(); isDragging = true; }}
               ondragleave={() => isDragging = false}
@@ -2783,7 +2783,7 @@
 
             <!-- Messages d'erreur locaux / globaux -->
             {#if importFileError}
-              <div class="bg-error/10 text-on-error-container text-xs font-bold px-4 py-3 rounded-lg border border-error/20 flex items-center gap-2">
+              <div role="alert" class="bg-error/10 text-on-error-container text-xs font-bold px-4 py-3 rounded-lg border border-error/20 flex items-center gap-2">
                 <Papicon icon="x" size={13} />
                 <span>{importFileError}</span>
               </div>
@@ -2833,12 +2833,12 @@
               </div>
 
               <div class="overflow-hidden rounded-lg border border-outline-variant/10 bg-surface-container-low/10 max-h-72 overflow-y-auto">
-                <table class="w-full border-collapse text-left">
+                <table aria-label={m.lv_import_failed_title({ count: importResults.failedCount })} class="w-full border-collapse text-left">
                   <thead>
                     <tr class="bg-surface-container-high/50 border-b border-outline-variant/10">
-                      <th class="px-5 py-3 text-xs font-semibold text-on-surface-variant">Username</th>
-                      <th class="px-5 py-3 text-xs font-semibold text-on-surface-variant">Display Name</th>
-                      <th class="px-5 py-3 text-xs font-semibold text-on-surface-variant">{m.lv_reason()}</th>
+                      <th scope="col" class="px-5 py-3 text-xs font-semibold text-on-surface-variant">Username</th>
+                      <th scope="col" class="px-5 py-3 text-xs font-semibold text-on-surface-variant">Display Name</th>
+                      <th scope="col" class="px-5 py-3 text-xs font-semibold text-on-surface-variant">{m.lv_reason()}</th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-outline-variant/5">
@@ -2864,12 +2864,12 @@
               {m.lv_expected_format()}
             </h3>
             
-            <p class="text-xs text-on-surface-variant/85 leading-relaxed font-medium">
+            <p class="text-xs text-on-surface-variant leading-relaxed font-medium">
               {m.lv_format_1()}<code>username</code>{m.lv_format_2()}<code>display_name</code>{m.lv_format_3()}<code>level</code>{m.lv_format_4()}<code>xp</code>{m.lv_format_5()}
             </p>
 
             <div class="relative bg-surface-container-high/60 border border-outline-variant/5 p-4 rounded-lg">
-              <pre class="text-2xs font-mono text-on-surface-variant/90 overflow-x-auto leading-relaxed">{`[
+              <pre class="text-2xs font-mono text-on-surface-variant overflow-x-auto leading-relaxed">{`[
   {
     "username": "@klaynight",
     "display_name": "Klaynight",
@@ -2887,7 +2887,7 @@
 
             <div class="space-y-2.5 pt-2 border-t border-outline-variant/10">
               <h4 class="text-xs font-semibold text-on-surface-variant">{m.lv_conversion_rules()}</h4>
-              <ul class="list-disc list-inside text-2xs text-on-surface-variant/80 space-y-1 font-medium">
+              <ul class="list-disc list-inside text-2xs text-on-surface-variant space-y-1 font-medium">
                 <li>{m.lv_rule_1_a()}<strong>XP</strong>{m.lv_rule_1_b()}</li>
                 <li>{m.lv_rule_2_a()}<strong>{m.lv_rule_2_strong()}</strong>{m.lv_rule_2_b()}</li>
                 <li>{m.lv_rule_3()}</li>
@@ -2911,7 +2911,7 @@
                   </p>
                 </div>
                 <div class="bg-surface-container-low/50 border border-outline-variant/10 rounded-lg p-4 text-center">
-                  <p class="text-2xl font-semibold {importResults.failedCount > 0 ? 'text-error' : 'text-on-surface-variant/40'}">{importResults.failedCount}</p>
+                  <p class="text-2xl font-semibold {importResults.failedCount > 0 ? 'text-error' : 'text-on-surface-variant'}">{importResults.failedCount}</p>
                   <p class="text-xs font-semibold text-on-surface-variant">{m.lv_failures()}</p>
                 </div>
               </div>

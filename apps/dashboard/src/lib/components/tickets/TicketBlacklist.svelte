@@ -239,7 +239,7 @@
   <!-- Liste -->
   <div class="rounded-xl border border-outline-variant/10 bg-surface-container-low/40 overflow-hidden">
     {#if loading && entries.length === 0}
-      <div class="divide-y divide-outline-variant/10" aria-busy="true" aria-label={m.e1_tickets_bl_loading()}>
+      <div class="divide-y divide-outline-variant/10" role="status" aria-busy="true" aria-label={m.e1_tickets_bl_loading()}>
         {#each [0, 1, 2] as i (i)}
           <div class="flex items-center gap-3 p-3.5">
             <Skeleton circle width="w-11" height="h-11" />
@@ -297,7 +297,7 @@
 
         <div class="flex w-full items-center gap-2 sm:w-auto sm:flex-wrap sm:justify-end">
           {#if entry.allowReopen}
-            <span class="rounded-full border border-sky-500/20 bg-sky-500/10 px-2.5 py-0.5 text-2xs font-semibold text-sky-400">{m.e1_tickets_bl_reopen_allowed()}</span>
+            <span class="rounded-full border border-sky-500/20 bg-sky-500/10 px-2.5 py-0.5 text-2xs font-semibold text-on-info-container">{m.e1_tickets_bl_reopen_allowed()}</span>
           {/if}
           {#if timing.permanent}
             <span class="rounded-full border border-error/20 bg-error/10 px-2.5 py-0.5 text-2xs font-semibold text-on-error-container">{m.e1_tickets_bl_permanent()}</span>

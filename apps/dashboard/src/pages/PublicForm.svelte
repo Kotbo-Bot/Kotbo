@@ -1,10 +1,11 @@
 <script lang="ts">
   import { m } from '../lib/i18n';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { API_BASE_URL } from '../lib/api';
   import { publicFetch } from '../lib/api/publicFetch';
   import { authStore } from '../lib/stores/auth.svelte';
   import { loadGoogleFont, themeBaseCss, themeStyleVars, type FormTheme } from '../lib/formTheme';
+  import { errorId, fieldDescribedBy, focusFirstError, groupRole, hintId, isGroupField, labelId } from '../lib/publicFormA11y';
   import PrivacyNotice from '../lib/components/PrivacyNotice.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
 
@@ -124,9 +125,14 @@
     return currentSection + 1;
   }
 
+  async function showErrors() {
+    await tick();
+    focusFirstError(currentFields.map((field) => field.id), errors);
+  }
+
   function nextSection() {
     if (authRequired && !authStore.isAuthenticated) { submitError = m.pfm_auth_continue(); return; }
-    if (!validateSection()) return;
+    if (!validateSection()) { void showErrors(); return; }
     const next = resolveNextSection();
     if (next < totalSections) {
       currentSection = next;
@@ -146,7 +152,7 @@
   // ── Submit ─────────────────────────────────────────────────────────────────
   async function submit() {
     if (authRequired && !authStore.isAuthenticated) { submitError = m.pfm_auth_submit(); return; }
-    if (!validateSection()) return;
+    if (!validateSection()) { void showErrors(); return; }
     submitting = true;
     submitError = '';
     try {
@@ -232,7 +238,7 @@
   <meta name="robots" content="noindex" />
 </svelte:head>
 
-<div class="pf-root min-h-screen bg-gradient-to-br from-surface to-surface-container-low/50 py-8 px-4" style={rootStyle}>
+<main class="pf-root min-h-screen bg-gradient-to-br from-surface to-surface-container-low/50 py-8 px-4" style={rootStyle}>
 
   {#if injectedCss}
     <!-- eslint-disable-next-line svelte/no-at-html-tags -- CSS sans aucun « < », la balise style ne peut pas être fermée -->
@@ -262,7 +268,7 @@
         <div class="bg-surface p-10 text-center">
           <div class="w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-6 shadow-lg"
             style="background:color-mix(in srgb, var(--form-color) 15%, transparent)">
-            <svg class="w-10 h-10" viewBox="0 0 24 24" fill="none">
+            <svg aria-hidden="true" class="w-10 h-10" viewBox="0 0 24 24" fill="none">
               <path d="M5 13l4 4L19 7" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"
                 style="stroke:var(--form-color)" />
             </svg>
@@ -271,7 +277,7 @@
           <p class="text-on-surface-variant text-sm leading-relaxed">
             {theme?.confirmationText || m.pfm_sent_desc()}
           </p>
-          <div class="mt-8 text-xs text-on-surface-variant/40">
+          <div class="mt-8 text-xs text-on-surface-variant">
             {m.pfm_powered_by()} <span class="font-bold" style="color:var(--form-color)">Kotbo</span>
           </div>
         </div>
@@ -331,15 +337,15 @@
  {authRequired ? 'border-warning/30 bg-warning/5' : 'border-blue-500/20 bg-blue-500/5'}">
           <div class="flex items-center gap-3">
             <div class="w-10 h-10 rounded-full flex items-center justify-center shrink-0
- {authRequired ? 'bg-warning/10 text-on-warning-container' : 'bg-blue-500/10 text-blue-500'}">
-              <svg class="w-5 h-5 fill-current" viewBox="0 0 127.14 96.36">
+ {authRequired ? 'bg-warning/10 text-on-warning-container' : 'bg-blue-500/10 text-on-info-container'}">
+              <svg aria-hidden="true" class="w-5 h-5 fill-current" viewBox="0 0 127.14 96.36">
                 <path d="M107.7,8.07A105.15,105.15,0,0,0,77.26,0a77.19,77.19,0,0,0-3.3,6.83A96.67,96.67,0,0,0,53.22,6.83,77.19,77.19,0,0,0,49.88,0,105.15,105.15,0,0,0,19.44,8.07C3.66,31.58-1.86,54.65,1,77.53A105.73,105.73,0,0,0,32,96.36a77.7,77.7,0,0,0,6.63-10.85,68.43,68.43,0,0,1-10.5-5c.9-.65,1.76-1.34,2.58-2a75.58,75.58,0,0,0,72.9,0c.82.71,1.68,1.4,2.58,2a68.69,68.69,0,0,1-10.5,5,77.7,77.7,0,0,0,6.63,10.85,105.73,105.73,0,0,0,31-18.83C129.87,49.86,124.15,26.91,107.7,8.07ZM42.45,65.69C36.18,65.69,31,60,31,53S36.18,40.36,42.45,40.36,53.83,46,53.83,53,48.72,65.69,42.45,65.69Zm42.24,0C78.41,65.69,73.24,60,73.24,53S78.41,40.36,84.69,40.36,96.07,46,96.07,53,91,65.69,84.69,65.69Z"/>
               </svg>
             </div>
             <div>
-              <h4 class="font-semibold text-on-surface text-sm">
+              <h2 class="font-semibold text-on-surface text-sm">
                 {authRequired ? m.pfm_auth_required() : m.pfm_auth_recommended()}
-              </h4>
+              </h2>
               <p class="text-xs text-on-surface-variant mt-0.5">
                 {authRequired
                   ? m.pfm_auth_required_desc()
@@ -370,7 +376,7 @@
               </div>
             {/if}
             <div>
-              <h4 class="font-semibold text-on-surface text-sm">{m.pfm_logged_in()}</h4>
+              <h2 class="font-semibold text-on-surface text-sm">{m.pfm_logged_in()}</h2>
               <p class="text-xs text-on-surface-variant mt-0.5">{m.pfm_as_before()} <span class="font-bold text-success">{authStore.user?.username}</span> {m.pfm_as_id({ id: authStore.user?.id ?? '' })}</p>
             </div>
           </div>
@@ -385,57 +391,69 @@
 
       <!-- Fields (masqués tant que la connexion Discord obligatoire n'est pas faite) -->
       {#if !authRequired || authStore.isAuthenticated}
+      {#if currentFields.some((field) => field.required)}
+        <p class="text-xs text-on-surface-variant">{m.a11y_required_legend()}</p>
+      {/if}
       {#each currentFields as field (field.id)}
         {@const error = errors[field.id]}
-        <div class="pf-card pf-field rounded-lg bg-surface border border-outline-variant/20 p-5 shadow-sm
+        {@const describedBy = fieldDescribedBy(field.id, !!field.description, !!error)}
+        <div role={isGroupField(field.type) ? groupRole(field.type) : undefined}
+          id={isGroupField(field.type) ? field.id : undefined}
+          aria-labelledby={isGroupField(field.type) ? labelId(field.id) : undefined}
+          aria-describedby={isGroupField(field.type) ? describedBy : undefined}
+          class="pf-card pf-field rounded-lg bg-surface border border-outline-variant/20 p-5 shadow-sm
  {error ? 'ring-2 ring-error/40' : ''}">
 
-          <label for={field.id} class="block font-semibold text-on-surface mb-1 text-[15px]">
-            {field.label}
-            {#if field.required}<span class="text-error ml-1">*</span>{/if}
-          </label>
+          {#snippet labelText()}
+            {field.label}{#if field.required}<span class="text-error ml-1" aria-hidden="true">*</span> <span class="sr-only">{m.a11y_required()}</span>{/if}
+          {/snippet}
+          {#if isGroupField(field.type)}
+            <span id={labelId(field.id)} class="block font-semibold text-on-surface mb-1 text-[15px]">{@render labelText()}</span>
+          {:else}
+            <label id={labelId(field.id)} for={field.id} class="block font-semibold text-on-surface mb-1 text-[15px]">{@render labelText()}</label>
+          {/if}
           {#if field.description}
-            <p class="text-xs text-on-surface-variant mb-3 leading-relaxed">{field.description}</p>
+            <p id={hintId(field.id)} class="text-xs text-on-surface-variant mb-3 leading-relaxed">{field.description}</p>
           {/if}
 
           {#if field.type === 'short_text'}
-            <input id={field.id} type="text" value={(answers[field.id] as string) || ''}
+            <input id={field.id} aria-describedby={describedBy} aria-invalid={error ? 'true' : undefined} type="text" value={(answers[field.id] as string) || ''}
               oninput={(e) => setAnswer(field.id, (e.target as HTMLInputElement).value)}
               placeholder={field.placeholder || ''}
-              class="w-full bg-surface-container rounded-xl px-4 py-3 text-sm outline-none border-b-2 border-primary/20 focus:border-primary transition-colors" />
+              class="w-full bg-surface-container rounded-xl px-4 py-3 text-sm outline-none border-b-2 border-field-border focus:border-primary transition-colors" />
 
           {:else if field.type === 'email'}
-            <input id={field.id} type="email" value={(answers[field.id] as string) || ''}
+            <input id={field.id} aria-describedby={describedBy} aria-invalid={error ? 'true' : undefined} type="email" autocomplete="email" value={(answers[field.id] as string) || ''}
               oninput={(e) => setAnswer(field.id, (e.target as HTMLInputElement).value)}
               placeholder={field.placeholder || m.pfm_email_ph()}
-              class="w-full bg-surface-container rounded-xl px-4 py-3 text-sm outline-none border-b-2 border-primary/20 focus:border-primary transition-colors" />
+              class="w-full bg-surface-container rounded-xl px-4 py-3 text-sm outline-none border-b-2 border-field-border focus:border-primary transition-colors" />
 
           {:else if field.type === 'number'}
-            <input id={field.id} type="number" value={(answers[field.id] as string) || ''}
+            <input id={field.id} aria-describedby={describedBy} aria-invalid={error ? 'true' : undefined} type="number" value={(answers[field.id] as string) || ''}
               min={field.validation?.min} max={field.validation?.max}
               oninput={(e) => setAnswer(field.id, (e.target as HTMLInputElement).value)}
               placeholder={field.placeholder || ''}
-              class="w-full bg-surface-container rounded-xl px-4 py-3 text-sm outline-none border-b-2 border-primary/20 focus:border-primary transition-colors" />
+              class="w-full bg-surface-container rounded-xl px-4 py-3 text-sm outline-none border-b-2 border-field-border focus:border-primary transition-colors" />
 
           {:else if field.type === 'paragraph'}
-            <textarea id={field.id} value={(answers[field.id] as string) || ''}
+            <textarea id={field.id} aria-describedby={describedBy} aria-invalid={error ? 'true' : undefined} value={(answers[field.id] as string) || ''}
               oninput={(e) => setAnswer(field.id, (e.target as HTMLTextAreaElement).value)}
               placeholder={field.placeholder || ''}
               rows={4}
-              class="w-full bg-surface-container rounded-xl px-4 py-3 text-sm outline-none border-b-2 border-primary/20 focus:border-primary transition-colors resize-y"></textarea>
+              class="w-full bg-surface-container rounded-xl px-4 py-3 text-sm outline-none border-b-2 border-field-border focus:border-primary transition-colors resize-y"></textarea>
 
           {:else if field.type === 'multiple_choice'}
             <div class="space-y-2">
               {#each field.options || [] as opt}
-                <label class="flex items-center gap-3 p-3 rounded-xl cursor-pointer hover:bg-surface-container/50 transition-colors group">
+                <label class="flex items-center gap-3 p-3 rounded-xl cursor-pointer hover:bg-surface-container/50 transition-colors group has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary">
                   <div class="w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-all
- {answers[field.id] === opt ? 'border-primary' : 'border-outline-variant/50 group-hover:border-primary/50'}"
+ {answers[field.id] === opt ? 'border-primary' : 'border-field-border group-hover:border-primary/50'}"
                     style={answers[field.id] === opt ? `border-color:var(--form-color)` : ''}>
                     {#if answers[field.id] === opt}
                       <div class="w-2.5 h-2.5 rounded-full" style="background:var(--form-color)"></div>
                     {/if}
                   </div>
-                  <input type="radio" name={field.id} value={opt} class="sr-only"
+                  <input type="radio" name={field.id} value={opt} checked={answers[field.id] === opt} class="sr-only"
                     onchange={() => setAnswer(field.id, opt)} />
                   <span class="text-sm text-on-surface">{opt}</span>
                 </label>
@@ -446,13 +464,13 @@
             <div class="space-y-2">
               {#each field.options || [] as opt}
                 {@const checked = ((answers[field.id] as string[]) || []).includes(opt)}
-                <label class="flex items-center gap-3 p-3 rounded-xl cursor-pointer hover:bg-surface-container/50 transition-colors group">
+                <label class="flex items-center gap-3 p-3 rounded-xl cursor-pointer hover:bg-surface-container/50 transition-colors group has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary">
                   <div class="w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 transition-all
- {checked ? 'border-primary' : 'border-outline-variant/50 group-hover:border-primary/50'}"
+ {checked ? 'border-primary' : 'border-field-border group-hover:border-primary/50'}"
                     style={checked ? `border-color:var(--form-color);background:var(--form-color)` : ''}>
                     {#if checked}
-                      <svg class="w-3 h-3 text-white" viewBox="0 0 12 12" fill="none">
-                        <path d="M2 6l3 3 5-5" stroke="white" stroke-width="2" stroke-linecap="round"/>
+                      <svg aria-hidden="true" class="w-3 h-3 text-[var(--form-on-color)]" viewBox="0 0 12 12" fill="none">
+                        <path d="M2 6l3 3 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
                       </svg>
                     {/if}
                   </div>
@@ -464,7 +482,7 @@
             </div>
 
           {:else if field.type === 'dropdown'}
-            <select id={field.id} value={(answers[field.id] as string) || ''}
+            <select id={field.id} aria-describedby={describedBy} aria-invalid={error ? 'true' : undefined} value={(answers[field.id] as string) || ''}
               onchange={(e) => setAnswer(field.id, (e.target as HTMLSelectElement).value)}
               class="w-full bg-surface-container rounded-xl px-4 py-3 text-sm outline-none border border-field-border focus:border-primary transition-colors appearance-none cursor-pointer">
               <option value="" disabled>{m.pfm_select()}</option>
@@ -485,13 +503,13 @@
                 <div class="flex gap-1 flex-1 justify-center flex-wrap">
                   {#each scale as n}
                     {@const selected = answers[field.id] === String(n)}
-                    <label class="flex flex-col items-center gap-1 cursor-pointer">
+                    <label class="flex flex-col items-center gap-1 cursor-pointer rounded-xl has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary">
                       <div class="w-9 h-9 rounded-full border-2 flex items-center justify-center text-sm font-bold transition-all
- {selected ? 'text-white scale-110' : 'border-outline-variant/40 hover:border-primary/50 text-on-surface-variant'}"
+ {selected ? 'text-[var(--form-on-color)] scale-110' : 'border-field-border hover:border-primary/50 text-on-surface-variant'}"
                         style={selected ? `background:var(--form-color);border-color:var(--form-color)` : ''}>
                         {n}
                       </div>
-                      <input type="radio" name={field.id} value={String(n)} class="sr-only"
+                      <input type="radio" name={field.id} value={String(n)} checked={selected} class="sr-only"
                         onchange={() => setAnswer(field.id, String(n))} />
                     </label>
                   {/each}
@@ -503,47 +521,48 @@
             </div>
 
           {:else if field.type === 'date'}
-            <input id={field.id} type="date" value={(answers[field.id] as string) || ''}
+            <input id={field.id} aria-describedby={describedBy} aria-invalid={error ? 'true' : undefined} type="date" value={(answers[field.id] as string) || ''}
               onchange={(e) => setAnswer(field.id, (e.target as HTMLInputElement).value)}
               class="w-full bg-surface-container rounded-xl px-4 py-3 text-sm outline-none border border-field-border focus:border-primary transition-colors" />
 
           {:else if field.type === 'time'}
-            <input id={field.id} type="time" value={(answers[field.id] as string) || ''}
+            <input id={field.id} aria-describedby={describedBy} aria-invalid={error ? 'true' : undefined} type="time" value={(answers[field.id] as string) || ''}
               onchange={(e) => setAnswer(field.id, (e.target as HTMLInputElement).value)}
               class="w-full bg-surface-container rounded-xl px-4 py-3 text-sm outline-none border border-field-border focus:border-primary transition-colors" />
 
           {:else if field.type === 'multiple_choice_grid' || field.type === 'checkbox_grid'}
             {@const isMulti = field.type === 'checkbox_grid'}
             <div class="overflow-x-auto -mx-1">
-              <table class="w-full text-sm min-w-max">
+              <table class="w-full text-sm min-w-max" aria-labelledby={labelId(field.id)}>
                 <thead>
                   <tr>
-                    <th class="text-left py-2 pr-4 text-xs text-on-surface-variant font-semibold"></th>
+                    <td></td>
                     {#each field.columns || [] as col}
-                      <th class="text-center py-2 px-3 text-xs text-on-surface-variant font-semibold">{col.label}</th>
+                      <th scope="col" class="text-center py-2 px-3 text-xs text-on-surface-variant font-semibold">{col.label}</th>
                     {/each}
                   </tr>
                 </thead>
                 <tbody>
                   {#each field.rows || [] as row}
                     <tr class="border-t border-outline-variant/10 hover:bg-surface-container/30 transition-colors">
-                      <td class="py-3 pr-4 text-on-surface/80 text-sm">{row.label}</td>
+                      <th scope="row" class="py-3 pr-4 text-left font-normal text-on-surface/80 text-sm">{row.label}</th>
                       {#each field.columns || [] as col}
                         {@const gridAns = (answers[field.id] as Record<string,string|string[]>) || {}}
                         {@const selected = isMulti
                           ? ((gridAns[row.id] as string[]) || []).includes(col.id)
                           : gridAns[row.id] === col.id}
                         <td class="py-3 px-3 text-center">
-                          <button onclick={() => setGridAnswer(field.id, row.id, col.id, isMulti)}
+                          <button type="button" onclick={() => setGridAnswer(field.id, row.id, col.id, isMulti)}
+                            aria-label={m.a11y_grid_cell({ row: row.label, column: col.label })} aria-pressed={selected}
                             class="w-5 h-5 mx-auto flex items-center justify-center transition-all
  {isMulti ? 'rounded' : 'rounded-full'} border-2
-                              {selected ? 'border-primary scale-110' : 'border-outline-variant/40 hover:border-primary/50'}"
+                              {selected ? 'border-primary scale-110' : 'border-field-border hover:border-primary/50'}"
                             style={selected ? `border-color:var(--form-color);background:var(--form-color)` : ''}>
                             {#if selected && !isMulti}
-                              <div class="w-2 h-2 rounded-full bg-white"></div>
+                              <div class="w-2 h-2 rounded-full bg-[var(--form-on-color)]"></div>
                             {:else if selected}
-                              <svg class="w-3 h-3 text-white" viewBox="0 0 12 12" fill="none">
-                                <path d="M2 6l3 3 5-5" stroke="white" stroke-width="2" stroke-linecap="round"/>
+                              <svg aria-hidden="true" class="w-3 h-3 text-[var(--form-on-color)]" viewBox="0 0 12 12" fill="none">
+                                <path d="M2 6l3 3 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
                               </svg>
                             {/if}
                           </button>
@@ -557,8 +576,8 @@
           {/if}
 
           {#if error}
-            <p class="pf-error mt-2 text-xs text-error flex items-center gap-1">
-              <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 16 16" fill="currentColor">
+            <p id={errorId(field.id)} class="pf-error mt-2 text-xs text-error flex items-center gap-1">
+              <svg aria-hidden="true" class="w-3.5 h-3.5 shrink-0" viewBox="0 0 16 16" fill="currentColor">
                 <path d="M8 1a7 7 0 100 14A7 7 0 008 1zm0 3a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 018 4zm0 7a1 1 0 110-2 1 1 0 010 2z"/>
               </svg>
               {error}
@@ -570,7 +589,7 @@
 
       <!-- Submit error -->
       {#if submitError}
-        <div class="rounded-lg bg-error/10 border border-error/20 px-5 py-4 text-sm text-on-error-container font-medium">
+        <div role="alert" class="rounded-lg bg-error/10 border border-error/20 px-5 py-4 text-sm text-on-error-container font-medium">
           {submitError}
         </div>
       {/if}
@@ -592,11 +611,11 @@
         {/if}
         <div class="flex-1"></div>
         <button onclick={nextSection} disabled={submitting}
-          class="pf-submit px-8 py-3 rounded-xl text-white font-semibold text-sm shadow-lg transition-all active:scale-[0.98] disabled:opacity-60 disabled:scale-100"
+          class="pf-submit px-8 py-3 rounded-xl text-[var(--form-on-color)] font-semibold text-sm shadow-lg transition-all active:scale-[0.98] disabled:opacity-60 disabled:scale-100"
           style="background:var(--form-color)">
           {#if submitting}
             <span class="flex items-center gap-2">
-              <div class="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin"></div>
+              <div class="w-4 h-4 border-2 border-current/40 border-t-current rounded-full animate-spin"></div>
               {m.pfm_sending()}
             </span>
           {:else if currentSection < totalSections - 1}
@@ -609,9 +628,9 @@
       {/if}
 
       <!-- Footer -->
-      <div class="text-center pb-4 text-xs text-on-surface-variant/30">
+      <div class="text-center pb-4 text-xs text-on-surface-variant">
         {m.pfm_powered_by()} <span class="font-bold" style="color:var(--form-color)">Kotbo</span>
       </div>
     </div>
   {/if}
-</div>
+</main>

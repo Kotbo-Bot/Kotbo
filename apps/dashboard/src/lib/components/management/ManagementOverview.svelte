@@ -90,7 +90,7 @@
 
   <SettingsGroup title={m.mgmt_features_status()}>
     {#snippet actions()}
-      <div class="flex gap-4 text-xs font-semibold text-on-surface-variant/40">
+      <div class="flex gap-4 text-xs font-semibold text-on-surface-variant">
         <span class="flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> {m.common_active()}</span>
         <span class="flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-on-surface-variant/30"></span> {m.common_inactive()}</span>
       </div>
@@ -153,7 +153,7 @@
   .stat__label {
     font-size: 0.75rem;
     font-weight: 600;
-    color: color-mix(in srgb, var(--on-surface-variant) 75%, transparent);
+    color: var(--on-surface-variant);
   }
 
   .stat__value {
@@ -165,12 +165,12 @@
   .stat__unit {
     font-size: 0.8125rem;
     font-weight: 400;
-    color: color-mix(in srgb, var(--on-surface-variant) 75%, transparent);
+    color: var(--on-surface-variant);
   }
 
   .stat__hint {
     font-size: 0.75rem;
     font-weight: 500;
-    color: color-mix(in srgb, var(--on-surface-variant) 75%, transparent);
+    color: var(--on-surface-variant);
   }
 </style>

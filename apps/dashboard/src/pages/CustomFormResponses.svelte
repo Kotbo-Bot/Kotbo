@@ -296,7 +296,7 @@
     {:else if error}
       <div class="rounded-lg bg-error/10 border border-error/20 p-5 text-on-error-container text-sm">{error}</div>
     {:else if responses.length === 0}
-      <div class="rounded-lg border-2 border-dashed border-outline-variant/20 p-16 text-center text-on-surface-variant/40">
+      <div class="rounded-lg border-2 border-dashed border-outline-variant/20 p-16 text-center text-on-surface-variant">
         <Papicon icon="inbox" size={48} class="mb-3" />
         <p class="text-sm font-sans">{m.cfr_none()}</p>
       </div>
@@ -312,19 +312,19 @@
         </div>
 
         {#if filtered.length === 0}
-          <div class="rounded-lg border-2 border-dashed border-outline-variant/20 p-16 text-center text-on-surface-variant/40">
+          <div class="rounded-lg border-2 border-dashed border-outline-variant/20 p-16 text-center text-on-surface-variant">
             <Papicon icon="inbox" size={48} class="mb-3" />
             <p class="text-sm font-sans">{m.cfr_no_match()}</p>
           </div>
         {:else}
           <div class="rounded-lg border border-outline-variant/20 overflow-x-auto shadow-sm">
-            <table class="w-full text-sm">
+            <table aria-label={m.cfr_title()} class="w-full text-sm">
               <thead>
                 <tr class="bg-surface-container-low/60 border-b border-outline-variant/10">
-                  <th class="text-left px-5 py-3 font-semibold text-on-surface-variant text-xs">ID</th>
-                  <th class="text-left px-5 py-3 font-semibold text-on-surface-variant text-xs">{m.cfr_col_user()}</th>
-                  <th class="text-left px-5 py-3 font-semibold text-on-surface-variant text-xs">{m.cfr_col_date()}</th>
-                  <th class="text-left px-5 py-3 font-semibold text-on-surface-variant text-xs"></th>
+                  <th scope="col" class="text-left px-5 py-3 font-semibold text-on-surface-variant text-xs">ID</th>
+                  <th scope="col" class="text-left px-5 py-3 font-semibold text-on-surface-variant text-xs">{m.cfr_col_user()}</th>
+                  <th scope="col" class="text-left px-5 py-3 font-semibold text-on-surface-variant text-xs">{m.cfr_col_date()}</th>
+                  <td class="text-left px-5 py-3 font-semibold text-on-surface-variant text-xs"></td>
                 </tr>
               </thead>
               <tbody>
@@ -342,7 +342,7 @@
                           size="sm"
                         />
                       {:else}
-                        <span class="text-on-surface-variant/30 italic font-sans">{m.cfr_anonymous()}</span>
+                        <span class="text-on-surface-variant italic font-sans">{m.cfr_anonymous()}</span>
                       {/if}
                     </td>
                     <td class="px-5 py-3 text-xs text-on-surface-variant font-sans">
@@ -350,7 +350,9 @@
                       <div class="mt-1"><OriginBadge guildId={r.originGuildId} /></div>
                     </td>
                     <td class="px-5 py-3 text-right">
-                      <Papicon icon="chevron_right" size={16} class="text-on-surface-variant/30 inline-block" />
+                      <button type="button" class="rounded-lg p-1.5 text-on-surface-variant hover:bg-surface-container" aria-label={m.a11y_open_response({ name: r.username || r.userId || m.cfr_anonymous() })} onclick={(event) => { event.stopPropagation(); selectedResponse = r; }}>
+                        <Papicon icon="chevron_right" size={16} />
+                      </button>
                     </td>
                   </tr>
                 {/each}
@@ -358,7 +360,7 @@
             </table>
           </div>
 
-          <p class="text-xs text-on-surface-variant/40 text-right font-sans">{m.cfr_results({ count: filtered.length })}</p>
+          <p class="text-xs text-on-surface-variant text-right font-sans">{m.cfr_results({ count: filtered.length })}</p>
         {/if}
       {:else if activeTab === 'analytics' && loadingMore}
         <div class="flex items-center justify-center py-20" role="status" aria-label={m.cfr_loading()}>
@@ -373,7 +375,7 @@
             <div class="bg-surface-container-low/40 border border-outline-variant/10 rounded-xl p-6 space-y-4 flex flex-col justify-between">
               <div>
                 <div class="flex items-start justify-between border-b border-outline-variant/5 pb-2 mb-4">
-                  <h4 class="font-semibold text-on-surface font-sans text-sm">{item.label}</h4>
+                  <h3 class="font-semibold text-on-surface font-sans text-sm">{item.label}</h3>
                   <span class="text-xs font-semibold text-on-surface-variant bg-surface-container px-2.5 py-1 rounded-full shrink-0 ml-2">
                     {m.cfr_responses({ count: item.totalResponses })}
                   </span>
@@ -419,7 +421,7 @@
                         </div>
                       {/each}
                     {:else}
-                      <span class="text-xs italic text-on-surface-variant/40">{m.cfr_empty_answer()}</span>
+                      <span class="text-xs italic text-on-surface-variant">{m.cfr_empty_answer()}</span>
                     {/if}
                   </div>
                 {/if}
@@ -449,7 +451,7 @@
       <div class="sticky top-0 bg-surface border-b border-outline-variant/10 px-6 py-4 flex items-start justify-between rounded-t-3xl">
         <div>
           <h2 id="cfr-detail-title" class="font-semibold text-on-surface text-lg font-sans">{m.cfr_detail()}</h2>
-          <p class="text-xs font-mono text-on-surface-variant/40 mt-0.5">{selectedResponse.id}</p>
+          <p class="text-xs font-mono text-on-surface-variant mt-0.5">{selectedResponse.id}</p>
         </div>
         <button onclick={() => selectedResponse = null}
           aria-label={m.common_close()}

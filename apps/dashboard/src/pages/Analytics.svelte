@@ -798,6 +798,9 @@
     {#if current}
       <section class="anx-block" aria-label={current.label}>
         <header class="anx-block__head">
+          {#if openTabs.length > 1}
+            <h2 class="sr-only">{current.label}</h2>
+          {/if}
           {#if openTabs.length > 1 && phone.current}
             <button
               type="button"

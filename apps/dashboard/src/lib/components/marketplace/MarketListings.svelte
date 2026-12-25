@@ -82,7 +82,7 @@
   {#snippet row(listing)}
     <article class="bg-surface-container-low/30 border border-outline-variant/10 rounded-xl p-5 space-y-3">
       <div class="flex justify-between items-start gap-3">
-        <h4 class="text-sm font-semibold text-on-surface min-w-0 break-words">{marketItemLabel(listing)} <span class="text-xs font-medium text-on-surface-variant">x{listing.quantity}</span></h4>
+        <h3 class="text-sm font-semibold text-on-surface min-w-0 break-words">{marketItemLabel(listing)} <span class="text-xs font-medium text-on-surface-variant">x{listing.quantity}</span></h3>
         <span class="px-2 py-0.5 rounded-lg text-xs font-medium bg-surface-container-high/40 text-on-surface-variant shrink-0">{typeLabel(listing)}</span>
       </div>
 

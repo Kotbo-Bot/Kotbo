@@ -242,7 +242,7 @@
       <div class="flex items-center gap-1 rounded-md border px-2 py-1 {l.id === selectedId ? 'border-primary bg-primary/10' : 'border-outline-variant'}">
         <button type="button" class="flex min-w-0 flex-1 items-center gap-2 text-left text-sm" onclick={() => (selectedId = l.id)}>
           {#if l.kind === 'image'}<img src={l.src} alt="" class="size-6 rounded object-cover" />{:else}<Papicon icon="type" size={16} />{/if}
-          <span class="truncate" class:opacity-50={l.hidden}>{label(l)}</span>
+          <span class="truncate" class:opacity-80={l.hidden}>{label(l)}</span>
         </button>
         <Button size="sm" variant="ghost" icon={l.hidden ? 'eye-off' : 'eye'} aria-label={l.hidden ? m.sticker_show() : m.sticker_hide()} onclick={() => (l.hidden = !l.hidden)} />
         <Button size="sm" variant="ghost" icon="arrow-up" aria-label={m.sticker_front()} disabled={layers.indexOf(l) === layers.length - 1} onclick={() => reorder(l, 1)} />

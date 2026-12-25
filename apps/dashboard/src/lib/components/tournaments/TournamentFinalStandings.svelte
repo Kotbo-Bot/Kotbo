@@ -17,7 +17,7 @@
 </script>
 
 <div class="overflow-x-auto">
-  <table class="w-full text-sm tabular-nums">
+  <table aria-label={m.a11y_tbl_standings()} class="w-full text-sm tabular-nums">
     <thead>
       <tr class="text-left text-xs text-on-surface-variant">
         <th scope="col" class="w-12 py-1.5 pr-2 font-medium">{m.trn_col_place()}</th>

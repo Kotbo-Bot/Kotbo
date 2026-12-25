@@ -309,7 +309,7 @@
 
   // Markdown live preview parser
   function interpretMarkdown(text: string) {
-    if (!text) return `<p class="text-on-surface-variant/40 italic">${m.news_preview_empty_content()}</p>`;
+    if (!text) return `<p class="text-on-surface-variant italic">${m.news_preview_empty_content()}</p>`;
     
     return escapeHtml(text)
       // Headers
@@ -344,6 +344,12 @@
   }
 </script>
 
+<svelte:head>
+  {#if isPublicView}<title>{m.news_page_title()}</title>{/if}
+</svelte:head>
+
+<!-- La vue publique s'affiche hors de MainLayout : elle porte sa zone principale. -->
+<svelte:element this={isPublicView ? 'main' : 'div'}>
 <ModulePage
   title={m.news_page_title()}
   description={isPublicView
@@ -444,14 +450,14 @@
           <div class="space-y-2 rounded-lg border border-outline-variant/10 bg-surface-container-high/20 p-4">
             <p class="text-xs font-semibold text-on-surface-variant">{m.news_publish_mode_label()}</p>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <button
+              <button aria-pressed={publishMode === 'summary'}
                 type="button"
                 onclick={() => (publishMode = 'summary')}
                 class="rounded-xl px-4 py-2.5 text-xs font-bold transition-all border {publishMode === 'summary' ? 'border-primary/40 bg-primary/10 text-primary' : 'border-outline-variant/20 bg-surface text-on-surface-variant'}"
               >
                 {m.news_publish_mode_summary()}
               </button>
-              <button
+              <button aria-pressed={publishMode === 'full_embed'}
                 type="button"
                 onclick={() => (publishMode = 'full_embed')}
                 class="rounded-xl px-4 py-2.5 text-xs font-bold transition-all border {publishMode === 'full_embed' ? 'border-primary/40 bg-primary/10 text-primary' : 'border-outline-variant/20 bg-surface text-on-surface-variant'}"
@@ -678,13 +684,13 @@
                             </span>
                             <div>
                               <h5 class="text-base font-semibold text-on-surface">{section.categoryName}</h5>
-                              <p class="text-xs text-on-surface-variant/55">{m.news_forum_subjects_count({ n: section.totalCount })}</p>
+                              <p class="text-xs text-on-surface-variant">{m.news_forum_subjects_count({ n: section.totalCount })}</p>
                             </div>
                           </div>
                         </div>
                         <div class="flex flex-wrap gap-2">
                           {#each section.subcategories as subcategorySection}
-                            <span class="rounded-full border border-outline-variant/15 bg-surface-container-high/40 px-3 py-1 text-xs font-semibold text-on-surface-variant/75">
+                            <span class="rounded-full border border-outline-variant/15 bg-surface-container-high/40 px-3 py-1 text-xs font-semibold text-on-surface-variant">
                               {subcategorySection.subcategoryName} · {subcategorySection.totalCount}
                             </span>
                           {/each}
@@ -728,7 +734,7 @@
                                             </span>
                                           {/if}
                                           {#if art.published}
-                                            <span class="rounded-full bg-success/10 px-2.5 py-1 text-xs font-semibold text-emerald-800">
+                                            <span class="rounded-full bg-success/10 px-2.5 py-1 text-xs font-semibold text-on-success-container">
                                               {m.news_badge_published()}
                                             </span>
                                           {:else}
@@ -740,7 +746,7 @@
 
                                         <h6 class="text-base font-semibold text-on-surface transition-colors group-hover:text-primary">{art.title}</h6>
                                         {#if art.summary}
-                                          <p class="line-clamp-2 text-sm text-on-surface-variant/80">{art.summary}</p>
+                                          <p class="line-clamp-2 text-sm text-on-surface-variant">{art.summary}</p>
                                         {/if}
                                       </div>
                                     </div>
@@ -767,16 +773,16 @@
               </div>
             {:else}
               <div class="overflow-x-auto rounded-xl border border-outline-variant/10">
-                <table class="w-full border-collapse text-left">
+                <table aria-label={m.news_page_title()} class="w-full border-collapse text-left">
                   <thead>
                     <tr class="bg-surface-container-high/40 text-xs font-medium text-on-surface-variant">
-                      <th class="px-6 py-4">{m.news_table_col_article()}</th>
-                      <th class="px-6 py-4">{m.news_table_col_category()}</th>
-                      <th class="px-6 py-4">{m.news_table_col_author()}</th>
-                      <th class="px-6 py-4">{m.news_table_col_pubdate()}</th>
-                      <th class="px-6 py-4">{m.news_table_col_status()}</th>
+                      <th scope="col" class="px-6 py-4">{m.news_table_col_article()}</th>
+                      <th scope="col" class="px-6 py-4">{m.news_table_col_category()}</th>
+                      <th scope="col" class="px-6 py-4">{m.news_table_col_author()}</th>
+                      <th scope="col" class="px-6 py-4">{m.news_table_col_pubdate()}</th>
+                      <th scope="col" class="px-6 py-4">{m.news_table_col_status()}</th>
                       {#if canEdit}
-                        <th class="px-6 py-4 text-right">{m.news_table_col_actions()}</th>
+                        <th scope="col" class="px-6 py-4 text-right">{m.news_table_col_actions()}</th>
                       {/if}
                     </tr>
                   </thead>
@@ -795,7 +801,7 @@
                             <div>
                               <p class="font-bold text-sm text-on-surface">{art.title}</p>
                               {#if art.summary}
-                                <p class="text-xs text-on-surface-variant/80 line-clamp-1 mt-0.5">{art.summary}</p>
+                                <p class="text-xs text-on-surface-variant line-clamp-1 mt-0.5">{art.summary}</p>
                               {/if}
                             </div>
                           </div>
@@ -823,7 +829,7 @@
                         </td>
                         <td class="px-6 py-5">
                           {#if art.published}
-                            <span class="px-2.5 py-1 text-xs font-semibold rounded-full bg-success/10 text-emerald-800">
+                            <span class="px-2.5 py-1 text-xs font-semibold rounded-full bg-success/10 text-on-success-container">
                               {m.news_badge_published()}
                             </span>
                           {:else}
@@ -890,7 +896,7 @@
                 </div>
                 <div class="space-y-2">
                   <h3 class="text-2xl md:text-lg font-semibold tracking-tight text-on-surface">{m.news_config_title()}</h3>
-                  <p class="text-sm text-on-surface-variant/75 leading-relaxed max-w-2xl">
+                  <p class="text-sm text-on-surface-variant leading-relaxed max-w-2xl">
                     {m.news_config_desc()}
                   </p>
                 </div>
@@ -975,11 +981,11 @@
               <div class="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
                 <div class="space-y-1">
                   <h4 class="text-lg font-semibold tracking-tight text-on-surface">{m.news_config_index_title()}</h4>
-                  <p class="text-xs text-on-surface-variant/65 max-w-2xl">
+                  <p class="text-xs text-on-surface-variant max-w-2xl">
                     {m.news_config_index_desc()}
                   </p>
                 </div>
-                <div class="text-xs font-semibold text-on-surface-variant/45">
+                <div class="text-xs font-semibold text-on-surface-variant">
                   {m.news_config_public_badge()}
                 </div>
               </div>
@@ -1017,7 +1023,7 @@
                           </div>
                           <div class="space-y-1">
                             <h5 class="text-base font-semibold text-on-surface">#{((dashboardStore.state.discordChannels || []).find(ch => ch.id === config.channelId)?.name) || m.news_unknown_channel()}</h5>
-                            <p class="text-xs text-on-surface-variant/65">
+                            <p class="text-xs text-on-surface-variant">
                               {m.news_config_discord_linked()}
                             </p>
                           </div>
@@ -1041,7 +1047,7 @@
                       </div>
 
                       <div class="mt-5 rounded-lg border border-outline-variant/10 bg-surface-container-low/40 px-4 py-3">
-                        <p class="text-xs font-semibold text-on-surface-variant/45 mb-2">{m.news_config_public_feed_label()}</p>
+                        <p class="text-xs font-semibold text-on-surface-variant mb-2">{m.news_config_public_feed_label()}</p>
                         <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                           <p class="font-mono text-2xs text-on-surface break-all">
                             {API_BASE_URL}/api/public/rss/{currentGuildId}/{encodeURIComponent(config.category)}{config.subcategory ? `/${encodeURIComponent(config.subcategory)}` : ''}
@@ -1070,3 +1076,4 @@
     {/if}
   {/if}
 </ModulePage>
+</svelte:element>

@@ -79,6 +79,8 @@
     </div>
   </header>
 
+  <h2 class="sr-only">{m.a11y_page_content()}</h2>
+
   {#if visibleTabs.length > 1}
     <nav class="flex flex-nowrap md:flex-wrap gap-1 overflow-x-auto [scrollbar-width:none] border-b border-outline-variant/30" aria-label={title}>
       {#each visibleTabs as tab (tab.key)}

@@ -427,7 +427,7 @@
                           {member.isLocal ? m.channel_links_this_server() : member.guildName}
                         </span>
                         <span class="text-xs font-medium text-on-surface">#{member.channelName}</span>
-                        <span class="text-xs text-on-surface-variant/40" title={modeLabel(member.mode)}>{modeArrow(member.mode)}</span>
+                        <span class="text-xs text-on-surface-variant" title={modeLabel(member.mode)}>{modeArrow(member.mode)}</span>
                         {#if traffic}
                           <span
                             class="text-2xs tabular-nums text-on-surface-variant"
@@ -539,7 +539,7 @@
           {:else if otherGuilds.length === 0}
             <div class="px-3 py-3 rounded-lg bg-surface-container/40 border border-outline-variant/20 text-center">
               <p class="text-sm text-on-surface-variant">{m.channel_links_no_guilds_title()}</p>
-              <p class="text-xs text-on-surface-variant/40 mt-1">{m.channel_links_no_guilds_desc()}</p>
+              <p class="text-xs text-on-surface-variant mt-1">{m.channel_links_no_guilds_desc()}</p>
             </div>
           {:else}
             <div class="flex flex-col gap-2 max-h-64 overflow-y-auto pr-1">
@@ -912,7 +912,7 @@
           </button>
           <button
             onclick={handleDelete}
-            class="px-4 py-2 rounded-lg bg-red-500 text-white text-sm hover:bg-red-600 transition-colors"
+            class="px-4 py-2 rounded-lg bg-red-700 text-white text-sm hover:bg-red-800 transition-colors"
           >
             {m.common_delete()}
           </button>

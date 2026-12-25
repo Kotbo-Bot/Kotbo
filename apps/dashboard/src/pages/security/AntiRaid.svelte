@@ -522,7 +522,7 @@
 {#snippet chipPicker(items: string[], selected: string[], label: (v: string) => string, onToggle: (v: string) => void)}
   <div class="flex flex-wrap gap-1.5">
     {#each items as item (item)}
-      <button
+      <button aria-pressed={selected.includes(item)}
         type="button"
         class="px-2.5 py-1 rounded-full text-xs font-medium border transition-colors
         {selected.includes(item)
@@ -807,7 +807,7 @@
             </p>
             <div class="flex flex-wrap gap-1.5">
               {#each roles as role (role.id)}
-                <button
+                <button aria-pressed={(config.rolePersistRoleIds ?? []).includes(role.id)}
                   type="button"
                   class="px-2.5 py-1 rounded-full text-xs font-medium border transition-colors
                   {(config.rolePersistRoleIds ?? []).includes(role.id)
@@ -1125,7 +1125,7 @@
             <p class="text-xs font-medium text-on-surface-variant mb-2">{m.arx_invite_bypass_roles()}</p>
             <div class="flex flex-wrap gap-1.5">
               {#each roles as role (role.id)}
-                <button
+                <button aria-pressed={(config.inviteBypassRoleIds ?? []).includes(role.id)}
                   type="button"
                   class="px-2.5 py-1 rounded-full text-xs font-medium border transition-colors
                   {(config.inviteBypassRoleIds ?? []).includes(role.id)
@@ -1192,7 +1192,7 @@
             <p class="text-xs font-medium text-on-surface-variant mb-2">{m.arx_invite_create_roles()}</p>
             <div class="flex flex-wrap gap-1.5">
               {#each roles as role (role.id)}
-                <button
+                <button aria-pressed={invForm.roleIds.includes(role.id)}
                   type="button"
                   class="px-2.5 py-1 rounded-full text-xs font-medium border transition-colors
                   {invForm.roleIds.includes(role.id)
@@ -1382,7 +1382,7 @@
                 <div class="flex flex-wrap items-center gap-1">
                   {#each [...lineage.chain].reverse() as ancestor}
                     <code class="text-2xs px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant">{ancestor}</code>
-                    <span class="text-on-surface-variant/40">→</span>
+                    <span class="text-on-surface-variant">→</span>
                   {/each}
                   <code class="text-2xs px-1.5 py-0.5 rounded bg-primary/15 text-primary">{lineage.userId}</code>
                 </div>
@@ -1507,7 +1507,7 @@
             <p class="text-xs font-medium text-on-surface-variant mb-2">{m.arx_cleanup_types()}</p>
             <div class="flex flex-wrap gap-1.5">
               {#each CLEANUP_TYPES as type (type.value)}
-                <button
+                <button aria-pressed={((config.sanctionCleanupTypes as string[] | undefined) ?? []).includes(type.value)}
                   type="button"
                   class="px-2.5 py-1 rounded-full text-xs font-medium border transition-colors
                   {((config.sanctionCleanupTypes as string[] | undefined) ?? []).includes(type.value)

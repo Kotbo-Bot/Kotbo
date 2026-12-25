@@ -487,7 +487,7 @@
           {:else}
             <ul class="space-y-3">
               {#each confessions as c (c.number)}
-                <li class="bg-surface-container-high/20 border border-outline-variant/10 rounded-xl p-4 space-y-2 {c.deletedAt ? 'opacity-60' : ''}">
+                <li class="bg-surface-container-high/20 border border-outline-variant/10 rounded-xl p-4 space-y-2 {c.deletedAt ? 'opacity-80' : ''}">
                   <div class="flex flex-wrap items-center gap-2 text-xs text-on-surface-variant">
                     <span class="font-semibold text-on-surface">#{c.number}</span>
                     <span>{formatDate(c.createdAt)}</span>

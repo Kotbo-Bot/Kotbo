@@ -983,31 +983,31 @@ savedBetSettings = {
 
   <!-- Navigation par Onglets -->
   <div class="flex border-b border-outline-variant/15 mb-6">
-    <button
+    <button aria-pressed={activeTab === 'clans'}
       class="px-5 py-3 text-sm font-semibold border-b-2 transition-all cursor-pointer inline-flex items-center gap-2 {activeTab === 'clans' ? 'border-primary text-primary font-bold bg-primary/5 rounded-t-lg' : 'border-transparent text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low/30'}"
       onclick={() => activeTab = 'clans'}
     >
       <Papicon icon="Shield" size={15} /> {m.clan_tab_clans()}
     </button>
-    <button
+    <button aria-pressed={activeTab === 'seasons'}
       class="px-5 py-3 text-sm font-semibold border-b-2 transition-all cursor-pointer inline-flex items-center gap-2 {activeTab === 'seasons' ? 'border-primary text-primary font-bold bg-primary/5 rounded-t-lg' : 'border-transparent text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low/30'}"
       onclick={() => activeTab = 'seasons'}
     >
       <Papicon icon="Calendar" size={15} /> {m.clan_tab_seasons()}
     </button>
-    <button
+    <button aria-pressed={activeTab === 'points'}
       class="px-5 py-3 text-sm font-semibold border-b-2 transition-all cursor-pointer inline-flex items-center gap-2 {activeTab === 'points' ? 'border-primary text-primary font-bold bg-primary/5 rounded-t-lg' : 'border-transparent text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low/30'}"
       onclick={() => activeTab = 'points'}
     >
       <Papicon icon="Sparkles" size={15} /> {m.clan_tab_points()}
     </button>
-    <button
+    <button aria-pressed={activeTab === 'bets'}
       class="px-5 py-3 text-sm font-semibold border-b-2 transition-all cursor-pointer inline-flex items-center gap-2 {activeTab === 'bets' ? 'border-primary text-primary font-bold bg-primary/5 rounded-t-lg' : 'border-transparent text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low/30'}"
       onclick={() => activeTab = 'bets'}
     >
       <Papicon icon="Coins" size={15} /> {m.clan_tab_bets()}
     </button>
-    <button
+    <button aria-pressed={activeTab === 'admin'}
       class="px-5 py-3 text-sm font-semibold border-b-2 transition-all cursor-pointer inline-flex items-center gap-2 {activeTab === 'admin' ? 'border-primary text-primary font-bold bg-primary/5 rounded-t-lg' : 'border-transparent text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low/30'}"
       onclick={() => activeTab = 'admin'}
     >
@@ -1089,7 +1089,7 @@ savedBetSettings = {
             {#if clanWeeklyDigest && clansWithoutHq.length > 0}
               <div class="flex items-start gap-2.5 rounded-xl bg-warning/8 border border-warning/25 px-4 py-3">
                 <Papicon icon="Warning" size={14} class="text-warning shrink-0 mt-0.5" />
-                <p class="text-xs text-on-surface-variant/80 leading-relaxed">
+                <p class="text-xs text-on-surface-variant leading-relaxed">
                   {m.clan_digest_missing_hq({ clans: clansWithoutHq.join(', ') })}
                 </p>
               </div>
@@ -1162,7 +1162,7 @@ savedBetSettings = {
             {#if canManageSettings}
               <button
                 onclick={() => openConfirmation('reset')}
-                class="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-white font-semibold text-xs rounded-lg transition-colors cursor-pointer"
+                class="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-amber-700 hover:bg-amber-800 text-white font-semibold text-xs rounded-lg transition-colors cursor-pointer"
               >
                 <Papicon icon="Refresh" size={14} /> {m.clan_reset_season_btn()}
               </button>
@@ -1174,7 +1174,7 @@ savedBetSettings = {
         {#if taskInProgress}
           <section class="bg-primary/5 border border-primary/20 p-6 rounded-xl space-y-4 animate-pulse">
             <h3 class="text-sm font-semibold text-primary flex items-center gap-2">
-              <svg class="animate-spin h-4 w-4 text-primary" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+              <svg aria-hidden="true" class="animate-spin h-4 w-4 text-primary" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
                 <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                 <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
               </svg>
@@ -1240,22 +1240,22 @@ savedBetSettings = {
           {#if clans.length === 0}
             <div class="flex flex-col items-center justify-center py-12 text-center">
               <p class="text-sm text-on-surface-variant font-medium">{m.clan_empty_title()}</p>
-              <p class="text-xs text-on-surface-variant/40">{m.clan_empty_desc()}</p>
+              <p class="text-xs text-on-surface-variant">{m.clan_empty_desc()}</p>
             </div>
           {:else}
             <!-- Clans table -->
             <div class="overflow-x-auto">
-              <table class="w-full text-left border-collapse">
+              <table aria-label={m.clan_list_heading()} class="w-full text-left border-collapse">
                 <thead>
                   <tr class="border-b border-outline-variant/10 text-xs font-semibold text-on-surface-variant">
-                    <th class="pb-3">{m.clan_col_name()}</th>
-                    <th class="pb-3">{m.clan_col_role()}</th>
-                    <th class="pb-3">{m.clan_col_general_channel()}</th>
-                    <th class="pb-3">{m.clan_col_leader_role()}</th>
-                    <th class="pb-3 text-center">{m.clan_col_members()}</th>
-                    <th class="pb-3 text-right">{m.clan_col_total_xp()}</th>
+                    <th scope="col" class="pb-3">{m.clan_col_name()}</th>
+                    <th scope="col" class="pb-3">{m.clan_col_role()}</th>
+                    <th scope="col" class="pb-3">{m.clan_col_general_channel()}</th>
+                    <th scope="col" class="pb-3">{m.clan_col_leader_role()}</th>
+                    <th scope="col" class="pb-3 text-center">{m.clan_col_members()}</th>
+                    <th scope="col" class="pb-3 text-right">{m.clan_col_total_xp()}</th>
                     {#if canManageSettings}
-                      <th class="pb-3 text-right">{m.clan_col_actions()}</th>
+                      <th scope="col" class="pb-3 text-right">{m.clan_col_actions()}</th>
                     {/if}
                   </tr>
                 </thead>
@@ -1279,7 +1279,7 @@ savedBetSettings = {
                             #{availableChannels.find(ch => ch.id === clan.generalChannelId)?.name || m.clan_id_fallback({ id: clan.generalChannelId })}
                           </span>
                         {:else}
-                          <span class="text-xs text-on-surface-variant/40 italic">{m.clan_none_label()}</span>
+                          <span class="text-xs text-on-surface-variant italic">{m.clan_none_label()}</span>
                         {/if}
                       </td>
                       <td class="py-4">
@@ -1288,7 +1288,7 @@ savedBetSettings = {
                             {availableRoles.find(r => r.id === clan.leaderRoleId)?.name || m.clan_id_fallback({ id: clan.leaderRoleId })}
                           </span>
                         {:else}
-                          <span class="text-xs text-on-surface-variant/40 italic">{m.clan_none_label()}</span>
+                          <span class="text-xs text-on-surface-variant italic">{m.clan_none_label()}</span>
                         {/if}
                       </td>
                       <td class="py-4 text-center font-medium text-xs text-on-surface">
@@ -1362,7 +1362,7 @@ savedBetSettings = {
                 <button
                   type="button"
                   onclick={() => openConfirmation('reset')}
-                  class="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-white font-semibold text-xs rounded-lg transition-colors cursor-pointer"
+                  class="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-amber-700 hover:bg-amber-800 text-white font-semibold text-xs rounded-lg transition-colors cursor-pointer"
                 >
                   <Papicon icon="Refresh" size={14} /> {m.clan_close_season_btn()}
                 </button>
@@ -1532,11 +1532,11 @@ savedBetSettings = {
                     </div>
 
                     <div class="rounded-lg border border-outline-variant/10 bg-surface-container-high/20 overflow-hidden">
-                      <table class="w-full text-left">
+                      <table aria-label={m.a11y_tbl_level_points()} class="w-full text-left">
                         <thead>
                           <tr class="border-b border-outline-variant/10">
-                            <th class="px-4 py-2 text-xs font-semibold text-on-surface-variant">{m.clan_preview_level()}</th>
-                            <th class="px-4 py-2 text-right text-xs font-semibold text-on-surface-variant">{m.clan_preview_points()}</th>
+                            <th scope="col" class="px-4 py-2 text-xs font-semibold text-on-surface-variant">{m.clan_preview_level()}</th>
+                            <th scope="col" class="px-4 py-2 text-right text-xs font-semibold text-on-surface-variant">{m.clan_preview_points()}</th>
                           </tr>
                         </thead>
                         <tbody class="divide-y divide-outline-variant/5">
@@ -2076,7 +2076,7 @@ savedBetSettings = {
                       <p class:font-semibold={side.won} class:text-primary={side.won}>
                         {#if side.won}<Papicon icon="Crown" size={12} class="inline-block align-[-0.2em] mr-0.5" />{/if}{side.label}{side.capacity ? ` (${side.members.length}/${side.capacity})` : ''} ·
                         {#if side.members.length === 0}
-                          <span class="opacity-60">-</span>
+                          <span>-</span>
                         {:else}
                           {side.members
                             .map((entry) => (entry.displayName ?? entry.userId) + (entry.clanName ? ` (${entry.clanName})` : ''))
@@ -2115,7 +2115,7 @@ savedBetSettings = {
                 {m.clan_reset_all_heading()}
               </h3>
 
-              <p class="text-xs text-on-surface-variant/80 leading-relaxed">
+              <p class="text-xs text-on-surface-variant leading-relaxed">
                 {m.clan_reset_all_desc()}
               </p>
 
@@ -2129,7 +2129,7 @@ savedBetSettings = {
               <button
                 type="button"
                 onclick={() => openConfirmation('reset-all')}
-                class="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-lg transition-colors cursor-pointer mt-4"
+                class="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-rose-700 hover:bg-rose-800 text-white font-bold text-xs rounded-lg transition-colors cursor-pointer mt-4"
               >
                 <Papicon icon="Trash" size={14} /> {m.clan_reset_all_btn()}
               </button>
@@ -2139,16 +2139,16 @@ savedBetSettings = {
           <!-- Card 2: Annuler la dernière saison (Rollback) -->
           <section class="bg-surface-container-low/40 border border-orange-500/20 p-6 rounded-xl space-y-6 flex flex-col justify-between">
             <div class="space-y-4">
-              <h3 class="text-lg font-semibold border-b border-orange-500/10 pb-2 flex items-center gap-2 text-orange-500">
+              <h3 class="text-lg font-semibold border-b border-orange-500/10 pb-2 flex items-center gap-2 text-on-warning-container">
                 <Papicon icon="RotateCcw" size={16} />
                 {m.clan_rollback_heading()}
               </h3>
 
-              <p class="text-xs text-on-surface-variant/80 leading-relaxed">
+              <p class="text-xs text-on-surface-variant leading-relaxed">
                 {m.clan_rollback_desc1({ current: currentClanSeason, prev: currentClanSeason - 1 })}
               </p>
 
-              <p class="text-xs text-on-surface-variant/80 leading-relaxed">
+              <p class="text-xs text-on-surface-variant leading-relaxed">
                 {m.clan_rollback_desc2({ current: currentClanSeason, prevprev: currentClanSeason - 2 })}
               </p>
             </div>
@@ -2157,7 +2157,7 @@ savedBetSettings = {
               <button
                 type="button"
                 onclick={() => openConfirmation('rollback')}
-                class="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-orange-600 hover:bg-orange-700 text-white font-bold text-xs rounded-lg transition-colors cursor-pointer mt-4"
+                class="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-orange-700 hover:bg-orange-800 text-white font-bold text-xs rounded-lg transition-colors cursor-pointer mt-4"
                 disabled={currentClanSeason <= 1}
               >
                 <Papicon icon="RotateCcw" size={14} /> {m.clan_rollback_heading()}
@@ -2250,10 +2250,10 @@ savedBetSettings = {
       <p class="text-sm font-bold text-warning">
         {target.displayName ?? target.userId} · {target.amount.toLocaleString(dateLocale())} pts
       </p>
-      <p class="text-xs text-on-surface-variant/80">{m.clan_bets_debt_clear_desc()}</p>
+      <p class="text-xs text-on-surface-variant">{m.clan_bets_debt_clear_desc()}</p>
       {#if target.engaged > 0}
         <div class="space-y-3 bg-surface-container-high/40 rounded-lg p-4">
-          <p class="text-xs text-on-surface-variant/80">
+          <p class="text-xs text-on-surface-variant">
             {m.clan_bets_debt_clear_engaged_note({ amount: target.engaged.toLocaleString(dateLocale()) })}
           </p>
           <label class="flex items-center gap-3 text-sm text-on-surface cursor-pointer">

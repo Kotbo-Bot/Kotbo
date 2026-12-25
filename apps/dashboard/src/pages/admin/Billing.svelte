@@ -259,7 +259,7 @@
       reason="nothing-matches"
     />
   {:else}
-    <AdminTable
+    <AdminTable label="Abonnements des serveurs"
       {columns}
       rows={filtered}
       {loading}
@@ -274,7 +274,7 @@
         >
           <td class="px-4 py-3 min-w-0">
             <div class="flex items-center gap-2">
-              <span class="font-semibold text-on-surface truncate">{guild.name ?? 'Serveur absent'}</span>
+              <button type="button" class="font-semibold text-on-surface truncate text-left hover:text-primary" onclick={(event) => { event.stopPropagation(); void openGuild(guild); }}>{guild.name ?? 'Serveur absent'}</button>
               {#if !guild.present}
                 <AdminBadge size="sm" tone="neutral" label="Hors bot" />
               {/if}

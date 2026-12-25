@@ -1563,7 +1563,7 @@
               </ListGroup>
               {#if ticketRecordingNoticeEnabled}
                 <!-- Aperçu : ce que voit le membre, lui seul, avant la création. -->
-                <div class="xl:sticky xl:top-20 xl:self-start" aria-label={m.tn_preview()}>
+                <div class="xl:sticky xl:top-20 xl:self-start" role="group" aria-label={m.tn_preview()}>
                   <span class={labelClass}>{m.tk_preview()}</span>
                   <TicketRecordingNoticePreview
                     text={ticketRecordingNoticeText.trim() || m.tn_default_text()}
@@ -1687,7 +1687,7 @@
               </ListRow>
               {#if ticketInboundEmailEnabled}
                 <ListRow stacked label={m.tkc2_email_address()}>
-                  <input id="tkc-email-address" aria-label={m.tkc2_email_address()} type="email" bind:value={ticketInboundEmailAddress} class="input w-full" placeholder="support@domaine.fr" />
+                  <input id="tkc-email-address" aria-label={m.tkc2_email_address()} type="email" autocomplete="off" bind:value={ticketInboundEmailAddress} class="input w-full" placeholder="support@domaine.fr" />
                 </ListRow>
                 <ListRow stacked label={m.tkc2_email_secret()}>
                   <input id="tkc-email-secret" aria-label={m.tkc2_email_secret()} type="text" bind:value={ticketInboundEmailSecret} class="input w-full font-mono" placeholder="secret_..." />
@@ -1710,7 +1710,7 @@
             <ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {#each ticketTypes as ticketType, index (ticketType.id)}
                 <li class="tkc-type">
-                  <button type="button" class="tkc-type__main" onclick={() => openTypeEditor(index)} aria-label={m.e1_tickets_type_edit()}>
+                  <button type="button" class="tkc-type__main" onclick={() => openTypeEditor(index)} title={m.e1_tickets_type_edit()}>
                     <EmojiText value={ticketType.emoji || '📩'} size="1.75rem" class="text-3xl leading-none" />
                     <span class="min-w-0">
                       <span class="block truncate text-sm font-semibold text-on-surface">{ticketType.label || `Type #${index + 1}`}</span>

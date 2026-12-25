@@ -64,10 +64,10 @@
 
 <div class="w-full h-full min-h-0 bg-[#1e1f22] overflow-hidden flex flex-col font-sans text-white">
   <header class="flex items-center gap-3 h-14 shrink-0 px-3 sm:px-4 bg-[#2b2d31] border-b border-black/30">
-    <Papicon icon={isImage ? 'image' : 'file-text'} size={18} class="shrink-0 text-white/50" />
+    <Papicon icon={isImage ? 'image' : 'file-text'} size={18} class="shrink-0 text-white/70" />
     <div class="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-baseline sm:gap-2">
       <h1 class="text-sm font-semibold truncate" title={fileName}>{fileName || m.sef_loading()}</h1>
-      <p class="text-xs text-white/40 whitespace-nowrap">{details || (loading ? m.sef_detecting() : '')}</p>
+      <p class="text-xs text-white/70 whitespace-nowrap">{details || (loading ? m.sef_detecting() : '')}</p>
     </div>
 
     <div class="flex shrink-0 items-center gap-1">
@@ -98,17 +98,17 @@
     {#if loading}
       <div class="flex flex-col items-center gap-3">
         <div class="w-10 h-10 rounded-full border-4 border-primary border-t-transparent animate-spin"></div>
-        <p class="text-xs text-white/50 font-medium">{m.sef_loading_evidence()}</p>
+        <p class="text-xs text-white/70 font-medium">{m.sef_loading_evidence()}</p>
       </div>
     {:else if needsLogin}
       <a href={loginUrl} class="btn btn-primary">{m.d7_ts_login_discord()}</a>
     {:else if error}
       <div class="max-w-md w-full bg-[#2b2d31] border border-error/10 rounded-2xl p-8 text-center shadow-2xl animate-in fade-in zoom-in-95 duration-300">
         <div class="w-16 h-16 bg-error-container text-on-error-container rounded-full flex items-center justify-center mx-auto mb-5 border border-error/20">
-          <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
         </div>
         <h2 class="text-base font-bold text-white mb-2">{m.sef_error_title()}</h2>
-        <p class="text-xs text-white/60 leading-relaxed mb-6">{error}</p>
+        <p class="text-xs text-white/70 leading-relaxed mb-6">{error}</p>
         <button
           onclick={() => (onClose ? onClose() : window.close())}
           class="bg-white/10 hover:bg-white/15 text-white border border-white/10 px-5 py-2.5 rounded-lg text-xs font-semibold tracking-wide transition-all active:scale-[0.98]"
@@ -126,7 +126,7 @@
     {:else if signedUrl}
       <div class="max-w-sm w-full bg-[#2b2d31] border border-white/5 rounded-2xl p-8 text-center shadow-2xl">
         <h2 class="text-base font-bold text-white mb-2 break-words">{fileName}</h2>
-        <p class="text-xs text-white/50 mb-6">{m.sef_no_preview()}</p>
+        <p class="text-xs text-white/70 mb-6">{m.sef_no_preview()}</p>
         <a href={downloadUrl} class="btn btn-primary">{m.sef_download_file()}</a>
       </div>
     {/if}

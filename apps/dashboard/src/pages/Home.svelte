@@ -1714,6 +1714,7 @@
     </Callout>
   {/if}
 
+  <h2 class="sr-only">{m.a11y_page_content()}</h2>
   <HomeWellbeingAgenda />
 
   {#if visibleLayout.length === 0 && !isEditing}
@@ -2205,6 +2206,7 @@
               </div>
               <a
                 href="/notifications"
+                aria-label={m.ntf_view_all()}
                 class="w-6 h-6 rounded-md bg-surface-container flex items-center justify-center hover:bg-surface-container-high transition-colors text-on-surface-variant"
               >
                 <Papicon icon="arrow-up-right" size={12} />
@@ -2242,7 +2244,7 @@
                       </div>
                     </div>
                     <button
-                      onclick={() => handleMarkAsRead(notif.id)}
+                      aria-label={m.a11y_mark_read({ title: notif.title })} onclick={() => handleMarkAsRead(notif.id)}
                       class="w-5 h-5 rounded bg-success/10 text-on-success-container hover:bg-success/20 transition-colors flex items-center justify-center shrink-0 cursor-pointer"
                     >
                       <Papicon icon="check" size={10} />
@@ -2512,7 +2514,7 @@
                   <span class="font-medium text-on-surface">-</span>
                 {:else}
                   <span
-                    class="font-medium text-purple-400 flex items-center gap-1"
+                    class="font-medium text-purple-800 dark:text-purple-300 flex items-center gap-1"
                   >
                     <Papicon icon="star" size={10} />
                     {m.home_boost_level({ n: serverInfo.boostLevel })} · {serverInfo.boostCount}
@@ -2650,11 +2652,11 @@
                 </div>
               {:else}
                 {#each changelogCommits.slice(0, maxNewsItems) as commit}
-                  {@const typeColors: Record<string, string> = { feat: 'text-success', fix: 'text-warning', refactor: 'text-blue-400', perf: 'text-cyan-400', test: 'text-violet-400' }}
+                  {@const typeColors: Record<string, string> = { feat: 'text-success', fix: 'text-warning', refactor: 'text-on-info-container', perf: 'text-on-info-container', test: 'text-violet-800 dark:text-violet-300' }}
                   {@const typeBgColors: Record<string, string> = { feat: 'bg-success/15', fix: 'bg-warning/15', refactor: 'bg-blue-500/15', perf: 'bg-cyan-500/15', test: 'bg-violet-500/15' }}
                   {@const typeLabels: Record<string, string> = { feat: m.home_type_feat(), fix: m.home_type_fix(), refactor: m.home_type_refactor(), perf: 'Perf', test: 'Test' }}
                   {@const typeColor =
-                    typeColors[commit.type] || "text-purple-400"}
+                    typeColors[commit.type] || "text-purple-800 dark:text-purple-300"}
                   {@const typeBg =
                     typeBgColors[commit.type] || "bg-purple-500/15"}
                   {@const typeLabel = typeLabels[commit.type] || commit.type}
@@ -2730,7 +2732,7 @@
                 >
                   <span
                     class="w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 {step.done
-                      ? 'bg-primary border-primary text-white'
+                      ? 'bg-primary border-primary text-on-primary'
                       : 'border-outline-variant'}"
                   >
                     {#if step.done}
@@ -3584,7 +3586,7 @@
             {m.home_module_library()}
           </h2>
           <button
-            onclick={() => (showAddModuleModal = false)}
+            aria-label={m.common_close()} onclick={() => (showAddModuleModal = false)}
             class="p-1 rounded-full text-on-surface-variant hover:bg-surface-container transition-colors cursor-pointer"
           >
             <Papicon icon="close" size={16} />
@@ -3604,7 +3606,7 @@
             )?.visible}
             <div
               class="p-4 rounded-xl border border-outline-variant bg-surface-container-lowest hover:border-primary/40 transition-all flex flex-col justify-between gap-3 {isVisible
-                ? 'opacity-65'
+                ? 'opacity-80'
                 : ''}"
             >
               <div>
@@ -3614,9 +3616,9 @@
                   >
                     <Papicon icon={mod.icon} size={16} />
                   </div>
-                  <h4 class="font-medium text-xs text-on-surface">
+                  <h3 class="font-medium text-xs text-on-surface">
                     {mod.title}
-                  </h4>
+                  </h3>
                 </div>
                 <p class="text-2xs text-on-surface-variant leading-normal">
                   {mod.desc}
@@ -3735,7 +3737,7 @@
             {m.home_layout_presets()}
           </h2>
           <button
-            onclick={() => (showPresetsModal = false)}
+            aria-label={m.common_close()} onclick={() => (showPresetsModal = false)}
             class="p-1 rounded-full text-on-surface-variant hover:bg-surface-container transition-colors cursor-pointer"
           >
             <Papicon icon="close" size={16} />
@@ -3828,7 +3830,7 @@
             ></textarea>
             <button
               onclick={importPresetFromJson}
-              class="px-4 py-2 bg-secondary text-white text-xs font-medium rounded-lg hover:bg-secondary/90 transition-colors cursor-pointer shrink-0 self-end"
+              class="px-4 py-2 bg-secondary text-on-secondary text-xs font-medium rounded-lg hover:bg-secondary/90 transition-colors cursor-pointer shrink-0 self-end"
             >
               {m.common_import()}
             </button>

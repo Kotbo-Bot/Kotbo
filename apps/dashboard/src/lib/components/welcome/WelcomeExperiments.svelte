@@ -303,16 +303,16 @@
           </div>
         {/if}
         <div class="overflow-x-auto">
-          <table class="wx-table">
+          <table aria-label={m.wx_results_title({ name: selected.name })} class="wx-table">
             <thead>
               <tr>
-                <th>{m.wx_col_variant()}</th>
-                <th>{m.wx_col_assigned()}</th>
+                <th scope="col">{m.wx_col_variant()}</th>
+                <th scope="col">{m.wx_col_assigned()}</th>
                 {#each METRICS as metric (metric)}
-                  <th class={metric === results.primaryMetric ? 'wx-primary' : ''}>{METRIC_LABEL[metric]()}</th>
+                  <th scope="col" class={metric === results.primaryMetric ? 'wx-primary' : ''}>{METRIC_LABEL[metric]()}</th>
                 {/each}
-                <th>{m.wx_col_messages()}</th>
-                {#if data?.canEdit}<th></th>{/if}
+                <th scope="col">{m.wx_col_messages()}</th>
+                {#if data?.canEdit}<td></td>{/if}
               </tr>
             </thead>
             <tbody>
@@ -440,7 +440,7 @@
     background: var(--surface-container-lowest);
   }
   .wx-card--active {
-    border-color: color-mix(in srgb, var(--primary) 50%, transparent);
+    border-color: color-mix(in srgb, var(--color-primary) 50%, transparent);
   }
   .wx-variant {
     padding: 0.85rem 1rem;
@@ -483,7 +483,7 @@
     border-bottom: none;
   }
   .wx-primary {
-    background: color-mix(in srgb, var(--primary) 5%, transparent);
+    background: color-mix(in srgb, var(--color-primary) 5%, transparent);
   }
   .wx-chance {
     display: flex;

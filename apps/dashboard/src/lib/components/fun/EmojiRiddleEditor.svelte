@@ -239,7 +239,7 @@
   {:else}
     <ul class="divide-y divide-outline-variant/15">
       {#each riddles as riddle (riddle.id)}
-        <li class="flex items-center gap-4 py-2.5 {editingId === riddle.id ? 'opacity-60' : ''}">
+        <li class="flex items-center gap-4 py-2.5 {editingId === riddle.id ? 'opacity-80' : ''}">
           <div class="shrink-0 min-w-24">{@render clue(riddle.emojis)}</div>
           <div class="flex-1 min-w-0 flex flex-wrap gap-1.5">
             {#each riddle.answers as answer}
@@ -284,7 +284,7 @@
         {m.fun_riddles_defaults_toggle({ count: defaults.length })}
       </button>
       {#if showDefaults}
-        <ul class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2 {useDefaults ? '' : 'opacity-50'}">
+        <ul class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2 {useDefaults ? '' : 'opacity-80'}">
           {#each defaults as riddle}
             <li class="flex items-center gap-3 px-3 py-2 rounded-lg bg-surface-container-high/20">
               {@render clue(riddle.emojis)}

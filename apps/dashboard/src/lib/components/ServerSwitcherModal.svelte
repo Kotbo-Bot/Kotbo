@@ -245,6 +245,7 @@
 {/snippet}
 
 {#snippet serverRows()}
+        <p class="sr-only" role="status">{visibleRows[selectedIndex]?.guild.name ?? m.d7_no_server_found()}</p>
         <p class="text-xs font-semibold text-on-surface-variant px-2.5 py-1.5">
           {m.d7_servers_count({ count: filteredGroups.length })}
         </p>

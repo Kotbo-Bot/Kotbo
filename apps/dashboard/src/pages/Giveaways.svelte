@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialogFocus } from '../lib/actions/dialogFocus';
   import { stripCustomEmoji } from '../lib/emojiParser';
   import { explainDisabled } from '../lib/actions/explainDisabled';
   import { m, locales, dateLocale } from '../lib/i18n';
@@ -1453,7 +1454,7 @@
               id="giveaway-required-roles"
               bind:values={config.requiredRoleIds}
               options={availableRoles.map((r) => ({ id: r.id, name: `@${r.name}` }))}
-              accentClass="bg-success/20 text-emerald-300 border-success/40"
+              accentClass="bg-success/20 text-on-success-container border-success/40"
             />
             <p class="text-2xs text-on-surface-variant">{m.giv_cfg_required_help()}</p>
           </div>
@@ -1464,7 +1465,7 @@
               id="giveaway-blocked-roles"
               bind:values={config.blockedRoleIds}
               options={availableRoles.map((r) => ({ id: r.id, name: `@${r.name}` }))}
-              accentClass="bg-error/20 text-rose-300 border-error/40"
+              accentClass="bg-error/20 text-on-error-container border-error/40"
             />
             <p class="text-2xs text-on-surface-variant">{m.giv_cfg_blocked_help()}</p>
           </div>
@@ -1985,7 +1986,7 @@
 
               <!-- Prize & Description -->
               <div class="space-y-1">
-                <h4 class="text-lg font-semibold text-on-surface leading-tight group-hover:text-primary transition-colors duration-300">{giveaway.prize}</h4>
+                <h3 class="text-lg font-semibold text-on-surface leading-tight group-hover:text-primary transition-colors duration-300">{giveaway.prize}</h3>
                 {#if giveaway.description}
                   <p class="text-xs text-on-surface-variant font-medium line-clamp-3 leading-relaxed">{giveaway.description}</p>
                 {/if}
@@ -1993,7 +1994,7 @@
 
               <!-- Stats row -->
               <div class="flex flex-wrap gap-2 pt-3 border-t border-outline-variant/10">
-                <span class="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-xl bg-blue-500/10 text-blue-400 border border-blue-500/10">
+                <span class="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-xl bg-blue-500/10 text-on-info-container border border-blue-500/10">
                   <Papicon icon="Users" size={10} />{m.giv_participants_count({ count: giveaway.participants.length })}
                 </span>
                 <span class="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-xl bg-warning/10 text-on-warning-container border border-warning/10">
@@ -2021,16 +2022,16 @@
                           {#if winner.avatarUrl}
                             <img src={winner.avatarUrl} alt="" class="w-5 h-5 rounded-full object-cover shrink-0" />
                           {:else}
-                            <span class="w-5 h-5 rounded-full bg-success/20 text-[9px] font-bold text-emerald-300 flex items-center justify-center shrink-0">
+                            <span class="w-5 h-5 rounded-full bg-success/20 text-[9px] font-bold text-on-success-container flex items-center justify-center shrink-0">
                               {winner.displayName.slice(0, 2).toUpperCase()}
                             </span>
                           {/if}
-                          <span class="text-xs font-semibold text-emerald-300/95 truncate">{winner.displayName}</span>
+                          <span class="text-xs font-semibold text-on-success-container truncate">{winner.displayName}</span>
                         </button>
                       {/each}
                     </div>
                   {:else}
-                    <p class="text-xs font-bold text-emerald-300/95 wrap-break-word">{m.giv_no_winners()}</p>
+                    <p class="text-xs font-bold text-on-success-container wrap-break-word">{m.giv_no_winners()}</p>
                   {/if}
                 </div>
               {:else}
@@ -2113,7 +2114,7 @@
 <!-- Modale unique : lancer un concours, ou ranger les mêmes champs sous un nom -->
 {#if showModal}
   <div class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" transition:fade={{ duration: 150 }}>
-    <div class="bg-surface-container-low/95 border border-outline-variant/20 max-w-2xl w-full rounded-xl p-8 space-y-6 shadow-sm relative max-h-[90vh] overflow-y-auto" transition:scale={{ start: 0.97, duration: 150 }}>
+    <div use:dialogFocus={{ onEscape: () => { showModal = false; } }} role="dialog" aria-modal="true" aria-labelledby="giv-modal-title" tabindex="-1" class="bg-surface-container-low/95 border border-outline-variant/20 max-w-2xl w-full rounded-xl p-8 space-y-6 shadow-sm relative max-h-[90vh] overflow-y-auto" transition:scale={{ start: 0.97, duration: 150 }}>
 
       <!-- Close button -->
       <button
@@ -2133,10 +2134,10 @@
           <Papicon icon={modalMode === 'template' ? 'Copy' : 'Sparkles'} size={24} />
         </div>
         <div>
-          <h3 class="text-2xl font-semibold tracking-tight">
+          <h3 id="giv-modal-title" class="text-2xl font-semibold tracking-tight">
             {modalMode === 'template' ? m.giv_tpl_modal_title() : m.giv_modal_title()}
           </h3>
-          <p class="text-xs text-on-surface-variant/80 font-medium">
+          <p class="text-xs text-on-surface-variant font-medium">
             {modalMode === 'template' ? m.giv_tpl_modal_subtitle() : m.giv_modal_subtitle()}
           </p>
         </div>
@@ -2231,7 +2232,7 @@
 
             <div class="flex gap-1 mb-2">
               {#each endModes as mode (mode.id)}
-                <button
+                <button aria-pressed={form.endMode === mode.id}
                   type="button"
                   onclick={() => setEndMode(mode.id)}
                   class="px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer {form.endMode === mode.id ? 'bg-primary/15 text-primary' : 'bg-surface-container-high/35 text-on-surface-variant hover:bg-primary/10'}"
@@ -2401,7 +2402,7 @@
                 <span class="field-label">{m.giv_form_style_source()}</span>
                 <div class="flex flex-wrap gap-2">
                   {#each appearanceModes as mode (mode.id)}
-                    <button
+                    <button aria-pressed={form.appearanceMode === mode.id}
                       type="button"
                       onclick={() => setAppearanceMode(mode.id)}
                       class="px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer {form.appearanceMode === mode.id ? 'bg-primary/15 text-primary' : 'bg-surface-container-high/35 text-on-surface-variant hover:bg-primary/10'}"
@@ -2547,7 +2548,7 @@
 <!-- Enregistrer la configuration : le nom sous lequel on la retrouvera -->
 {#if showConfigSaveModal}
   <div class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" transition:fade={{ duration: 150 }}>
-    <div class="bg-surface-container-low/95 border border-outline-variant/20 max-w-lg w-full rounded-xl p-8 space-y-6 shadow-sm relative" transition:scale={{ start: 0.97, duration: 150 }}>
+    <div use:dialogFocus={{ onEscape: () => { showConfigSaveModal = false; } }} role="dialog" aria-modal="true" aria-labelledby="giv-config-title" tabindex="-1" class="bg-surface-container-low/95 border border-outline-variant/20 max-w-lg w-full rounded-xl p-8 space-y-6 shadow-sm relative" transition:scale={{ start: 0.97, duration: 150 }}>
       <button
         onclick={() => showConfigSaveModal = false}
         class="absolute top-6 right-6 p-2 rounded-full bg-surface-container-high/40 hover:bg-error/15 hover:text-error text-on-surface-variant transition-colors cursor-pointer"
@@ -2561,8 +2562,8 @@
           <Papicon icon="Save" size={24} />
         </div>
         <div>
-          <h3 class="text-2xl font-semibold tracking-tight">{m.giv_cfg_save_modal_title()}</h3>
-          <p class="text-xs text-on-surface-variant/80 font-medium">{m.giv_cfg_save_modal_desc()}</p>
+          <h3 id="giv-config-title" class="text-2xl font-semibold tracking-tight">{m.giv_cfg_save_modal_title()}</h3>
+          <p class="text-xs text-on-surface-variant font-medium">{m.giv_cfg_save_modal_desc()}</p>
         </div>
       </div>
 

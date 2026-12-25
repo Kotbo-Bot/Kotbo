@@ -157,6 +157,8 @@
       {/if}
     </div>
   </header>
+  {:else}
+  <h1 class="sr-only">{title}</h1>
   {/if}
 
   <!-- Un module eteint ferme ses routes API : la page ne peut ni charger ni
@@ -191,6 +193,8 @@
     </div>
   {/if}
 
+  <!-- Les cartes de section sont des h3 : ce niveau evite le saut h1 -> h3 (RGAA 9.1). -->
+  <h2 class="sr-only">{m.a11y_page_content()}</h2>
   <div class="module-page__body flex-1 {bare ? '' : 'space-y-8'} {isModuleEnabled || isFixed || featureKey === 'sanctions' || featureKey === 'channel_links' || featureKey === 'staff_server' ? '' : 'opacity-40 pointer-events-none grayscale-[0.5] transition-all duration-500'}">
     {@render children({ pageMenu, menuLabel: m.mp_page_menu({ page: title }) })}
   </div>

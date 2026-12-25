@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { brandingStore } from '../lib/stores/branding.svelte';
+  import { pageTitle } from '../lib/pageFocus';
   /**
    * Espace d'un membre sans role de staff : sa fiche et sa carte `/rank`.
    *
@@ -168,6 +170,8 @@
   }
 </script>
 
+<svelte:head><title>{pageTitle(m.me_title(), brandingStore.brandName)}</title></svelte:head>
+
 {#if hasDashboard}
   <Navbar standalone />
   <ServerSwitcherModal />
@@ -265,7 +269,7 @@
         {:else}
           <div class="divide-y divide-outline-variant rounded-lg border border-outline-variant overflow-hidden">
             {#each myTickets as tk (tk.id)}
-              <button
+              <button aria-pressed={selectedTicket?.id === tk.id}
                 type="button"
                 onclick={() => void openMyTicket(tk.id)}
                 class="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-surface-container-low transition-colors {selectedTicket?.id === tk.id ? 'bg-primary/5' : ''}"

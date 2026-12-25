@@ -1,5 +1,6 @@
 <script lang="ts">
   import UserDisplay from '../UserDisplay.svelte';
+  import { dialogFocus } from '../../actions/dialogFocus';
   import { portal } from '../../actions/portal';
   import { memberAvatarSrc } from '../../discordMedia';
   import Papicon from '../Papicon.svelte';
@@ -119,7 +120,17 @@
 {#if open}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div use:portal class="fixed inset-0 z-100 flex items-center justify-center p-4 sm:p-6" onclick={onClose}>
+  <div
+    use:portal
+    use:dialogFocus={{}}
+    role="dialog"
+    aria-modal="true"
+    aria-label={title}
+    tabindex="-1"
+    class="fixed inset-0 z-100 flex items-center justify-center p-4 sm:p-6"
+    onclick={onClose}
+    onkeydown={(event) => { if (event.key === 'Escape') onClose(); }}
+  >
     <div class="absolute inset-0 bg-surface/80"></div>
     
     <div 
@@ -165,7 +176,7 @@
               type="text" 
               bind:value={searchQuery}
               placeholder={m.d7_dam_search_placeholder()}
-              class="w-full bg-surface-container-high/40 text-on-surface text-sm font-bold rounded-lg pl-12 pr-4 py-3 border border-field-border focus:border-primary/50 focus:outline-none transition-colors placeholder:text-on-surface-variant/40"
+              class="w-full bg-surface-container-high/40 text-on-surface text-sm font-bold rounded-lg pl-12 pr-4 py-3 border border-field-border focus:border-primary/50 focus:outline-none transition-colors placeholder:text-on-surface-variant"
             />
           </div>
           <div class="flex gap-2">
@@ -177,7 +188,7 @@
               <option value="name">{m.d7_dam_sort_alpha()}</option>
             </select>
             <button 
-              onclick={() => sortOrder = sortOrder === 'asc' ? 'desc' : 'asc'}
+              aria-label={sortOrder === 'asc' ? m.da_sort_asc() : m.a11y_sort_desc()} onclick={() => sortOrder = sortOrder === 'asc' ? 'desc' : 'asc'}
               class="px-4 py-3 rounded-lg bg-surface-container-high/40 hover:bg-surface-container-high text-on-surface transition-colors flex items-center justify-center gap-2 border border-outline-variant/5"
             >
               <Papicon icon={sortOrder === 'desc' ? 'SortDescending' : 'SortAscending'} size={18} />
@@ -198,7 +209,7 @@
                 class="w-full flex items-center justify-between p-4 rounded-lg bg-surface-container-high/20 border border-outline-variant/5 enabled:hover:bg-surface-container-high/60 transition-all text-left group"
               >
                 <div class="flex items-center gap-4">
-                  <div class="w-8 text-center text-xs font-semibold text-on-surface-variant/40">{globalIndex}</div>
+                  <div class="w-8 text-center text-xs font-semibold text-on-surface-variant">{globalIndex}</div>
                   <UserDisplay userId={item.userId} name={item.name || item.username} username={item.username} avatarUrl={item.avatarUrl} size="lg" handle />
                 </div>
                 <div class="flex items-center gap-6">
@@ -217,7 +228,7 @@
                 class="w-full flex items-center justify-between p-4 rounded-lg bg-surface-container-high/20 border border-outline-variant/5 hover:bg-surface-container-high/60 transition-all text-left group"
               >
                 <div class="flex items-center gap-4">
-                  <div class="w-8 text-center text-xs font-semibold text-on-surface-variant/40">{globalIndex}</div>
+                  <div class="w-8 text-center text-xs font-semibold text-on-surface-variant">{globalIndex}</div>
                   <div class="bg-secondary/10 p-3 rounded-xl text-secondary">
                     <Papicon icon="Hash" size={20} />
                   </div>
@@ -240,7 +251,7 @@
                 class="w-full flex items-center justify-between p-4 rounded-lg bg-surface-container-high/20 border border-outline-variant/5 enabled:hover:bg-surface-container-high/60 transition-all text-left"
               >
                 <div class="flex items-center gap-4">
-                  <div class="w-8 text-center text-xs font-semibold text-on-surface-variant/40">{globalIndex}</div>
+                  <div class="w-8 text-center text-xs font-semibold text-on-surface-variant">{globalIndex}</div>
                   <UserDisplay userId={item.userId} name={item.moderatorTag} avatarUrl={item.avatarUrl} size="lg" handle />
                 </div>
                 <div class="text-right">
@@ -257,7 +268,7 @@
                 class="w-full flex items-center justify-between p-4 rounded-lg bg-surface-container-high/20 border border-outline-variant/5 enabled:hover:bg-surface-container-high/60 transition-all text-left"
               >
                 <div class="flex items-center gap-4">
-                  <div class="w-8 text-center text-xs font-semibold text-on-surface-variant/40">{globalIndex}</div>
+                  <div class="w-8 text-center text-xs font-semibold text-on-surface-variant">{globalIndex}</div>
                   <UserDisplay userId={item.targetUserId} name={item.targetTag} avatarUrl={item.avatarUrl} size="lg" />
                 </div>
                 <div class="text-right">
@@ -273,17 +284,17 @@
                 onclick={() => onOpenMember?.(item.userId, item.name)}
                 class="w-full flex items-center gap-4 p-4 rounded-lg bg-surface-container-high/20 enabled:hover:bg-surface-container-high/50 border border-outline-variant/5 transition-all text-left group"
               >
-                <div class="flex items-center justify-center w-8 h-8 rounded-full font-semibold text-xs {globalIndex <= 3 ? 'bg-warning/10 text-warning' : 'bg-on-surface/5 text-on-surface-variant/30 shrink-0'}">
+                <div class="flex items-center justify-center w-8 h-8 rounded-full font-semibold text-xs {globalIndex <= 3 ? 'bg-warning/10 text-warning' : 'bg-on-surface/5 text-on-surface-variant shrink-0'}">
                   {globalIndex}
                 </div>
                 <UserDisplay userId={item.userId} name={item.name} avatarUrl={item.avatarUrl} subtitle={item.grade || m.d7_staff()} size="lg" class="flex-1" />
                 <div class="hidden md:flex items-center gap-6 mr-4 shrink-0">
                   <div class="text-right">
-                    <p class="text-xs font-semibold text-on-surface-variant/30">{m.d7_dam_messages()}</p>
+                    <p class="text-xs font-semibold text-on-surface-variant">{m.d7_dam_messages()}</p>
                     <p class="text-xs font-bold text-on-surface">{fmt?.(item.messages)}</p>
                   </div>
                   <div class="text-right">
-                    <p class="text-xs font-semibold text-on-surface-variant/30">{m.d7_dam_voice()}</p>
+                    <p class="text-xs font-semibold text-on-surface-variant">{m.d7_dam_voice()}</p>
                     <p class="text-xs font-bold text-on-surface">{fmtH?.(item.voiceMinutes)}</p>
                   </div>
                 </div>
@@ -297,10 +308,11 @@
             {:else if type === 'recent_sanctions'}
               <div class="flex flex-col md:flex-row md:items-center justify-between p-5 rounded-xl bg-surface-container-high/30 border border-outline-variant/10 hover:bg-surface-container-high/50 transition-all group gap-4">
                 <div class="flex items-center gap-4">
-                  <div class="w-8 text-center text-xs font-semibold text-on-surface-variant/40 hidden md:block">{globalIndex}</div>
+                  <div class="w-8 text-center text-xs font-semibold text-on-surface-variant hidden md:block">{globalIndex}</div>
                   <button
                     disabled={!onOpenMember}
                     onclick={() => onOpenMember?.(item.targetUserId, item.targetTag)}
+                    aria-label={m.sx_open_member({ name: item.targetTag })}
                     class="w-12 h-12 rounded-lg overflow-hidden bg-on-surface/5 flex items-center justify-center transition-transform shrink-0"
                   >
                     <img src={getAvatar(item.targetAvatarUrl, item.targetTag, item.targetUserId)} alt="" class="w-full h-full object-cover" />
@@ -313,12 +325,12 @@
                       {/if}
                     </div>
                     <p class="text-xs font-medium text-on-surface-variant mt-0.5 line-clamp-1">{item.reason || m.d7_dam_no_reason()}</p>
-                    <p class="text-2xs text-on-surface-variant/40 mt-1">{new Date(item.createdAt).toLocaleString(dateLocale())}</p>
+                    <p class="text-2xs text-on-surface-variant mt-1">{new Date(item.createdAt).toLocaleString(dateLocale())}</p>
                   </div>
                 </div>
                 <div class="flex items-center justify-between md:justify-end gap-6 border-t md:border-t-0 border-outline-variant/5 pt-3 md:pt-0 shrink-0">
                   <div class="text-right">
-                    <p class="text-xs font-semibold text-on-surface-variant/40">{m.d7_dam_moderator()}</p>
+                    <p class="text-xs font-semibold text-on-surface-variant">{m.d7_dam_moderator()}</p>
                     <div class="flex items-center gap-2 mt-0.5">
                       <UserDisplay userId={item.moderatorUserId} name={item.moderatorTag} avatarUrl={item.moderatorAvatarUrl} size="xs" />
                     </div>
@@ -330,7 +342,7 @@
           {/each}
 
           {#if paginatedData.length === 0}
-            <div class="py-20 text-center opacity-40">
+            <div class="py-20 text-center">
               <Papicon icon="Ghost" size={48} class="mx-auto mb-4" />
               <p class="text-sm font-bold">{m.d7_no_data_found()}</p>
             </div>

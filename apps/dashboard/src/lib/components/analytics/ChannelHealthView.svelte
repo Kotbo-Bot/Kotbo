@@ -66,7 +66,7 @@
       <FilterPills label={m.anx_ch_title()} {options} value={filter} onchange={(v) => (filter = v)} />
     </div>
     <div class="table-wrap">
-      <table class="data-table">
+      <table aria-label={m.anx_ch_title()} class="data-table">
         <thead>
           <tr>
             <th scope="col">{m.anx_top_channel()}</th>

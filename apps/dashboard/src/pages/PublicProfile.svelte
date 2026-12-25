@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { brandingStore } from '../lib/stores/branding.svelte';
+  import { pageTitle } from '../lib/pageFocus';
   import { onMount } from 'svelte';
   import { memberAvatarSrc } from '../lib/discordMedia';
   import { API_BASE_URL } from '../lib/api';
@@ -78,11 +80,13 @@
   ] : []);
 </script>
 
+<svelte:head><title>{pageTitle(name, brandingStore.brandName)}</title></svelte:head>
+
 {#snippet value(text: string)}
   <span class="text-sm font-semibold text-on-surface text-right">{text}</span>
 {/snippet}
 
-<div class="min-h-screen bg-background text-on-surface">
+<main class="min-h-screen bg-background text-on-surface">
   <div class="mx-auto w-full max-w-2xl px-4 sm:px-6 py-8 space-y-6">
     <div>
       <Button variant="ghost" size="sm" icon="arrow-left" onclick={() => router.goto('/')}>{m.ppf_back()}</Button>
@@ -220,4 +224,4 @@
       <p class="text-center text-xs text-on-surface-variant">{m.ppf_footer()}</p>
     {/if}
   </div>
-</div>
+</main>

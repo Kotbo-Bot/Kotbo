@@ -7,7 +7,7 @@
   import { dashboardFetch } from '../lib/api';
   import Papicon from '../lib/components/Papicon.svelte';
   import { toast } from '../lib/stores/toast.svelte';
-  import { ALLOWED_FONTS, loadGoogleFont, themeStyleVars, type FormTheme } from '../lib/formTheme';
+  import { ALLOWED_FONTS, loadGoogleFont, textOnAccent, themeStyleVars, type FormTheme } from '../lib/formTheme';
   import { m } from '../lib/i18n';
   import { isMobile } from '../lib/stores/media.svelte';
 
@@ -387,14 +387,14 @@
               {#if field.description}<p class="text-xs text-on-surface-variant mb-3">{field.description}</p>{/if}
 
               {#if field.type === 'short_text' || field.type === 'email' || field.type === 'number'}
-                <input aria-label={field.label} type={field.type === 'email' ? 'email' : field.type === 'number' ? 'number' : 'text'}
+                <input aria-label={field.label} autocomplete={field.type === 'email' ? 'email' : undefined} type={field.type === 'email' ? 'email' : field.type === 'number' ? 'number' : 'text'}
                   placeholder={field.placeholder || ''}
                   class="w-full bg-surface-container rounded-xl px-4 py-2.5 text-sm border-b-2 border-primary/30 focus:border-primary outline-none transition-colors" />
               {:else if field.type === 'paragraph'}
                 <textarea aria-label={field.label} placeholder={field.placeholder || ''}
                   class="w-full bg-surface-container rounded-xl px-4 py-2.5 text-sm border-b-2 border-primary/30 focus:border-primary outline-none transition-colors resize-none h-24"></textarea>
               {:else if field.type === 'multiple_choice'}
-                <div class="space-y-2">
+                <div role="radiogroup" aria-label={field.label} class="space-y-2">
                   {#each field.options || [] as opt}
                     <label class="flex items-center gap-3 cursor-pointer">
                       <input type="radio" name={field.id} class="accent-primary w-4 h-4" />
@@ -403,7 +403,7 @@
                   {/each}
                 </div>
               {:else if field.type === 'checkboxes'}
-                <div class="space-y-2">
+                <div role="group" aria-label={field.label} class="space-y-2">
                   {#each field.options || [] as opt}
                     <label class="flex items-center gap-3 cursor-pointer">
                       <input type="checkbox" class="accent-primary w-4 h-4 rounded" />
@@ -421,7 +421,7 @@
               {:else if field.type === 'linear_scale'}
                 <div class="flex items-center gap-4 mt-2">
                   {#if field.scaleMinLabel}<span class="text-xs text-on-surface-variant">{field.scaleMinLabel}</span>{/if}
-                  <div class="flex gap-3 flex-1 justify-center">
+                  <div role="radiogroup" aria-label={field.label} class="flex gap-3 flex-1 justify-center">
                     {#each Array.from({ length: (field.scaleMax ?? 5) - (field.scaleMin ?? 1) + 1 }, (_, i) => (field.scaleMin ?? 1) + i) as n}
                       <label class="flex flex-col items-center gap-1 cursor-pointer">
                         <input type="radio" name={field.id} class="accent-primary" />
@@ -437,19 +437,19 @@
                 <input aria-label={field.label} type="time" class="w-full bg-surface-container rounded-xl px-4 py-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary border border-field-border" />
               {:else if field.type === 'multiple_choice_grid' || field.type === 'checkbox_grid'}
                 <div class="overflow-x-auto mt-2">
-                  <table class="w-full text-sm">
+                  <table aria-label={field.label} class="w-full text-sm">
                     <thead>
                       <tr>
-                        <th class="text-left py-1 pr-4 text-on-surface-variant"></th>
+                        <td class="text-left py-1 pr-4 text-on-surface-variant"></td>
                         {#each field.columns || [] as col}
-                          <th class="text-center py-1 px-2 text-xs font-semibold text-on-surface-variant">{col.label}</th>
+                          <th scope="col" class="text-center py-1 px-2 text-xs font-semibold text-on-surface-variant">{col.label}</th>
                         {/each}
                       </tr>
                     </thead>
                     <tbody>
                       {#each field.rows || [] as row}
                         <tr class="border-t border-outline-variant/10">
-                          <td class="py-2 pr-4 text-on-surface/80">{row.label}</td>
+                          <th scope="row" class="py-2 pr-4 text-left font-normal text-on-surface/80">{row.label}</th>
                           {#each field.columns || [] as _col}
                             <td class="py-2 px-2 text-center">
                               <input aria-label={m.fb_grid_cell({ row: row.label, col: _col.label })} type={field.type === 'checkbox_grid' ? 'checkbox' : 'radio'} name={`${field.id}_${row.id}`} class="accent-primary" />
@@ -472,7 +472,7 @@
       {/each}
 
       <div class="flex justify-end pt-4">
-        <button class="px-8 py-3 rounded-xl text-white font-semibold text-sm" style="background:{headerColor}">
+        <button class="px-8 py-3 rounded-xl font-semibold text-sm" style="background:{headerColor};color:{textOnAccent(headerColor)}">
           {m.fb_submit()}
         </button>
       </div>
@@ -578,7 +578,7 @@
         <!-- Apparence (formulaires autonomes uniquement) -->
         {#if isCustomFormMode}
           <div class="border-b border-outline-variant/10">
-            <button onclick={() => showAppearance = !showAppearance}
+            <button aria-expanded={showAppearance} onclick={() => showAppearance = !showAppearance}
               class="w-full p-4 flex items-center justify-between hover:bg-surface-container/50 transition-colors">
               <p class="text-body-sm font-medium text-on-surface-variant flex items-center gap-2">
                 <Papicon icon="palette" size={14} /> {m.fb_appearance()}
@@ -665,7 +665,7 @@
         <div class="p-4 border-b border-outline-variant/10">
           <div class="flex items-center justify-between mb-2">
             <p class="text-body-sm font-medium text-on-surface-variant">{m.fb_sections()}</p>
-            <button onclick={addSection}
+            <button aria-label={m.a11y_add_section()} onclick={addSection}
               class="p-1 rounded-lg hover:bg-surface-container transition-colors text-primary">
               <Papicon icon="add" size={16} />
             </button>
@@ -673,13 +673,13 @@
           <div class="space-y-1">
             {#each sections as section, sIdx}
               <div class="flex items-center gap-2 group">
-                <button onclick={() => activeSection = sIdx}
-                  class="flex-1 text-left px-3 py-2 rounded-xl text-sm font-semibold transition-all {activeSection === sIdx ? 'bg-primary text-white' : 'hover:bg-surface-container text-on-surface/70'}">
+                <button aria-pressed={activeSection === sIdx} onclick={() => activeSection = sIdx}
+                  class="flex-1 text-left px-3 py-2 rounded-xl text-sm font-semibold transition-all {activeSection === sIdx ? 'bg-primary text-on-primary' : 'hover:bg-surface-container text-on-surface/80'}">
                   {section.title || m.fb_section_default_title({ number: sIdx + 1 })}
                 </button>
                 {#if sections.length > 1}
-                  <button onclick={() => removeSection(sIdx)}
-                    class="opacity-0 group-hover:opacity-100 p-1 rounded-lg hover:bg-error/20 text-error transition-all">
+                  <button aria-label={m.a11y_delete_item({ name: section.title || m.fb_section_default_title({ number: sIdx + 1 }) })} onclick={() => removeSection(sIdx)}
+                    class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 rounded-lg hover:bg-error/20 text-error transition-all">
                     <Papicon icon="close" size={14} />
                   </button>
                 {/if}
@@ -696,7 +696,7 @@
               <button onclick={() => addField(ft.type)}
                 class="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-surface-container text-left transition-colors group">
                 <Papicon icon={ft.icon} size={16} class="text-primary/70 group-hover:text-primary transition-colors" />
-                <span class="text-xs font-semibold text-on-surface/70 group-hover:text-on-surface transition-colors">{ft.label}</span>
+                <span class="text-xs font-semibold text-on-surface/80 group-hover:text-on-surface transition-colors">{ft.label}</span>
               </button>
             {/each}
           </div>
@@ -735,16 +735,18 @@
           <!-- Fields -->
           {#each sectionFields(activeSection) as field (field.id)}
             {@const isActive = activeFieldId === field.id}
+            <!-- Le focus dans le bloc l'active au clavier. -->
+            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
             <div
-              role="button"
-              tabindex="0"
+              role="group"
+              aria-label={field.label}
               draggable={!$isMobile}
               ondragstart={(e) => onDragStart(e, field.id)}
               ondragover={(e) => onDragOver(e, field.id)}
               ondrop={(e) => onDrop(e, field.id)}
               ondragleave={() => dragOverId = null}
               onclick={() => activeFieldId = field.id}
-              onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') activeFieldId = field.id; }}
+              onfocusin={() => activeFieldId = field.id}
               class="rounded-lg bg-surface border-2 shadow-sm cursor-pointer transition-all outline-none focus:ring-2 focus:ring-primary/40
  {isActive ? 'border-primary shadow-primary/10' : 'border-outline-variant/20 hover:border-outline-variant/40'}
                 {dragOverId === field.id ? 'scale-[1.01] border-primary/60' : ''}">
@@ -752,7 +754,7 @@
               <!-- Drag handle row -->
               <div class="flex items-center gap-2 px-4 pt-4 pb-2 border-b border-outline-variant/10">
                 <Papicon icon="drag_indicator" size={18} class="text-on-surface-variant/30 cursor-grab" />
-                <span class="text-2xs font-mono text-on-surface-variant/40 uppercase">
+                <span class="text-2xs font-mono text-on-surface-variant uppercase">
                   {FIELD_TYPES.find(t => t.type === field.type)?.label ?? field.type}
                 </span>
                 <div class="ml-auto flex gap-1">
@@ -801,7 +803,7 @@
                     <input aria-label={field.label} disabled placeholder={field.placeholder || m.fb_short_response_ph()}
                       class="w-full bg-surface-container/50 rounded-lg px-3 py-2 text-sm text-on-surface-variant border-b border-field-border" />
                   {:else if field.type === 'paragraph'}
-                    <div class="w-full bg-surface-container/50 rounded-lg px-3 py-2 text-sm text-on-surface-variant/40 border-b border-outline-variant/30 h-14">
+                    <div class="w-full bg-surface-container/50 rounded-lg px-3 py-2 text-sm text-on-surface-variant border-b border-outline-variant/30 h-14">
                       {m.fb_long_response_ph()}
                     </div>
                   {:else if field.type === 'date'}
@@ -820,11 +822,11 @@
                         <div class="flex items-center gap-2">
                           {#if field.type === 'multiple_choice'}<div class="w-3.5 h-3.5 rounded-full border-2 border-primary/40 shrink-0"></div>
                           {:else if field.type === 'checkboxes'}<div class="w-3.5 h-3.5 rounded border-2 border-primary/40 shrink-0"></div>
-                          {:else}<span class="text-xs text-on-surface-variant/40 w-4">{optIdx + 1}.</span>{/if}
+                          {:else}<span class="text-xs text-on-surface-variant w-4">{optIdx + 1}.</span>{/if}
                           <input aria-label={m.fb_option_default({ number: optIdx + 1 })} value={opt} oninput={(e) => updateOption(field.id, optIdx, (e.target as HTMLInputElement).value)}
                             class="flex-1 bg-transparent border-b border-field-border focus:border-primary/50 outline-none text-sm pb-0.5"
                             placeholder={m.fb_option_default({ number: optIdx + 1 })} />
-                          <button onclick={() => removeOption(field.id, optIdx)}
+                          <button aria-label={m.a11y_remove_item({ name: opt || m.fb_option_default({ number: optIdx + 1 }) })} onclick={() => removeOption(field.id, optIdx)}
                             class="p-0.5 rounded hover:bg-error/10 text-error transition-colors">
                             <Papicon icon="close" size={12} />
                           </button>
@@ -912,7 +914,7 @@
                                   <option value={si}>{s.title || m.fb_section_default_title({ number: si + 1 })}</option>
                                 {/each}
                               </select>
-                              <button onclick={() => { const logic=[...(field.logic||[])]; logic.splice(rIdx,1); updateField(field.id,'logic',logic); }}
+                              <button aria-label={m.a11y_remove_rule({ number: rIdx + 1 })} onclick={() => { const logic=[...(field.logic||[])]; logic.splice(rIdx,1); updateField(field.id,'logic',logic); }}
                                 class="text-error hover:text-error transition-colors">
                                 <Papicon icon="close" size={12} />
                               </button>
@@ -928,7 +930,7 @@
           {/each}
 
           {#if sectionFields(activeSection).length === 0}
-            <div class="rounded-lg border-2 border-dashed border-outline-variant/20 p-12 text-center text-on-surface-variant/30">
+            <div class="rounded-lg border-2 border-dashed border-outline-variant/20 p-12 text-center text-on-surface-variant">
               <Papicon icon="add_circle" size={48} class="mb-3" />
               <p class="text-sm">{m.fb_canvas_empty_hint()}</p>
             </div>

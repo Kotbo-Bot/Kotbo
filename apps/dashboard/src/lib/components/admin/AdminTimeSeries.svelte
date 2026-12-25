@@ -98,7 +98,7 @@
             y2={PADDING_Y + (height - PADDING_Y * 2) * ratio}
             stroke="currentColor"
             stroke-width="1"
-            class="text-on-surface/8"
+            class="text-on-surface"
             vector-effect="non-scaling-stroke"
           />
         {/each}
@@ -131,7 +131,7 @@
             y2={height}
             stroke="currentColor"
             stroke-width="1"
-            class="text-on-surface/25"
+            class="text-on-surface"
             vector-effect="non-scaling-stroke"
           />
         {/if}

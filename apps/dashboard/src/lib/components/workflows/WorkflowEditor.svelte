@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialogFocus } from '../../actions/dialogFocus';
   import ChannelSelect from '../ChannelSelect.svelte';
   import { modKey } from '../../platform';
   import { explainDisabled } from '../../actions/explainDisabled';
@@ -644,7 +645,7 @@
 
       <!-- Filtres de catégories -->
       <div class="flex items-center gap-1 bg-surface-container-highest/60 p-1 rounded-xl border border-outline-variant/15">
-        <button
+        <button aria-pressed={selectedCategoryFilter === 'all'}
           onclick={() => (selectedCategoryFilter = 'all')}
           class="px-2.5 py-1 rounded-lg text-2xs font-medium transition-all {selectedCategoryFilter === 'all'
             ? 'bg-primary text-on-primary shadow-sm'
@@ -653,7 +654,7 @@
           {m.wf_filter_all_blocks()}
         </button>
         {#each CATEGORIES as cat}
-          <button
+          <button aria-pressed={selectedCategoryFilter === cat}
             onclick={() => (selectedCategoryFilter = cat)}
             class="px-2.5 py-1 rounded-lg text-2xs font-medium transition-all flex items-center gap-1 {selectedCategoryFilter === cat
               ? 'bg-primary text-on-primary shadow-sm'
@@ -780,7 +781,7 @@
               <span>{m.wf_edge_delete()}</span>
             </button>
           </div>
-          <p class="text-2xs text-on-surface-variant/80">
+          <p class="text-2xs text-on-surface-variant">
             {m.wf_edge_links({
               source: getNodeDef((selectedEdgeSourceNode?.data as { nodeType?: string } | undefined)?.nodeType ?? '')?.label ?? selectedEdge?.source ?? '',
               target: getNodeDef((selectedEdgeTargetNode?.data as { nodeType?: string } | undefined)?.nodeType ?? '')?.label ?? selectedEdge?.target ?? '',
@@ -818,7 +819,7 @@
                         oninput={(e) => updateCase(index, e.currentTarget.value)}
                         class="flex-1 px-2 py-1 rounded-lg bg-surface-container-highest border border-field-border text-2xs text-on-surface"
                       />
-                      <button onclick={() => removeCase(index)} class="px-1.5 rounded text-error hover:bg-error/10">
+                      <button aria-label={m.a11y_remove_case({ number: index + 1 })} onclick={() => removeCase(index)} class="px-1.5 rounded text-error hover:bg-error/10">
                         <Papicon icon="Cross" size={11} />
                       </button>
                     </div>
@@ -955,7 +956,7 @@
 <!-- Modal Modèles de triggers prêts à l'emploi -->
 {#if showTemplateModal}
   <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-200">
-    <div class="w-full max-w-3xl rounded-2xl bg-surface-container-high border border-outline-variant/20 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+    <div use:dialogFocus={{ onEscape: () => { showTemplateModal = false; } }} role="dialog" aria-modal="true" aria-labelledby="wf-templates-title" tabindex="-1" class="w-full max-w-3xl rounded-2xl bg-surface-container-high border border-outline-variant/20 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
       <!-- Header -->
       <div class="px-5 py-4 border-b border-outline-variant/15 flex items-center justify-between bg-surface-container-highest/40">
         <div class="flex items-center gap-2">
@@ -963,11 +964,12 @@
             <Papicon icon="Sparkles" size={18} />
           </div>
           <div>
-            <h3 class="text-sm font-bold text-on-surface">{m.wf_templates_modal_title()}</h3>
+            <h3 id="wf-templates-title" class="text-sm font-bold text-on-surface">{m.wf_templates_modal_title()}</h3>
             <p class="text-2xs text-on-surface-variant">{m.wf_templates_modal_desc()}</p>
           </div>
         </div>
         <button
+          aria-label={m.common_close()}
           onclick={() => (showTemplateModal = false)}
           class="p-1.5 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-highest transition-colors"
         >

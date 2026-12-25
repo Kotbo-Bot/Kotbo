@@ -286,18 +286,18 @@
         <div class="space-y-1.5">
           {#each ladderAscending as role (role.key)}
             <div class="flex items-center gap-2.5">
-              <span class="w-9 shrink-0 text-2xs font-semibold tabular-nums text-on-surface-variant/45">
+              <span class="w-9 shrink-0 text-2xs font-semibold tabular-nums text-on-surface-variant">
                 {role.level}
               </span>
               <span class="w-2 h-2 rounded-full shrink-0" style="background-color: {role.color}"></span>
-              <span class="text-body-sm text-on-surface-variant/80 truncate">{role.name}</span>
+              <span class="text-body-sm text-on-surface-variant truncate">{role.name}</span>
             </div>
           {/each}
         </div>
       </div>
     {/if}
 
-    <p class="mt-3 flex items-start gap-2 text-xs text-on-surface-variant/55 leading-relaxed">
+    <p class="mt-3 flex items-start gap-2 text-xs text-on-surface-variant leading-relaxed">
       <Papicon icon="clock" size={13} class="mt-0.5 shrink-0 text-on-surface-variant/35" />
       <span>
         {m.obx_lv_cooldown({ seconds: config.cooldownSeconds })}

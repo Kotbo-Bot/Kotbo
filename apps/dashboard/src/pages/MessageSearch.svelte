@@ -345,7 +345,7 @@
             <p class="font-semibold text-on-surface">
               {m.ms_indexing_in_progress()}
             </p>
-            <p class="text-on-surface-variant/80 mt-0.5">
+            <p class="text-on-surface-variant mt-0.5">
               {m.ms_indexing_desc({ days: stats.retentionDays })}
             </p>
             <div
@@ -385,7 +385,7 @@
             <p class="font-semibold text-on-surface">
               {m.ms_indexing_failed()}
             </p>
-            <p class="text-on-surface-variant/80 mt-0.5">
+            <p class="text-on-surface-variant mt-0.5">
               {m.ms_indexing_error({ error: stats.status.error || "" })}
             </p>
           </div>
@@ -401,7 +401,7 @@
             <p class="font-semibold text-on-surface">
               {m.ms_collect_started_title()}
             </p>
-            <p class="text-on-surface-variant/80 mt-0.5">
+            <p class="text-on-surface-variant mt-0.5">
               {m.ms_collect_started_desc()}
             </p>
           </div>
@@ -413,7 +413,7 @@
           <div class="shrink-0 mt-0.5 text-on-surface-variant">
             <Papicon icon="info" size={16} />
           </div>
-          <p class="text-xs text-on-surface-variant/80">
+          <p class="text-xs text-on-surface-variant">
             {m.ms_logging_recent_notice()}
           </p>
         </div>

@@ -584,7 +584,7 @@
 
   <div class="space-y-6">
     {#if error}
-      <div class="p-4 rounded-lg bg-error/10 text-on-error-container text-sm font-bold">{error}</div>
+      <div role="alert" class="p-4 rounded-lg bg-error/10 text-on-error-container text-sm font-bold">{error}</div>
     {/if}
 
     <!-- Stats compactes -->
@@ -603,7 +603,7 @@
         </div>
         <div class="premium-card p-4 rounded-lg">
           <p class="text-xs font-semibold text-on-surface-variant">{m.iv_sources_count()}</p>
-          <p class="text-2xl font-semibold text-cyan-500">{sourceStats.length}</p>
+          <p class="text-2xl font-semibold text-on-info-container">{sourceStats.length}</p>
         </div>
         <div class="premium-card p-4 rounded-lg">
           <p class="text-xs font-semibold text-on-surface-variant">{m.iv_attributed_joins()}</p>
@@ -615,7 +615,7 @@
         </div>
         <div class="premium-card p-4 rounded-lg">
           <p class="text-xs font-semibold text-on-surface-variant">{m.iv_retention()}</p>
-          <p class="text-2xl font-semibold text-cyan-500">{retentionRate}%</p>
+          <p class="text-2xl font-semibold text-on-info-container">{retentionRate}%</p>
         </div>
       {/if}
     </div>
@@ -692,18 +692,18 @@
               {/each}
             </div>
           {:else}
-            <table class="w-full">
+            <table aria-label={m.iv_page_title()} class="w-full">
               <thead>
                 <tr class="text-left text-xs font-medium text-on-surface-variant border-b border-outline-variant/10">
-                  <th class="pb-3 pr-4">{m.iv_col_code()}</th>
-                  <th class="pb-3 pr-4">{m.iv_col_source()}</th>
-                  <th class="pb-3 pr-4">{m.iv_col_creator()}</th>
-                  <th class="pb-3 pr-4">{m.iv_col_status()}</th>
-                  <th class="pb-3 pr-4 text-right">{m.iv_col_joins()}</th>
-                  <th class="pb-3 pr-4 text-right">{m.iv_col_uses()}</th>
-                  <th class="pb-3 pr-4 text-right">{m.iv_retention()}</th>
-                  <th class="pb-3 pr-4">{m.iv_col_last_join()}</th>
-                  <th class="pb-3"></th>
+                  <th scope="col" class="pb-3 pr-4">{m.iv_col_code()}</th>
+                  <th scope="col" class="pb-3 pr-4">{m.iv_col_source()}</th>
+                  <th scope="col" class="pb-3 pr-4">{m.iv_col_creator()}</th>
+                  <th scope="col" class="pb-3 pr-4">{m.iv_col_status()}</th>
+                  <th scope="col" class="pb-3 pr-4 text-right">{m.iv_col_joins()}</th>
+                  <th scope="col" class="pb-3 pr-4 text-right">{m.iv_col_uses()}</th>
+                  <th scope="col" class="pb-3 pr-4 text-right">{m.iv_retention()}</th>
+                  <th scope="col" class="pb-3 pr-4">{m.iv_col_last_join()}</th>
+                  <td class="pb-3"></td>
                 </tr>
               </thead>
               <tbody class="text-sm">
@@ -744,7 +744,7 @@
                           <Papicon icon="Plus" size={13} /> {m.iv_name()}
                         </button>
                       {:else}
-                        <span class="text-xs text-on-surface-variant/30">{m.iv_unattributed()}</span>
+                        <span class="text-xs text-on-surface-variant">{m.iv_unattributed()}</span>
                       {/if}
                     </td>
                     <td class="py-3 pr-4">
@@ -770,7 +770,7 @@
                       <span class="font-semibold text-success">{invite.joinedCount}</span>
                     </td>
                     <td class="py-3 pr-4 text-right">
-                      <span class="font-semibold text-orange-500">{invite.uses ?? 0}</span>
+                      <span class="font-semibold text-on-warning-container">{invite.uses ?? 0}</span>
                     </td>
                     <td class="py-3 pr-4 text-right">
                       <span class="font-semibold {invite.retention >= 70 ? 'text-success' : invite.retention >= 40 ? 'text-warning' : 'text-error'}">{invite.retention}%</span>
@@ -783,7 +783,7 @@
                         <button
                           type="button"
                           class="p-1.5 rounded-lg hover:bg-surface-container-high/50 transition-colors"
-                          onclick={(e) => toggleActionMenu(invite.code, e)}
+                          aria-label={m.a11y_invite_actions({ code: invite.code })} onclick={(e) => toggleActionMenu(invite.code, e)}
                         >
                           <Papicon icon="MoreVertical" size={16} class="text-on-surface-variant" />
                         </button>
@@ -859,7 +859,7 @@
         {/if}
         <section class="source-overview">
           <div class="max-w-2xl">
-            <div class="flex items-center gap-2 text-cyan-500 mb-3">
+            <div class="flex items-center gap-2 text-on-info-container mb-3">
               <Papicon icon="Route" size={18} />
               <span class="text-xs font-semibold">{m.iv_join_attribution()}</span>
             </div>
@@ -914,14 +914,14 @@
 
           {#if sourceStats.length > 0}
             <div class="overflow-x-auto">
-              <table class="w-full min-w-[720px]">
+              <table aria-label={m.iv_source_performance()} class="w-full min-w-[720px]">
                 <thead>
-                  <tr class="text-left text-xs font-semibold text-on-surface-variant/45 border-b border-outline-variant/10">
-                    <th class="px-5 py-3">{m.iv_col_source()}</th>
-                    <th class="px-4 py-3">{m.iv_chart_links()}</th>
-                    <th class="px-4 py-3 text-right">{m.iv_chart_joins()}</th>
-                    <th class="px-4 py-3 text-right">{m.iv_chart_remaining()}</th>
-                    <th class="px-5 py-3 text-right">{m.iv_retention()}</th>
+                  <tr class="text-left text-xs font-semibold text-on-surface-variant border-b border-outline-variant/10">
+                    <th scope="col" class="px-5 py-3">{m.iv_col_source()}</th>
+                    <th scope="col" class="px-4 py-3">{m.iv_chart_links()}</th>
+                    <th scope="col" class="px-4 py-3 text-right">{m.iv_chart_joins()}</th>
+                    <th scope="col" class="px-4 py-3 text-right">{m.iv_chart_remaining()}</th>
+                    <th scope="col" class="px-5 py-3 text-right">{m.iv_retention()}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1141,7 +1141,7 @@
                     <div class="flex-1">
                       {@render memberName(inviter.userId, inviter.userTag || inviter.userId, 'block text-sm font-semibold text-on-surface')}
                       <p class="text-2xs text-on-surface-variant mt-1">{inviter.reason || m.iv_no_reason()}</p>
-                      <p class="text-2xs text-on-surface-variant/40">{formatDate(inviter.createdAt)}</p>
+                      <p class="text-2xs text-on-surface-variant">{formatDate(inviter.createdAt)}</p>
                     </div>
                     {#if canModerate}
                       <div class="flex gap-2 shrink-0">

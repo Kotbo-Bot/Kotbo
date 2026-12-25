@@ -114,6 +114,7 @@
         </div>
       </header>
 
+      <h2 class="sr-only">{m.a11y_page_content()}</h2>
       {#if shop.offers.length === 0}
         <SectionCard title={m.ms_breadcrumb_catalog()} icon="shopping-bag">
           <p class="p-6 text-sm text-on-surface-variant">{m.pshop_empty()}</p>

@@ -310,7 +310,7 @@
                     size={12}
                     class="shrink-0 text-on-surface-variant/45"
                   />
-                  <span class="truncate {decision.mode === 'skip' ? 'text-on-surface-variant/45 line-through' : ''}">
+                  <span class="truncate {decision.mode === 'skip' ? 'text-on-surface-variant line-through' : ''}">
                     {line.name}
                   </span>
                 </p>
@@ -333,11 +333,11 @@
                 <!-- La ressemblance des noms a trouve quelque chose. Le dire, et
                      ne pas s'en contenter : c'est exactement ce rapprochement
                      silencieux qui produisait les doublons quand il ratait. -->
-                <p class="mt-1 text-2xs text-on-surface-variant/55">
+                <p class="mt-1 text-2xs text-on-surface-variant">
                   {m.obx_mp_suggested()}
                 </p>
               {:else if decision.mode === 'create'}
-                <p class="mt-1 text-2xs text-on-surface-variant/45">
+                <p class="mt-1 text-2xs text-on-surface-variant">
                   {m.obx_mp_will_create({ where: destinationOf(category) })}
                 </p>
               {/if}

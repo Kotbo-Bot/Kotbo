@@ -254,7 +254,7 @@
     </fieldset>
     <RecipientsField idPrefix="report" bind:channelId={form.channelId} bind:userIds={form.userIds} />
     <p class="text-body-sm text-on-surface-variant">{m.anx_rep_tz_note()}</p>
-    {#if formError}<p class="text-body-sm text-error">{formError}</p>{/if}
+    {#if formError}<p role="alert" class="text-body-sm text-error">{formError}</p>{/if}
     <div class="flex justify-end gap-2">
       <Button variant="ghost" onclick={() => (open = false)}>{m.anx_note_cancel()}</Button>
       <Button variant="primary" type="submit" loading={saving} disabled={Boolean(formError)} disabledReason={formError}>{m.anx_alert_save()}</Button>

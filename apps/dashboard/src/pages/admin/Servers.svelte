@@ -452,7 +452,7 @@
     resultLabel="serveur"
   />
 
-  <AdminTable
+  <AdminTable label="Serveurs"
     {columns}
     rows={filtered}
     {loading}
@@ -609,7 +609,7 @@
         {/each}
 
         {#if guild.statsConfig?.fullSyncStatus === 'IN_PROGRESS'}
-          <p class="text-xs text-sky-600 dark:text-sky-400">
+          <p class="text-xs text-on-info-container">
             Synchronisation complète en cours - étape&nbsp;: {guild.statsConfig.fullSyncStage === 'MEMBERS' ? 'membres' : 'historique'}.
           </p>
         {/if}
@@ -684,7 +684,7 @@
           type="button"
           onclick={() => handleResync(guild)}
           disabled={busy}
-          class="w-full h-10 rounded-xl bg-sky-500/12 text-sky-600 dark:text-sky-400 border border-sky-500/25 hover:bg-sky-500/18 text-body-sm font-semibold transition disabled:opacity-50 inline-flex items-center justify-center gap-2"
+          class="w-full h-10 rounded-xl bg-sky-500/12 text-on-info-container border border-sky-500/25 hover:bg-sky-500/18 text-body-sm font-semibold transition disabled:opacity-50 inline-flex items-center justify-center gap-2"
         >
           <Papicon icon="RefreshCw" size={14} />
           Synchroniser toutes les données
