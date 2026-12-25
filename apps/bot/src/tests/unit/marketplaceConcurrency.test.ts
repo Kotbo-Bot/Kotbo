@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import path from 'node:path';
 
 type MarketplaceState = {
-  listingStatus: 'ACTIVE' | 'SOLD' | 'CANCELLED';
+  listingStatus: 'ACTIVE' | 'SOLD' | 'CANCELLED' | 'EXPIRED';
   buyerBalance: number;
   sellerBalance: number;
   inventoryQuantity: number;
@@ -14,6 +14,13 @@ type MarketplaceState = {
 let state: MarketplaceState;
 /** Taxe du marché du serveur, en %. */
 let taxPercent = 0;
+/** Objet encore au catalogue, vendeur encore inscrit. */
+let itemInCatalog = true;
+let sellerExists = true;
+/** Blocage du retrait dès la première enchère. */
+let lockBidAuctions = true;
+/** Champs qui transforment l'annonce en enchère. */
+let auction: Record<string, unknown> = {};
 let transactionQueue = Promise.resolve();
 
 const listing = {
@@ -29,14 +36,18 @@ const listing = {
 
 const tx = {
   economyConfig: {
-    findUnique: mock(async () => ({ marketplaceTaxPercent: taxPercent })),
+    findUnique: mock(async () => ({ marketplaceTaxPercent: taxPercent, marketLockBidAuctions: lockBidAuctions })),
+  },
+  rpgItem: {
+    findUnique: mock(async () => (itemInCatalog ? { id: 'item-1' } : null)),
   },
   marketplaceListing: {
+    findMany: mock(async () => (state.listingStatus === 'ACTIVE' ? [{ ...listing, ...auction, status: 'ACTIVE' }] : [])),
     findFirst: mock(async () => state.listingStatus === 'ACTIVE'
-      ? { ...listing, status: state.listingStatus }
+      ? { ...listing, ...auction, status: state.listingStatus }
       : null),
-    updateMany: mock(async ({ data }: { data: { status: MarketplaceState['listingStatus'] } }) => {
-      if (state.listingStatus !== 'ACTIVE') return { count: 0 };
+    updateMany: mock(async ({ where, data }: { where: { status?: string }; data: { status: MarketplaceState['listingStatus'] } }) => {
+      if (where.status && state.listingStatus !== where.status) return { count: 0 };
       state.listingStatus = data.status;
       return { count: 1 };
     }),
@@ -45,16 +56,17 @@ const tx = {
     findUnique: mock(async ({ where }: { where: { guildId_userId: { userId: string } } }) => {
       const userId = where.guildId_userId.userId;
       if (userId === 'buyer-1') return { id: 'buyer-profile' };
-      if (userId === 'seller-1') return { id: 'seller-profile' };
+      if (userId === 'seller-1' && sellerExists) return { id: 'seller-profile' };
       return null;
     }),
     updateMany: mock(async ({ where, data }: {
-      where: { id?: string; balance: { gte: number } };
+      where: { id?: string; userId?: string; balance: { gte: number } };
       data: { balance: { increment?: number; decrement?: number } };
     }) => {
       // Remboursement : désigné par son couple serveur/membre, sans condition de solde.
       if (data.balance?.increment !== undefined) {
         state.refunded += data.balance.increment;
+        if (where.userId === 'buyer-1') state.buyerBalance += data.balance.increment;
         return { count: 1 };
       }
       if (where.id !== 'buyer-profile' || state.buyerBalance < where.balance.gte) {
@@ -107,7 +119,7 @@ const dbJsPath = path.resolve(import.meta.dir, '../../utils/db.js');
 mock.module(dbPath, () => ({ default: mockDb, prisma: mockDb, prismaRead: mockDb }));
 mock.module(dbJsPath, () => ({ default: mockDb, prisma: mockDb, prismaRead: mockDb }));
 
-const { buyListing, cancelListing } = await import('../../services/economy/marketplaceService.js');
+const { buyListing, cancelListing, closeListingsAfterReset, closeListingsOfDeletedItems, moderateListing, processExpiredListings } = await import('../../services/economy/marketplaceService.js');
 
 beforeEach(() => {
   state = {
@@ -120,6 +132,10 @@ beforeEach(() => {
   };
   transactionQueue = Promise.resolve();
   taxPercent = 0;
+  lockBidAuctions = true;
+  itemInCatalog = true;
+  sellerExists = true;
+  auction = {};
 });
 
 describe('atomic marketplace purchase', () => {
@@ -187,5 +203,111 @@ describe('retrait d’une annonce', () => {
     expect(state.inventoryQuantity).toBe(1);
     // Aucune enchère sur cette annonce : il n'y a personne à rembourser.
     expect(state.refunded).toBe(0);
+  });
+});
+
+describe('enchère en cours', () => {
+  const bidBy = (bidderId: string) => ({ type: 'AUCTION', currentBid: 60, bidderId, buyoutPrice: 150 });
+
+  test('le vendeur ne retire plus son annonce, sauf si le serveur l’autorise', async () => {
+    auction = bidBy('bidder-1');
+    expect((await cancelListing('guild-1', 'seller-1', 'listing-1')).success).toBe(false);
+    expect(state.listingStatus).toBe('ACTIVE');
+    expect(state.refunded).toBe(0);
+
+    lockBidAuctions = false;
+    expect((await cancelListing('guild-1', 'seller-1', 'listing-1')).success).toBe(true);
+    expect(state.refunded).toBe(60);
+  });
+
+  test('le staff retire l’annonce une seule fois : objet rendu, mise remboursée', async () => {
+    auction = bidBy('bidder-1');
+    const results = await Promise.all([
+      moderateListing('guild-1', 'listing-1', 'abus'),
+      moderateListing('guild-1', 'listing-1', 'abus'),
+    ]);
+
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(state.listingStatus).toBe('CANCELLED');
+    expect(state.inventoryQuantity).toBe(1);
+    expect(state.refunded).toBe(60);
+  });
+
+  test('l’achat immédiat paie le prix demandé et rend sa mise à l’enchérisseur', async () => {
+    auction = bidBy('bidder-1');
+    state.buyerBalance = 150;
+    const result = await buyListing('guild-1', 'buyer-1', 'listing-1');
+
+    expect(result.listing?.price).toBe(150);
+    expect(state.buyerBalance).toBe(0);
+    expect(state.sellerBalance).toBe(150);
+    expect(state.refunded).toBe(60);
+  });
+
+  test('la mise déjà posée compte dans l’achat immédiat de son auteur', async () => {
+    auction = bidBy('buyer-1');
+    state.buyerBalance = 90;
+    expect((await buyListing('guild-1', 'buyer-1', 'listing-1')).success).toBe(true);
+    expect(state.buyerBalance).toBe(0);
+  });
+
+  test('une enchère sans achat immédiat ne s’achète pas', async () => {
+    auction = { ...bidBy('bidder-1'), buyoutPrice: null };
+    expect((await buyListing('guild-1', 'buyer-1', 'listing-1')).success).toBe(false);
+    expect(state.listingStatus).toBe('ACTIVE');
+  });
+});
+
+describe('objet supprimé ou économie remise à zéro', () => {
+  const bid = { type: 'AUCTION', currentBid: 60, bidderId: 'bidder-1' };
+
+  test('la suppression d’un objet ferme son annonce et rend la mise, une seule fois', async () => {
+    auction = bid;
+    itemInCatalog = false;
+    await closeListingsOfDeletedItems([{ id: 'item-1', name: 'Épée' }]);
+    await closeListingsOfDeletedItems([{ id: 'item-1', name: 'Épée' }]);
+
+    expect(state.listingStatus).toBe('CANCELLED');
+    expect(state.refunded).toBe(60);
+    expect(state.inventoryQuantity).toBe(0);
+  });
+
+  test('une enchère expirée dont l’objet a disparu se rembourse au lieu de se vendre', async () => {
+    auction = bid;
+    itemInCatalog = false;
+    await processExpiredListings('guild-1');
+
+    expect(state.listingStatus).toBe('EXPIRED');
+    expect(state.refunded).toBe(60);
+    expect(state.sellerBalance).toBe(0);
+    expect(state.transactionCount).toBe(0);
+  });
+
+  test('le staff peut retirer l’annonce d’un objet disparu', async () => {
+    auction = bid;
+    itemInCatalog = false;
+    expect(await moderateListing('guild-1', 'listing-1', null)).not.toBeNull();
+    expect(state.refunded).toBe(60);
+    expect(state.inventoryQuantity).toBe(0);
+  });
+
+  test('sans objet ou sans vendeur, l’achat est refusé et rien n’est débité', async () => {
+    itemInCatalog = false;
+    expect((await buyListing('guild-1', 'buyer-1', 'listing-1')).success).toBe(false);
+    itemInCatalog = true;
+    sellerExists = false;
+    expect((await buyListing('guild-1', 'buyer-1', 'listing-1')).success).toBe(false);
+
+    expect(state.listingStatus).toBe('ACTIVE');
+    expect(state.buyerBalance).toBe(100);
+  });
+
+  test('la remise à zéro ferme les annonces sans rien rendre', async () => {
+    auction = bid;
+    await closeListingsAfterReset('guild-1');
+
+    expect(state.listingStatus).toBe('CANCELLED');
+    expect(state.refunded).toBe(0);
+    expect(state.inventoryQuantity).toBe(0);
   });
 });

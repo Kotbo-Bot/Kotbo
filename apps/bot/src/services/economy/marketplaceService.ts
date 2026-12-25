@@ -5,12 +5,16 @@ import { publishGuildSignal } from '../site/siteLive.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
 import { equippedItemIds } from '../features/rpg/rpgEquipment.js';
 import type { MarketplaceListing, Prisma, RpgItem } from '@prisma/client';
+import { marketSettings, type MarketSettings } from '@kotbo/shared';
 import {
+  extendedExpiry,
   LISTING_PRICE_RANGE,
   marketplaceTax,
+  minimumBid,
   SUGGESTED_PRICE_WINDOW_DAYS,
   suggestedUnitPrice,
   type SuggestedPrice,
+  unitPriceAllowed,
 } from './marketplacePolicy.js';
 import { parseEnchants } from '../features/rpg/rpgEnchantments.js';
 import {
@@ -23,6 +27,7 @@ import {
 } from '../features/rpg/rpgInventoryWrites.js';
 import { LocalizedError } from '../../utils/userFacingError.js';
 import * as m from '../../lib/paraglide/messages.js';
+import { notifyMarket } from './marketplaceNotifier.js';
 
 class MarketplacePurchaseError extends LocalizedError {}
 
@@ -31,29 +36,53 @@ function marketFailure(reason: LocalizedError) {
   return { success: false, error: reason.message, reason };
 }
 
-/** Durées proposées à la mise en vente, en heures. */
-export const LISTING_DURATION_RANGE = { min: 1, max: 168 } as const;
+/**
+ * Réglages du marché, lus dans la transaction qui les applique : un réglage changé depuis le
+ * dashboard vaut pour l'opération suivante, jamais à moitié d'une opération en cours.
+ */
+async function readMarketSettings(tx: Prisma.TransactionClient, guildId: string): Promise<MarketSettings> {
+  return marketSettings(await tx.economyConfig.findUnique({ where: { guildId } }));
+}
+
+/** Rend sa mise à un enchérisseur qui n'aura pas l'objet. */
+async function refundBid(tx: Prisma.TransactionClient, guildId: string, userId: string, amount: number): Promise<void> {
+  await withoutCoinGain(() => tx.rpgProfile.updateMany({
+    where: { guildId, userId },
+    data: { balance: { increment: amount } },
+  }));
+}
+
+/** L'annonce désigne son objet sans relation en base : il a pu être supprimé du catalogue depuis. */
+async function itemExists(tx: Prisma.TransactionClient, itemId: string): Promise<boolean> {
+  return (await tx.rpgItem.findUnique({ where: { id: itemId }, select: { id: true } })) !== null;
+}
 
 /**
  * Remet à un joueur ce que contenait une annonce : un exemplaire forgé garde sa progression,
- * des exemplaires ordinaires rejoignent sa pile.
+ * des exemplaires ordinaires rejoignent sa pile. Un objet supprimé du catalogue n'est pas
+ * remis (`false`) : l'écriture échouerait, et avec elle le remboursement et la fermeture de l'annonce.
  */
 async function deliverListing(
   tx: Prisma.TransactionClient,
   rpgProfileId: string,
   listing: { itemId: string; quantity: number; upgrade?: number | null; enchants?: unknown },
-): Promise<void> {
+): Promise<boolean> {
+  if (!(await itemExists(tx, listing.itemId))) {
+    logger.warn('Marketplace', `Objet ${listing.itemId} supprimé du catalogue : non remis.`);
+    return false;
+  }
   const progression = { upgrade: listing.upgrade ?? 0, enchants: parseEnchants(listing.enchants) };
   if (progression.upgrade > 0 || progression.enchants.length > 0) {
     for (let copy = 0; copy < listing.quantity; copy++) {
       await addItemInstance(tx, rpgProfileId, listing.itemId, progression);
     }
-    return;
+    return true;
   }
   await addInventoryQuantity(tx, rpgProfileId, listing.itemId, listing.quantity);
+  return true;
 }
 
-async function attachItemsToListings<T extends { itemId: string }>(listings: T[]) {
+export async function attachItemsToListings<T extends { itemId: string }>(listings: T[]) {
   const itemIds = [...new Set(listings.map((listing) => listing.itemId))];
   const items = itemIds.length > 0
     ? await prismaRead.rpgItem.findMany({
@@ -79,6 +108,8 @@ export async function createListing(guildId: string, sellerId: string, data: {
   quantity: number;
   price: number;
   type: 'FIXED_PRICE' | 'AUCTION';
+  /** Achat immédiat d'une enchère, pour tout le lot. */
+  buyoutPrice?: number | null;
   durationHours?: number;
 }): Promise<{ success: boolean; error?: string; reason?: LocalizedError; listing?: MarketplaceListing }> {
   const quantity = data.instanceId ? 1 : Math.trunc(Number(data.quantity));
@@ -89,12 +120,21 @@ export async function createListing(guildId: string, sellerId: string, data: {
     return marketFailure(new MarketplacePurchaseError((locale) => m.mkt_err_price_range({ min: LISTING_PRICE_RANGE.min, max: LISTING_PRICE_RANGE.max }, { locale })));
   }
 
-  const hours = Math.min(LISTING_DURATION_RANGE.max, Math.max(LISTING_DURATION_RANGE.min, Math.trunc(data.durationHours ?? 24)));
-  const durationMs = hours * 3600000;
-  const expiresAt = new Date(Date.now() + durationMs);
+  const buyoutPrice = data.type === 'AUCTION' ? data.buyoutPrice ?? null : null;
+  if (buyoutPrice !== null && (!Number.isSafeInteger(buyoutPrice) || buyoutPrice <= data.price || buyoutPrice > LISTING_PRICE_RANGE.max)) {
+    return marketFailure(new MarketplacePurchaseError((locale) => m.mkt_err_buyout_range({ min: data.price + 1, max: LISTING_PRICE_RANGE.max }, { locale })));
+  }
 
   try {
     const listing = await prisma.$transaction(async (tx) => {
+      const settings = await readMarketSettings(tx, guildId);
+      if (settings.marketBlockedItemIds.includes(data.itemId)) {
+        throw new MarketplacePurchaseError((locale) => m.mkt_err_item_blocked({}, { locale }));
+      }
+      if (![data.price, buyoutPrice ?? data.price].every((total) => unitPriceAllowed(total, quantity, settings))) {
+        throw new MarketplacePurchaseError((locale) => m.mkt_err_unit_price_range({ min: settings.marketMinUnitPrice, max: settings.marketMaxUnitPrice }, { locale }));
+      }
+
       const found = await tx.rpgProfile.findUnique({
         where: { guildId_userId: { guildId, userId: sellerId } },
         select: { id: true },
@@ -104,6 +144,13 @@ export async function createListing(guildId: string, sellerId: string, data: {
       // Sous verrou : l'objet a pu être équipé depuis une autre fenêtre entre-temps.
       await lockRpgProfile(tx, found.id);
       const profile = await tx.rpgProfile.findUniqueOrThrow({ where: { id: found.id } });
+
+      if (settings.marketMaxListings > 0) {
+        const open = await tx.marketplaceListing.count({ where: { guildId, sellerId, status: 'ACTIVE', expiresAt: { gt: new Date() } } });
+        if (open >= settings.marketMaxListings) {
+          throw new MarketplacePurchaseError((locale) => m.mkt_err_too_many_listings({ max: settings.marketMaxListings }, { locale }));
+        }
+      }
 
       let progression = { upgrade: 0, enchants: [] as ReturnType<typeof parseEnchants> };
       if (data.instanceId) {
@@ -125,6 +172,7 @@ export async function createListing(guildId: string, sellerId: string, data: {
         if (!taken) throw new MarketplacePurchaseError((locale) => m.mkt_err_sell_not_enough({}, { locale }));
       }
 
+      const hours = Math.min(settings.marketMaxDurationHours, Math.max(1, Math.trunc(data.durationHours ?? 24)));
       return tx.marketplaceListing.create({
         data: {
           guildId,
@@ -133,13 +181,16 @@ export async function createListing(guildId: string, sellerId: string, data: {
           quantity,
           price: data.price,
           type: data.type,
-          expiresAt,
+          buyoutPrice,
+          expiresAt: new Date(Date.now() + hours * 3_600_000),
           upgrade: progression.upgrade,
           enchants: progression.enchants,
         },
       });
     });
 
+    publishGuildSignal(guildId, 'module:marketplace');
+    notifyMarket({ kind: 'LISTED', listing });
     return { success: true, listing };
   } catch (error) {
     if (error instanceof MarketplacePurchaseError) return marketFailure(error);
@@ -147,15 +198,7 @@ export async function createListing(guildId: string, sellerId: string, data: {
   }
 }
 
-/**
- * Taux de la taxe du marché sur ce serveur, lu dans la transaction de la vente : un taux changé
- * depuis le dashboard s'applique à la vente suivante, jamais à moitié d'une vente en cours.
- */
-async function readTaxPercent(tx: Prisma.TransactionClient, guildId: string): Promise<number> {
-  const config = await tx.economyConfig.findUnique({ where: { guildId }, select: { marketplaceTaxPercent: true } });
-  return config?.marketplaceTaxPercent ?? 0;
-}
-
+/** Achète une annonce à prix fixe, ou une enchère à son prix d'achat immédiat. */
 export async function buyListing(
   guildId: string,
   buyerId: string,
@@ -170,10 +213,11 @@ export async function buyListing(
   try {
     const purchased = await prisma.$transaction(async (tx) => {
       const listing = await tx.marketplaceListing.findFirst({
-        where: { id: listingId, guildId, status: 'ACTIVE', type: 'FIXED_PRICE' },
+        where: { id: listingId, guildId, status: 'ACTIVE' },
       });
+      const price = listing?.type === 'AUCTION' ? listing.buyoutPrice : listing?.price;
 
-      if (!listing) throw new MarketplacePurchaseError((locale) => m.mkt_err_listing_gone_or_sold({}, { locale }));
+      if (!listing || !price) throw new MarketplacePurchaseError((locale) => m.mkt_err_listing_gone_or_sold({}, { locale }));
       if (listing.sellerId === buyerId) {
         throw new MarketplacePurchaseError((locale) => m.mkt_err_own_listing_buy({}, { locale }));
       }
@@ -187,25 +231,38 @@ export async function buyListing(
       });
       if (!buyerProfile) throw new MarketplacePurchaseError((locale) => m.mkt_err_funds({}, { locale }));
 
+      // Sans objet à livrer ou sans personne à payer, la vente ne peut pas se conclure.
+      const sellerProfile = await tx.rpgProfile.findUnique({
+        where: { guildId_userId: { guildId, userId: listing.sellerId } },
+        select: { id: true },
+      });
+      if (!sellerProfile || !(await itemExists(tx, listing.itemId))) {
+        throw new MarketplacePurchaseError((locale) => m.mkt_err_listing_gone_or_sold({}, { locale }));
+      }
+
       const claimed = await tx.marketplaceListing.updateMany({
-        where: { id: listingId, guildId, status: 'ACTIVE', type: 'FIXED_PRICE' },
+        where: { id: listingId, guildId, status: 'ACTIVE', currentBid: listing.currentBid, bidderId: listing.bidderId },
         data: { status: 'SOLD' },
       });
       if (claimed.count === 0) {
         throw new MarketplacePurchaseError((locale) => m.mkt_err_listing_gone_or_sold({}, { locale }));
       }
 
+      // Avant le débit : l'acheteur est peut-être le meilleur enchérisseur, et sa mise compte.
+      const { bidderId, currentBid } = listing;
+      if (bidderId && currentBid) await refundBid(tx, guildId, bidderId, currentBid);
+
       const debited = await tx.rpgProfile.updateMany({
-        where: { id: buyerProfile.id, balance: { gte: listing.price } },
-        data: { balance: { decrement: listing.price } },
+        where: { id: buyerProfile.id, balance: { gte: price } },
+        data: { balance: { decrement: price } },
       });
       if (debited.count === 0) throw new MarketplacePurchaseError((locale) => m.mkt_err_funds({}, { locale }));
 
       // L'acheteur paie le prix affiché ; le vendeur touche ce prix moins la taxe du marché.
-      const tax = marketplaceTax(listing.price, await readTaxPercent(tx, guildId));
+      const tax = marketplaceTax(price, (await readMarketSettings(tx, guildId)).marketplaceTaxPercent);
       await withoutCoinGain(() => tx.rpgProfile.update({
-        where: { guildId_userId: { guildId, userId: listing.sellerId } },
-        data: { balance: { increment: listing.price - tax } },
+        where: { id: sellerProfile.id },
+        data: { balance: { increment: price - tax } },
       }));
       await deliverListing(tx, buyerProfile.id, listing);
       await tx.marketplaceTransaction.create({
@@ -216,7 +273,8 @@ export async function buyListing(
           buyerId,
           itemId: listing.itemId,
           quantity: listing.quantity,
-          price: listing.price,
+          price,
+          tax,
           upgrade: listing.upgrade ?? 0,
         },
       });
@@ -224,13 +282,17 @@ export async function buyListing(
       return {
         itemId: listing.itemId,
         quantity: listing.quantity,
-        price: listing.price,
+        price,
         sellerId: listing.sellerId,
         tax,
+        upgrade: listing.upgrade ?? 0,
+        outbid: bidderId && currentBid && bidderId !== buyerId ? { userId: bidderId, amount: currentBid } : null,
       };
     });
 
     publishGuildSignal(guildId, 'module:marketplace');
+    notifyMarket({ kind: 'SOLD', guildId, buyerId, sale: purchased });
+    if (purchased.outbid) notifyMarket({ kind: 'BID_LOST', guildId, item: purchased, ...purchased.outbid });
     return { success: true, listing: purchased };
   } catch (error) {
     if (error instanceof MarketplacePurchaseError) return marketFailure(error);
@@ -267,7 +329,12 @@ export async function placeBid(
       }
       if (current.expiresAt < new Date()) throw new MarketplacePurchaseError((locale) => m.mkt_err_auction_expired({}, { locale }));
 
-      const minBid = (current.currentBid ?? current.price) + 1;
+      const settings = await readMarketSettings(tx, guildId);
+      const minBid = minimumBid(current.price, current.currentBid, settings.marketBidStepPercent);
+      if (current.buyoutPrice && Math.max(amount, minBid) >= current.buyoutPrice) {
+        const buyout = current.buyoutPrice;
+        throw new MarketplacePurchaseError((locale) => m.mkt_err_bid_buyout({ price: buyout }, { locale }));
+      }
       if (amount < minBid) {
         throw new MarketplacePurchaseError((locale) => m.mkt_err_bid_min({ min: minBid }, { locale }));
       }
@@ -283,7 +350,11 @@ export async function placeBid(
           currentBid: current.currentBid,
           bidderId: current.bidderId,
         },
-        data: { currentBid: amount, bidderId },
+        data: {
+          currentBid: amount,
+          bidderId,
+          expiresAt: extendedExpiry(current.expiresAt, new Date(), settings.marketAntiSnipeMin),
+        },
       });
       if (claimed.count === 0) {
         throw new MarketplacePurchaseError((locale) => m.mkt_err_outbid({}, { locale }));
@@ -298,22 +369,27 @@ export async function placeBid(
       if (debited.count === 0) throw new MarketplacePurchaseError((locale) => m.mkt_err_funds({}, { locale }));
 
       const { bidderId: outbidId, currentBid: outbidAmount } = current;
-      if (outbidId && outbidAmount) {
-        await withoutCoinGain(() => tx.rpgProfile.updateMany({
-          where: { guildId, userId: outbidId },
-          data: { balance: { increment: outbidAmount } },
-        }));
-      }
+      if (outbidId && outbidAmount) await refundBid(tx, guildId, outbidId, outbidAmount);
 
-      return { itemId: current.itemId };
+      return {
+        itemId: current.itemId,
+        upgrade: current.upgrade,
+        quantity: current.quantity,
+        outbid: outbidId && outbidAmount && outbidId !== bidderId ? { userId: outbidId, amount: outbidAmount } : null,
+      };
     });
 
+    publishGuildSignal(guildId, 'module:marketplace');
+    if (listing.outbid) notifyMarket({ kind: 'OUTBID', guildId, item: listing, ...listing.outbid });
     return { success: true, listing };
   } catch (error) {
     if (error instanceof MarketplacePurchaseError) return marketFailure(error);
     throw error;
   }
 }
+
+/** Qui retire l'annonce : son vendeur, ou le staff depuis le dashboard. */
+type Withdrawer = { sellerId: string } | 'STAFF';
 
 /**
  * Retire une annonce : l'objet revient au vendeur, la mise en cours à l'enchérisseur.
@@ -322,44 +398,64 @@ export async function placeBid(
  * l'annonce n'étant fermée qu'à la fin - rendaient l'objet deux fois et remboursaient
  * l'enchérisseur deux fois : une duplication d'objet à la portée d'un double-clic.
  */
+async function withdrawListing(guildId: string, listingId: string, by: Withdrawer) {
+  const withdrawn = await prisma.$transaction(async (tx) => {
+    const listing = await tx.marketplaceListing.findFirst({
+      where: { id: listingId, guildId, status: 'ACTIVE', ...(by === 'STAFF' ? {} : { sellerId: by.sellerId }) },
+    });
+    if (!listing) throw new MarketplacePurchaseError((locale) => m.mkt_err_listing_missing({}, { locale }));
+
+    const { bidderId, currentBid } = listing;
+    if (by !== 'STAFF' && bidderId && (await readMarketSettings(tx, guildId)).marketLockBidAuctions) {
+      throw new MarketplacePurchaseError((locale) => m.mkt_err_withdraw_has_bids({}, { locale }));
+    }
+
+    // L'offre lue est celle qu'on rembourse : une offre arrivée entre-temps fait échouer le retrait.
+    const claimed = await tx.marketplaceListing.updateMany({
+      where: { id: listingId, status: 'ACTIVE', currentBid, bidderId },
+      data: { status: 'CANCELLED' },
+    });
+    if (claimed.count === 0) throw new MarketplacePurchaseError((locale) => m.mkt_err_listing_missing({}, { locale }));
+
+    if (bidderId && currentBid) await refundBid(tx, guildId, bidderId, currentBid);
+
+    const seller = await tx.rpgProfile.findUnique({
+      where: { guildId_userId: { guildId, userId: listing.sellerId } },
+      select: { id: true },
+    });
+    if (seller) await deliverListing(tx, seller.id, listing);
+
+    return listing;
+  });
+
+  publishGuildSignal(guildId, 'module:marketplace');
+  if (withdrawn.bidderId && withdrawn.currentBid) {
+    notifyMarket({ kind: 'BID_LOST', guildId, item: withdrawn, userId: withdrawn.bidderId, amount: withdrawn.currentBid });
+  }
+  return withdrawn;
+}
+
 export async function cancelListing(
   guildId: string,
   userId: string,
   listingId: string,
 ): Promise<{ success: boolean; error?: string; reason?: LocalizedError; listing?: { itemId: string } }> {
   try {
-    const cancelled = await prisma.$transaction(async (tx) => {
-      const listing = await tx.marketplaceListing.findFirst({
-        where: { id: listingId, guildId, sellerId: userId, status: 'ACTIVE' },
-      });
-      if (!listing) throw new MarketplacePurchaseError((locale) => m.mkt_err_listing_missing({}, { locale }));
-
-      const claimed = await tx.marketplaceListing.updateMany({
-        where: { id: listingId, status: 'ACTIVE' },
-        data: { status: 'CANCELLED' },
-      });
-      if (claimed.count === 0) throw new MarketplacePurchaseError((locale) => m.mkt_err_listing_missing({}, { locale }));
-
-      const { bidderId, currentBid } = listing;
-      if (bidderId && currentBid) {
-        await withoutCoinGain(() => tx.rpgProfile.updateMany({
-          where: { guildId, userId: bidderId },
-          data: { balance: { increment: currentBid } },
-        }));
-      }
-
-      const seller = await tx.rpgProfile.findUnique({
-        where: { guildId_userId: { guildId, userId } },
-        select: { id: true },
-      });
-      if (seller) await deliverListing(tx, seller.id, listing);
-
-      return { itemId: listing.itemId };
-    });
-
-    return { success: true, listing: cancelled };
+    return { success: true, listing: await withdrawListing(guildId, listingId, { sellerId: userId }) };
   } catch (error) {
     if (error instanceof MarketplacePurchaseError) return marketFailure(error);
+    throw error;
+  }
+}
+
+/** Retrait par le staff, enchère en cours comprise. `null` si l'annonce est déjà close. */
+export async function moderateListing(guildId: string, listingId: string, reason: string | null): Promise<MarketplaceListing | null> {
+  try {
+    const listing = await withdrawListing(guildId, listingId, 'STAFF');
+    notifyMarket({ kind: 'REMOVED', guildId, item: listing, userId: listing.sellerId, reason });
+    return listing;
+  } catch (error) {
+    if (error instanceof MarketplacePurchaseError) return null;
     throw error;
   }
 }
@@ -377,6 +473,25 @@ type ExpiredListing = {
 };
 
 /**
+ * Ferme une annonce expirée, si elle est restée telle que le cycle l'a lue. Une offre de
+ * dernière minute change l'enchérisseur et repousse la fin : la solder sur l'ancienne lecture
+ * donnerait l'objet au perdant et garderait la mise du gagnant.
+ */
+async function claimExpired(tx: Prisma.TransactionClient, listing: ExpiredListing, status: 'SOLD' | 'EXPIRED'): Promise<boolean> {
+  const { count } = await tx.marketplaceListing.updateMany({
+    where: {
+      id: listing.id,
+      status: 'ACTIVE',
+      currentBid: listing.currentBid,
+      bidderId: listing.bidderId,
+      expiresAt: { lte: new Date() },
+    },
+    data: { status },
+  });
+  return count > 0;
+}
+
+/**
  * Solde une enchère remportée : le vendeur touche la mise moins la taxe du marché, l'acheteur reçoit l'objet.
  *
  * Le tout dans une transaction, réclamation de l'annonce comprise : un simple `update` du
@@ -384,12 +499,8 @@ type ExpiredListing = {
  * l'objet, faite après coup, pouvait échouer sur un acheteur qui avait déjà payé.
  */
 async function settleAuction(listing: ExpiredListing & { bidderId: string; currentBid: number }): Promise<void> {
-  await prisma.$transaction(async (tx) => {
-    const claimed = await tx.marketplaceListing.updateMany({
-      where: { id: listing.id, status: 'ACTIVE' },
-      data: { status: 'SOLD' },
-    });
-    if (claimed.count === 0) return;
+  const tax = await prisma.$transaction(async (tx) => {
+    if (!(await claimExpired(tx, listing, 'SOLD'))) return null;
 
     const [seller, buyer] = await Promise.all([
       tx.rpgProfile.findUnique({
@@ -402,25 +513,20 @@ async function settleAuction(listing: ExpiredListing & { bidderId: string; curre
       }),
     ]);
 
-    // Vendeur disparu : la vente ne peut pas se conclure. La mise revient à
+    // Vendeur ou objet disparu : la vente ne peut pas se conclure. La mise revient à
     // l'enchérisseur plutôt que de rester gelée, et l'annonce se ferme au lieu d'être
     // reprise en échec à chaque tour du cycle.
-    if (!seller) {
-      if (buyer) {
-        await withoutCoinGain(() => tx.rpgProfile.update({
-          where: { id: buyer.id },
-          data: { balance: { increment: listing.currentBid } },
-        }));
-      }
+    if (!seller || !(await itemExists(tx, listing.itemId))) {
+      await refundBid(tx, listing.guildId, listing.bidderId, listing.currentBid);
       await tx.marketplaceListing.updateMany({ where: { id: listing.id }, data: { status: 'EXPIRED' } });
-      logger.warn('Marketplace', `Vendeur introuvable pour l'enchère ${listing.id} : mise rendue.`);
-      return;
+      logger.warn('Marketplace', `Vendeur ou objet introuvable pour l'enchère ${listing.id} : mise rendue.`);
+      return null;
     }
 
-    const tax = marketplaceTax(listing.currentBid, await readTaxPercent(tx, listing.guildId));
+    const retained = marketplaceTax(listing.currentBid, (await readMarketSettings(tx, listing.guildId)).marketplaceTaxPercent);
     await withoutCoinGain(() => tx.rpgProfile.update({
       where: { id: seller.id },
-      data: { balance: { increment: listing.currentBid - tax } },
+      data: { balance: { increment: listing.currentBid - retained } },
     }));
 
     if (buyer) {
@@ -440,20 +546,27 @@ async function settleAuction(listing: ExpiredListing & { bidderId: string; curre
         itemId: listing.itemId,
         quantity: listing.quantity,
         price: listing.currentBid,
+        tax: retained,
         upgrade: listing.upgrade ?? 0,
       },
     });
+    return retained;
   });
+  if (tax === null) return;
+
+  const { guildId, bidderId, currentBid, itemId, quantity, sellerId } = listing;
+  const upgrade = listing.upgrade ?? 0;
+  notifyMarket({ kind: 'SOLD', guildId, buyerId: bidderId, sale: { itemId, quantity, upgrade, sellerId, price: currentBid, tax } });
+  notifyMarket({ kind: 'WON', guildId, item: { itemId, quantity, upgrade }, userId: bidderId, amount: currentBid });
 }
 
-/** Rend l'objet à son vendeur : annonce non vendue, ou enchère sans le moindre pari. */
-async function returnListingToSeller(listing: ExpiredListing): Promise<void> {
-  await prisma.$transaction(async (tx) => {
-    const claimed = await tx.marketplaceListing.updateMany({
-      where: { id: listing.id, status: 'ACTIVE' },
-      data: { status: 'EXPIRED' },
-    });
-    if (claimed.count === 0) return;
+/** Rend l'objet à son vendeur et la mise en cours à l'enchérisseur. `false` si rien n'a été rendu au vendeur. */
+async function returnListingToSeller(listing: ExpiredListing): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    if (!(await claimExpired(tx, listing, 'EXPIRED'))) return false;
+
+    const { bidderId, currentBid } = listing;
+    if (bidderId && currentBid) await refundBid(tx, listing.guildId, bidderId, currentBid);
 
     const seller = await tx.rpgProfile.findUnique({
       where: { guildId_userId: { guildId: listing.guildId, userId: listing.sellerId } },
@@ -461,11 +574,50 @@ async function returnListingToSeller(listing: ExpiredListing): Promise<void> {
     });
     if (!seller) {
       logger.warn('Marketplace', `Vendeur introuvable pour l'annonce ${listing.id} : objet non rendu.`);
-      return;
+      return false;
     }
 
-    await deliverListing(tx, seller.id, listing);
+    return deliverListing(tx, seller.id, listing);
   });
+}
+
+/**
+ * Ferme les annonces d'objets supprimés du catalogue. Il n'y a plus rien à rendre au vendeur,
+ * mais chaque mise revient à son enchérisseur, sans attendre l'expiration.
+ */
+export async function closeListingsOfDeletedItems(items: { id: string; name: string }[]): Promise<void> {
+  const names = new Map(items.map((item) => [item.id, item.name]));
+  const listings = await prisma.marketplaceListing.findMany({ where: { itemId: { in: [...names.keys()] }, status: 'ACTIVE' } });
+
+  for (const listing of listings) {
+    const { guildId, bidderId, currentBid } = listing;
+    try {
+      const closed = await prisma.$transaction(async (tx) => {
+        // Une offre arrivée depuis la lecture laisse l'annonce au cycle d'expiration, qui remboursera la bonne mise.
+        const { count } = await tx.marketplaceListing.updateMany({
+          where: { id: listing.id, status: 'ACTIVE', currentBid, bidderId },
+          data: { status: 'CANCELLED' },
+        });
+        if (count > 0 && bidderId && currentBid) await refundBid(tx, guildId, bidderId, currentBid);
+        return count > 0;
+      });
+      if (closed && bidderId && currentBid) {
+        notifyMarket({ kind: 'BID_LOST', guildId, item: { ...listing, name: names.get(listing.itemId) }, userId: bidderId, amount: currentBid });
+      }
+    } catch (error) {
+      logger.error('Marketplace', `Annonce ${listing.id} d'un objet supprimé non fermée :`, error);
+    }
+  }
+  for (const guildId of new Set(listings.map((listing) => listing.guildId))) publishGuildSignal(guildId, 'module:marketplace');
+}
+
+/**
+ * Ferme toutes les annonces d'un serveur dont les profils viennent d'être effacés. Rien n'est
+ * rendu : un objet ou une mise d'avant la remise à zéro n'a pas à revenir après elle.
+ */
+export async function closeListingsAfterReset(guildId: string): Promise<void> {
+  await prisma.marketplaceListing.updateMany({ where: { guildId, status: 'ACTIVE' }, data: { status: 'CANCELLED' } });
+  publishGuildSignal(guildId, 'module:marketplace');
 }
 
 export async function processExpiredListings(guildId?: string): Promise<void> {
@@ -479,66 +631,19 @@ export async function processExpiredListings(guildId?: string): Promise<void> {
 
   for (const listing of expired) {
     try {
-      // Une enchère qui se clôture toute seule déplacerait de la monnaie sur un
-      // serveur qui a coupé le marché.
-      if (!(await isModuleEnabled(listing.guildId, 'marketplace'))) continue;
-
-      if (listing.type === 'AUCTION' && listing.bidderId && listing.currentBid) {
-        await settleAuction({ ...listing, bidderId: listing.bidderId, currentBid: listing.currentBid });
-      } else {
+      // Marché coupé : aucune vente ne se conclut, mais chacun reprend son bien. Laisser
+      // l'annonce en l'état gelait la mise de l'enchérisseur jusqu'à la réactivation.
+      if (!(await isModuleEnabled(listing.guildId, 'marketplace'))) {
         await returnListingToSeller(listing);
+      } else if (listing.type === 'AUCTION' && listing.bidderId && listing.currentBid) {
+        await settleAuction({ ...listing, bidderId: listing.bidderId, currentBid: listing.currentBid });
+      } else if (await returnListingToSeller(listing)) {
+        notifyMarket({ kind: 'EXPIRED', guildId: listing.guildId, item: listing, userId: listing.sellerId });
       }
     } catch (error) {
       logger.error('Marketplace', `Erreur traitement expiration listing ${listing.id}:`, error);
     }
   }
-}
-
-export async function getActiveListings(guildId: string, page = 0, limit = 20) {
-  const [rawListings, total] = await Promise.all([
-    prismaRead.marketplaceListing.findMany({
-      where: { guildId, status: 'ACTIVE', expiresAt: { gt: new Date() } },
-      orderBy: { createdAt: 'desc' },
-      skip: page * limit,
-      take: limit,
-    }),
-    prismaRead.marketplaceListing.count({
-      where: { guildId, status: 'ACTIVE', expiresAt: { gt: new Date() } },
-    }),
-  ]);
-  const listings = await attachItemsToListings(rawListings);
-
-  return { listings, total, page, totalPages: Math.ceil(total / limit) };
-}
-
-export async function getTransactionHistory(guildId: string, userId?: string, limit = 30) {
-  const where: Prisma.MarketplaceTransactionWhereInput = { guildId };
-  if (userId) where.OR = [{ sellerId: userId }, { buyerId: userId }];
-
-  return prismaRead.marketplaceTransaction.findMany({
-    where,
-    orderBy: { createdAt: 'desc' },
-    take: limit,
-  });
-}
-
-export async function getMarketplaceDashboardData(guildId: string) {
-  const [active, recent, totalTransactions, totalVolume] = await Promise.all([
-    getActiveListings(guildId, 0, 50),
-    getTransactionHistory(guildId, undefined, 30),
-    prismaRead.marketplaceTransaction.count({ where: { guildId } }),
-    prismaRead.marketplaceTransaction.aggregate({
-      where: { guildId },
-      _sum: { price: true },
-    }),
-  ]);
-
-  return {
-    activeListings: active.listings,
-    recentTransactions: await attachItemsToListings(recent),
-    totalTransactions,
-    totalVolume: totalVolume._sum.price ?? 0,
-  };
 }
 
 /** Prix unitaire proposé à la mise en vente d'un objet, au niveau de forge donné. */
@@ -565,6 +670,7 @@ export type MarketListing = {
   price: number;
   currentBid: number | null;
   bidderId: string | null;
+  buyoutPrice: number | null;
   expiresAt: Date;
   upgrade: number;
   enchants: ReturnType<typeof parseEnchants>;
@@ -584,6 +690,7 @@ async function withFullItems(listings: MarketplaceListing[]): Promise<MarketList
     price: listing.price,
     currentBid: listing.currentBid,
     bidderId: listing.bidderId,
+    buyoutPrice: listing.buyoutPrice,
     expiresAt: listing.expiresAt,
     upgrade: listing.upgrade,
     enchants: parseEnchants(listing.enchants),
@@ -637,6 +744,11 @@ export async function getMarketListing(guildId: string, listingId: string): Prom
   const row = await prisma.marketplaceListing.findFirst({ where: { id: listingId, guildId, status: 'ACTIVE' } });
   if (!row) return null;
   return (await withFullItems([row]))[0] ?? null;
+}
+
+/** Choix du joueur : recevoir ou non les messages privés du marché. */
+export async function setMarketDm(guildId: string, userId: string, enabled: boolean): Promise<void> {
+  await prisma.rpgProfile.updateMany({ where: { guildId, userId }, data: { marketDmEnabled: enabled } });
 }
 
 /** Dernières ventes conclues par un joueur, en tant que vendeur. */

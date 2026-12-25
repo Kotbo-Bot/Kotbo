@@ -104,6 +104,20 @@ model EconomyConfig {
   // Les pièces retenues disparaissent, ce qui freine l'inflation de la monnaie.
   marketplaceTaxPercent Int  @default(5)
 
+  // Marché entre joueurs. Bornes et valeurs d'origine : `economy/marketplace.ts` de @kotbo/shared.
+  marketMaxDurationHours  Int      @default(168)
+  marketMaxListings       Int      @default(0)         // Annonces ouvertes par membre, 0 = sans limite
+  marketMinUnitPrice      Int      @default(1)
+  marketMaxUnitPrice      Int      @default(100000000)
+  marketBlockedItemIds    String[] @default([])
+  marketLockBidAuctions   Boolean  @default(true)      // Une enchère qui a une offre ne se retire plus
+  marketBidStepPercent    Int      @default(5)
+  marketAntiSnipeMin      Int      @default(5)
+  marketDmEnabled         Boolean  @default(true)
+  marketAnnounceChannelId String?
+  marketAnnounceListings  Boolean  @default(true)
+  marketBigSalePrice      Int      @default(0)         // 0 = grosses ventes jamais annoncées
+
   // ── Marché noir ─────────────────────────────────────────────────────────
   // Une fenêtre d'ouverture courte, à heure imprévisible, où chaque membre se voit
   // proposer sa propre sélection d'objets de la boutique à prix cassé.
@@ -288,6 +302,8 @@ model RpgProfile {
   // profil et non par la ligne d'inventaire : celle-ci disparaît avec le dernier
   // exemplaire, et la potion rachetée perdrait son étoile.
   favoriteItemIds     String[] @default([])
+  /// Messages privés du marché (vente conclue, offre dépassée...), coupés par le joueur.
+  marketDmEnabled     Boolean  @default(true)
   /// Créature traquée, choisie dans le bestiaire. Pas de clé étrangère : un monstre global
   /// personnalisé change de ligne, et la cible est relue par `findGuildMonsterById`.
   trackedMonsterId    String?

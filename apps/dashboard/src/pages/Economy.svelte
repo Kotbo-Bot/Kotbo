@@ -303,7 +303,6 @@
     maxDailyBets: 20,
     maxTransferAmount: 5000,
     transferCooldownMin: 15,
-    marketplaceTaxPercent: 5,
     blackMarketEnabled: false,
     blackMarketIntervalDays: 7,
     blackMarketDurationMin: 120,
@@ -1504,7 +1503,8 @@
     await actionState.run(
       async () => {
         if (JSON.stringify(config) !== JSON.stringify(savedConfig)) {
-          const res = await updateEconomyConfig(config);
+          // La taxe se règle sur la page Marché : ne pas la remettre à la valeur chargée ici.
+          const res = await updateEconomyConfig({ ...config, marketplaceTaxPercent: undefined });
           if (!res || !res.config) throw new Error(m.ecx_save_config_failed());
           config = res.config;
           savedConfig = JSON.parse(JSON.stringify(res.config));
@@ -2821,26 +2821,6 @@
                 class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 disabled:cursor-not-allowed"
                 disabled={!canManageSettings}
               />
-            </div>
-
-            <div class="space-y-1.5">
-              <label
-                for="marketTax"
-                class="text-xs font-semibold text-on-surface-variant"
-                >{m.eco_market_tax()}</label
-              >
-              <input
-                id="marketTax"
-                type="number"
-                min="0"
-                max="50"
-                bind:value={config.marketplaceTaxPercent}
-                class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 disabled:cursor-not-allowed"
-                disabled={!canManageSettings}
-              />
-              <p class="text-2xs text-on-surface-variant">
-                {m.eco_market_tax_hint()}
-              </p>
             </div>
           </div>
         </div>
