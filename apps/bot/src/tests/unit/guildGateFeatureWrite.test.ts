@@ -110,4 +110,12 @@ describe('garde d\'écriture des segments partagés', () => {
     expect((await gate('PATCH', 'clans')).denied).toBeNull();
     expect((await gate('POST', 'clans', 'reset-all')).denied?.status).toBe(403);
   });
+
+  test('la garde laisse le retrait d\'une annonce du marché à la route, et rien d\'autre du marché', async () => {
+    featureAccess = { marketplace: { ...VIEW, canModerate: true } };
+    const withdraw = await gate('POST', 'marketplace', 'listings', 'listing-1', 'withdraw');
+    expect(withdraw.denied).toBeNull();
+    if (withdraw.denied === null) expect(withdraw.effectiveAccess.canManageSettings).toBe(false);
+    expect((await gate('PATCH', 'marketplace', 'settings')).denied?.status).toBe(403);
+  });
 });

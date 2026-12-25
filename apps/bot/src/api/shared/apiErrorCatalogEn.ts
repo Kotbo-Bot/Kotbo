@@ -938,6 +938,8 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
   'Salon de revue': 'Review channel',
   'Salon des alertes de détresse': 'Distress alerts channel',
   'Salon et données d\'envoi requis (content ou embed)': 'A channel and something to send (content or embed) are required',
+  'Le prix minimum dépasse le prix maximum': 'The minimum price is above the maximum price',
+  'Cette annonce n\'est plus en vente': 'This listing is no longer for sale',
   'Salon introuvable': 'Channel not found',
   'Salon introuvable dans ce pont': 'Channel not found in this bridge',
   'Salon introuvable ou fermé au bot': 'Channel not found or closed to the bot',

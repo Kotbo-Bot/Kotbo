@@ -74,8 +74,9 @@ export function createArchipelagoRouter(client: Client) {
     try {
       const patch = parseArchipelagoSettingsPatch(await readBody<unknown>(c));
       if (!patch) return send(c, { error: 'Réglages invalides', code: 'arc_bad_settings' }, 400);
-      const guild = client.guilds.cache.get(guildId);
-      if (guild && patch.announceChannelId && !guild.channels.cache.has(patch.announceChannelId)) {
+      // Serveur absent du cache : le salon n'est pas vérifiable, il pourrait appartenir à un autre serveur.
+      const channels = client.guilds.cache.get(guildId)?.channels.cache;
+      if (patch.announceChannelId && !channels?.has(patch.announceChannelId)) {
         return send(c, { error: 'Ce salon n\'existe plus sur le serveur', code: 'arc_channel_missing' }, 400);
       }
 
