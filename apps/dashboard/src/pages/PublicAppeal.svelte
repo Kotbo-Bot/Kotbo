@@ -1,10 +1,11 @@
 <script lang="ts">
   import { explainDisabled } from '../lib/actions/explainDisabled';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { API_BASE_URL } from '../lib/api';
   import { publicFetch } from '../lib/api/publicFetch';
   import { authStore } from '../lib/stores/auth.svelte';
   import { loadGoogleFont, themeBaseCss, themeStyleVars, type FormTheme } from '../lib/formTheme';
+  import { errorId, fieldDescribedBy, focusFirstError, groupRole, hintId, isGroupField, labelId } from '../lib/publicFormA11y';
   import Papicon from '../lib/components/Papicon.svelte';
   import { m, dateLocale } from '../lib/i18n';
 
@@ -177,7 +178,11 @@
   }
 
   async function submit() {
-    if (!validate()) return;
+    if (!validate()) {
+      await tick();
+      focusFirstError(fields.map((field) => field.id), errors);
+      return;
+    }
     submitting = true;
     submitError = '';
     try {
@@ -366,9 +371,9 @@
 
           <textarea aria-label={m.pa_response_placeholder()} bind:value={infoResponseText} rows="5" maxlength="2000"
             placeholder={m.pa_response_placeholder()}
-            class="w-full bg-surface-container rounded-xl px-4 py-3 text-sm outline-none border-b-2 border-primary/20 focus:border-primary transition-colors resize-y"></textarea>
+            class="w-full bg-surface-container rounded-xl px-4 py-3 text-sm outline-none border-b-2 border-field-border focus:border-primary transition-colors resize-y"></textarea>
           {#if submitError}
-            <p class="pf-error text-xs text-error">{submitError}</p>
+            <p role="alert" class="pf-error text-xs text-error">{submitError}</p>
           {/if}
           <div class="flex justify-end">
             <button onclick={sendInfoResponse} disabled={submitting} use:explainDisabled={(!infoResponseText.trim()) ? m.common_reason_fill_field() : ''}
@@ -523,18 +528,22 @@
           </button>
         </div>
 
+        {#if selectionRequired || fields.some((field) => field.required)}
+          <p class="text-xs text-on-surface-variant">{m.a11y_required_legend()}</p>
+        {/if}
+
         {#if appealableSanctions.length > 0}
           <div class="pf-card rounded-xl bg-surface border border-outline-variant/20 p-5 shadow-sm space-y-3">
             <div>
-              <p class="font-semibold text-on-surface text-[15px]">
-                {m.pa_pick_sanctions()}{#if selectionRequired}<span class="text-error ml-1">*</span>{/if}
+              <p id="appeal-sanctions-label" class="font-semibold text-on-surface text-[15px]">
+                {m.pa_pick_sanctions()}{#if selectionRequired}<span class="text-error ml-1" aria-hidden="true">*</span> <span class="sr-only">{m.a11y_required()}</span>{/if}
               </p>
-              <p class="text-xs text-on-surface-variant mt-1">
+              <p id="appeal-sanctions-hint" class="text-xs text-on-surface-variant mt-1">
                 {m.pa_pick_sanctions_desc({ count: maxSelectable })}
               </p>
             </div>
 
-            <div class="space-y-2">
+            <div role="group" aria-labelledby="appeal-sanctions-label" aria-describedby="appeal-sanctions-hint" class="space-y-2">
               {#each appealableSanctions as sanction (sanction.id)}
                 {@const checked = selectedSanctionIds.includes(sanction.id)}
                 <div class="rounded-xl border p-3 transition-colors {checked ? 'border-primary/50 bg-primary/5' : 'border-outline-variant/20 bg-surface-container/40'}">
@@ -557,7 +566,7 @@
                       value={statements[sanction.id] ?? ''}
                       oninput={(e) => { statements = { ...statements, [sanction.id]: (e.target as HTMLTextAreaElement).value }; }}
                       placeholder={m.pa_statement_placeholder()}
-                      class="w-full mt-3 bg-surface rounded-xl px-3 py-2.5 text-sm outline-none border-b-2 border-primary/20 focus:border-primary transition-colors resize-y"></textarea>
+                      class="w-full mt-3 bg-surface rounded-xl px-3 py-2.5 text-sm outline-none border-b-2 border-field-border focus:border-primary transition-colors resize-y"></textarea>
                   {/if}
                 </div>
               {/each}
@@ -567,19 +576,29 @@
 
         {#each fields as field (field.id)}
           {@const error = errors[field.id]}
-          <div class="pf-card pf-field rounded-lg bg-surface border border-outline-variant/20 p-5 shadow-sm {error ? 'ring-2 ring-error/40' : ''}">
-            <label for={field.id} class="block font-semibold text-on-surface mb-1 text-[15px]">
-              {field.label}{#if field.required}<span class="text-error ml-1">*</span>{/if}
-            </label>
+          {@const describedBy = fieldDescribedBy(field.id, !!field.description, !!error)}
+          <div role={isGroupField(field.type) ? groupRole(field.type) : undefined}
+            id={isGroupField(field.type) ? field.id : undefined}
+            aria-labelledby={isGroupField(field.type) ? labelId(field.id) : undefined}
+            aria-describedby={isGroupField(field.type) ? describedBy : undefined}
+            class="pf-card pf-field rounded-lg bg-surface border border-outline-variant/20 p-5 shadow-sm {error ? 'ring-2 ring-error/40' : ''}">
+            {#snippet labelText()}
+              {field.label}{#if field.required}<span class="text-error ml-1" aria-hidden="true">*</span> <span class="sr-only">{m.a11y_required()}</span>{/if}
+            {/snippet}
+            {#if isGroupField(field.type)}
+              <span id={labelId(field.id)} class="block font-semibold text-on-surface mb-1 text-[15px]">{@render labelText()}</span>
+            {:else}
+              <label id={labelId(field.id)} for={field.id} class="block font-semibold text-on-surface mb-1 text-[15px]">{@render labelText()}</label>
+            {/if}
             {#if field.description}
-              <p class="text-xs text-on-surface-variant mb-3">{field.description}</p>
+              <p id={hintId(field.id)} class="text-xs text-on-surface-variant mb-3">{field.description}</p>
             {/if}
 
             {#if field.type === 'paragraph'}
-              <textarea id={field.id} value={(answers[field.id] as string) || ''} rows={4}
+              <textarea id={field.id} aria-describedby={describedBy} aria-invalid={error ? 'true' : undefined} value={(answers[field.id] as string) || ''} rows={4}
                 oninput={(e) => setAnswer(field.id, (e.target as HTMLTextAreaElement).value)}
                 placeholder={field.placeholder || ''}
-                class="w-full bg-surface-container rounded-xl px-4 py-3 text-sm outline-none border-b-2 border-primary/20 focus:border-primary transition-colors resize-y"></textarea>
+                class="w-full bg-surface-container rounded-xl px-4 py-3 text-sm outline-none border-b-2 border-field-border focus:border-primary transition-colors resize-y"></textarea>
             {:else if field.type === 'multiple_choice'}
               <div class="space-y-2">
                 {#each field.options || [] as opt}
@@ -601,32 +620,32 @@
                 {/each}
               </div>
             {:else if field.type === 'dropdown'}
-              <select id={field.id} value={(answers[field.id] as string) || ''}
+              <select id={field.id} aria-describedby={describedBy} aria-invalid={error ? 'true' : undefined} value={(answers[field.id] as string) || ''}
                 onchange={(e) => setAnswer(field.id, (e.target as HTMLSelectElement).value)}
                 class="w-full bg-surface-container rounded-xl px-4 py-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary border border-field-border">
                 <option value="" disabled>{m.pa_select()}</option>
                 {#each field.options || [] as opt}<option value={opt}>{opt}</option>{/each}
               </select>
             {:else if field.type === 'date'}
-              <input id={field.id} type="date" value={(answers[field.id] as string) || ''}
+              <input id={field.id} aria-describedby={describedBy} aria-invalid={error ? 'true' : undefined} type="date" value={(answers[field.id] as string) || ''}
                 onchange={(e) => setAnswer(field.id, (e.target as HTMLInputElement).value)}
                 class="w-full bg-surface-container rounded-xl px-4 py-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary border border-field-border" />
             {:else}
-              <input id={field.id} type={field.type === 'email' ? 'email' : field.type === 'number' ? 'number' : 'text'}
+              <input id={field.id} aria-describedby={describedBy} aria-invalid={error ? 'true' : undefined} autocomplete={field.type === 'email' ? 'email' : undefined} type={field.type === 'email' ? 'email' : field.type === 'number' ? 'number' : 'text'}
                 value={(answers[field.id] as string) || ''}
                 oninput={(e) => setAnswer(field.id, (e.target as HTMLInputElement).value)}
                 placeholder={field.placeholder || ''}
-                class="w-full bg-surface-container rounded-xl px-4 py-3 text-sm outline-none border-b-2 border-primary/20 focus:border-primary transition-colors" />
+                class="w-full bg-surface-container rounded-xl px-4 py-3 text-sm outline-none border-b-2 border-field-border focus:border-primary transition-colors" />
             {/if}
 
             {#if error}
-              <p class="pf-error mt-2 text-xs text-error">{error}</p>
+              <p id={errorId(field.id)} class="pf-error mt-2 text-xs text-error">{error}</p>
             {/if}
           </div>
         {/each}
 
         {#if submitError}
-          <div class="rounded-lg bg-error/10 border border-error/20 px-5 py-4 text-sm text-on-error-container font-medium">
+          <div role="alert" class="rounded-lg bg-error/10 border border-error/20 px-5 py-4 text-sm text-on-error-container font-medium">
             {submitError}
           </div>
         {/if}

@@ -166,7 +166,7 @@
     </div>
 
     {#if error}
-      <Callout variant="danger">{error}</Callout>
+      <div role="alert"><Callout variant="danger">{error}</Callout></div>
     {/if}
 
     <SectionCard title={m.pub_ticket_messages()} icon="message-square">
@@ -224,18 +224,19 @@
       <Callout variant="warning">{m.pub_ticket_disabled()}</Callout>
     {:else}
       {#if error}
-        <Callout variant="danger">{error}</Callout>
+        <div role="alert"><Callout variant="danger">{error}</Callout></div>
       {/if}
       <SectionCard title={m.pub_ticket_new()} description={m.pub_ticket_new_desc()} icon="life-buoy">
         <form onsubmit={submitTicket} class="p-5 space-y-4">
+          <p class="text-xs text-on-surface-variant">{m.a11y_required_legend()}</p>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label for="sup-name" class="field-label">{m.pub_ticket_name()}</label>
-              <input id="sup-name" bind:value={name} required maxlength={80} class="input w-full" placeholder={m.pub_ticket_name_ph()} />
+              <input id="sup-name" autocomplete="name" bind:value={name} required maxlength={80} class="input w-full" placeholder={m.pub_ticket_name_ph()} />
             </div>
             <div>
               <label for="sup-email" class="field-label">{m.pub_ticket_email()}</label>
-              <input id="sup-email" type="email" bind:value={email} maxlength={160} class="input w-full" placeholder={m.pub_ticket_email_ph()} />
+              <input id="sup-email" type="email" autocomplete="email" bind:value={email} maxlength={160} class="input w-full" placeholder={m.pub_ticket_email_ph()} />
             </div>
           </div>
 
