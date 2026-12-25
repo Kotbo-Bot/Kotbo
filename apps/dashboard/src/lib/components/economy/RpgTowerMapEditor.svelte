@@ -1656,7 +1656,8 @@
     <!-- Carte de l'étage ouvert -->
     <div class="bg-surface-container-high/20 border border-outline-variant/10 rounded-xl p-3 overflow-auto">
       <p class="sr-only" aria-live="polite">{cursorLabel}</p>
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
       <svg
         viewBox="0 0 {frameW} {frameH + CRENEL}"
         class="w-full max-w-[720px] mx-auto select-none touch-none focus-visible:outline-2 focus-visible:outline-primary"
