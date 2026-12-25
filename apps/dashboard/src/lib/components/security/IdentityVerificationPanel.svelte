@@ -174,14 +174,14 @@
       <!-- Mode & Action -->
       <div class="grid gap-4 grid-cols-1 sm:grid-cols-2">
         <label class="space-y-1.5">
-          <span class="text-xs font-medium text-on-surface-variant/40">{m.da_send_mode()}</span>
+          <span class="text-xs font-medium text-on-surface-variant">{m.da_send_mode()}</span>
           <select bind:value={verifConfig.verificationMode} class="w-full rounded-lg border border-field-border bg-surface-container-high/40 px-3 py-2.5 text-sm">
             <option value="DM">{m.da_mode_dm()}</option>
             <option value="EMBED">{m.da_embed_button()}</option>
           </select>
         </label>
         <label class="space-y-1.5">
-          <span class="text-xs font-medium text-on-surface-variant/40">{m.da_action_if_dc()}</span>
+          <span class="text-xs font-medium text-on-surface-variant">{m.da_action_if_dc()}</span>
           <select bind:value={verifConfig.verificationAction} class="w-full rounded-lg border border-field-border bg-surface-container-high/40 px-3 py-2.5 text-sm">
             <option value="NOTIFY_STAFF">{m.da_notify_staff()}</option>
             <option value="AUTO_LINK">{m.da_auto_link()}</option>
@@ -192,7 +192,7 @@
       <!-- Niveaux de vérification -->
       <div class="grid gap-4 grid-cols-1 sm:grid-cols-2">
         <label class="space-y-1.5">
-          <span class="text-xs font-medium text-on-surface-variant/40">{m.da_level_command()}</span>
+          <span class="text-xs font-medium text-on-surface-variant">{m.da_level_command()}</span>
           <select bind:value={verifConfig.verificationLevelCommand} class="w-full rounded-lg border border-field-border bg-surface-container-high/40 px-3 py-2.5 text-sm">
             <option value="LINK">{m.da_level_link()}</option>
             <option value="LOW">{m.da_level_low()}</option>
@@ -201,7 +201,7 @@
           </select>
         </label>
         <label class="space-y-1.5">
-          <span class="text-xs font-medium text-on-surface-variant/40">{m.da_level_join()}</span>
+          <span class="text-xs font-medium text-on-surface-variant">{m.da_level_join()}</span>
           <select bind:value={verifConfig.verificationLevelJoin} class="w-full rounded-lg border border-field-border bg-surface-container-high/40 px-3 py-2.5 text-sm">
             <option value="LINK">{m.da_level_link()}</option>
             <option value="LOW">{m.da_level_low()}</option>
@@ -215,19 +215,19 @@
       <!-- Channels & Roles -->
       <div class="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
         <label class="space-y-1.5">
-          <span class="text-xs font-medium text-on-surface-variant/40">{m.da_verify_channel()}</span>
+          <span class="text-xs font-medium text-on-surface-variant">{m.da_verify_channel()}</span>
           <SearchableSelect bind:value={verifConfig.verificationChannelId} options={dashboardStore.state.discordChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))} placeholder={m.da_no_channel()} className="w-full" />
         </label>
         <label class="space-y-1.5">
-          <span class="text-xs font-medium text-on-surface-variant/40">{m.da_verified_role()}</span>
+          <span class="text-xs font-medium text-on-surface-variant">{m.da_verified_role()}</span>
           <SearchableSelect bind:value={verifConfig.verificationRoleId} options={dashboardStore.state.discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))} placeholder={m.da_no_role()} className="w-full" />
         </label>
         <label class="space-y-1.5">
-          <span class="text-xs font-medium text-on-surface-variant/40">{m.da_log_channel()}</span>
+          <span class="text-xs font-medium text-on-surface-variant">{m.da_log_channel()}</span>
           <SearchableSelect bind:value={verifConfig.verificationLogChannelId} options={dashboardStore.state.discordChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))} placeholder={m.da_default()} className="w-full" />
         </label>
         <label class="space-y-1.5 sm:col-span-2 lg:col-span-3">
-          <span class="text-xs font-semibold text-on-surface-variant/40">{m.da_fallback_channel()}</span>
+          <span class="text-xs font-semibold text-on-surface-variant">{m.da_fallback_channel()}</span>
           <SearchableSelect bind:value={verifConfig.verificationFallbackChannelId} options={dashboardStore.state.discordChannels.map(c => ({ id: c.id, name: channelDisplayName(c) }))} placeholder={m.da_default_verify_channel()} className="w-full" />
           <span class="block text-2xs text-on-surface-variant">{m.da_fallback_channel_desc()}</span>
         </label>
@@ -236,11 +236,11 @@
       <!-- Embed customization -->
       <div class="grid gap-4 grid-cols-1 sm:grid-cols-2">
         <label class="space-y-1.5">
-          <span class="text-xs font-medium text-on-surface-variant/40">{m.da_embed_title()}</span>
+          <span class="text-xs font-medium text-on-surface-variant">{m.da_embed_title()}</span>
           <input type="text" bind:value={verifConfig.verificationEmbedTitle} maxlength="256" class="w-full rounded-lg border border-field-border bg-surface-container-high/40 px-3 py-2.5 text-sm" />
         </label>
         <label class="space-y-1.5">
-          <span class="text-xs font-medium text-on-surface-variant/40">{m.da_color()}</span>
+          <span class="text-xs font-medium text-on-surface-variant">{m.da_color()}</span>
           <div class="flex items-center gap-2">
             <FormColorPicker compact ariaLabel={m.da_color()} bind:value={verifConfig.verificationEmbedColor} />
             <input type="text" bind:value={verifConfig.verificationEmbedColor} maxlength="7" class="flex-1 rounded-lg border border-field-border bg-surface-container-high/40 px-3 py-2.5 text-sm font-mono" />
@@ -249,7 +249,7 @@
       </div>
 
       <label class="space-y-1.5">
-        <span class="text-xs font-medium text-on-surface-variant/40">{m.da_description()}</span>
+        <span class="text-xs font-medium text-on-surface-variant">{m.da_description()}</span>
         <textarea bind:value={verifConfig.verificationEmbedDesc} rows="3" maxlength="2048" class="w-full rounded-lg border border-field-border bg-surface-container-high/40 px-3 py-2.5 text-sm resize-y"></textarea>
       </label>
 
@@ -304,7 +304,7 @@
 
           <div class="grid gap-4 grid-cols-1 sm:grid-cols-2">
             <label class="space-y-1.5">
-              <span class="text-xs font-medium text-on-surface-variant/40">{m.da_warn_threshold()}</span>
+              <span class="text-xs font-medium text-on-surface-variant">{m.da_warn_threshold()}</span>
               <div class="flex items-center gap-2">
                 <input
                   type="number"
@@ -319,14 +319,14 @@
                   class="w-full rounded-lg border border-field-border bg-surface-container-high/40 px-3 py-2.5 text-sm"
                 />
                 {#if !verifConfig.verificationWarnThreshold}
-                  <span class="text-xs text-on-surface-variant/40 whitespace-nowrap">{m.da_disabled()}</span>
+                  <span class="text-xs text-on-surface-variant whitespace-nowrap">{m.da_disabled()}</span>
                 {/if}
               </div>
-              <p class="text-2xs text-on-surface-variant/40">{m.da_empty_to_disable()}</p>
+              <p class="text-2xs text-on-surface-variant">{m.da_empty_to_disable()}</p>
             </label>
 
             <label class="space-y-1.5">
-              <span class="text-xs font-medium text-on-surface-variant/40">{m.da_trigger_mode()}</span>
+              <span class="text-xs font-medium text-on-surface-variant">{m.da_trigger_mode()}</span>
               <select bind:value={verifConfig.verificationWarnAutoMode} class="w-full rounded-lg border border-field-border bg-surface-container-high/40 px-3 py-2.5 text-sm" disabled={!verifConfig.verificationWarnThreshold}>
                 <option value="FULL_AUTO">{m.da_mode_full_auto_opt()}</option>
                 <option value="NOTIFY_STAFF">{m.da_mode_notify_opt()}</option>
@@ -336,7 +336,7 @@
 
           {#if verifConfig.verificationWarnThreshold}
             <label class="space-y-1.5 block">
-              <span class="text-xs font-medium text-on-surface-variant/40">{m.da_warn_reason_label()}</span>
+              <span class="text-xs font-medium text-on-surface-variant">{m.da_warn_reason_label()}</span>
               <input
                 type="text"
                 maxlength="512"
@@ -345,7 +345,7 @@
               />
             </label>
 
-            <div class="flex items-start gap-2 p-3 rounded-lg bg-orange-500/5 border border-orange-500/15 text-xs text-orange-300">
+            <div class="flex items-start gap-2 p-3 rounded-lg bg-orange-500/5 border border-orange-500/15 text-xs text-orange-800 dark:text-orange-300">
               <Papicon icon="Info" size={13} class_="shrink-0 mt-0.5" />
               <span>
                 {#if verifConfig.verificationWarnAutoMode === 'FULL_AUTO'}
@@ -360,7 +360,7 @@
           <!-- Archivage des warns : expiration automatique + poids au score -->
           <div class="pt-4 mt-2 border-t border-outline-variant/10 space-y-4">
             <label class="space-y-1.5 block">
-              <span class="text-xs font-medium text-on-surface-variant/40">{m.da_warn_auto_archive()}</span>
+              <span class="text-xs font-medium text-on-surface-variant">{m.da_warn_auto_archive()}</span>
               <input
                 type="number"
                 min="0"
@@ -373,7 +373,7 @@
                 }}
                 class="w-full rounded-lg border border-field-border bg-surface-container-high/40 px-3 py-2.5 text-sm"
               />
-              <p class="text-2xs text-on-surface-variant/40">{m.da_warn_auto_archive_hint()}</p>
+              <p class="text-2xs text-on-surface-variant">{m.da_warn_auto_archive_hint()}</p>
             </label>
 
             <label class="flex items-start gap-3 cursor-pointer">
@@ -399,19 +399,19 @@
             </label>
 
             <label class="space-y-1.5 block">
-              <span class="text-xs font-medium text-on-surface-variant/40">{m.da_automod_warn_weight()}</span>
+              <span class="text-xs font-medium text-on-surface-variant">{m.da_automod_warn_weight()}</span>
               <select bind:value={verifConfig.automodWarnWeight} class="w-full rounded-lg border border-field-border bg-surface-container-high/40 px-3 py-2.5 text-sm">
                 <option value={0}>{m.da_automod_warn_weight_0()}</option>
                 <option value={1}>{m.aegis_weight_1()}</option>
                 <option value={2}>{m.aegis_weight_2()}</option>
                 <option value={3}>{m.aegis_weight_3()}</option>
               </select>
-              <p class="text-2xs text-on-surface-variant/40">{m.da_automod_warn_weight_hint()}</p>
+              <p class="text-2xs text-on-surface-variant">{m.da_automod_warn_weight_hint()}</p>
             </label>
 
             {#if verifConfig.warnWeightingEnabled}
               <label class="space-y-1.5 block">
-                <span class="text-xs font-medium text-on-surface-variant/40">{m.da_warn_decay()}</span>
+                <span class="text-xs font-medium text-on-surface-variant">{m.da_warn_decay()}</span>
                 <input
                   type="number"
                   min="0"
@@ -424,7 +424,7 @@
                   }}
                   class="w-full rounded-lg border border-field-border bg-surface-container-high/40 px-3 py-2.5 text-sm"
                 />
-                <p class="text-2xs text-on-surface-variant/40">
+                <p class="text-2xs text-on-surface-variant">
                   {m.da_warn_decay_hint()}
                 </p>
               </label>

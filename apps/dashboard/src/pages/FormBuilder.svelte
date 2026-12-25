@@ -674,7 +674,7 @@
             {#each sections as section, sIdx}
               <div class="flex items-center gap-2 group">
                 <button onclick={() => activeSection = sIdx}
-                  class="flex-1 text-left px-3 py-2 rounded-xl text-sm font-semibold transition-all {activeSection === sIdx ? 'bg-primary text-white' : 'hover:bg-surface-container text-on-surface/70'}">
+                  class="flex-1 text-left px-3 py-2 rounded-xl text-sm font-semibold transition-all {activeSection === sIdx ? 'bg-primary text-on-primary' : 'hover:bg-surface-container text-on-surface/80'}">
                   {section.title || m.fb_section_default_title({ number: sIdx + 1 })}
                 </button>
                 {#if sections.length > 1}
@@ -696,7 +696,7 @@
               <button onclick={() => addField(ft.type)}
                 class="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-surface-container text-left transition-colors group">
                 <Papicon icon={ft.icon} size={16} class="text-primary/70 group-hover:text-primary transition-colors" />
-                <span class="text-xs font-semibold text-on-surface/70 group-hover:text-on-surface transition-colors">{ft.label}</span>
+                <span class="text-xs font-semibold text-on-surface/80 group-hover:text-on-surface transition-colors">{ft.label}</span>
               </button>
             {/each}
           </div>
@@ -752,7 +752,7 @@
               <!-- Drag handle row -->
               <div class="flex items-center gap-2 px-4 pt-4 pb-2 border-b border-outline-variant/10">
                 <Papicon icon="drag_indicator" size={18} class="text-on-surface-variant/30 cursor-grab" />
-                <span class="text-2xs font-mono text-on-surface-variant/40 uppercase">
+                <span class="text-2xs font-mono text-on-surface-variant uppercase">
                   {FIELD_TYPES.find(t => t.type === field.type)?.label ?? field.type}
                 </span>
                 <div class="ml-auto flex gap-1">
@@ -801,7 +801,7 @@
                     <input aria-label={field.label} disabled placeholder={field.placeholder || m.fb_short_response_ph()}
                       class="w-full bg-surface-container/50 rounded-lg px-3 py-2 text-sm text-on-surface-variant border-b border-field-border" />
                   {:else if field.type === 'paragraph'}
-                    <div class="w-full bg-surface-container/50 rounded-lg px-3 py-2 text-sm text-on-surface-variant/40 border-b border-outline-variant/30 h-14">
+                    <div class="w-full bg-surface-container/50 rounded-lg px-3 py-2 text-sm text-on-surface-variant border-b border-outline-variant/30 h-14">
                       {m.fb_long_response_ph()}
                     </div>
                   {:else if field.type === 'date'}
@@ -820,7 +820,7 @@
                         <div class="flex items-center gap-2">
                           {#if field.type === 'multiple_choice'}<div class="w-3.5 h-3.5 rounded-full border-2 border-primary/40 shrink-0"></div>
                           {:else if field.type === 'checkboxes'}<div class="w-3.5 h-3.5 rounded border-2 border-primary/40 shrink-0"></div>
-                          {:else}<span class="text-xs text-on-surface-variant/40 w-4">{optIdx + 1}.</span>{/if}
+                          {:else}<span class="text-xs text-on-surface-variant w-4">{optIdx + 1}.</span>{/if}
                           <input aria-label={m.fb_option_default({ number: optIdx + 1 })} value={opt} oninput={(e) => updateOption(field.id, optIdx, (e.target as HTMLInputElement).value)}
                             class="flex-1 bg-transparent border-b border-field-border focus:border-primary/50 outline-none text-sm pb-0.5"
                             placeholder={m.fb_option_default({ number: optIdx + 1 })} />
@@ -928,7 +928,7 @@
           {/each}
 
           {#if sectionFields(activeSection).length === 0}
-            <div class="rounded-lg border-2 border-dashed border-outline-variant/20 p-12 text-center text-on-surface-variant/30">
+            <div class="rounded-lg border-2 border-dashed border-outline-variant/20 p-12 text-center text-on-surface-variant">
               <Papicon icon="add_circle" size={48} class="mb-3" />
               <p class="text-sm">{m.fb_canvas_empty_hint()}</p>
             </div>

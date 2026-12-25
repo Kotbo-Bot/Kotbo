@@ -52,7 +52,7 @@
   {:else if bots.length === 0}
     <div class="rounded-2xl border border-dashed border-outline-variant/40 px-5 py-8 text-center">
       <Papicon icon="check-circle" size={22} class="text-success mb-2" />
-      <p class="text-body-sm text-on-surface-variant/65 leading-relaxed max-w-sm mx-auto">
+      <p class="text-body-sm text-on-surface-variant leading-relaxed max-w-sm mx-auto">
         {m.obx_mb_none()}
       </p>
     </div>
@@ -68,13 +68,13 @@
               <div class="flex items-baseline gap-2 flex-wrap">
                 <h3 class="text-[14.5px] font-semibold text-on-surface">{bot.label ?? bot.username}</h3>
                 {#if bot.label && bot.label !== bot.username}
-                  <span class="text-xs text-on-surface-variant/45">{bot.username}</span>
+                  <span class="text-xs text-on-surface-variant">{bot.username}</span>
                 {/if}
               </div>
 
               {#if bot.covers.length}
                 <p class="mt-1 text-xs text-on-surface-variant">
-                  <span class="text-on-surface-variant/40">{m.onb_migration_bots_covers()} :</span>
+                  <span class="text-on-surface-variant">{m.onb_migration_bots_covers()} :</span>
                   {bot.covers.join(', ')}
                 </p>
               {/if}

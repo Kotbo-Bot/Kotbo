@@ -36,7 +36,7 @@
     success: 'bg-success/12 text-on-success-container',
     warning: 'bg-warning/12 text-on-warning-container',
     danger: 'bg-error/12 text-on-error-container',
-    info: 'bg-sky-500/12 text-sky-500',
+    info: 'bg-sky-500/12 text-sky-800 dark:text-sky-300',
   };
 </script>
 

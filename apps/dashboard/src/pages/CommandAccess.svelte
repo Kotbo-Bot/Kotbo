@@ -394,7 +394,7 @@
                     <span class="badge badge-danger !text-2xs">{m.commands_badge_disabled()}</span>
                   {/if}
                 </div>
-                <p class="mt-1.5 text-sm text-on-surface-variant/80">
+                <p class="mt-1.5 text-sm text-on-surface-variant">
                   {command.description || command.label || m.commands_no_desc()}
                 </p>
               </div>

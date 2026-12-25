@@ -816,11 +816,11 @@
         {/if}
       </h4>
       {#if activeTab === 'autoroles'}
-        <p class="text-xs text-on-surface-variant/80 font-medium">
+        <p class="text-xs text-on-surface-variant font-medium">
           {m.announcements_guide_autorole_desc()}
         </p>
       {:else}
-        <p class="text-xs text-on-surface-variant/80 font-medium">
+        <p class="text-xs text-on-surface-variant font-medium">
           {m.announcements_guide_variables_desc()}
         </p>
         <div class="flex flex-wrap gap-3 pt-2">
@@ -1283,7 +1283,7 @@
                     placeholder={m.announcements_autorole_select_role_placeholder()}
                     disabled={!canManageSettings}
                   />
-                  <p class="text-2xs text-on-surface-variant/40 ml-2">{m.announcements_autorole_status_role_hint()}</p>
+                  <p class="text-2xs text-on-surface-variant ml-2">{m.announcements_autorole_status_role_hint()}</p>
                 </div>
               </div>
             {/if}
@@ -1913,7 +1913,7 @@
                                 <button type="button" onclick={() => page.roleAction = 'ADD'} use:explainDisabled={(!canManageSettings) ? m.common_reason_no_permission() : ''} class="flex-1 px-2 py-2 rounded-md text-xs font-medium transition-all {page.roleAction === 'ADD' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-on-surface'}">{m.announcements_role_action_add()}</button>
                                 <button type="button" onclick={() => page.roleAction = 'REMOVE'} use:explainDisabled={(!canManageSettings) ? m.common_reason_no_permission() : ''} class="flex-1 px-2 py-2 rounded-md text-xs font-medium transition-all {page.roleAction === 'REMOVE' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-on-surface'}">{m.announcements_role_action_remove()}</button>
                                 <button type="button" onclick={() => page.roleAction = 'TOGGLE'} use:explainDisabled={(!canManageSettings) ? m.common_reason_no_permission() : ''} class="flex-1 px-2 py-2 rounded-md text-xs font-medium transition-all {page.roleAction === 'TOGGLE' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-on-surface'}">{m.announcements_role_action_toggle()}</button>
-                                <button type="button" onclick={() => page.roleAction = 'EXCLUSIVE'} use:explainDisabled={(!canManageSettings) ? m.common_reason_no_permission() : ''} class="flex-1 px-2 py-2 rounded-md text-xs font-medium transition-all {page.roleAction === 'EXCLUSIVE' ? 'bg-amber-500 text-white' : 'text-on-surface-variant hover:text-on-surface'}">{m.announcements_role_action_exclusive()}</button>
+                                <button type="button" onclick={() => page.roleAction = 'EXCLUSIVE'} use:explainDisabled={(!canManageSettings) ? m.common_reason_no_permission() : ''} class="flex-1 px-2 py-2 rounded-md text-xs font-medium transition-all {page.roleAction === 'EXCLUSIVE' ? 'bg-amber-700 text-white' : 'text-on-surface-variant hover:text-on-surface'}">{m.announcements_role_action_exclusive()}</button>
                               </div>
                             </div>
                           </div>
@@ -1947,7 +1947,7 @@
                                     </span>
                                   {/each}
                                 {:else}
-                                  <span class="text-2xs text-on-surface-variant/45 italic">{m.announcements_role_enter_group_name()}</span>
+                                  <span class="text-2xs text-on-surface-variant italic">{m.announcements_role_enter_group_name()}</span>
                                 {/if}
                               </div>
                               {#if normalizeRoleGroupName(page.roleGroup) && groupMembers.length < 2}

@@ -780,7 +780,7 @@
               <span>{m.wf_edge_delete()}</span>
             </button>
           </div>
-          <p class="text-2xs text-on-surface-variant/80">
+          <p class="text-2xs text-on-surface-variant">
             {m.wf_edge_links({
               source: getNodeDef((selectedEdgeSourceNode?.data as { nodeType?: string } | undefined)?.nodeType ?? '')?.label ?? selectedEdge?.source ?? '',
               target: getNodeDef((selectedEdgeTargetNode?.data as { nodeType?: string } | undefined)?.nodeType ?? '')?.label ?? selectedEdge?.target ?? '',

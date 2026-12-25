@@ -58,7 +58,7 @@
 
 <div class="space-y-1.5 {compact ? 'nodrag' : ''}">
   {#if !compact}
-    <p class="text-2xs font-medium text-on-surface-variant/80">{m.wf_channel_filter_label()}</p>
+    <p class="text-2xs font-medium text-on-surface-variant">{m.wf_channel_filter_label()}</p>
   {/if}
 
   <div class="flex flex-wrap gap-1.5">

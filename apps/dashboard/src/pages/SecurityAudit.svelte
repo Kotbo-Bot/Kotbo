@@ -88,7 +88,7 @@
   const SEVERITY_META: Record<Severity, { label: string; icon: string; text: string; bg: string; ring: string }> = {
     CRITICAL: { get label() { return m.sax_sev_critical(); }, icon: 'AlertOctagon', text: 'text-error', bg: 'bg-error/10', ring: 'ring-error/30' },
     WARNING: { get label() { return m.sax_sev_warning(); }, icon: 'AlertTriangle', text: 'text-warning', bg: 'bg-warning/10', ring: 'ring-warning/30' },
-    INFO: { get label() { return m.sax_sev_info(); }, icon: 'Info', text: 'text-sky-500', bg: 'bg-sky-500/10', ring: 'ring-sky-500/30' },
+    INFO: { get label() { return m.sax_sev_info(); }, icon: 'Info', text: 'text-sky-800 dark:text-sky-300', bg: 'bg-sky-500/10', ring: 'ring-sky-500/30' },
     OK: { get label() { return m.sax_sev_ok(); }, icon: 'ShieldCheck', text: 'text-success', bg: 'bg-success/10', ring: 'ring-success/30' },
   };
 
@@ -159,7 +159,7 @@
   function scoreColor(value: number): string {
     if (value >= 85) return 'text-success';
     if (value >= 65) return 'text-warning';
-    if (value >= 45) return 'text-orange-500';
+    if (value >= 45) return 'text-orange-800 dark:text-orange-300';
     return 'text-error';
   }
 
@@ -334,7 +334,7 @@
               <div class="text-2xs text-on-surface-variant">{m.sax_stat_warning()}</div>
             </div>
             <div class="rounded-lg bg-sky-500/10 px-3 py-2">
-              <div class="text-lg font-semibold text-sky-500">{counts.info}</div>
+              <div class="text-lg font-semibold text-sky-800 dark:text-sky-300">{counts.info}</div>
               <div class="text-2xs text-on-surface-variant">{m.sax_stat_info()}</div>
             </div>
             <div class="rounded-lg bg-success/10 px-3 py-2">
@@ -362,7 +362,7 @@
           {/if}
 
           {#if riskyFixCount > 0}
-            <p class="text-2xs text-center text-on-surface-variant/75 leading-relaxed">
+            <p class="text-2xs text-center text-on-surface-variant leading-relaxed">
               {m.sax_risky_count({ count: riskyFixCount })}
             </p>
           {/if}
@@ -570,7 +570,7 @@
               {/if}
 
               {#if finding.recommendation}
-                <p class="mt-2 text-xs text-on-surface-variant/85 leading-relaxed pl-2.5 border-l-2 border-primary/40">
+                <p class="mt-2 text-xs text-on-surface-variant leading-relaxed pl-2.5 border-l-2 border-primary/40">
                   {finding.recommendation}
                 </p>
               {/if}

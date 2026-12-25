@@ -72,7 +72,7 @@
 
   const STATUS_META: Record<string, { label: string; text: string; bg: string }> = {
     DRAFT: { get label() { return m.camp_status_draft(); }, text: 'text-on-surface-variant', bg: 'bg-surface-container' },
-    SCHEDULED: { get label() { return m.camp_status_scheduled(); }, text: 'text-sky-500', bg: 'bg-sky-500/10' },
+    SCHEDULED: { get label() { return m.camp_status_scheduled(); }, text: 'text-sky-800 dark:text-sky-300', bg: 'bg-sky-500/10' },
     RUNNING: { get label() { return m.camp_status_running(); }, text: 'text-success', bg: 'bg-success/10' },
     COMPLETED: { get label() { return m.camp_status_completed(); }, text: 'text-on-surface-variant', bg: 'bg-surface-container' },
     CANCELLED: { get label() { return m.camp_status_cancelled(); }, text: 'text-error', bg: 'bg-error/10' },
@@ -408,11 +408,11 @@
     <div class="campaign-section">
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <label class="block">
-          <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.camp_name()}</span>
+          <span class="text-xs font-bold text-on-surface-variant ml-1 mb-2 block">{m.camp_name()}</span>
           <FormInput type="text" bind:value={form.name} placeholder={m.camp_name_ph()} className="w-full" />
         </label>
         <label class="block">
-          <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.camp_pivot()}</span>
+          <span class="text-xs font-bold text-on-surface-variant ml-1 mb-2 block">{m.camp_pivot()}</span>
           <input
             type="datetime-local"
             bind:value={form.startAt}
@@ -422,7 +422,7 @@
       </div>
 
       <label class="block mt-3">
-        <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.camp_internal_desc()}</span>
+        <span class="text-xs font-bold text-on-surface-variant ml-1 mb-2 block">{m.camp_internal_desc()}</span>
         <FormInput type="text" bind:value={form.description} placeholder={m.camp_internal_desc_ph()} className="w-full" />
       </label>
     </div>
@@ -468,7 +468,7 @@
 
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <label class="block">
-                <span class="text-2xs font-bold text-on-surface-variant/80 ml-1 mb-1.5 block">{m.camp_offset()}</span>
+                <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.camp_offset()}</span>
                 <input
                   type="number"
                   bind:value={step.offsetMinutes}
@@ -476,7 +476,7 @@
                 />
               </label>
               <label class="block">
-                <span class="text-2xs font-bold text-on-surface-variant/80 ml-1 mb-1.5 block">{m.camp_delivery()}</span>
+                <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.camp_delivery()}</span>
                 <FormSelect bind:value={step.delivery} className="w-full">
                   <option value="CHANNEL">{m.camp_delivery_channel()}</option>
                   <option value="DM">{m.camp_delivery_dm()}</option>
@@ -484,7 +484,7 @@
               </label>
               {#if step.delivery === 'CHANNEL'}
                 <label class="block">
-                  <span class="text-2xs font-bold text-on-surface-variant/80 ml-1 mb-1.5 block">{m.camp_channel()}</span>
+                  <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.camp_channel()}</span>
                   <ChannelSelect
                     class="w-full"
                     channels={discordChannels}
@@ -540,7 +540,7 @@
 
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
         <div>
-          <span class="text-2xs font-bold text-on-surface-variant/80 ml-1 mb-1.5 block">{m.camp_roles_in()}</span>
+          <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.camp_roles_in()}</span>
           <MultiSelect
             bind:values={form.audienceRoleIds}
             options={discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))}
@@ -548,7 +548,7 @@
           />
         </div>
         <div>
-          <span class="text-2xs font-bold text-on-surface-variant/80 ml-1 mb-1.5 block">{m.camp_roles_out()}</span>
+          <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.camp_roles_out()}</span>
           <MultiSelect
             bind:values={form.audienceExcludeRoleIds}
             options={discordRoles.map(r => ({ id: r.id, name: `@${r.name}` }))}
@@ -559,15 +559,15 @@
 
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
         <label class="block">
-          <span class="text-2xs font-bold text-on-surface-variant/80 ml-1 mb-1.5 block">{m.camp_min_level()}</span>
+          <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.camp_min_level()}</span>
           <FormInput type="number" bind:value={form.audienceMinLevel} placeholder="-" className="w-full" />
         </label>
         <label class="block">
-          <span class="text-2xs font-bold text-on-surface-variant/80 ml-1 mb-1.5 block">{m.camp_min_tenure()}</span>
+          <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.camp_min_tenure()}</span>
           <FormInput type="number" bind:value={form.audienceMinTenureDays} placeholder="-" className="w-full" />
         </label>
         <label class="block">
-          <span class="text-2xs font-bold text-on-surface-variant/80 ml-1 mb-1.5 block">{m.camp_inactive()}</span>
+          <span class="text-2xs font-bold text-on-surface-variant ml-1 mb-1.5 block">{m.camp_inactive()}</span>
           <FormInput type="number" bind:value={form.audienceInactiveDays} placeholder="-" className="w-full" />
         </label>
       </div>
@@ -589,7 +589,7 @@
 
       <div class="space-y-3 mt-3">
         <label class="block">
-          <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.camp_invite_code()}</span>
+          <span class="text-xs font-bold text-on-surface-variant ml-1 mb-2 block">{m.camp_invite_code()}</span>
           <FormInput type="text" bind:value={form.inviteCode} placeholder={m.camp_invite_code_ph()} className="w-full" />
           <span class="text-2xs text-on-surface-variant ml-1 mt-1 block">
             {m.camp_invite_code_hint()}
@@ -597,7 +597,7 @@
         </label>
 
         <label class="block">
-          <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.camp_targets()}</span>
+          <span class="text-xs font-bold text-on-surface-variant ml-1 mb-2 block">{m.camp_targets()}</span>
           <FormInput
             type="text"
             value={form.targetGuildIds.join(', ')}

@@ -210,7 +210,7 @@
   <SettingsGroup title={m.ma_title()} description={m.ma_desc()}>
     {#snippet actions()}
       <div class="flex items-center gap-2">
-        <span class="text-xs font-semibold text-on-surface-variant/40 hidden md:inline">
+        <span class="text-xs font-semibold text-on-surface-variant hidden md:inline">
           {m.ma_reset_preset_label()}
         </span>
         {#each PRESETS as preset}
@@ -318,7 +318,7 @@
               <span class="mt-0.5 text-on-surface-variant shrink-0"><Papicon icon={perm.icon} size={13} /></span>
               <div class="min-w-0">
                 <dt class="text-body-sm font-medium text-on-surface">{perm.label}</dt>
-                <dd class="text-xs leading-relaxed text-on-surface-variant/75">{perm.desc}</dd>
+                <dd class="text-xs leading-relaxed text-on-surface-variant">{perm.desc}</dd>
               </div>
             </div>
           {/each}
@@ -349,7 +349,7 @@
                           <span class="text-sm font-medium truncate">{moduleName(feature.featureKey, feature.featureName)}</span>
                         </span>
                         <span class="flex items-center gap-3 shrink-0">
-                          <span class="text-2xs font-medium {isOpen(feature) ? 'text-on-surface-variant/40' : 'text-primary'}">
+                          <span class="text-2xs font-medium {isOpen(feature) ? 'text-on-surface-variant' : 'text-primary'}">
                             {isOpen(feature) ? m.ma_state_open() : m.ma_state_restricted()}
                           </span>
                           <span class="transition-transform {expanded ? 'rotate-180' : ''}">
@@ -390,7 +390,7 @@
                                         <span class="text-body-sm font-medium">{role.name}</span>
                                         {#if role.kind === 'key'}<span class="text-2xs text-on-surface-variant">{m.ma_key_badge()}</span>{/if}
                                       </span>
-                                      <span class="ml-2 text-2xs text-on-surface-variant/40">{grantedCount(feature, role)}/{permissions.length}</span>
+                                      <span class="ml-2 text-2xs text-on-surface-variant">{grantedCount(feature, role)}/{permissions.length}</span>
                                     </td>
                                     {#each permissions as perm}
                                       <td class="py-2 px-2 text-center">
@@ -399,7 +399,7 @@
                                           aria-label="{role.name} - {perm.label}"
                                           aria-pressed={!!rule[perm.key]}
                                           onclick={() => togglePermission(idx, role, perm.key)}
-                                          class="w-7 h-7 rounded-lg inline-flex items-center justify-center transition-all {rule[perm.key] ? 'bg-success/20 text-success hover:bg-success/30' : 'bg-surface-container-high/40 text-on-surface-variant/30 hover:bg-surface-container-high/70'}"
+                                          class="w-7 h-7 rounded-lg inline-flex items-center justify-center transition-all {rule[perm.key] ? 'bg-success/20 text-success hover:bg-success/30' : 'bg-surface-container-high/40 text-on-surface-variant hover:bg-surface-container-high/70'}"
                                         >
                                           <Papicon icon={rule[perm.key] ? 'Check' : 'X'} size={12} />
                                         </button>
@@ -450,7 +450,7 @@
                     {#if role.kind === 'key'}<span class="text-2xs text-on-surface-variant">{m.ma_key_badge()}</span>{/if}
                   </span>
                   <span class="flex items-center gap-3 shrink-0">
-                    <span class="text-2xs font-medium {ruled > 0 ? 'text-primary' : 'text-on-surface-variant/40'}">
+                    <span class="text-2xs font-medium {ruled > 0 ? 'text-primary' : 'text-on-surface-variant'}">
                       {ruled > 0 ? m.ma_role_ruled_count({ count: ruled }) : m.ma_role_no_rule()}
                     </span>
                     <span class="transition-transform {expanded ? 'rotate-180' : ''}">
@@ -499,7 +499,7 @@
                                       <span class="text-body-sm font-medium">{moduleName(feature.featureKey, feature.featureName)}</span>
                                     </span>
                                     {#if role.kind !== 'key' && isOpen(feature)}
-                                      <span class="ml-2 text-2xs text-on-surface-variant/40">{m.ma_state_open()}</span>
+                                      <span class="ml-2 text-2xs text-on-surface-variant">{m.ma_state_open()}</span>
                                     {/if}
                                   </td>
                                   {#each permissions as perm}
@@ -509,7 +509,7 @@
                                         aria-label="{moduleName(feature.featureKey, feature.featureName)} - {perm.label}"
                                         aria-pressed={!!rule[perm.key]}
                                         onclick={() => togglePermission(idx, role, perm.key)}
-                                        class="w-7 h-7 rounded-lg inline-flex items-center justify-center transition-all {rule[perm.key] ? 'bg-success/20 text-success hover:bg-success/30' : 'bg-surface-container-high/40 text-on-surface-variant/30 hover:bg-surface-container-high/70'}"
+                                        class="w-7 h-7 rounded-lg inline-flex items-center justify-center transition-all {rule[perm.key] ? 'bg-success/20 text-success hover:bg-success/30' : 'bg-surface-container-high/40 text-on-surface-variant hover:bg-surface-container-high/70'}"
                                       >
                                         <Papicon icon={rule[perm.key] ? 'Check' : 'X'} size={12} />
                                       </button>

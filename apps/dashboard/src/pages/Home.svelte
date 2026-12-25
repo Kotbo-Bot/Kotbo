@@ -2512,7 +2512,7 @@
                   <span class="font-medium text-on-surface">-</span>
                 {:else}
                   <span
-                    class="font-medium text-purple-400 flex items-center gap-1"
+                    class="font-medium text-purple-800 dark:text-purple-300 flex items-center gap-1"
                   >
                     <Papicon icon="star" size={10} />
                     {m.home_boost_level({ n: serverInfo.boostLevel })} · {serverInfo.boostCount}
@@ -2650,11 +2650,11 @@
                 </div>
               {:else}
                 {#each changelogCommits.slice(0, maxNewsItems) as commit}
-                  {@const typeColors: Record<string, string> = { feat: 'text-success', fix: 'text-warning', refactor: 'text-blue-400', perf: 'text-cyan-400', test: 'text-violet-400' }}
+                  {@const typeColors: Record<string, string> = { feat: 'text-success', fix: 'text-warning', refactor: 'text-blue-800 dark:text-blue-300', perf: 'text-cyan-800 dark:text-cyan-300', test: 'text-violet-800 dark:text-violet-300' }}
                   {@const typeBgColors: Record<string, string> = { feat: 'bg-success/15', fix: 'bg-warning/15', refactor: 'bg-blue-500/15', perf: 'bg-cyan-500/15', test: 'bg-violet-500/15' }}
                   {@const typeLabels: Record<string, string> = { feat: m.home_type_feat(), fix: m.home_type_fix(), refactor: m.home_type_refactor(), perf: 'Perf', test: 'Test' }}
                   {@const typeColor =
-                    typeColors[commit.type] || "text-purple-400"}
+                    typeColors[commit.type] || "text-purple-800 dark:text-purple-300"}
                   {@const typeBg =
                     typeBgColors[commit.type] || "bg-purple-500/15"}
                   {@const typeLabel = typeLabels[commit.type] || commit.type}
@@ -2730,7 +2730,7 @@
                 >
                   <span
                     class="w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 {step.done
-                      ? 'bg-primary border-primary text-white'
+                      ? 'bg-primary border-primary text-on-primary'
                       : 'border-outline-variant'}"
                   >
                     {#if step.done}
@@ -3604,7 +3604,7 @@
             )?.visible}
             <div
               class="p-4 rounded-xl border border-outline-variant bg-surface-container-lowest hover:border-primary/40 transition-all flex flex-col justify-between gap-3 {isVisible
-                ? 'opacity-65'
+                ? 'opacity-80'
                 : ''}"
             >
               <div>
@@ -3828,7 +3828,7 @@
             ></textarea>
             <button
               onclick={importPresetFromJson}
-              class="px-4 py-2 bg-secondary text-white text-xs font-medium rounded-lg hover:bg-secondary/90 transition-colors cursor-pointer shrink-0 self-end"
+              class="px-4 py-2 bg-secondary text-on-secondary text-xs font-medium rounded-lg hover:bg-secondary/90 transition-colors cursor-pointer shrink-0 self-end"
             >
               {m.common_import()}
             </button>

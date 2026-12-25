@@ -105,9 +105,9 @@
   /** Reprend les couleurs de l'embed Discord : blurple, ambre, vert, rouge. */
   function statusClasses(status: PublicGiveawayStatus): string {
     if (status === 'ACTIVE') return 'bg-primary/10 text-primary border-primary/20';
-    if (status === 'PENDING_VALIDATION') return 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20';
-    if (status === 'VALIDATED') return 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20';
-    return 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20';
+    if (status === 'PENDING_VALIDATION') return 'bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/20';
+    if (status === 'VALIDATED') return 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border-emerald-500/20';
+    return 'bg-rose-500/10 text-rose-800 dark:text-rose-300 border-rose-500/20';
   }
 
   function countdown(endsAt: string, nowMs: number): string {
@@ -185,17 +185,17 @@
 {#snippet rewardTags(giveaway: PublicGiveaway)}
   <div class="flex flex-wrap gap-2">
     {#if giveaway.rewards.coins > 0}
-      <span class="inline-flex items-center gap-1.5 text-2xs font-semibold px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/15">
+      <span class="inline-flex items-center gap-1.5 text-2xs font-semibold px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-500/15">
         <Papicon icon="Coins" size={11} />{m.giveaway_public_reward_coins({ count: giveaway.rewards.coins })}
       </span>
     {/if}
     {#if giveaway.rewards.xp > 0}
-      <span class="inline-flex items-center gap-1.5 text-2xs font-semibold px-2.5 py-1 rounded-full bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/15">
+      <span class="inline-flex items-center gap-1.5 text-2xs font-semibold px-2.5 py-1 rounded-full bg-violet-500/10 text-violet-800 dark:text-violet-300 border border-violet-500/15">
         <Papicon icon="Sparkles" size={11} />{m.giveaway_public_reward_xp({ count: giveaway.rewards.xp })}
       </span>
     {/if}
     {#if giveaway.rewards.itemName}
-      <span class="inline-flex items-center gap-1.5 text-2xs font-semibold px-2.5 py-1 rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/15">
+      <span class="inline-flex items-center gap-1.5 text-2xs font-semibold px-2.5 py-1 rounded-full bg-sky-500/10 text-sky-800 dark:text-sky-300 border border-sky-500/15">
         <Papicon icon="Package" size={11} />{m.giveaway_public_reward_item({ name: giveaway.rewards.itemName })}
       </span>
     {/if}
@@ -275,7 +275,7 @@
 
     {:else if errorMsg}
       <div class="bg-surface-container-low border border-red-200 dark:border-red-950 p-12 rounded-lg text-center space-y-4 shadow-sm">
-        <div class="w-12 h-12 bg-red-50 dark:bg-red-950/35 rounded-full flex items-center justify-center text-red-500 dark:text-red-400 mx-auto">
+        <div class="w-12 h-12 bg-red-50 dark:bg-red-950/35 rounded-full flex items-center justify-center text-red-500 dark:text-red-300 mx-auto">
           <Papicon icon="AlertTriangle" size={20} />
         </div>
         <div class="space-y-1.5">
@@ -412,7 +412,7 @@
               <p class="text-sm text-on-surface-variant italic">{m.giveaway_public_no_winners()}</p>
             {:else}
               {#if detail.winnersPending}
-                <p class="text-xs text-amber-600 dark:text-amber-400 bg-amber-500/5 border border-amber-500/15 rounded-lg px-3 py-2">
+                <p class="text-xs text-amber-800 dark:text-amber-300 bg-amber-500/5 border border-amber-500/15 rounded-lg px-3 py-2">
                   {m.giveaway_public_winners_pending_note()}
                 </p>
               {/if}
@@ -480,7 +480,7 @@
         </div>
         <div class="pub-card p-4 rounded-lg space-y-1">
           <p class="text-xs font-semibold text-on-surface-variant">{m.giveaway_public_stat_winners()}</p>
-          <p class="text-xl font-bold text-amber-500 tabular-nums">{totalWinners}</p>
+          <p class="text-xl font-bold text-amber-800 dark:text-amber-300 tabular-nums">{totalWinners}</p>
         </div>
       </div>
 

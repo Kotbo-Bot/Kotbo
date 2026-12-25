@@ -293,7 +293,7 @@
                           {syncModeLabels[link.syncMode]?.() ?? link.syncMode}
                         </span>
                         {#if link.hierarchy}
-                          <span class="text-xs px-2 py-0.5 rounded-full bg-violet-500/10 text-violet-400">
+                          <span class="text-xs px-2 py-0.5 rounded-full bg-violet-500/10 text-violet-800 dark:text-violet-300">
                             {link.hierarchy.name}
                           </span>
                         {/if}
@@ -408,7 +408,7 @@
                               label={m.lg_select_channel_ph()}
                               onchange={(next: string) => handleConfigChange(link.id, cfg.field, next || null)}
                             />
-                            <p class="text-2xs text-on-surface-variant/40 mt-1">{cfg.hint}</p>
+                            <p class="text-2xs text-on-surface-variant mt-1">{cfg.hint}</p>
                           </div>
                         {/each}
 
@@ -425,7 +425,7 @@
                             label={m.lg_select_channel_ph()}
                             onchange={(next: string) => handleConfigChange(link.id, 'staffRecruitmentCategoryId', next || null)}
                           />
-                          <p class="text-2xs text-on-surface-variant/40 mt-1">{m.staff_server_hint_recruitment_category()}</p>
+                          <p class="text-2xs text-on-surface-variant mt-1">{m.staff_server_hint_recruitment_category()}</p>
                         </div>
                       </div>
 
@@ -433,7 +433,7 @@
                         <div class="flex items-center justify-between">
                           <div>
                             <p class="text-xs font-medium text-on-surface">{m.staff_server_toggle_onboarding_title()}</p>
-                            <p class="text-2xs text-on-surface-variant/40">{m.staff_server_toggle_onboarding_desc()}</p>
+                            <p class="text-2xs text-on-surface-variant">{m.staff_server_toggle_onboarding_desc()}</p>
                           </div>
                           <ToggleSwitch
                             checked={!!link.onboardingInviteEnabled}
@@ -443,7 +443,7 @@
                         <div class="flex items-center justify-between">
                           <div>
                             <p class="text-xs font-medium text-on-surface">{m.staff_server_toggle_recruitment_title()}</p>
-                            <p class="text-2xs text-on-surface-variant/40">{m.staff_server_toggle_recruitment_desc()}</p>
+                            <p class="text-2xs text-on-surface-variant">{m.staff_server_toggle_recruitment_desc()}</p>
                           </div>
                           <ToggleSwitch
                             checked={!!link.recruitmentOnStaffServer}
@@ -453,7 +453,7 @@
                         <div class="flex items-center justify-between">
                           <div>
                             <p class="text-xs font-medium text-on-surface">{m.staff_server_toggle_separate_pages_title()}</p>
-                            <p class="text-2xs text-on-surface-variant/40">{m.staff_server_toggle_separate_pages_desc()}</p>
+                            <p class="text-2xs text-on-surface-variant">{m.staff_server_toggle_separate_pages_desc()}</p>
                           </div>
                           <ToggleSwitch
                             checked={!!link.separateStaffPages}
@@ -468,7 +468,7 @@
                     <p class="text-xs text-on-surface-variant">
                       {m.ssl_mode_line({ mode: syncModeDescriptions[link.syncMode]?.() ?? link.syncMode })}
                     </p>
-                    <p class="text-xs text-on-surface-variant/40 mt-1">
+                    <p class="text-xs text-on-surface-variant mt-1">
                       ID : <code class="font-mono">{link.id}</code>
                     </p>
                   </div>
@@ -490,7 +490,7 @@
               type="text"
               bind:value={newStaffGuildId}
               placeholder="Ex: 123456789012345678"
-              class="w-full px-3 py-2 rounded-lg bg-surface-container border border-field-border text-on-surface text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary/50 outline-none placeholder:text-on-surface-variant/30"
+              class="w-full px-3 py-2 rounded-lg bg-surface-container border border-field-border text-on-surface text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary/50 outline-none placeholder:text-on-surface-variant"
             />
             <p class="text-xs text-on-surface-variant mt-1">{m.staff_server_hint_bot_present()}</p>
           </div>
@@ -574,7 +574,7 @@
               type="text"
               bind:value={newStaffRoleId}
               placeholder="Ex: 123456789012345678"
-              class="w-full px-3 py-2 rounded-lg bg-surface-container border border-field-border text-on-surface text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary/50 outline-none placeholder:text-on-surface-variant/30"
+              class="w-full px-3 py-2 rounded-lg bg-surface-container border border-field-border text-on-surface text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary/50 outline-none placeholder:text-on-surface-variant"
             />
           </div>
 
@@ -603,7 +603,7 @@
             </button>
             <button
               onclick={handleDelete}
-              class="px-4 py-2 rounded-lg bg-red-500 text-white text-sm hover:bg-red-600 transition-colors"
+              class="px-4 py-2 rounded-lg bg-red-700 text-white text-sm hover:bg-red-800 transition-colors"
             >
               {m.common_delete()}
             </button>

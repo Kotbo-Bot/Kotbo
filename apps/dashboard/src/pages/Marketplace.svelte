@@ -163,7 +163,7 @@
       <div class="flex flex-col items-center justify-center py-16 text-on-surface-variant gap-4">
         <Papicon icon="shopping-bag" size={48} />
         <p class="text-sm">{m.mar_empty_listings_title()}</p>
-        <p class="text-xs text-on-surface-variant/40">{m.mar_empty_listings_desc()}</p>
+        <p class="text-xs text-on-surface-variant">{m.mar_empty_listings_desc()}</p>
       </div>
     {:else}
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -222,7 +222,7 @@
       <div class="flex flex-col items-center justify-center py-16 text-on-surface-variant gap-4">
         <Papicon icon="clock" size={48} />
         <p class="text-sm">{m.mar_empty_history_title()}</p>
-        <p class="text-xs text-on-surface-variant/40">{m.mar_empty_history_desc()}</p>
+        <p class="text-xs text-on-surface-variant">{m.mar_empty_history_desc()}</p>
       </div>
     {:else}
       <div class="flex flex-col gap-2">

@@ -296,7 +296,7 @@
     {:else if error}
       <div class="rounded-lg bg-error/10 border border-error/20 p-5 text-on-error-container text-sm">{error}</div>
     {:else if responses.length === 0}
-      <div class="rounded-lg border-2 border-dashed border-outline-variant/20 p-16 text-center text-on-surface-variant/40">
+      <div class="rounded-lg border-2 border-dashed border-outline-variant/20 p-16 text-center text-on-surface-variant">
         <Papicon icon="inbox" size={48} class="mb-3" />
         <p class="text-sm font-sans">{m.cfr_none()}</p>
       </div>
@@ -312,7 +312,7 @@
         </div>
 
         {#if filtered.length === 0}
-          <div class="rounded-lg border-2 border-dashed border-outline-variant/20 p-16 text-center text-on-surface-variant/40">
+          <div class="rounded-lg border-2 border-dashed border-outline-variant/20 p-16 text-center text-on-surface-variant">
             <Papicon icon="inbox" size={48} class="mb-3" />
             <p class="text-sm font-sans">{m.cfr_no_match()}</p>
           </div>
@@ -342,7 +342,7 @@
                           size="sm"
                         />
                       {:else}
-                        <span class="text-on-surface-variant/30 italic font-sans">{m.cfr_anonymous()}</span>
+                        <span class="text-on-surface-variant italic font-sans">{m.cfr_anonymous()}</span>
                       {/if}
                     </td>
                     <td class="px-5 py-3 text-xs text-on-surface-variant font-sans">
@@ -358,7 +358,7 @@
             </table>
           </div>
 
-          <p class="text-xs text-on-surface-variant/40 text-right font-sans">{m.cfr_results({ count: filtered.length })}</p>
+          <p class="text-xs text-on-surface-variant text-right font-sans">{m.cfr_results({ count: filtered.length })}</p>
         {/if}
       {:else if activeTab === 'analytics' && loadingMore}
         <div class="flex items-center justify-center py-20" role="status" aria-label={m.cfr_loading()}>
@@ -419,7 +419,7 @@
                         </div>
                       {/each}
                     {:else}
-                      <span class="text-xs italic text-on-surface-variant/40">{m.cfr_empty_answer()}</span>
+                      <span class="text-xs italic text-on-surface-variant">{m.cfr_empty_answer()}</span>
                     {/if}
                   </div>
                 {/if}
@@ -449,7 +449,7 @@
       <div class="sticky top-0 bg-surface border-b border-outline-variant/10 px-6 py-4 flex items-start justify-between rounded-t-3xl">
         <div>
           <h2 id="cfr-detail-title" class="font-semibold text-on-surface text-lg font-sans">{m.cfr_detail()}</h2>
-          <p class="text-xs font-mono text-on-surface-variant/40 mt-0.5">{selectedResponse.id}</p>
+          <p class="text-xs font-mono text-on-surface-variant mt-0.5">{selectedResponse.id}</p>
         </div>
         <button onclick={() => selectedResponse = null}
           aria-label={m.common_close()}

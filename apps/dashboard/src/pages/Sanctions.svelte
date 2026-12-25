@@ -1326,7 +1326,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
           {#each filteredAndSortedSanctions as entry}
             {@const linkedReport = sanctionReports.find((report) => report.sanctionId === entry.id)}
             {@const reportAction = getReportActionState(entry, linkedReport)}
-            <tr class="hover:bg-surface-container-low dark:hover:bg-white/5 transition-colors {entry.archivedAt ? 'opacity-60' : ''}">
+            <tr class="hover:bg-surface-container-low dark:hover:bg-white/5 transition-colors {entry.archivedAt ? 'opacity-80' : ''}">
               <td class="px-4 py-4">
                 <input type="checkbox" checked={selectedIds.includes(entry.id)} onchange={() => toggleSelection(entry.id)}
                   aria-label={m.sc_bulk_select_row()} class="accent-primary w-4 h-4" />
@@ -1578,7 +1578,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
                   >
                     <span class="text-sm font-bold truncate">{table.name}</span>
                     <div class="flex items-center gap-3">
-                      <span class="text-2xs font-semibold bg-on-surface/5 px-2 py-0.5 rounded-md text-on-surface-variant/80">{m.sc_tier_count({ count: table.tiers.length })}</span>
+                      <span class="text-2xs font-semibold bg-on-surface/5 px-2 py-0.5 rounded-md text-on-surface-variant">{m.sc_tier_count({ count: table.tiers.length })}</span>
                       <span
                         role="button"
                         tabindex="0"
@@ -1690,11 +1690,11 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
                                   onchange={(e) => patchTierGroup(selectedTableIndex, group.start, group.count, actionPatch(tier, (e.target as HTMLSelectElement).value))}
                                   class="w-full bg-transparent font-bold py-1.5 px-2 rounded-lg cursor-pointer outline-hidden focus:bg-surface-container-high/40 border border-transparent focus:border-primary/20 transition-all
  {tier.action === 'WARN' ? 'text-warning' : ''}
-                                    {tier.action === 'TIMEOUT' ? 'text-blue-500 dark:text-blue-400' : ''}
+                                    {tier.action === 'TIMEOUT' ? 'text-blue-800 dark:text-blue-300' : ''}
                                     {tier.action === 'KICK' ? 'text-error' : ''}
                                     {tier.action === 'TEMP_BAN' ? 'text-error font-semibold' : ''}
                                     {tier.action === 'BAN' ? 'text-error font-semibold' : ''}
-                                    {tier.action === 'SOFTBAN' ? 'text-purple-500 dark:text-purple-400' : ''}"
+                                    {tier.action === 'SOFTBAN' ? 'text-purple-800 dark:text-purple-300' : ''}"
                                 >
                                   <option value="WARN" class="text-on-surface bg-surface-container-lowest">{m.sc_action_warn()}</option>
                                   <option value="TIMEOUT" class="text-on-surface bg-surface-container-lowest">{m.sc_action_timeout()}</option>
@@ -1740,7 +1740,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
                                     {/each}
                                   </select>
                                 {:else}
-                                  <div class="h-7 flex items-center justify-center text-2xs font-semibold tracking-wider text-on-surface-variant/30 select-none bg-linear-to-br from-outline-variant/5 to-transparent rounded-lg">
+                                  <div class="h-7 flex items-center justify-center text-2xs font-semibold tracking-wider text-on-surface-variant select-none bg-linear-to-br from-outline-variant/5 to-transparent rounded-lg">
                                     {m.sc_not_applicable()}
                                   </div>
                                 {/if}
@@ -1762,7 +1762,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
                                 {#if currentTable.tiers.length > group.count}
                                   <button 
                                     onclick={() => removeTierGroup(selectedTableIndex, group.start, group.count)}
-                                    class="text-on-surface-variant/40 hover:text-error active:scale-95 transition-all p-1.5 rounded-lg hover:bg-error/10 opacity-0 group-hover:opacity-100 cursor-pointer flex items-center justify-center mx-auto"
+                                    class="text-on-surface-variant hover:text-error active:scale-95 transition-all p-1.5 rounded-lg hover:bg-error/10 opacity-0 group-hover:opacity-100 cursor-pointer flex items-center justify-center mx-auto"
                                     title={m.sc_delete_tier()}
                                   >
                                     <Papicon icon="trash" size={13} />
@@ -1863,7 +1863,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
             </div>
 
             <div class="space-y-3">
-              <p id="report-evidence-label" class="text-xs font-medium text-on-surface-variant/40 px-1">{m.sc_evidence_urls()}</p>
+              <p id="report-evidence-label" class="text-xs font-medium text-on-surface-variant px-1">{m.sc_evidence_urls()}</p>
               <EvidenceInputList
                 bind:links={evidenceLinks}
                 labelId="report-evidence-label"

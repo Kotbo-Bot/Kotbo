@@ -538,7 +538,7 @@
     <div class="space-y-3">
       {#each data.definitions as quest (quest.id)}
         {@const prereq = quest.prerequisiteQuestId ? data.definitions.find((q) => q.id === quest.prerequisiteQuestId) : null}
-        <div class="bg-surface-container-low/30 border border-outline-variant/10 rounded-xl p-5 space-y-3 transition-all border-l-3 {quest.windowHours >= 168 ? 'border-l-pink-500' : 'border-l-primary'} {!quest.enabled ? 'opacity-50' : ''}">
+        <div class="bg-surface-container-low/30 border border-outline-variant/10 rounded-xl p-5 space-y-3 transition-all border-l-3 {quest.windowHours >= 168 ? 'border-l-pink-500' : 'border-l-primary'} {!quest.enabled ? 'opacity-80' : ''}">
           <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
             <div>
               <h4 class="text-sm font-semibold text-on-surface">{quest.emoji} {quest.name}</h4>

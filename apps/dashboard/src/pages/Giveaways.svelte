@@ -1453,7 +1453,7 @@
               id="giveaway-required-roles"
               bind:values={config.requiredRoleIds}
               options={availableRoles.map((r) => ({ id: r.id, name: `@${r.name}` }))}
-              accentClass="bg-success/20 text-emerald-300 border-success/40"
+              accentClass="bg-success/20 text-emerald-800 dark:text-emerald-300 border-success/40"
             />
             <p class="text-2xs text-on-surface-variant">{m.giv_cfg_required_help()}</p>
           </div>
@@ -1464,7 +1464,7 @@
               id="giveaway-blocked-roles"
               bind:values={config.blockedRoleIds}
               options={availableRoles.map((r) => ({ id: r.id, name: `@${r.name}` }))}
-              accentClass="bg-error/20 text-rose-300 border-error/40"
+              accentClass="bg-error/20 text-rose-800 dark:text-rose-300 border-error/40"
             />
             <p class="text-2xs text-on-surface-variant">{m.giv_cfg_blocked_help()}</p>
           </div>
@@ -1993,7 +1993,7 @@
 
               <!-- Stats row -->
               <div class="flex flex-wrap gap-2 pt-3 border-t border-outline-variant/10">
-                <span class="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-xl bg-blue-500/10 text-blue-400 border border-blue-500/10">
+                <span class="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-xl bg-blue-500/10 text-blue-800 dark:text-blue-300 border border-blue-500/10">
                   <Papicon icon="Users" size={10} />{m.giv_participants_count({ count: giveaway.participants.length })}
                 </span>
                 <span class="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-xl bg-warning/10 text-on-warning-container border border-warning/10">
@@ -2021,16 +2021,16 @@
                           {#if winner.avatarUrl}
                             <img src={winner.avatarUrl} alt="" class="w-5 h-5 rounded-full object-cover shrink-0" />
                           {:else}
-                            <span class="w-5 h-5 rounded-full bg-success/20 text-[9px] font-bold text-emerald-300 flex items-center justify-center shrink-0">
+                            <span class="w-5 h-5 rounded-full bg-success/20 text-[9px] font-bold text-emerald-800 dark:text-emerald-300 flex items-center justify-center shrink-0">
                               {winner.displayName.slice(0, 2).toUpperCase()}
                             </span>
                           {/if}
-                          <span class="text-xs font-semibold text-emerald-300/95 truncate">{winner.displayName}</span>
+                          <span class="text-xs font-semibold text-emerald-800 dark:text-emerald-300 truncate">{winner.displayName}</span>
                         </button>
                       {/each}
                     </div>
                   {:else}
-                    <p class="text-xs font-bold text-emerald-300/95 wrap-break-word">{m.giv_no_winners()}</p>
+                    <p class="text-xs font-bold text-emerald-800 dark:text-emerald-300 wrap-break-word">{m.giv_no_winners()}</p>
                   {/if}
                 </div>
               {:else}
@@ -2136,7 +2136,7 @@
           <h3 class="text-2xl font-semibold tracking-tight">
             {modalMode === 'template' ? m.giv_tpl_modal_title() : m.giv_modal_title()}
           </h3>
-          <p class="text-xs text-on-surface-variant/80 font-medium">
+          <p class="text-xs text-on-surface-variant font-medium">
             {modalMode === 'template' ? m.giv_tpl_modal_subtitle() : m.giv_modal_subtitle()}
           </p>
         </div>
@@ -2562,7 +2562,7 @@
         </div>
         <div>
           <h3 class="text-2xl font-semibold tracking-tight">{m.giv_cfg_save_modal_title()}</h3>
-          <p class="text-xs text-on-surface-variant/80 font-medium">{m.giv_cfg_save_modal_desc()}</p>
+          <p class="text-xs text-on-surface-variant font-medium">{m.giv_cfg_save_modal_desc()}</p>
         </div>
       </div>
 

@@ -102,7 +102,7 @@
   const chipClass = $derived(
     `inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors ${
       isEmpty && !optional
-        ? 'bg-warning/10 border-warning/40 text-amber-800'
+        ? 'bg-warning/10 border-warning/40 text-amber-800 dark:text-amber-300'
         : 'bg-surface-container-highest border-outline-variant/25 text-on-surface hover:border-primary/40'
     }`,
   );

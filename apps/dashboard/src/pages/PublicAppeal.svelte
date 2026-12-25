@@ -548,7 +548,7 @@
                           · {formatDate(sanction.createdAt)}{sanction.moderatorTag ? ` · ${sanction.moderatorTag}` : ''}
                         </span>
                       </span>
-                      <span class="block text-xs text-on-surface-variant/80 mt-0.5 break-words">{sanction.reason}</span>
+                      <span class="block text-xs text-on-surface-variant mt-0.5 break-words">{sanction.reason}</span>
                     </span>
                   </label>
 
@@ -649,7 +649,7 @@
         </div>
       {/if}
 
-      <div class="text-center pb-4 text-xs text-on-surface-variant/30">
+      <div class="text-center pb-4 text-xs text-on-surface-variant">
         {m.pa_powered_by()} <span class="font-bold" style="color:var(--form-color)">Kotbo</span>
       </div>
     </div>

@@ -162,7 +162,7 @@
       <SectionCard title={m.lgj_role_permissions()} description={m.lgj_role_readonly()}>
         <ul class="flex flex-wrap gap-2">
           {#each card.permissions as p (p.key)}
-            <li class="inline-flex min-h-7 items-center gap-1.5 rounded-full border px-3 text-sm {p.granted ? 'border-primary bg-primary/10' : 'border-outline-variant opacity-60'}">
+            <li class="inline-flex min-h-7 items-center gap-1.5 rounded-full border px-3 text-sm {p.granted ? 'border-primary bg-primary/10' : 'border-outline-variant opacity-80'}">
               <span aria-hidden="true">{p.granted ? '✓' : '✕'}</span>
               <span class="sr-only">{p.granted ? m.lgj_role_granted() : m.lgj_role_denied()}</span>
               {p.label}

@@ -24,7 +24,7 @@
   const metrics: Array<{ key: 'sanctionsCount' | 'reportsCount' | 'warns' | 'bans'; readonly label: string; icon: string; color: string }> = [
     { key: 'sanctionsCount', get label() { return m.sp_metric_sanctions(); }, icon: 'Gavel', color: 'text-warning' },
     { key: 'reportsCount', get label() { return m.sp_metric_reports(); }, icon: 'Megaphone', color: 'text-error' },
-    { key: 'warns', get label() { return m.sp_metric_warns(); }, icon: 'Warning', color: 'text-orange-400' },
+    { key: 'warns', get label() { return m.sp_metric_warns(); }, icon: 'Warning', color: 'text-orange-800 dark:text-orange-300' },
     { key: 'bans', get label() { return m.sp_metric_bans(); }, icon: 'Banning', color: 'text-error' },
   ];
 </script>
@@ -69,7 +69,7 @@
                   <div class="relative">
                     <img src={memberAvatarSrc(staff.avatarUrl, staff.displayName || staff.username, staff.userId)} alt={staff.username} class="w-10 h-10 rounded-full border-2 border-outline-variant/10" />
                     {#if staff.reportRate > 80}
-                      <span class="absolute -top-1 -right-1 w-4 h-4 bg-emerald-500 rounded-full border-2 border-surface flex items-center justify-center text-white"><Papicon icon="star" size={9} /></span>
+                      <span class="absolute -top-1 -right-1 w-4 h-4 bg-emerald-700 rounded-full border-2 border-surface flex items-center justify-center text-white"><Papicon icon="star" size={9} /></span>
                     {/if}
                   </div>
                   <UserDisplay userId={staff.userId} name={staff.displayName || staff.username} username={staff.username} avatar={false} handle />
@@ -86,13 +86,13 @@
                   <div class="w-16 h-1 bg-surface-container-high rounded-full overflow-hidden">
                     <div class="h-full bg-primary rounded-full" style="width: {staff.reportRate}%"></div>
                   </div>
-                  <span class="text-2xs font-bold text-on-surface-variant/30 uppercase tracking-tighter">{m.sp_accuracy_label()}</span>
+                  <span class="text-2xs font-bold text-on-surface-variant uppercase tracking-tighter">{m.sp_accuracy_label()}</span>
                 </div>
               </td>
             </tr>
           {:else}
             <tr>
-              <td colspan="6" class="px-6 py-12 text-center text-on-surface-variant/30">
+              <td colspan="6" class="px-6 py-12 text-center text-on-surface-variant">
                 <div class="flex flex-col items-center gap-3">
                   <Papicon icon="UserFocus" size={48} />
                   <p class="text-sm font-bold">{m.sp_empty()}</p>

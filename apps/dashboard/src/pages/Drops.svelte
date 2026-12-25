@@ -920,7 +920,7 @@
       <ToggleSwitch checked={configs[type][mode].enabled} onToggle={(v) => configs[type][mode].enabled = v} disabled={!canManageSettings} />
     </div>
 
-    <div class="grid {cols} gap-4 transition-opacity {configs[type][mode].enabled ? '' : 'opacity-50'}">
+    <div class="grid {cols} gap-4 transition-opacity {configs[type][mode].enabled ? '' : 'opacity-80'}">
       <!-- Le curseur vise vite une valeur ronde ; les champs dessous gardent la saisie libre. -->
       <div class="col-span-full">
         <AmountRangeSlider
@@ -1219,7 +1219,7 @@
                     {#each recentDrops as drop (drop.id)}
                       {@const open = expandedDrop === drop.id}
                       <tr class="text-sm border-t border-outline-variant/10">
-                        <td class="py-2.5 pr-4 text-on-surface-variant/80 whitespace-nowrap">
+                        <td class="py-2.5 pr-4 text-on-surface-variant whitespace-nowrap">
                           {#if drop.claimCount > 0}
                             <button
                               type="button"
@@ -1237,7 +1237,7 @@
                           {/if}
                         </td>
                         <td class="py-2.5 pr-4 font-semibold">{TYPE_LABELS[drop.type]?.() ?? drop.type}</td>
-                        <td class="py-2.5 pr-4 text-on-surface-variant/80">{MODE_LABELS[drop.mode]?.() ?? drop.mode}</td>
+                        <td class="py-2.5 pr-4 text-on-surface-variant">{MODE_LABELS[drop.mode]?.() ?? drop.mode}</td>
                         <td class="py-2.5 pr-4 font-bold">
                           {#if drop.jackpot}
                             <span class="text-2xs font-bold px-2 py-0.5 rounded-full bg-warning/10 text-on-warning-container border border-warning/20 mr-1">{m.drop_history_jackpot()}</span>
@@ -1245,7 +1245,7 @@
                           {drop.amount.toLocaleString(dateLocale())}
                           {#if drop.item}<span class="font-normal"> <EmojiText value={drop.item.emoji} /> {drop.item.name}</span>{/if}
                         </td>
-                        <td class="py-2.5 text-on-surface-variant/80">
+                        <td class="py-2.5 text-on-surface-variant">
                           {drop.maxClaims > 0
                             ? `${drop.claimCount} / ${drop.maxClaims}`
                             : m.drop_history_unlimited({ count: drop.claimCount })}
@@ -1391,7 +1391,7 @@
                               aria-pressed={picked}
                               class="px-3 py-1.5 rounded-lg border text-2xs font-medium transition-all disabled:opacity-40 disabled:cursor-not-allowed {picked
                                 ? 'bg-primary/10 border-primary/40 text-primary'
-                                : 'bg-surface-container-high/30 border-outline-variant/15 text-on-surface-variant/80 hover:border-outline-variant/40'}"
+                                : 'bg-surface-container-high/30 border-outline-variant/15 text-on-surface-variant hover:border-outline-variant/40'}"
                             >
                               <EmojiText value={item.emoji} /> {item.name}
                             </button>

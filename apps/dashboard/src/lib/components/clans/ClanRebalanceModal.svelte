@@ -195,7 +195,7 @@
       <h3 class="text-lg font-semibold flex items-center gap-2">
         <Papicon icon="ArrowLeftRight" size={18} /> {m.clan_rebalance_title()}
       </h3>
-      <p class="text-xs text-on-surface-variant/80 mt-1">{m.clan_rebalance_desc()}</p>
+      <p class="text-xs text-on-surface-variant mt-1">{m.clan_rebalance_desc()}</p>
     </div>
 
     <!-- 1. Réglages -->
@@ -303,7 +303,7 @@
     <!-- 2. Aperçu -->
     {#if preview}
       <section class="space-y-4 border-t border-outline-variant/15 pt-5">
-        <p class="text-xs text-on-surface-variant/80 flex items-start gap-2">
+        <p class="text-xs text-on-surface-variant flex items-start gap-2">
           <Papicon icon="Info" size={14} />
           <span>
             {preview.mode === 'random'
@@ -416,7 +416,7 @@
       <!-- 3. Vérification -->
       {#if preview.moves.length > 0}
         <section class="space-y-3 border-t border-outline-variant/15 pt-5">
-          <p class="text-xs text-on-surface-variant/80">{m.clan_rebalance_confirm_desc({ count: preview.moves.length })}</p>
+          <p class="text-xs text-on-surface-variant">{m.clan_rebalance_confirm_desc({ count: preview.moves.length })}</p>
           <div class="space-y-1.5">
             <label for="rebalance-confirm" class="text-xs font-semibold text-on-surface-variant ml-1">
               {m.clan_type_to_confirm_label({ word: confirmWord })}
@@ -445,7 +445,7 @@
         type="button"
         onclick={launch}
         disabled={!canLaunch}
-        class="px-4 py-2 bg-rose-500 text-white text-xs font-semibold rounded-lg hover:bg-rose-600 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+        class="px-4 py-2 bg-rose-700 text-white text-xs font-semibold rounded-lg hover:bg-rose-800 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
       >
         {launching ? m.clan_rebalance_launching() : m.clan_rebalance_launch_btn()}
       </button>

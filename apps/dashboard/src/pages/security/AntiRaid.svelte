@@ -1382,7 +1382,7 @@
                 <div class="flex flex-wrap items-center gap-1">
                   {#each [...lineage.chain].reverse() as ancestor}
                     <code class="text-2xs px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant">{ancestor}</code>
-                    <span class="text-on-surface-variant/40">→</span>
+                    <span class="text-on-surface-variant">→</span>
                   {/each}
                   <code class="text-2xs px-1.5 py-0.5 rounded bg-primary/15 text-primary">{lineage.userId}</code>
                 </div>

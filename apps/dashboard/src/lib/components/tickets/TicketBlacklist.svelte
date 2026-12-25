@@ -297,7 +297,7 @@
 
         <div class="flex w-full items-center gap-2 sm:w-auto sm:flex-wrap sm:justify-end">
           {#if entry.allowReopen}
-            <span class="rounded-full border border-sky-500/20 bg-sky-500/10 px-2.5 py-0.5 text-2xs font-semibold text-sky-400">{m.e1_tickets_bl_reopen_allowed()}</span>
+            <span class="rounded-full border border-sky-500/20 bg-sky-500/10 px-2.5 py-0.5 text-2xs font-semibold text-sky-800 dark:text-sky-300">{m.e1_tickets_bl_reopen_allowed()}</span>
           {/if}
           {#if timing.permanent}
             <span class="rounded-full border border-error/20 bg-error/10 px-2.5 py-0.5 text-2xs font-semibold text-on-error-container">{m.e1_tickets_bl_permanent()}</span>

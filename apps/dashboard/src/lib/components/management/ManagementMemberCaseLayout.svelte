@@ -238,7 +238,7 @@
                 {#each selectedTabs as tab, position (tab.id)}
                   {@const hidden = selected.hiddenTabs.includes(tab.id)}
                   {@const locked = tab.id === ALWAYS_VISIBLE_TAB}
-                  <li class="flex items-center gap-3 px-3 py-2" class:opacity-50={hidden}>
+                  <li class="flex items-center gap-3 px-3 py-2" class:opacity-80={hidden}>
                     <Papicon icon={tab.icon} size={16} class="shrink-0 text-on-surface-variant" />
                     <span class="min-w-0 flex-1 truncate text-sm text-on-surface">{tab.label()}</span>
                     {#if locked}

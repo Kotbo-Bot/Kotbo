@@ -418,7 +418,7 @@
                 {@const locked = !!mod.lockedByPlan}
                 {@const blocked = !locked && (mod.blockedBy?.length ?? 0) > 0}
                 {@const busy = pending[mod.id]}
-                <li class="flex items-center gap-3 px-4 py-3 hover:bg-surface-container-low/50 transition-colors {status === 'active' ? '' : 'opacity-70'}">
+                <li class="flex items-center gap-3 px-4 py-3 hover:bg-surface-container-low/50 transition-colors {status === 'active' ? '' : 'opacity-80'}">
                   <span class="w-5 flex justify-center shrink-0 {status === 'active' ? 'text-on-surface-variant' : 'text-on-surface-variant'}">
                     <Papicon icon={mod.icon || 'Grid'} size={16} />
                   </span>

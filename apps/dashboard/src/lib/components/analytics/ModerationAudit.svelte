@@ -113,7 +113,7 @@
            <Papicon icon="Hammer" size={20} />
         </div>
         <span class="text-lg font-semibold" style="color: {stat.color}">{stat.value}</span>
-        <p class="text-xs font-medium text-on-surface-variant/40">{stat.label}</p>
+        <p class="text-xs font-medium text-on-surface-variant">{stat.label}</p>
       </div>
     {/each}
   </div>
@@ -131,7 +131,7 @@
         <Chart data={distributionData} type="doughnut" height={128} options={doughnutOptions} />
         <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
            <span class="text-xl font-semibold text-on-surface">{stats.reduce((a, b) => a + b.value, 0)}</span>
-           <span class="text-xs font-medium text-on-surface-variant/40">{m.d4_total()}</span>
+           <span class="text-xs font-medium text-on-surface-variant">{m.d4_total()}</span>
         </div>
       </div>
     </div>
@@ -181,7 +181,7 @@
           </button>
         {/each}
         {#if topModerators.length === 0}
-          <p class="text-sm text-on-surface-variant/40 text-center py-4">{m.d4_no_data_available()}</p>
+          <p class="text-sm text-on-surface-variant text-center py-4">{m.d4_no_data_available()}</p>
         {/if}
       </div>
     </div>
@@ -216,7 +216,7 @@
           </button>
         {/each}
         {#if topSanctionedMembers.length === 0}
-          <p class="text-sm text-on-surface-variant/40 text-center py-4">{m.d4_no_sanctioned_member()}</p>
+          <p class="text-sm text-on-surface-variant text-center py-4">{m.d4_no_sanctioned_member()}</p>
         {/if}
       </div>
     </div>
@@ -231,7 +231,7 @@
         </div>
         <div>
           <h3 class="text-xl font-semibold text-on-surface">{m.d4_recent_history()}</h3>
-          <p class="text-xs font-bold text-on-surface-variant/40">{m.d4_latest_recorded_actions()}</p>
+          <p class="text-xs font-bold text-on-surface-variant">{m.d4_latest_recorded_actions()}</p>
         </div>
       </div>
       <button 
@@ -265,7 +265,7 @@
           </div>
           <div class="flex items-center justify-between md:justify-end gap-6 border-t md:border-t-0 border-outline-variant/5 pt-3 md:pt-0 shrink-0">
             <div class="text-right">
-              <p class="text-xs font-semibold text-on-surface-variant/40">{m.d4_moderator()}</p>
+              <p class="text-xs font-semibold text-on-surface-variant">{m.d4_moderator()}</p>
               <div class="flex items-center gap-2 mt-0.5">
                 <UserDisplay userId={sanction.moderatorUserId} name={sanction.moderatorTag} avatarUrl={sanction.moderatorAvatarUrl} size="xs" />
               </div>
@@ -275,7 +275,7 @@
         </button>
       {/each}
       {#if recentSanctions.length === 0}
-        <div class="py-20 text-center opacity-40">
+        <div class="py-20 text-center">
           <Papicon icon="ShieldCheck" size={48} class="mx-auto mb-4" />
           <p class="text-sm font-bold">{m.d4_clean_moderation_record()}</p>
         </div>

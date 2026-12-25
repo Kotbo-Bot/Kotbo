@@ -208,7 +208,7 @@
                   >
                     <span class="text-sm font-medium truncate">{moduleName(feature.featureKey, feature.featureName)}</span>
                     <span class="flex items-center gap-3 shrink-0">
-                      <span class="text-2xs text-on-surface-variant/40">
+                      <span class="text-2xs text-on-surface-variant">
                         {assignedCount(feature) > 0 ? m.mcr_assigned_count({ count: assignedCount(feature) }) : m.mcr_none_placeholder()}
                       </span>
                       <span class="transition-transform {expanded ? 'rotate-180' : ''}">
@@ -264,7 +264,7 @@
                         </SettingsRow>
 
                         {#if feature.featureKey === 'absences'}
-                          <p class="px-4 py-3 text-2xs leading-relaxed text-amber-300/80 bg-warning/5">
+                          <p class="px-4 py-3 text-2xs leading-relaxed text-amber-800 dark:text-amber-300 bg-warning/5">
                             {m.mn_absences_note()}
                           </p>
                         {/if}

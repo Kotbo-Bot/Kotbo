@@ -394,7 +394,7 @@
           {:else}
             <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
               {#each rules as rule (rule.id)}
-                <article class="rounded-2xl border p-4 flex flex-col gap-3 {rule.enabled ? 'border-outline-variant/40' : 'border-outline-variant/20 opacity-70'}">
+                <article class="rounded-2xl border p-4 flex flex-col gap-3 {rule.enabled ? 'border-outline-variant/40' : 'border-outline-variant/20 opacity-80'}">
                   <header class="flex items-start gap-3">
                     {#if rule.targetType === 'SERVER' && rule.targetIcon}
                       <img src={rule.targetIcon} alt="" class="w-10 h-10 rounded-xl shrink-0" loading="lazy" />

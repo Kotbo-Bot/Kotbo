@@ -616,7 +616,7 @@ onMount(async () => {
             id="excluded-channels"
             bind:values={configDraft.excludedChannelIds}
             options={availableChannels.map((c) => ({ id: c.id, name: `#${c.name}` }))}
-            accentClass="bg-error/20 text-rose-300 border-error/40"
+            accentClass="bg-error/20 text-rose-800 dark:text-rose-300 border-error/40"
           />
           <p class="text-2xs text-on-surface-variant">{m.channel_health_field_excluded_channels_help()}</p>
         </div>

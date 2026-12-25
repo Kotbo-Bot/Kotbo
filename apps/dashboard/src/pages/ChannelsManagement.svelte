@@ -1432,7 +1432,7 @@
                         disabled={!!sticky.id}
                       />
                       {#if sticky.id}
-                        <p class="text-2xs text-on-surface-variant/40">{m.cm_sticky_channel_locked_hint()}</p>
+                        <p class="text-2xs text-on-surface-variant">{m.cm_sticky_channel_locked_hint()}</p>
                       {/if}
                     </div>
 
@@ -1479,7 +1479,7 @@
                           aria-describedby="sticky-webhook-avatar-hint-{index}"
                           class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-2.5 text-sm outline-none focus:ring-1 focus:ring-primary/30 transition-all"
                         />
-                        <p id="sticky-webhook-avatar-hint-{index}" class="text-2xs text-on-surface-variant/40">{m.cm_sticky_webhook_avatar_hint()}</p>
+                        <p id="sticky-webhook-avatar-hint-{index}" class="text-2xs text-on-surface-variant">{m.cm_sticky_webhook_avatar_hint()}</p>
                       </div>
                     </div>
                   {/if}
@@ -1507,7 +1507,7 @@
                         aria-describedby="sticky-json-hint-{index}"
                         class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 font-mono text-sm text-on-surface outline-none focus:ring-1 focus:ring-primary/30 transition-all resize-y"
                       ></textarea>
-                      <p id="sticky-json-hint-{index}" class="text-2xs text-on-surface-variant/40">{m.cm_sticky_json_hint()} {m.cm_sticky_placeholders_hint({ server: '{server}', membres: '{membres}', salons: '{salons}', members: '{members}', channelCount: '{channelCount}', boosts: '{boosts}' })}</p>
+                      <p id="sticky-json-hint-{index}" class="text-2xs text-on-surface-variant">{m.cm_sticky_json_hint()} {m.cm_sticky_placeholders_hint({ server: '{server}', membres: '{membres}', salons: '{salons}', members: '{members}', channelCount: '{channelCount}', boosts: '{boosts}' })}</p>
                     </div>
                   {:else}
                     <div class="space-y-1.5">
@@ -1520,7 +1520,7 @@
                         placeholder={m.cm_sticky_content_placeholder()}
                         class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm text-on-surface outline-none focus:ring-1 focus:ring-primary/30 transition-all resize-y"
                       ></textarea>
-                      <p class="text-2xs text-on-surface-variant/40">{m.cm_sticky_placeholders_hint({ server: '{server}', membres: '{membres}', salons: '{salons}', members: '{members}', channelCount: '{channelCount}', boosts: '{boosts}' })}</p>
+                      <p class="text-2xs text-on-surface-variant">{m.cm_sticky_placeholders_hint({ server: '{server}', membres: '{membres}', salons: '{salons}', members: '{members}', channelCount: '{channelCount}', boosts: '{boosts}' })}</p>
                     </div>
                   {/if}
 
@@ -1536,7 +1536,7 @@
                         bind:value={sticky.messageThreshold}
                         class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-2.5 text-sm outline-none focus:ring-1 focus:ring-primary/30 transition-all disabled:opacity-50"
                       />
-                      <p class="text-2xs text-on-surface-variant/40">{m.cm_sticky_threshold_hint()}</p>
+                      <p class="text-2xs text-on-surface-variant">{m.cm_sticky_threshold_hint()}</p>
                     </div>
 
                     <div class="space-y-1.5">
@@ -1549,7 +1549,7 @@
                         bind:value={sticky.cooldownSeconds}
                         class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-2.5 text-sm outline-none focus:ring-1 focus:ring-primary/30 transition-all"
                       />
-                      <p class="text-2xs text-on-surface-variant/40">{m.cm_sticky_cooldown_hint()}</p>
+                      <p class="text-2xs text-on-surface-variant">{m.cm_sticky_cooldown_hint()}</p>
                     </div>
 
                     <div class="space-y-1.5">
@@ -1562,7 +1562,7 @@
                         bind:value={sticky.idleRepostMinutes}
                         class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-2.5 text-sm outline-none focus:ring-1 focus:ring-primary/30 transition-all"
                       />
-                      <p class="text-2xs text-on-surface-variant/40">{m.cm_sticky_idle_hint()}</p>
+                      <p class="text-2xs text-on-surface-variant">{m.cm_sticky_idle_hint()}</p>
                     </div>
 
                     <div class="space-y-1.5">
@@ -1574,7 +1574,7 @@
                         aria-describedby="sticky-expires-hint-{index}"
                         class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-2.5 text-sm outline-none focus:ring-1 focus:ring-primary/30 transition-all"
                       />
-                      <p id="sticky-expires-hint-{index}" class="text-2xs text-on-surface-variant/40">{m.cm_sticky_expires_hint()}</p>
+                      <p id="sticky-expires-hint-{index}" class="text-2xs text-on-surface-variant">{m.cm_sticky_expires_hint()}</p>
                     </div>
                   </div>
 
@@ -1629,7 +1629,7 @@
                       type="button"
                       onclick={() => handleDeleteSticky(index)}
                       disabled={stickyBusy === sticky.channelId}
-                      class="px-3.5 py-2 bg-error/10 text-on-error-container border border-error/20 rounded-lg text-xs font-bold hover:bg-rose-500 hover:text-white transition-all inline-flex items-center gap-2 disabled:opacity-50"
+                      class="px-3.5 py-2 bg-error/10 text-on-error-container border border-error/20 rounded-lg text-xs font-bold hover:bg-rose-700 hover:text-white transition-all inline-flex items-center gap-2 disabled:opacity-50"
                     >
                       <Papicon icon="trash-2" size={13} />
                       {m.common_delete()}
@@ -2088,7 +2088,7 @@
                             </button>
                           </div>
                         {:else}
-                          <div class="text-xs text-on-surface-variant/40 bg-surface-container-high/20 border border-outline-variant/10 rounded-lg px-4 py-2.5">
+                          <div class="text-xs text-on-surface-variant bg-surface-container-high/20 border border-outline-variant/10 rounded-lg px-4 py-2.5">
                             {m.cm_counter_disabled()}
                           </div>
                         {/if}
@@ -2131,7 +2131,7 @@
                           placeholder={custom.type === 'goal' ? m.cm_template_goal_placeholder({ count: '{count}', goal: '{goal}' }) : m.cm_template_name_placeholder({ count: '{count}' })} 
                           class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-5 py-2.5 text-xs outline-none focus:ring-1 focus:ring-primary/30"
                         />
-                        <p class="text-2xs text-on-surface-variant/40 mt-1">
+                        <p class="text-2xs text-on-surface-variant mt-1">
                           {m.cm_count_placeholder_hint({ code: '{count}' })}
                           {m.cm_counter_variables({ list: '{online} {bots} {vocal} {boosts} {restant} {messages7j} {invites} {topchatter} {topinviter} {topemoji} {date} {heure} {rebours:2026-12-31T20:00Z}' })}
                           {#if custom.type === 'goal'}
@@ -2165,7 +2165,7 @@
                 </button>
               </div>
             </div>
-            <p class="text-2xs text-on-surface-variant/40 mt-4 block">{m.cm_stats_refresh_hint()}</p>
+            <p class="text-2xs text-on-surface-variant mt-4 block">{m.cm_stats_refresh_hint()}</p>
           {/if}
         </section>
 
@@ -2270,7 +2270,7 @@
                   placeholder={m.cm_template_user_placeholder({ user: "{user}" })} 
                   class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-5 py-3 text-sm outline-none focus:ring-2 focus:ring-primary/30 transition-all"
                 />
-                <p class="text-2xs text-on-surface-variant/40 mt-1">{m.cm_user_placeholder_hint({ code: '{user}' })}</p>
+                <p class="text-2xs text-on-surface-variant mt-1">{m.cm_user_placeholder_hint({ code: '{user}' })}</p>
               </div>
 
               <!-- Role Restriction Selection -->
@@ -2282,7 +2282,7 @@
                   bind:value={config.tempVoiceRequiredRoleId} 
                   placeholder={m.cm_no_role_required_open_placeholder()}
                 />
-                <p class="text-2xs text-on-surface-variant/40">{m.cm_required_role_scope_hint()}</p>
+                <p class="text-2xs text-on-surface-variant">{m.cm_required_role_scope_hint()}</p>
               </div>
               </div>
 
@@ -2338,7 +2338,7 @@
                       </label>
                     {/each}
                   </div>
-                  <p class="text-2xs text-on-surface-variant/40">{m.cm_tv_visibilite_note()}</p>
+                  <p class="text-2xs text-on-surface-variant">{m.cm_tv_visibilite_note()}</p>
                 </fieldset>
               </fieldset>
               {/if}
@@ -2356,7 +2356,7 @@
                     {m.cm_additional_generators_title()}
                   </h4>
                   <p class="text-xs text-on-surface-variant">{m.cm_additional_generators_desc()}</p>
-                  <p class="text-2xs text-on-surface-variant/40 mt-1">{m.cm_tv_generator_taken_hint()}</p>
+                  <p class="text-2xs text-on-surface-variant mt-1">{m.cm_tv_generator_taken_hint()}</p>
                 </div>
 
                 <!-- Un sélecteur de surcharge de présentation, réutilisé cinq
@@ -2517,7 +2517,7 @@
                         <div class="border-t border-outline-variant/10 pt-4 mt-2 space-y-3">
                           <div>
                             <span class="text-xs font-bold text-on-surface/80 block">{m.cm_tv_panel_per_gen_override_title()}</span>
-                            <p class="text-2xs text-on-surface-variant/40">{m.cm_tv_panel_per_gen_override_desc()}</p>
+                            <p class="text-2xs text-on-surface-variant">{m.cm_tv_panel_per_gen_override_desc()}</p>
                           </div>
                           <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
                             {@render presentationOverrideSelect(
@@ -2634,7 +2634,7 @@
               bind:value={config.tempVoiceModPermissions.handoverDelaySeconds}
               class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-2.5 text-sm outline-none focus:ring-1 focus:ring-primary/30 transition-all disabled:opacity-40"
             />
-            <p class="text-2xs text-on-surface-variant/40">{m.cm_tv_own_delay_hint({ min: TEMP_VOICE_HANDOVER_DELAY_BOUNDS.min, max: TEMP_VOICE_HANDOVER_DELAY_BOUNDS.max })}</p>
+            <p class="text-2xs text-on-surface-variant">{m.cm_tv_own_delay_hint({ min: TEMP_VOICE_HANDOVER_DELAY_BOUNDS.min, max: TEMP_VOICE_HANDOVER_DELAY_BOUNDS.max })}</p>
           </div>
 
           <div class="space-y-2 max-w-xl">
@@ -2696,7 +2696,7 @@
                 <div class="w-8 h-8 rounded-full border-4 border-primary border-t-transparent animate-spin"></div>
               </div>
             {:else if activeTempChannels.length === 0}
-              <div class="flex flex-col items-center justify-center py-12 text-on-surface-variant/30">
+              <div class="flex flex-col items-center justify-center py-12 text-on-surface-variant">
                 <Papicon icon="volume-x" size={32} class="opacity-50 mb-2" />
                 <p class="text-xs font-bold">{m.cm_no_active_temp_channel()}</p>
               </div>
@@ -2749,7 +2749,7 @@
                                   editingChannel = chan.id;
                                   newChannelName = chan.name;
                                 }}
-                                class="text-on-surface-variant/40 hover:text-primary transition-colors"
+                                class="text-on-surface-variant hover:text-primary transition-colors"
                                 title={m.cm_rename_title()}
                               >
                                 <Papicon icon="edit" size={13} />
@@ -2790,7 +2790,7 @@
                             type="button"
                             onclick={() => handleDeleteChannel(chan.id)}
                             disabled={actionInProgress}
-                            class="px-2.5 py-1.5 bg-error/10 text-on-error-container border border-error/20 rounded-lg text-xs font-semibold hover:bg-rose-500 hover:text-white transition-all inline-flex items-center gap-1"
+                            class="px-2.5 py-1.5 bg-error/10 text-on-error-container border border-error/20 rounded-lg text-xs font-semibold hover:bg-rose-700 hover:text-white transition-all inline-flex items-center gap-1"
                           >
                             <Papicon icon="trash-2" size={12} />
                             {m.common_close()}
@@ -2838,7 +2838,7 @@
                             editingChannel = chan.id;
                             newChannelName = chan.name;
                           }}
-                          class="text-on-surface-variant/40 hover:text-primary transition-colors"
+                          class="text-on-surface-variant hover:text-primary transition-colors"
                         >
                           <Papicon icon="edit" size={13} />
                         </button>
@@ -2873,7 +2873,7 @@
                         type="button"
                         onclick={() => handleDeleteChannel(chan.id)}
                         disabled={actionInProgress}
-                        class="px-2.5 py-1.5 bg-error/10 text-on-error-container border border-error/20 rounded-lg text-xs font-semibold hover:bg-rose-500 hover:text-white transition-all inline-flex items-center gap-1"
+                        class="px-2.5 py-1.5 bg-error/10 text-on-error-container border border-error/20 rounded-lg text-xs font-semibold hover:bg-rose-700 hover:text-white transition-all inline-flex items-center gap-1"
                       >
                         <Papicon icon="trash-2" size={12} />
                         {m.cm_close_channel_full()}
@@ -2897,7 +2897,7 @@
               <!-- Description of Chat Control Embed -->
               <div class="p-5 bg-primary/5 border border-primary/20 rounded-xl">
                 <h4 class="text-xs font-semibold text-primary mb-2">{m.cm_management_embed_title()}</h4>
-                <p class="text-xs text-on-surface-variant/80 leading-relaxed">
+                <p class="text-xs text-on-surface-variant leading-relaxed">
                   {m.cm_management_embed_intro()}
                   <br/><strong class="text-on-surface font-semibold">• {m.cm_embed_bullet_lock()}</strong> {m.cm_embed_bullet_lock_desc()}
                   <br/><strong class="text-on-surface font-semibold">• {m.cm_embed_bullet_rename()}</strong> {m.cm_embed_bullet_rename_desc()}
@@ -2964,7 +2964,7 @@
                     </label>
                   {/each}
                 </div>
-                <p class="text-2xs text-on-surface-variant/40">{m.cm_tv_panel_components_hint()}</p>
+                <p class="text-2xs text-on-surface-variant">{m.cm_tv_panel_components_hint()}</p>
               </div>
 
               <div class="space-y-2">
@@ -3021,7 +3021,7 @@
                      (disposition + teinte + composants), et non une paraphrase
                      de la règle : `stateNative` est la seule source, alignée sur
                      `etatRenduNativement` côté bot. -->
-                <p class="text-2xs text-on-surface-variant/40">
+                <p class="text-2xs text-on-surface-variant">
                   {stateNative
                     ? m.cm_tv_panel_state_layout_native_hint()
                     : m.cm_tv_panel_state_layout_image_hint()}
@@ -3030,7 +3030,7 @@
 
               <div class="space-y-2 md:col-span-2">
                 <span class="text-xs font-bold text-on-surface/80 block">{m.cm_tv_owner_mention_label()}</span>
-                <p class="text-2xs text-on-surface-variant/40">{m.cm_tv_owner_mention_desc()}</p>
+                <p class="text-2xs text-on-surface-variant">{m.cm_tv_owner_mention_desc()}</p>
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {#each OWNER_MENTION_MODES as mode (mode.key)}
                     <label
@@ -3082,7 +3082,7 @@
                     </label>
                   {/each}
                 </div>
-                <p class="text-2xs text-on-surface-variant/40">
+                <p class="text-2xs text-on-surface-variant">
                   {stateColorsInert
                     ? m.cm_tv_panel_state_colors_hint_disabled()
                     : m.cm_tv_panel_state_colors_hint()}
@@ -3155,7 +3155,7 @@
                     </label>
                   {/each}
                 </div>
-                <p class="text-2xs text-on-surface-variant/40">{m.cm_ar_notify_fallback_hint()}</p>
+                <p class="text-2xs text-on-surface-variant">{m.cm_ar_notify_fallback_hint()}</p>
               </div>
 
               {#if config.tempVoiceAccessRequest.notifyVia === 'CHANNEL'}
@@ -3182,7 +3182,7 @@
                     bind:value={config.tempVoiceAccessRequest.requestExpiresMinutes}
                     class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-2.5 text-sm outline-none focus:ring-1 focus:ring-primary/30 transition-all"
                   />
-                  <p class="text-2xs text-on-surface-variant/40">{m.cm_ar_expiry_hint()}</p>
+                  <p class="text-2xs text-on-surface-variant">{m.cm_ar_expiry_hint()}</p>
                 </div>
 
                 <div class="space-y-1.5">
@@ -3195,7 +3195,7 @@
                     bind:value={config.tempVoiceAccessRequest.denyCooldownMinutes}
                     class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-2.5 text-sm outline-none focus:ring-1 focus:ring-primary/30 transition-all"
                   />
-                  <p class="text-2xs text-on-surface-variant/40">{m.cm_ar_cooldown_hint()}</p>
+                  <p class="text-2xs text-on-surface-variant">{m.cm_ar_cooldown_hint()}</p>
                 </div>
               </div>
             </div>
@@ -3233,7 +3233,7 @@
             {/each}
           </div>
 
-          <p class="text-2xs text-on-surface-variant/40">{m.cm_ar_admin_footer()}</p>
+          <p class="text-2xs text-on-surface-variant">{m.cm_ar_admin_footer()}</p>
 
           <!-- Panneau compact : pas une permission modérateur mais un choix de
                présentation des sous-panneaux éphémères. Séparé des sept lignes
@@ -3271,7 +3271,7 @@
               <label for="reservation-roles-select" class="text-xs font-bold text-on-surface/80 block">
                 {m.cm_ar_reservation_roles_label()}
               </label>
-              <p class="text-2xs text-on-surface-variant/40">{m.cm_ar_reservation_roles_hint()}</p>
+              <p class="text-2xs text-on-surface-variant">{m.cm_ar_reservation_roles_hint()}</p>
 
               {#if config.tempVoiceModPermissions.reservableRoleIds.length > 0}
                 <div class="flex flex-wrap gap-2">
@@ -3335,7 +3335,7 @@
                     on:change={(e) => { config.tempVoiceModPermissions.reservationFallbackChannelId = (e.detail?.value as string | undefined) || null; }}
                     placeholder={m.cm_select_channel_placeholder()}
                   />
-                  <p class="text-2xs text-on-surface-variant/40">{m.cm_ar_reservation_fallback_hint()}</p>
+                  <p class="text-2xs text-on-surface-variant">{m.cm_ar_reservation_fallback_hint()}</p>
                 </div>
               {/if}
             </div>
@@ -3356,7 +3356,7 @@
                 <option value="MEMBERS">{m.cm_tv_panel_reservation_fallback_members()}</option>
                 <option value="FORBIDDEN">{m.cm_tv_panel_reservation_fallback_forbidden()}</option>
               </select>
-              <p class="text-2xs text-on-surface-variant/40">{m.cm_tv_panel_reservation_fallback_hint()}</p>
+              <p class="text-2xs text-on-surface-variant">{m.cm_tv_panel_reservation_fallback_hint()}</p>
             </div>
           </div>
         </section>
@@ -3448,7 +3448,7 @@
                   <option value="WARN">{m.cm_opt_warn_simple()}</option>
                   <option value="JAIL">{m.cm_opt_jail()}</option>
                 </select>
-                <p class="text-2xs text-on-surface-variant/40 mt-1">{m.cm_sanction_select_hint()}</p>
+                <p class="text-2xs text-on-surface-variant mt-1">{m.cm_sanction_select_hint()}</p>
               </div>
 
               {#if ['TIMEOUT', 'BAN', 'JAIL'].includes(config.honeypotSanction)}

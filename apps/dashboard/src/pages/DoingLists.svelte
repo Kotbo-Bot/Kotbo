@@ -936,7 +936,7 @@
                       </div>
                     {/if}
                     <div class="flex items-start gap-2">
-                      <p class="min-w-0 flex-1 text-body-sm text-on-surface wrap-break-word {done ? 'line-through opacity-60' : ''}">{item.title}</p>
+                      <p class="min-w-0 flex-1 text-body-sm text-on-surface wrap-break-word {done ? 'line-through' : ''}">{item.title}</p>
                       {#if canEdit}
                         <!-- Le menu ne doit pas ouvrir la fiche de la carte. -->
                         <!-- svelte-ignore a11y_no_static_element_interactions -->

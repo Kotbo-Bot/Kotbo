@@ -115,7 +115,7 @@
       />
     </DiscordPreview>
 
-    <p class="mt-3 flex items-start gap-2 text-xs text-on-surface-variant/55 leading-relaxed">
+    <p class="mt-3 flex items-start gap-2 text-xs text-on-surface-variant leading-relaxed">
       <Papicon icon="clock" size={13} class="mt-0.5 shrink-0 text-on-surface-variant/35" />
       <span>
         {m.onb_drops_interval_note({ every: formatDuration(interval, dateLocale()) })}

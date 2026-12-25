@@ -143,7 +143,7 @@
     {:else if errorMsg}
       <!-- Erreur épurée -->
       <div class="bg-surface-container-low border border-red-200 dark:border-red-950 p-12 rounded-lg text-center space-y-4 shadow-sm">
-        <div class="w-12 h-12 bg-red-50 dark:bg-red-950/35 rounded-full flex items-center justify-center text-red-500 dark:text-red-400 mx-auto">
+        <div class="w-12 h-12 bg-red-50 dark:bg-red-950/35 rounded-full flex items-center justify-center text-red-500 dark:text-red-300 mx-auto">
           <Papicon icon="AlertTriangle" size={20} />
         </div>
         <div class="space-y-1.5">
@@ -278,7 +278,7 @@
               <div class="relative pub-card border-t-2 border-amber-400 dark:border-amber-500 rounded-xl p-6 flex flex-col justify-between order-1 sm:order-2">
                 <div class="flex items-start justify-between">
                   <div class="space-y-3 w-full">
-                    <span class="text-2xl font-semibold text-amber-500 flex items-center gap-1.5">
+                    <span class="text-2xl font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
                       <span>{m.leveling_public_rank_1()}</span>
                       <span class="text-amber-500"><Papicon icon="Crown" size={18} /></span>
                     </span>
@@ -292,14 +292,14 @@
                         <p class="font-semibold text-on-surface truncate text-base" title={levels[0].displayName}>
                           {levels[0].displayName || levels[0].username || m.leveling_public_unknown_member()}
                         </p>
-                        <p class="text-xs text-amber-500 dark:text-amber-400 font-bold">{m.leveling_public_level_n({ n: getLevelFromXp(levels[0].xp) })}</p>
+                        <p class="text-xs text-amber-800 dark:text-amber-300 font-bold">{m.leveling_public_level_n({ n: getLevelFromXp(levels[0].xp) })}</p>
                       </div>
                     </div>
                   </div>
                 </div>
                 <div class="mt-4 text-xs font-mono text-on-surface-variant border-t border-outline-variant/50 pt-3 flex justify-between">
                   <span>{m.leveling_public_total_xp_label()}</span>
-                  <span class="font-bold text-amber-500 dark:text-amber-400">{formatXp(levels[0].xp)}</span>
+                  <span class="font-bold text-amber-800 dark:text-amber-300">{formatXp(levels[0].xp)}</span>
                 </div>
               </div>
             {/if}
@@ -309,7 +309,7 @@
               <div class="relative pub-card border-t-2 border-amber-600 dark:border-amber-700/80 rounded-xl p-6 flex flex-col justify-between order-3">
                 <div class="flex items-start justify-between">
                   <div class="space-y-3 w-full">
-                    <span class="text-xl font-semibold text-amber-700/80 dark:text-amber-600">{m.leveling_public_rank_3()}</span>
+                    <span class="text-xl font-semibold text-amber-800 dark:text-amber-300">{m.leveling_public_rank_3()}</span>
                     <div class="flex items-center gap-3">
                       <img
                         src={memberAvatarSrc(levels[2].avatarUrl, levels[2].displayName || levels[2].username, levels[2].userId)}
@@ -397,11 +397,11 @@
                   <!-- Rang -->
                   <td class="px-5 py-4 text-center font-bold text-on-surface-variant font-mono text-sm">
                     {#if index === 0}
-                      <span class="text-amber-500">1</span>
+                      <span class="text-amber-800 dark:text-amber-300">1</span>
                     {:else if index === 1}
                       <span class="text-on-surface-variant">2</span>
                     {:else if index === 2}
-                      <span class="text-amber-700">3</span>
+                      <span class="text-amber-800 dark:text-amber-300">3</span>
                     {:else}
                       {index + 1}
                     {/if}

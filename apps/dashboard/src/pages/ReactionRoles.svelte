@@ -674,7 +674,7 @@
                   {/each}
                 </ul>
               {:else}
-                <p class="text-xs text-on-surface-variant/40 italic">{m.reaction_roles_invalid_options()}</p>
+                <p class="text-xs text-on-surface-variant italic">{m.reaction_roles_invalid_options()}</p>
               {/if}
             </div>
           </div>
@@ -761,7 +761,7 @@
           <h3 class="text-2xl font-semibold tracking-tight">
             {editingMenuId ? m.reaction_roles_modal_title_edit() : m.reaction_roles_modal_title()}
           </h3>
-          <p class="text-xs text-on-surface-variant/80 font-medium">
+          <p class="text-xs text-on-surface-variant font-medium">
             {editingMenuId ? m.reaction_roles_modal_desc_edit() : m.reaction_roles_modal_desc()}
           </p>
         </div>
@@ -1023,7 +1023,7 @@
           </div>
 
           {#if editedMenu && formChannelId && formChannelId !== editedMenu.channelId}
-            <p class="flex items-center gap-2 text-2xs text-on-surface-variant/80 bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-3 py-2">
+            <p class="flex items-center gap-2 text-2xs text-on-surface-variant bg-surface-container-high/40 border border-outline-variant/10 rounded-lg px-3 py-2">
               <Papicon icon="Info" size={14} />
               {m.reaction_roles_moved_channel_notice()}
             </p>

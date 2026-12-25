@@ -1351,7 +1351,7 @@
           <MetricCard label={m.prg_stat_ranked()} value={stats?.rankedMembers ?? 0} icon="users" />
           <MetricCard label={m.prg_stat_streaks()} value={stats?.activeStreaks ?? 0} icon="activity" toneClass="bg-warning/10 text-on-warning-container" />
           <MetricCard label={m.prg_stat_total_rp()} value={(stats?.totalRp ?? 0).toLocaleString()} icon="chart" toneClass="bg-success/10 text-on-success-container" />
-          <MetricCard label={m.prg_stat_best_streak()} value={stats?.bestStreak ?? 0} icon="crown" toneClass="bg-pink-500/10 text-pink-500" />
+          <MetricCard label={m.prg_stat_best_streak()} value={stats?.bestStreak ?? 0} icon="crown" toneClass="bg-pink-500/10 text-pink-800 dark:text-pink-300" />
         </div>
 
         <section class="bg-surface-container-low/30 border border-outline-variant/10 p-8 rounded-xl space-y-6">

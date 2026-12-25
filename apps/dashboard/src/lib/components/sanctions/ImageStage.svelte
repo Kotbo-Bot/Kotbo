@@ -140,7 +140,7 @@
   onpointercancel={up}
 >
   {#if failed}
-    <p class="text-sm text-white/60">{m.sef_err_details()}</p>
+    <p class="text-sm text-white/70">{m.sef_err_details()}</p>
   {:else}
     <img
       bind:this={img}

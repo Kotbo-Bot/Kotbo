@@ -268,7 +268,7 @@
                   {#each [c.d1, c.d7, c.d30] as v, i}
                     <td class="px-3 py-2.5 text-right {i === 2 ? 'px-5' : ''}">
                       {#if v === null}
-                        <span class="text-on-surface-variant/30">-</span>
+                        <span class="text-on-surface-variant">-</span>
                       {:else}
                         <span class="font-semibold {pctColor(v)}">{v}%</span>
                       {/if}
@@ -339,7 +339,7 @@
                     <span class="font-mono text-2xs text-on-surface-variant">{row.r.date}</span>
                   </div>
                 {:else}
-                  <span class="text-on-surface-variant/30">-</span>
+                  <span class="text-on-surface-variant">-</span>
                 {/if}
               </div>
             {/each}
@@ -572,7 +572,7 @@
                     class="w-full flex items-center justify-between px-5 py-2.5 text-left enabled:hover:bg-surface-container-high/40 transition-colors"
                   >
                     <div class="flex items-center gap-3 min-w-0">
-                      <span class="text-2xs font-bold text-on-surface-variant/40 w-5">{i + 1}</span>
+                      <span class="text-2xs font-bold text-on-surface-variant w-5">{i + 1}</span>
                       {#if member.avatarUrl}
                         <img src={member.avatarUrl} alt="" class="w-7 h-7 rounded-full shrink-0" />
                       {:else}
@@ -783,7 +783,7 @@
           <div class="grid gap-0.5" style="grid-template-columns: 2.5rem repeat(24, 1fr)">
             <div></div>
             {#each Array(24) as _, h}
-              <div class="text-center text-2xs text-on-surface-variant/40">{h}</div>
+              <div class="text-center text-2xs text-on-surface-variant">{h}</div>
             {/each}
             {#each DOW_LABELS as day, d}
               <div class="text-2xs text-on-surface-variant flex items-center">{day}</div>

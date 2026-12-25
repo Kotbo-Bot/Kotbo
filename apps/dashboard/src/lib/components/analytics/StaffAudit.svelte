@@ -51,7 +51,7 @@
           <div class="p-2 rounded-xl bg-on-surface/5 text-on-surface-variant/40 group-hover:text-primary transition-colors">
             <Papicon icon={s.icon} size={18} />
           </div>
-          <span class="text-xs font-semibold text-on-surface-variant/40">{s.l}</span>
+          <span class="text-xs font-semibold text-on-surface-variant">{s.l}</span>
         </div>
         <div class="text-lg font-semibold text-on-surface">{s.v}</div>
       </div>
@@ -66,7 +66,7 @@
         </div>
         <div>
           <h3 class="text-xl font-semibold text-on-surface">{m.d1_sa_leaderboard()}</h3>
-          <p class="text-xs font-bold text-on-surface-variant/40">{m.d1_sa_team_activity()}</p>
+          <p class="text-xs font-bold text-on-surface-variant">{m.d1_sa_team_activity()}</p>
         </div>
       </div>
       <button 
@@ -84,17 +84,17 @@
           onclick={() => onOpenMember?.(s.userId, s.name)}
           class="w-full flex items-center gap-4 p-4 rounded-lg bg-surface-container-high/20 enabled:hover:bg-surface-container-high/50 border border-outline-variant/5 transition-all text-left group"
         >
-          <div class="flex items-center justify-center w-8 h-8 rounded-full font-semibold text-xs {i < 3 ? 'bg-warning/10 text-warning' : 'bg-on-surface/5 text-on-surface-variant/30'}">
+          <div class="flex items-center justify-center w-8 h-8 rounded-full font-semibold text-xs {i < 3 ? 'bg-warning/10 text-warning' : 'bg-on-surface/5 text-on-surface-variant'}">
             {i + 1}
           </div>
           <UserDisplay userId={s.userId} name={s.name} avatarUrl={s.avatarUrl} subtitle={s.grade || m.d1_sa_staff()} size="lg" class="flex-1" />
           <div class="hidden md:flex items-center gap-6 mr-4">
             <div class="text-right">
-              <p class="text-xs font-semibold text-on-surface-variant/30">{m.d1_sa_messages()}</p>
+              <p class="text-xs font-semibold text-on-surface-variant">{m.d1_sa_messages()}</p>
               <p class="text-xs font-bold text-on-surface">{fmt(s.messages)}</p>
             </div>
             <div class="text-right">
-              <p class="text-xs font-semibold text-on-surface-variant/30">{m.d1_sa_voice()}</p>
+              <p class="text-xs font-semibold text-on-surface-variant">{m.d1_sa_voice()}</p>
               <p class="text-xs font-bold text-on-surface">{fmtH(s.voiceMinutes)}</p>
             </div>
           </div>
@@ -105,7 +105,7 @@
         </button>
       {/each}
       {#if staffList.length === 0}
-        <div class="py-20 text-center opacity-40">
+        <div class="py-20 text-center">
           <Papicon icon="Users" size={48} class="mx-auto mb-4" />
           <p class="text-sm font-bold">{m.d1_sa_no_activity()}</p>
         </div>

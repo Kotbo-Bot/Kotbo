@@ -262,7 +262,7 @@
         </div>
         {#if previews[code]}
           {@const preview = toPreviewMarkdown(previews[code])}
-          <div class="space-y-1 {form.alertEvents.includes(code) ? '' : 'opacity-60'}">
+          <div class="space-y-1 {form.alertEvents.includes(code) ? '' : 'opacity-80'}">
             <p class="text-2xs font-semibold text-on-surface-variant">{m.wb_alert_preview()}</p>
             <DiscordScope class="wb-alert-preview" entities={preview.entities}>
               <Markdown content={preview.markdown} />

@@ -2443,7 +2443,7 @@
                         onclick={() => {
                           config.currencyIcon = null;
                         }}
-                        class="absolute -top-1.5 -right-1.5 bg-red-500 hover:bg-red-600 text-white w-5 h-5 rounded-full flex items-center justify-center shadow-sm ring-2 ring-surface-container-high transition-colors"
+                        class="absolute -top-1.5 -right-1.5 bg-red-700 hover:bg-red-800 text-white w-5 h-5 rounded-full flex items-center justify-center shadow-sm ring-2 ring-surface-container-high transition-colors"
                         title={m.common_delete()}
                         aria-label={m.common_delete()}
                       >
@@ -2453,7 +2453,7 @@
                   </div>
                 {:else}
                   <div
-                    class="w-12 h-12 rounded-xl bg-surface-container/60 border-2 border-dashed border-outline-variant/25 flex items-center justify-center text-on-surface-variant/30 text-2xs font-semibold shrink-0"
+                    class="w-12 h-12 rounded-xl bg-surface-container/60 border-2 border-dashed border-outline-variant/25 flex items-center justify-center text-on-surface-variant text-2xs font-semibold shrink-0"
                   >
                     {m.eco_no_icon()}
                   </div>
@@ -2491,12 +2491,12 @@
                         ? m.eco_change_icon()
                         : m.eco_upload_icon()}
                     </button>
-                    <p class="text-2xs text-on-surface-variant/40 leading-none">
+                    <p class="text-2xs text-on-surface-variant leading-none">
                       {m.eco_icon_hint()}
                     </p>
                   </div>
                 {:else}
-                  <p class="text-xs text-on-surface-variant/40 italic">
+                  <p class="text-xs text-on-surface-variant italic">
                     {m.eco_readonly()}
                   </p>
                 {/if}
@@ -2763,7 +2763,7 @@
                 class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 disabled:cursor-not-allowed"
                 disabled={!canManageSettings}
               />
-              <p class="text-2xs text-on-surface-variant/40">
+              <p class="text-2xs text-on-surface-variant">
                 {m.eco_max_bet_hint()}
               </p>
             </div>
@@ -2782,7 +2782,7 @@
                 class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 disabled:cursor-not-allowed"
                 disabled={!canManageSettings}
               />
-              <p class="text-2xs text-on-surface-variant/40">
+              <p class="text-2xs text-on-surface-variant">
                 {m.eco_max_daily_bets_hint()}
               </p>
             </div>
@@ -2801,7 +2801,7 @@
                 class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 disabled:cursor-not-allowed"
                 disabled={!canManageSettings}
               />
-              <p class="text-2xs text-on-surface-variant/40">
+              <p class="text-2xs text-on-surface-variant">
                 {m.eco_max_transfer_hint()}
               </p>
             </div>
@@ -2837,7 +2837,7 @@
                 class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 disabled:cursor-not-allowed"
                 disabled={!canManageSettings}
               />
-              <p class="text-2xs text-on-surface-variant/40">
+              <p class="text-2xs text-on-surface-variant">
                 {m.eco_market_tax_hint()}
               </p>
             </div>
@@ -2870,7 +2870,7 @@
                 class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 disabled:cursor-not-allowed"
                 disabled={!canManageSettings}
               />
-              <p class="text-2xs text-on-surface-variant/40">
+              <p class="text-2xs text-on-surface-variant">
                 {m.eco_fight_cd_hint()}
               </p>
             </div>
@@ -2890,7 +2890,7 @@
                 class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 disabled:cursor-not-allowed"
                 disabled={!canManageSettings}
               />
-              <p class="text-2xs text-on-surface-variant/40">
+              <p class="text-2xs text-on-surface-variant">
                 {m.eco_boss_cd_hint()}
               </p>
             </div>
@@ -2910,7 +2910,7 @@
                 class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 disabled:cursor-not-allowed"
                 disabled={!canManageSettings}
               />
-              <p class="text-2xs text-on-surface-variant/40">
+              <p class="text-2xs text-on-surface-variant">
                 {m.eco_hunt_energy_hint()}
               </p>
             </div>
@@ -2930,7 +2930,7 @@
                 class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 disabled:cursor-not-allowed"
                 disabled={!canManageSettings}
               />
-              <p class="text-2xs text-on-surface-variant/40">
+              <p class="text-2xs text-on-surface-variant">
                 {m.eco_hunt_cd_hint()}
               </p>
             </div>
@@ -3290,7 +3290,7 @@
                     {/if}
                     {#if item.defBonus}
                       <span
-                        class="bg-blue-500/10 text-blue-400 px-2 py-0.5 rounded-lg flex items-center gap-1"
+                        class="bg-blue-500/10 text-blue-800 dark:text-blue-300 px-2 py-0.5 rounded-lg flex items-center gap-1"
                         ><Papicon icon="shield" size={10} /> DEF +{item.defBonus}</span
                       >
                     {/if}
@@ -3309,7 +3309,7 @@
                     {/if}
                     {#if item.levelRequired > 0}
                       <span
-                        class="bg-outline-variant/15 text-on-surface-variant/80 px-2 py-0.5 rounded-lg"
+                        class="bg-outline-variant/15 text-on-surface-variant px-2 py-0.5 rounded-lg"
                         >{m.eco_item_level_badge({
                           level: item.levelRequired,
                         })}</span
@@ -3317,7 +3317,7 @@
                     {/if}
                     {#if item.rarity && item.rarity !== "COMMON"}
                       <span
-                        class="bg-violet-500/10 text-violet-400 px-2 py-0.5 rounded-lg"
+                        class="bg-violet-500/10 text-violet-800 dark:text-violet-300 px-2 py-0.5 rounded-lg"
                         >{rpgRarityLabel(item.rarity)}</span
                       >
                     {/if}
@@ -3335,19 +3335,19 @@
                     {/if}
                     {#if item.energyRestore}
                       <span
-                        class="bg-purple-500/10 text-purple-400 px-2 py-0.5 rounded-lg flex items-center gap-1"
+                        class="bg-purple-500/10 text-purple-800 dark:text-purple-300 px-2 py-0.5 rounded-lg flex items-center gap-1"
                         ><Papicon icon="zap" size={10} /> {m.eco_item_energy_bonus_badge({ energy: item.energyRestore })}</span
                       >
                     {/if}
                     {#if item.levelXpReward}
                       <span
-                        class="bg-sky-500/10 text-sky-400 px-2 py-0.5 rounded-lg flex items-center gap-1"
+                        class="bg-sky-500/10 text-sky-800 dark:text-sky-300 px-2 py-0.5 rounded-lg flex items-center gap-1"
                         ><Papicon icon="star" size={10} /> XP +{item.levelXpReward}</span
                       >
                     {/if}
                     {#if item.clanPointsReward}
                       <span
-                        class="bg-fuchsia-500/10 text-fuchsia-400 px-2 py-0.5 rounded-lg flex items-center gap-1"
+                        class="bg-fuchsia-500/10 text-fuchsia-800 dark:text-fuchsia-300 px-2 py-0.5 rounded-lg flex items-center gap-1"
                         ><Papicon icon="flag" size={10} />
                         {m.eco_item_clan_points_badge({
                           points: item.clanPointsReward,
@@ -3411,7 +3411,7 @@
                     </div>
                   {:else}
                     <span
-                      class="text-2xs font-bold text-on-surface-variant/40 italic"
+                      class="text-2xs font-bold text-on-surface-variant italic"
                       >{m.eco_global_readonly()}</span
                     >
                   {/if}
@@ -3693,7 +3693,7 @@
               <div
                 class="bg-surface-container-high/30 border border-outline-variant/10 p-6 rounded-xl flex flex-col justify-between {monster.enabled
                   ? ''
-                  : 'opacity-50'}"
+                  : 'opacity-80'}"
               >
                 <div class="space-y-3">
                   <div class="flex items-start gap-3">
@@ -3768,7 +3768,7 @@
                       ><Papicon icon="zap" size={10} /> {monster.attack}</span
                     >
                     <span
-                      class="bg-blue-500/10 text-blue-400 px-2 py-0.5 rounded-lg flex items-center gap-1"
+                      class="bg-blue-500/10 text-blue-800 dark:text-blue-300 px-2 py-0.5 rounded-lg flex items-center gap-1"
                       ><Papicon icon="shield" size={10} />
                       {monster.defense}</span
                     >
@@ -3797,7 +3797,7 @@
                       <span
                         class={raidGuildMode || config.clanPointsFromRpg
                           ? ""
-                          : "line-through opacity-60"}
+                          : "line-through"}
                       >
                         {raidGuildMode
                           ? m.eco_quest_guild_xp_short({
@@ -3853,7 +3853,7 @@
                     >
                     {#each monster.drops ?? [] as drop}
                       <div
-                        class="text-2xs text-on-surface-variant/80 flex items-center justify-between gap-2"
+                        class="text-2xs text-on-surface-variant flex items-center justify-between gap-2"
                       >
                         <span class="truncate"
                           ><EmojiText value={drop.emoji} />
@@ -3866,7 +3866,7 @@
                         >
                       </div>
                     {:else}
-                      <p class="text-2xs text-on-surface-variant/40 italic">
+                      <p class="text-2xs text-on-surface-variant italic">
                         {m.eco_bestiary_no_drops()}
                       </p>
                     {/each}
@@ -4227,7 +4227,7 @@
               <div
                 class="bg-surface-container-high/30 border border-outline-variant/10 p-6 rounded-xl flex flex-col justify-between {quest.enabled
                   ? ''
-                  : 'opacity-50'}"
+                  : 'opacity-80'}"
               >
                 <div class="space-y-3">
                   <div class="flex items-start gap-3">
@@ -4308,7 +4308,7 @@
                           toGuild ? config.guildsEnabled : config.clansEnabled
                         )
                           ? ""
-                          : "line-through opacity-60"}
+                          : "line-through"}
                       >
                         {toGuild
                           ? m.eco_quest_guild_xp_short({
@@ -5057,7 +5057,7 @@
                 <div
                   class="bg-surface-container-high/30 border border-outline-variant/10 p-6 rounded-xl flex flex-col justify-between {boss.enabled
                     ? ''
-                    : 'opacity-50'}"
+                    : 'opacity-80'}"
                 >
                   <div class="space-y-3">
                     <div class="flex items-start gap-3">
@@ -5097,7 +5097,7 @@
                         ><Papicon icon="zap" size={10} /> {boss.attack}</span
                       >
                       <span
-                        class="bg-blue-500/10 text-blue-400 px-2 py-0.5 rounded-lg flex items-center gap-1"
+                        class="bg-blue-500/10 text-blue-800 dark:text-blue-300 px-2 py-0.5 rounded-lg flex items-center gap-1"
                         ><Papicon icon="shield" size={10} />
                         {boss.defense}</span
                       >
@@ -5117,7 +5117,7 @@
                       >
                       {#each boss.spells ?? [] as spell (spell.id)}
                         <p
-                          class="text-2xs text-on-surface-variant/80 flex items-center gap-1.5"
+                          class="text-2xs text-on-surface-variant flex items-center gap-1.5"
                         >
                           <Papicon
                             icon={spell.icon}
@@ -5127,7 +5127,7 @@
                           {spell.name}
                         </p>
                       {:else}
-                        <p class="text-2xs text-on-surface-variant/40 italic">
+                        <p class="text-2xs text-on-surface-variant italic">
                           {m.eco_raid_no_spell()}
                         </p>
                       {/each}
@@ -5225,7 +5225,7 @@
                   class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 disabled:cursor-not-allowed"
                   disabled={!canManageSettings || !config.blackMarketEnabled}
                 />
-                <p class="text-2xs text-on-surface-variant/40">
+                <p class="text-2xs text-on-surface-variant">
                   {m.eco_bm_interval_hint()}
                 </p>
               </div>
@@ -5244,7 +5244,7 @@
                   class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 disabled:cursor-not-allowed"
                   disabled={!canManageSettings || !config.blackMarketEnabled}
                 />
-                <p class="text-2xs text-on-surface-variant/40">
+                <p class="text-2xs text-on-surface-variant">
                   {m.eco_bm_duration_hint()}
                 </p>
               </div>
@@ -5486,7 +5486,7 @@
             <table class="w-full text-left border-collapse text-xs">
               <thead>
                 <tr
-                  class="border-b border-outline-variant/10 text-on-surface-variant/55 font-semibold text-xs"
+                  class="border-b border-outline-variant/10 text-on-surface-variant font-semibold text-xs"
                 >
                   <th class="py-4 px-4">{m.eco_col_rank()}</th>
                   <th class="py-4 px-4">{m.eco_col_player()}</th>
@@ -5539,7 +5539,7 @@
                           onclick={() => openMember(player)}
                           >{player.displayName || player.username}</button>
                         <div
-                          class="text-2xs text-on-surface-variant/40 font-mono mt-0.5"
+                          class="text-2xs text-on-surface-variant font-mono mt-0.5"
                         >
                           {player.userId}
                         </div>
@@ -5552,7 +5552,7 @@
                             >⚔️ {player.attack} ATK</span
                           >
                           <span
-                            class="bg-blue-500/5 text-blue-400 px-1.5 py-0.5 rounded"
+                            class="bg-blue-500/5 text-blue-800 dark:text-blue-300 px-1.5 py-0.5 rounded"
                             >🛡️ {player.defense} DEF</span
                           >
                           <span
@@ -5598,7 +5598,7 @@
                           </div>
                         {:else}
                           <div
-                            class="text-2xs text-on-surface-variant/30 italic"
+                            class="text-2xs text-on-surface-variant italic"
                           >
                             {m.eco_no_weapon()}
                           </div>
@@ -5615,7 +5615,7 @@
                           </div>
                         {:else}
                           <div
-                            class="text-2xs text-on-surface-variant/30 italic"
+                            class="text-2xs text-on-surface-variant italic"
                           >
                             {m.eco_no_armor()}
                           </div>
@@ -5623,7 +5623,7 @@
 
                         {#each player.accessories ?? [] as accessory}
                           <div
-                            class="flex items-center gap-1.5 text-2xs bg-violet-500/10 text-violet-400 px-2 py-0.5 rounded-lg w-fit font-bold"
+                            class="flex items-center gap-1.5 text-2xs bg-violet-500/10 text-violet-800 dark:text-violet-300 px-2 py-0.5 rounded-lg w-fit font-bold"
                           >
                             <EmojiText value={accessory.emoji || "💍"} />
                             <span class="truncate max-w-[120px]"
@@ -5698,7 +5698,7 @@
                             ></span
                           >
                         {:else}
-                          <span class="italic text-on-surface-variant/30"
+                          <span class="italic text-on-surface-variant"
                             >{m.eco_no_guild()}</span
                           >
                         {/if}
@@ -6756,7 +6756,7 @@
               </button>
             </div>
           {:else}
-            <p class="text-2xs text-on-surface-variant/40 italic">
+            <p class="text-2xs text-on-surface-variant italic">
               {m.eco_bestiary_drops_empty()}
             </p>
           {/each}
@@ -7547,7 +7547,7 @@
                 >
                   {spell.description}
                 </p>
-                <p class="text-2xs text-on-surface-variant/40 mt-1">
+                <p class="text-2xs text-on-surface-variant mt-1">
                   {m.eco_raid_spell_cooldown({ turns: spell.cooldownTurns })}
                 </p>
               </button>
@@ -7817,7 +7817,7 @@
           {m.eco_reset_modal_title()}
         </h3>
         <p
-          class="text-xs text-on-surface-variant/80 leading-relaxed text-center"
+          class="text-xs text-on-surface-variant leading-relaxed text-center"
         >
           {m.eco_reset_modal_desc({
             component: resetComponentLabels[resetComponent] ?? resetComponent,

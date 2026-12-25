@@ -1417,7 +1417,7 @@
         <ToggleSwitch checked={layout.fog || layout.modifier === 'MIST'} disabled={disabled || layout.modifier === 'MIST'} ariaLabel={m.eco_tower_fog()} onToggle={(value: boolean) => { remember(); layout.fog = value; dirty = true; }} />
         <span class="text-xs font-semibold flex items-center gap-1"><Papicon icon="Eye" size={12} /> {m.eco_tower_fog()}</span>
       </div>
-      <div class="flex items-center gap-2 px-2 {current === 0 ? 'opacity-50' : ''}" title={current === 0 ? m.eco_tower_floor_variant_first() : m.eco_tower_floor_variant_tip()}>
+      <div class="flex items-center gap-2 px-2 {current === 0 ? 'opacity-80' : ''}" title={current === 0 ? m.eco_tower_floor_variant_first() : m.eco_tower_floor_variant_tip()}>
         <ToggleSwitch checked={layout.variant} disabled={disabled || current === 0} ariaLabel={m.eco_tower_floor_variant()} onToggle={(value: boolean) => { remember(); layout.variant = value; dirty = true; }} />
         <span class="text-xs font-semibold flex items-center gap-1"><Papicon icon="Copy" size={12} /> {m.eco_tower_floor_variant()}</span>
       </div>
@@ -1483,7 +1483,7 @@
           {#each CATEGORIES as entry (entry.id)}
             {@const placed = entry.types.reduce((sum, type) => sum + counts[type], 0)}
             <button type="button" role="tab" aria-selected={category === entry.id} title={categoryTip(entry.id)} onclick={() => { category = entry.id; }}
-              class="px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 {category === entry.id ? 'bg-primary text-on-primary shadow-sm' : 'text-on-surface-variant/80 hover:bg-outline-variant/10'}">
+              class="px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 {category === entry.id ? 'bg-primary text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-outline-variant/10'}">
               <Papicon icon={entry.icon} size={12} /> {categoryLabel(entry.id)}
               {#if placed > 0}<span class="text-2xs px-1.5 rounded-full {category === entry.id ? 'bg-on-primary/20' : 'bg-outline-variant/20'}">{placed}</span>{/if}
             </button>
@@ -1501,7 +1501,7 @@
               </span>
               <span class="min-w-0">
                 <span class="flex items-center gap-1 text-xs font-bold">{label(type)}{#if counts[type] > 0}<span class="text-2xs text-on-surface-variant font-mono">×{counts[type]}</span>{/if}</span>
-                <span class="block text-2xs text-on-surface-variant/55 leading-snug line-clamp-2">{tip(type)}</span>
+                <span class="block text-2xs text-on-surface-variant leading-snug line-clamp-2">{tip(type)}</span>
               </span>
             </button>
           {/each}
@@ -1510,7 +1510,7 @@
           <p class="px-3 pb-2 text-2xs text-on-surface-variant flex items-start gap-1.5"><Papicon icon="Info" size={11} /> {m.eco_tower_category_exits_rule()}</p>
         {/if}
       {/each}
-      <p class="px-3 py-1.5 border-t border-outline-variant/10 text-2xs text-on-surface-variant/55 flex items-center gap-1.5"><Papicon icon="Keyboard" size={11} /> {m.eco_tower_map_shortcuts({ mod: modKey })}</p>
+      <p class="px-3 py-1.5 border-t border-outline-variant/10 text-2xs text-on-surface-variant flex items-center gap-1.5"><Papicon icon="Keyboard" size={11} /> {m.eco_tower_map_shortcuts({ mod: modKey })}</p>
     </div>
     <p class="text-2xs text-on-surface-variant">{m.eco_tower_map_hint()}</p>
   {/if}
@@ -1663,7 +1663,7 @@
         {/each}
 
         {#each links as link}
-          <line x1={link.x1} y1={link.y1} x2={link.x2} y2={link.y2} stroke="currentColor" class="text-on-surface-variant/30" stroke-width="6" stroke-linecap="round" pointer-events="none" />
+          <line x1={link.x1} y1={link.y1} x2={link.x2} y2={link.y2} stroke="currentColor" class="text-on-surface-variant" stroke-width="6" stroke-linecap="round" pointer-events="none" />
         {/each}
         {#if warpLink}
           <line x1={warpLink.x1} y1={warpLink.y1} x2={warpLink.x2} y2={warpLink.y2} stroke="#2dd4bf" stroke-opacity="0.7" stroke-width="3" stroke-dasharray="8 6" stroke-linecap="round" pointer-events="none" />

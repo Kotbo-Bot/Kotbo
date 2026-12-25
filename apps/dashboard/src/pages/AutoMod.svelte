@@ -1269,7 +1269,7 @@
                       {/if}
                     </div>
                   {:else}
-                    <span class="text-xs text-on-surface-variant/40 italic ml-2">{m.am_antibot_bypass_empty()}</span>
+                    <span class="text-xs text-on-surface-variant italic ml-2">{m.am_antibot_bypass_empty()}</span>
                   {/each}
                 </div>
               </div>
@@ -1363,7 +1363,7 @@
                       {/if}
                     </div>
                   {:else}
-                    <span class="text-xs text-on-surface-variant/40 italic ml-2">{m.am_adminlock_roles_empty()}</span>
+                    <span class="text-xs text-on-surface-variant italic ml-2">{m.am_adminlock_roles_empty()}</span>
                   {/each}
                 </div>
               </div>
@@ -1521,7 +1521,7 @@
                     {/if}
                   </div>
                 {:else}
-                  <span class="text-xs text-on-surface-variant/40 italic ml-2">{m.am_no_exempt_role()}</span>
+                  <span class="text-xs text-on-surface-variant italic ml-2">{m.am_no_exempt_role()}</span>
                 {/each}
               </div>
             </div>
@@ -1560,7 +1560,7 @@
                     {/if}
                   </div>
                 {:else}
-                  <span class="text-xs text-on-surface-variant/40 italic ml-2">{m.am_no_exempt_channel()}</span>
+                  <span class="text-xs text-on-surface-variant italic ml-2">{m.am_no_exempt_channel()}</span>
                 {/each}
               </div>
             </div>

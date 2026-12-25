@@ -263,7 +263,7 @@
       {#each groups.flatMap((group) => group.entries) as chip (chip.value)}
         <button type="button" role="radio" aria-checked={chip.value === view} class="inbox-chip" onclick={() => pickView(chip.value)}>
           {chip.label}
-          {#if chip.count !== undefined}<span class="tabular-nums opacity-70">{chip.count}</span>{/if}
+          {#if chip.count !== undefined}<span class="tabular-nums">{chip.count}</span>{/if}
         </button>
       {/each}
     </div>

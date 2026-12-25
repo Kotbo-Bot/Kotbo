@@ -8,7 +8,7 @@
 </script>
 
 <label class="block space-y-1.5">
-  <span class="block text-2xs font-medium text-on-surface-variant/80">{m.wf_button_filter_label()}</span>
+  <span class="block text-2xs font-medium text-on-surface-variant">{m.wf_button_filter_label()}</span>
   <input
     type="text"
     value={text}

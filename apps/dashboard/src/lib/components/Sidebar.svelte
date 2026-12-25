@@ -237,7 +237,7 @@
       onfocus={() => prefetchRoute(item.href)}
       aria-current={active ? 'page' : undefined}
       title={off ? m.mp_module_off_title() : undefined}
-      class="flex-1 flex items-center gap-2.5 min-w-0 py-1.5 {withIcon ? 'pl-2.5' : 'pl-3'} pr-1.5 {off ? 'opacity-50' : ''}"
+      class="flex-1 flex items-center gap-2.5 min-w-0 py-1.5 {withIcon ? 'pl-2.5' : 'pl-3'} pr-1.5 {off ? 'opacity-80' : ''}"
     >
       {#if item.href === '/wrapped'}
         <span class="flex w-4 shrink-0 justify-center"><WrappedLogo size={20} /></span>
@@ -575,7 +575,7 @@
   }
 
   .nav-row :global(.nav-row__icon) {
-    color: color-mix(in srgb, var(--on-surface-variant) 75%, transparent);
+    color: var(--on-surface-variant);
   }
 
   .nav-row.is-active {

@@ -94,7 +94,7 @@
     {/each}
   </div>
 
-  <p class="mt-3 text-xs text-on-surface-variant/45 tabular-nums">
+  <p class="mt-3 text-xs text-on-surface-variant tabular-nums">
     {chosen.length > 0
       ? m.onb_quests_selected({ count: chosen.length })
       : m.onb_quests_empty()}
@@ -114,7 +114,7 @@
       />
     </DiscordPreview>
 
-    <p class="mt-3 flex items-start gap-2 text-xs text-on-surface-variant/55 leading-relaxed">
+    <p class="mt-3 flex items-start gap-2 text-xs text-on-surface-variant leading-relaxed">
       <Papicon icon="info" size={13} class="mt-0.5 shrink-0 text-on-surface-variant/35" />
       <span>
         {m.onb_quests_reward_note({ currency })}

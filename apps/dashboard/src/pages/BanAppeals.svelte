@@ -147,7 +147,7 @@
 
   const STATUS_META: Record<string, { label: string; classes: string }> = $derived({
     PENDING: { label: m.ba_status_pending(), classes: 'bg-warning/10 text-on-warning-container border-warning/30' },
-    NEEDS_INFO: { label: m.ba_status_needs_info(), classes: 'bg-blue-500/10 text-blue-500 border-blue-500/30' },
+    NEEDS_INFO: { label: m.ba_status_needs_info(), classes: 'bg-blue-500/10 text-blue-800 dark:text-blue-300 border-blue-500/30' },
     ACCEPTED: { label: m.ba_status_accepted(), classes: 'bg-success/10 text-on-success-container border-success/30' },
     DENIED: { label: m.ba_status_denied(), classes: 'bg-error/10 text-on-error-container border-error/30' },
     DENIED_PERMANENT: { label: m.ba_status_denied_permanent(), classes: 'bg-rose-900/20 text-error border-rose-900/40' },
@@ -521,7 +521,7 @@
                                     · {formatDate(item.sanctionCreatedAt)}{item.moderatorTag ? ` · ${item.moderatorTag}` : ''}
                                   </span>
                                 </p>
-                                <p class="text-xs text-on-surface-variant/80 mt-0.5 break-words">{item.sanctionReason}</p>
+                                <p class="text-xs text-on-surface-variant mt-0.5 break-words">{item.sanctionReason}</p>
                                 {#if !item.sanctionId}
                                   <p class="text-2xs text-error mt-1">{m.ba_item_sanction_gone()}</p>
                                 {/if}
@@ -574,7 +574,7 @@
 
                   {#if (detail.appeal.messages && detail.appeal.messages.length > 0) || detail.appeal.infoRequest}
                     <div class="rounded-lg bg-blue-500/5 border border-blue-500/20 p-4 space-y-4">
-                      <p class="text-xs font-semibold text-blue-500 flex items-center gap-1.5">
+                      <p class="text-xs font-semibold text-blue-800 dark:text-blue-300 flex items-center gap-1.5">
                         <Papicon icon="message-square" size={14} />
                         {m.ba_discussion()}
                       </p>
@@ -628,12 +628,12 @@
                       {:else}
                         <div class="space-y-1.5 max-h-48 overflow-y-auto pr-1">
                           {#each detail.sanctions as s}
-                            <div class="rounded-lg bg-surface border border-outline-variant/15 px-3 py-2 text-xs {s.archivedAt ? 'opacity-60' : ''}">
+                            <div class="rounded-lg bg-surface border border-outline-variant/15 px-3 py-2 text-xs {s.archivedAt ? 'opacity-80' : ''}">
                               <span class="font-bold">{TYPE_LABELS[s.type] ?? s.type}</span>
                               <span class="text-on-surface-variant"> · {formatDate(s.createdAt)}{s.moderatorTag ? ` · ${s.moderatorTag}` : ''}</span>
                               {#if s.archivedAt}<span class="ml-1 text-success font-semibold">· {m.ba_badge_archived()}</span>{/if}
                               {#if !s.appealable}<span class="ml-1 text-error font-semibold">· {m.ba_badge_locked()}</span>{/if}
-                              <p class="text-on-surface-variant/80 mt-0.5 truncate">{s.reason}</p>
+                              <p class="text-on-surface-variant mt-0.5 truncate">{s.reason}</p>
                             </div>
                           {/each}
                         </div>
@@ -667,11 +667,11 @@
                         class="w-full bg-surface rounded-xl px-4 py-3 text-sm outline-none border border-field-border focus:border-primary transition-colors resize-y"></textarea>
                       <div class="flex flex-wrap gap-2">
                         <button onclick={() => decide('ACCEPTED')} disabled={actionInProgress}
-                          class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors disabled:opacity-50 flex items-center gap-1.5">
+                          class="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors disabled:opacity-50 flex items-center gap-1.5">
                           <Papicon icon="check" size={14} /> {m.ba_accept_unban()}
                         </button>
                         <button onclick={() => decide('DENIED')} disabled={actionInProgress}
-                          class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors disabled:opacity-50 flex items-center gap-1.5">
+                          class="px-4 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold transition-colors disabled:opacity-50 flex items-center gap-1.5">
                           <Papicon icon="x" size={14} /> {m.ba_deny()}
                         </button>
                         <button onclick={() => decide('DENIED_PERMANENT')} disabled={actionInProgress}
@@ -695,7 +695,7 @@
                         {#if detail.appeal.decidedAt}<span class="text-on-surface-variant font-normal">{m.ba_decided_at({ date: formatDate(detail.appeal.decidedAt) })}</span>{/if}
                       </p>
                       {#if detail.appeal.decisionReason}
-                        <p class="text-on-surface-variant/80 mt-1">{detail.appeal.decisionReason}</p>
+                        <p class="text-on-surface-variant mt-1">{detail.appeal.decisionReason}</p>
                       {/if}
                       <p class="text-2xs mt-2 flex items-center gap-1.5 {detail.appeal.dmDelivered ? 'text-success' : 'text-warning'}">
                         {#if detail.appeal.dmDelivered}
