@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialogFocus } from '../lib/actions/dialogFocus';
   import FormColorPicker from '../lib/components/FormColorPicker.svelte';
   import { onMount, onDestroy, untrack } from "svelte";
   import { RPG_ENCHANTMENTS, RPG_ITEM_RARITIES, type RpgItemPayload } from "@kotbo/contracts";
@@ -5812,10 +5813,10 @@
   <div
     class="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"
   >
-    <div
+    <div use:dialogFocus={{ onEscape: () => { editingItem = null; } }} role="dialog" aria-modal="true" aria-labelledby="eco-item-title" tabindex="-1"
       class="bg-surface-container rounded-xl border border-outline-variant/30 p-8 w-full max-w-lg space-y-6 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-200"
     >
-      <h3 class="text-xl font-semibold">
+      <h3 id="eco-item-title" class="text-xl font-semibold">
         {editingItem.id ? m.eco_modal_edit_item() : m.eco_modal_create_item()}
       </h3>
 
@@ -6273,10 +6274,10 @@
   <div
     class="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"
   >
-    <div
+    <div use:dialogFocus={{ onEscape: () => { editingMonster = null; } }} role="dialog" aria-modal="true" aria-labelledby="eco-monster-title" tabindex="-1"
       class="bg-surface-container rounded-xl border border-outline-variant/30 p-8 w-full max-w-2xl space-y-6 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-200"
     >
-      <h3 class="text-xl font-semibold">
+      <h3 id="eco-monster-title" class="text-xl font-semibold">
         {editingMonster.id
           ? m.eco_bestiary_modal_edit({ name: editingMonster.name })
           : m.eco_bestiary_modal_create()}
@@ -6800,10 +6801,10 @@
   <div
     class="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"
   >
-    <div
+    <div use:dialogFocus={{ onEscape: () => { editingTitle = null; } }} role="dialog" aria-modal="true" aria-labelledby="eco-title-title" tabindex="-1"
       class="bg-surface-container rounded-xl border border-outline-variant/30 p-8 w-full max-w-lg space-y-6 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-200"
     >
-      <h3 class="text-xl font-semibold">
+      <h3 id="eco-title-title" class="text-xl font-semibold">
         {editingTitle.id
           ? m.eco_title_modal_edit()
           : m.eco_title_modal_create()}
@@ -6974,10 +6975,10 @@
   <div
     class="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"
   >
-    <div
+    <div use:dialogFocus={{ onEscape: () => { editingRecipe = null; } }} role="dialog" aria-modal="true" aria-labelledby="eco-recipe-title" tabindex="-1"
       class="bg-surface-container rounded-xl border border-outline-variant/30 p-8 w-full max-w-lg space-y-5 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-200"
     >
-      <h3 class="text-xl font-semibold">
+      <h3 id="eco-recipe-title" class="text-xl font-semibold">
         {editingRecipe.id ? m.eco_btn_edit() : m.eco_recipe_new()}
       </h3>
 
@@ -7103,10 +7104,10 @@
   <div
     class="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"
   >
-    <div
+    <div use:dialogFocus={{ onEscape: () => { editingQuest = null; } }} role="dialog" aria-modal="true" aria-labelledby="eco-quest-title" tabindex="-1"
       class="bg-surface-container rounded-xl border border-outline-variant/30 p-8 w-full max-w-2xl space-y-6 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-200"
     >
-      <h3 class="text-xl font-semibold">
+      <h3 id="eco-quest-title" class="text-xl font-semibold">
         {editingQuest.id
           ? m.eco_quest_modal_edit({ name: editingQuest.name })
           : m.eco_quest_modal_create()}
@@ -7386,10 +7387,10 @@
   <div
     class="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"
   >
-    <div
+    <div use:dialogFocus={{ onEscape: () => { editingRaidBoss = null; } }} role="dialog" aria-modal="true" aria-labelledby="eco-raid-title" tabindex="-1"
       class="bg-surface-container rounded-xl border border-outline-variant/30 p-8 w-full max-w-2xl space-y-6 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-200"
     >
-      <h3 class="text-xl font-semibold">
+      <h3 id="eco-raid-title" class="text-xl font-semibold">
         {editingRaidBoss.id
           ? m.eco_raid_modal_edit({ name: editingRaidBoss.name })
           : m.eco_raid_modal_create()}
@@ -7596,10 +7597,10 @@
   <div
     class="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"
   >
-    <div
+    <div use:dialogFocus={{ onEscape: () => { editingPlayer = null; } }} role="dialog" aria-modal="true" aria-labelledby="eco-player-title" tabindex="-1"
       class="bg-surface-container rounded-xl border border-outline-variant/30 p-8 w-full max-w-lg space-y-6 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-200"
     >
-      <h3 class="text-xl font-semibold">
+      <h3 id="eco-player-title" class="text-xl font-semibold">
         {m.eco_modal_edit_player({
           name: editingPlayer.displayName || editingPlayer.username,
         })}
@@ -7804,7 +7805,7 @@
   <div
     class="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"
   >
-    <div
+    <div use:dialogFocus={{ onEscape: () => { resetComponent = null; } }} role="dialog" aria-modal="true" aria-labelledby="eco-reset-title" tabindex="-1"
       class="bg-surface-container rounded-xl border border-outline-variant/30 p-8 w-full max-w-md space-y-6 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-200"
     >
       <div class="text-center space-y-3 flex flex-col items-center">
@@ -7813,7 +7814,7 @@
         >
           <Papicon icon="alert-triangle" size={32} />
         </div>
-        <h3 class="text-xl font-semibold text-error">
+        <h3 id="eco-reset-title" class="text-xl font-semibold text-error">
           {m.eco_reset_modal_title()}
         </h3>
         <p

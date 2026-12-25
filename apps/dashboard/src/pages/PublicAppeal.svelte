@@ -328,7 +328,7 @@
         <div class="pf-card rounded-xl bg-surface border border-outline-variant/20 p-10 text-center shadow-sm">
           <div class="w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-6"
             style="background:color-mix(in srgb, var(--form-color) 15%, transparent)">
-            <svg class="w-10 h-10" viewBox="0 0 24 24" fill="none">
+            <svg aria-hidden="true" class="w-10 h-10" viewBox="0 0 24 24" fill="none">
               <path d="M5 13l4 4L19 7" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="stroke:var(--form-color)" />
             </svg>
           </div>

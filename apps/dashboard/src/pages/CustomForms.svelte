@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialogFocus } from '../lib/actions/dialogFocus';
   import { explainDisabled } from '../lib/actions/explainDisabled';
   import { onMount } from 'svelte';
   import { DEMO_BASE } from '../lib/demo/mode';
@@ -529,10 +530,10 @@
 <!-- Create Form Modal -->
 {#if showCreateModal}
   <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
-    <div class="bg-surface border border-outline-variant/30 rounded-xl w-full max-w-xl shadow-sm overflow-hidden animate-in zoom-in-95 duration-200">
+    <div use:dialogFocus={{ onEscape: () => { showCreateModal = false; } }} role="dialog" aria-modal="true" aria-labelledby="cf-create-title" tabindex="-1" class="bg-surface border border-outline-variant/30 rounded-xl w-full max-w-xl shadow-sm overflow-hidden animate-in zoom-in-95 duration-200">
       <div class="p-8 border-b border-outline-variant/20 flex items-center justify-between">
         <div>
-          <h3 class="text-xl font-semibold text-on-surface font-sans">{m.cf_create_modal_title()}</h3>
+          <h3 id="cf-create-title" class="text-xl font-semibold text-on-surface font-sans">{m.cf_create_modal_title()}</h3>
           <p class="text-on-surface-variant text-sm font-sans">{m.cf_create_modal_subtitle()}</p>
         </div>
         <button aria-label={m.common_close()} onclick={() => showCreateModal = false} class="w-10 h-10 rounded-full flex items-center justify-center hover:bg-surface-hover transition-colors">

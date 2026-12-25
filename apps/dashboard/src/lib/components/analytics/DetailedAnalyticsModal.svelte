@@ -312,6 +312,7 @@
                   <button
                     disabled={!onOpenMember}
                     onclick={() => onOpenMember?.(item.targetUserId, item.targetTag)}
+                    aria-label={m.sx_open_member({ name: item.targetTag })}
                     class="w-12 h-12 rounded-lg overflow-hidden bg-on-surface/5 flex items-center justify-center transition-transform shrink-0"
                   >
                     <img src={getAvatar(item.targetAvatarUrl, item.targetTag, item.targetUserId)} alt="" class="w-full h-full object-cover" />

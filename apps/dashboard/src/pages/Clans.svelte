@@ -983,31 +983,31 @@ savedBetSettings = {
 
   <!-- Navigation par Onglets -->
   <div class="flex border-b border-outline-variant/15 mb-6">
-    <button
+    <button aria-pressed={activeTab === 'clans'}
       class="px-5 py-3 text-sm font-semibold border-b-2 transition-all cursor-pointer inline-flex items-center gap-2 {activeTab === 'clans' ? 'border-primary text-primary font-bold bg-primary/5 rounded-t-lg' : 'border-transparent text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low/30'}"
       onclick={() => activeTab = 'clans'}
     >
       <Papicon icon="Shield" size={15} /> {m.clan_tab_clans()}
     </button>
-    <button
+    <button aria-pressed={activeTab === 'seasons'}
       class="px-5 py-3 text-sm font-semibold border-b-2 transition-all cursor-pointer inline-flex items-center gap-2 {activeTab === 'seasons' ? 'border-primary text-primary font-bold bg-primary/5 rounded-t-lg' : 'border-transparent text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low/30'}"
       onclick={() => activeTab = 'seasons'}
     >
       <Papicon icon="Calendar" size={15} /> {m.clan_tab_seasons()}
     </button>
-    <button
+    <button aria-pressed={activeTab === 'points'}
       class="px-5 py-3 text-sm font-semibold border-b-2 transition-all cursor-pointer inline-flex items-center gap-2 {activeTab === 'points' ? 'border-primary text-primary font-bold bg-primary/5 rounded-t-lg' : 'border-transparent text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low/30'}"
       onclick={() => activeTab = 'points'}
     >
       <Papicon icon="Sparkles" size={15} /> {m.clan_tab_points()}
     </button>
-    <button
+    <button aria-pressed={activeTab === 'bets'}
       class="px-5 py-3 text-sm font-semibold border-b-2 transition-all cursor-pointer inline-flex items-center gap-2 {activeTab === 'bets' ? 'border-primary text-primary font-bold bg-primary/5 rounded-t-lg' : 'border-transparent text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low/30'}"
       onclick={() => activeTab = 'bets'}
     >
       <Papicon icon="Coins" size={15} /> {m.clan_tab_bets()}
     </button>
-    <button
+    <button aria-pressed={activeTab === 'admin'}
       class="px-5 py-3 text-sm font-semibold border-b-2 transition-all cursor-pointer inline-flex items-center gap-2 {activeTab === 'admin' ? 'border-primary text-primary font-bold bg-primary/5 rounded-t-lg' : 'border-transparent text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low/30'}"
       onclick={() => activeTab = 'admin'}
     >
@@ -1174,7 +1174,7 @@ savedBetSettings = {
         {#if taskInProgress}
           <section class="bg-primary/5 border border-primary/20 p-6 rounded-xl space-y-4 animate-pulse">
             <h3 class="text-sm font-semibold text-primary flex items-center gap-2">
-              <svg class="animate-spin h-4 w-4 text-primary" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+              <svg aria-hidden="true" class="animate-spin h-4 w-4 text-primary" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
                 <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                 <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
               </svg>

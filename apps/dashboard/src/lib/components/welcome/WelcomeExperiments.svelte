@@ -440,7 +440,7 @@
     background: var(--surface-container-lowest);
   }
   .wx-card--active {
-    border-color: color-mix(in srgb, var(--primary) 50%, transparent);
+    border-color: color-mix(in srgb, var(--color-primary) 50%, transparent);
   }
   .wx-variant {
     padding: 0.85rem 1rem;
@@ -483,7 +483,7 @@
     border-bottom: none;
   }
   .wx-primary {
-    background: color-mix(in srgb, var(--primary) 5%, transparent);
+    background: color-mix(in srgb, var(--color-primary) 5%, transparent);
   }
   .wx-chance {
     display: flex;

@@ -304,7 +304,7 @@
       <SectionCard>
         <div class="flex flex-col items-center gap-4 py-2">
           <div class="relative w-[136px] h-[136px]">
-            <svg viewBox="0 0 120 120" class="w-full h-full -rotate-90">
+            <svg aria-hidden="true" viewBox="0 0 120 120" class="w-full h-full -rotate-90">
               <circle
                 cx="60" cy="60" r={RING_RADIUS}
                 class="stroke-outline-variant/30"

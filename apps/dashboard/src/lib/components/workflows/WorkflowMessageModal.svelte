@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialogFocus } from '../../actions/dialogFocus';
   import { m } from '../../i18n';
   import Papicon from '../Papicon.svelte';
   import DiscordPreview from '../onboarding/DiscordPreview.svelte';
@@ -42,7 +43,7 @@
 
 {#if open}
   <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-200">
-    <div class="w-full max-w-2xl rounded-2xl bg-surface-container-high border border-outline-variant/20 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+    <div use:dialogFocus={{ onEscape: onClose }} role="dialog" aria-modal="true" aria-labelledby="wf-message-title" tabindex="-1" class="w-full max-w-2xl rounded-2xl bg-surface-container-high border border-outline-variant/20 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
       <!-- Header -->
       <div class="px-5 py-4 border-b border-outline-variant/15 flex items-center justify-between bg-surface-container-highest/40">
         <div class="flex items-center gap-2">
@@ -50,7 +51,7 @@
             <Papicon icon="TextBubble" size={18} />
           </div>
           <div>
-            <h3 class="text-sm font-bold text-on-surface">{title ?? m.wfm_edit_message()}</h3>
+            <h3 id="wf-message-title" class="text-sm font-bold text-on-surface">{title ?? m.wfm_edit_message()}</h3>
             <p class="text-2xs text-on-surface-variant">{m.wfm_desc()}</p>
           </div>
         </div>

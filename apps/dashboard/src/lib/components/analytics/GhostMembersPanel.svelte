@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialogFocus } from '../../actions/dialogFocus';
   import { explainDisabled } from '../../actions/explainDisabled';
   import { onMount } from 'svelte';
   import Papicon from '../Papicon.svelte';
@@ -598,9 +599,9 @@
   <!-- Modale de nettoyage en deux étapes -->
   {#if pruneOpen}
     <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <div class="w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-2xl bg-surface-container border border-outline-variant/20 shadow-2xl">
+      <div use:dialogFocus={{ onEscape: () => { pruneOpen = false; } }} role="dialog" aria-modal="true" aria-labelledby="ghost-prune-title" tabindex="-1" class="w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-2xl bg-surface-container border border-outline-variant/20 shadow-2xl">
         <div class="p-5 border-b border-outline-variant/10 flex items-center justify-between">
-          <h3 class="text-base font-bold text-on-surface flex items-center gap-2">
+          <h3 id="ghost-prune-title" class="text-base font-bold text-on-surface flex items-center gap-2">
             <Papicon icon="Trash" size={18} class="text-error" />
             {m.ghost_prune_title()}
           </h3>

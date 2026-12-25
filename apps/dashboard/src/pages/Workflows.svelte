@@ -935,14 +935,14 @@
         </label>
 
         <div class="flex items-center gap-1 p-1 rounded-xl bg-surface-container-highest/60 border border-outline-variant/15">
-          <button
+          <button aria-pressed={tab === 'steps'}
             onclick={() => (tab = 'steps')}
             disabled={advancedOnly}
             class="px-3 py-1.5 rounded-lg text-xs font-medium transition-all disabled:opacity-30 {tab === 'steps'
               ? 'bg-primary text-on-primary'
               : 'text-on-surface-variant hover:text-on-surface'}"
           >{m.wf_tab_steps()}</button>
-          <button
+          <button aria-pressed={tab === 'graph'}
             onclick={() => (tab = 'graph')}
             class="px-3 py-1.5 rounded-lg text-xs font-medium transition-all {tab === 'graph'
               ? 'bg-primary text-on-primary'

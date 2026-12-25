@@ -2523,7 +2523,7 @@
                 {#if memberCurve}
                   <div class="space-y-1.5">
                     <p class="text-xs font-semibold text-on-surface-variant">{m.prg_member_history()}</p>
-                    <svg viewBox="0 0 100 100" preserveAspectRatio="none" class="w-full h-20 bg-surface-container-high/20 border border-outline-variant/5 rounded-lg">
+                    <svg role="img" aria-label={m.prg_member_history()} viewBox="0 0 100 100" preserveAspectRatio="none" class="w-full h-20 bg-surface-container-high/20 border border-outline-variant/5 rounded-lg">
                       <path d={memberCurve} fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke" class="text-primary" />
                     </svg>
                   </div>

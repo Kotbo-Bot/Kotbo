@@ -2748,8 +2748,8 @@
             {:else}
             <!-- Glisser-déposer / Sélecteur de fichier -->
             <div
-              role="button"
-              tabindex="0"
+              role="group"
+              aria-label={m.lv_import_file()}
               class="w-full border-2 border-dashed border-outline-variant/20 rounded-xl p-8 text-center hover:bg-surface-container-high/20 transition-all cursor-pointer flex flex-col items-center justify-center space-y-2 relative {isDragging ? 'border-primary bg-primary/5 scale-[1.01]' : ''}"
               ondragover={(e) => { e.preventDefault(); isDragging = true; }}
               ondragleave={() => isDragging = false}

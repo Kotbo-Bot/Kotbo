@@ -45,8 +45,15 @@
   // drawer must not release the page when only one of the two closes.
   $effect(() => {
     if (isDesktop || !mobileOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) sidebarStore.closeMobile?.();
+    };
     lockBodyScroll();
-    return unlockBodyScroll;
+    window.addEventListener('keydown', closeOnEscape);
+    return () => {
+      window.removeEventListener('keydown', closeOnEscape);
+      unlockBodyScroll();
+    };
   });
 
   $effect(() => {

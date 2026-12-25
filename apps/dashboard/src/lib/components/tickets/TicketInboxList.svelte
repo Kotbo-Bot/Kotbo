@@ -541,7 +541,7 @@
     background: var(--surface-container);
   }
   .inbox-row--active {
-    background: color-mix(in srgb, var(--primary) 10%, transparent);
+    background: color-mix(in srgb, var(--color-primary) 10%, transparent);
   }
   .inbox-row--in {
     animation: inbox-in 300ms ease-out both;

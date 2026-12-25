@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialogFocus } from '../lib/actions/dialogFocus';
   import { explainDisabled } from '../lib/actions/explainDisabled';
   import { canConfigureFeature } from '../lib/permissions.svelte';
   import { m } from '../lib/i18n';
@@ -739,7 +740,7 @@
       l'ouvrir ne change ni la largeur ni la place de la fenêtre, qui sinon
       sautait de côté pour lui faire de la place.
     -->
-    <div class="relative w-full max-w-3xl" transition:scale={{ start: 0.97, duration: 150 }}>
+    <div use:dialogFocus={{}} role="dialog" aria-modal="true" aria-labelledby="rr-modal-title" tabindex="-1" class="relative w-full max-w-3xl" transition:scale={{ start: 0.97, duration: 150 }}>
     <div class="bg-surface-container-low/95 border border-outline-variant/20 w-full rounded-xl p-8 space-y-6 shadow-sm relative max-h-[90vh] overflow-y-auto">
 
       <!-- Close button -->
@@ -758,7 +759,7 @@
           <Papicon icon={editingMenuId ? 'Pencil' : 'Add'} size={24} />
         </div>
         <div>
-          <h3 class="text-2xl font-semibold tracking-tight">
+          <h3 id="rr-modal-title" class="text-2xl font-semibold tracking-tight">
             {editingMenuId ? m.reaction_roles_modal_title_edit() : m.reaction_roles_modal_title()}
           </h3>
           <p class="text-xs text-on-surface-variant font-medium">

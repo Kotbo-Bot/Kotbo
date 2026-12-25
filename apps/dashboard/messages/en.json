@@ -12919,7 +12919,6 @@
   "mc_preset_confirm_title": "Apply the “{preset}” setup?",
   "mc_preset_confirm_desc": "Some current settings will be replaced.",
   "mc_preset_applied": "“{preset}” setup applied.",
-  "mc_close_panel": "Close the panel",
   "mc_close": "Close",
   "mc_state_plan": "{plan} plan",
   "mc_state_always_active": "Always on",

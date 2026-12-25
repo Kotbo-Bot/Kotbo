@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialogFocus } from '../lib/actions/dialogFocus';
   /**
    * Hub des modules.
    *
@@ -527,13 +528,15 @@
   {@const mod = selected}
   <div
     class="fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px]"
-    role="button"
-    tabindex="-1"
-    aria-label={m.mc_close_panel()}
+    role="presentation"
     onclick={() => (selectedId = null)}
-    onkeydown={(e) => { if (e.key === 'Escape' || e.key === 'Enter') selectedId = null; }}
   ></div>
-  <aside
+  <div
+    use:dialogFocus={{ onEscape: () => { selectedId = null; } }}
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="mc-panel-title"
+    tabindex="-1"
     transition:fly={{ x: 380, duration: 220 }}
     class="fixed right-0 top-0 bottom-0 z-50 w-full sm:w-105 bg-surface border-l border-outline-variant/40 shadow-2xl overflow-y-auto"
   >
@@ -542,7 +545,7 @@
         <Papicon icon={mod.icon || 'Grid'} size={19} />
       </span>
       <div class="min-w-0 flex-1">
-        <h2 class="text-base font-semibold text-on-surface leading-tight">{nameOf(mod.id)}</h2>
+        <h2 id="mc-panel-title" class="text-base font-semibold text-on-surface leading-tight">{nameOf(mod.id)}</h2>
         <p class="text-xs text-on-surface-variant font-mono">{mod.id}</p>
       </div>
       <button
@@ -660,5 +663,5 @@
         </div>
       {/if}
     </div>
-  </aside>
+  </div>
 {/if}

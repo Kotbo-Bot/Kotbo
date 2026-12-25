@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialogFocus } from '../../actions/dialogFocus';
   import { explainDisabled } from '../../actions/explainDisabled';
   import { untrack } from 'svelte';
   import { fade, scale } from 'svelte/transition';
@@ -180,7 +181,7 @@
 </script>
 
 <div class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" transition:fade={{ duration: 150 }}>
-  <div
+  <div use:dialogFocus={{ onEscape: onclose }} role="dialog" aria-modal="true" aria-labelledby="clan-rebalance-title" tabindex="-1"
     class="bg-surface-container-low border border-outline-variant/20 max-w-3xl w-full max-h-[90vh] overflow-y-auto rounded-xl p-6 space-y-6 shadow-lg relative"
     transition:scale={{ start: 0.97, duration: 150 }}
   >
@@ -192,7 +193,7 @@
     </button>
 
     <div class="pr-12">
-      <h3 class="text-lg font-semibold flex items-center gap-2">
+      <h3 id="clan-rebalance-title" class="text-lg font-semibold flex items-center gap-2">
         <Papicon icon="ArrowLeftRight" size={18} /> {m.clan_rebalance_title()}
       </h3>
       <p class="text-xs text-on-surface-variant mt-1">{m.clan_rebalance_desc()}</p>

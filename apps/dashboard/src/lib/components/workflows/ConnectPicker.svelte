@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialogFocus } from '../../actions/dialogFocus';
   import { m } from '../../i18n';
   import Papicon from '../Papicon.svelte';
   import { PORT_COLORS, canConnect, type NodeDef, type PortDef, type PortDataType } from '@kotbo/shared';
@@ -69,13 +70,13 @@
 <div class="fixed inset-0 z-50 flex items-start justify-center p-4 pt-24 bg-black/50 backdrop-blur-sm" role="presentation" onclick={onClose}>
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div
+  <div use:dialogFocus={{ onEscape: onClose }} role="dialog" aria-modal="true" aria-labelledby="wf-connect-picker-title" tabindex="-1"
     class="w-full max-w-lg max-h-[60vh] overflow-y-auto rounded-3xl bg-surface-container border border-outline-variant/20 shadow-2xl"
     onclick={(event) => event.stopPropagation()}
   >
     <div class="sticky top-0 p-4 bg-surface-container border-b border-outline-variant/15 space-y-3">
       <div class="flex items-center justify-between gap-3">
-        <h3 class="text-sm font-bold text-on-surface flex items-center gap-2">
+        <h3 id="wf-connect-picker-title" class="text-sm font-bold text-on-surface flex items-center gap-2">
           <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background: {PORT_COLORS[portType]}"></span>
           {m.wf_connect_picker_title({ type: portType })}
         </h3>

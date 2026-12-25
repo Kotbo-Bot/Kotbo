@@ -474,7 +474,7 @@
 
       {#if betsEnabled || debts}
         <div class="flex flex-wrap justify-center gap-2 relative z-10">
-          <button
+          <button aria-pressed={activeTab === 'ranking'}
             type="button"
             onclick={() => activeTab = 'ranking'}
             class="px-5 py-2.5 rounded-lg text-xs font-bold uppercase tracking-widest transition-all cursor-pointer border {activeTab === 'ranking' ? 'bg-amber-500/10 border-amber-500/40 text-on-warning-container' : 'bg-surface-container-low border-outline-variant text-on-surface-variant hover:text-on-surface'}"
@@ -482,7 +482,7 @@
             {m.clan_public_tab_ranking()}
           </button>
           {#if betsEnabled}
-            <button
+            <button aria-pressed={activeTab === 'bets'}
               type="button"
               onclick={() => activeTab = 'bets'}
               class="px-5 py-2.5 rounded-lg text-xs font-bold uppercase tracking-widest transition-all cursor-pointer border {activeTab === 'bets' ? 'bg-primary/10 border-primary/40 text-primary' : 'bg-surface-container-low border-outline-variant text-on-surface-variant hover:text-on-surface'}"
@@ -491,7 +491,7 @@
             </button>
           {/if}
           {#if debts}
-            <button
+            <button aria-pressed={activeTab === 'debts'}
               type="button"
               onclick={() => activeTab = 'debts'}
               class="px-5 py-2.5 rounded-lg text-xs font-bold uppercase tracking-widest transition-all cursor-pointer border {activeTab === 'debts' ? 'bg-rose-500/10 border-rose-500/40 text-on-error-container' : 'bg-surface-container-low border-outline-variant text-on-surface-variant hover:text-on-surface'}"

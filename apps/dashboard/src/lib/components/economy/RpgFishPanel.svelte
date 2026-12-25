@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialogFocus } from '../../actions/dialogFocus';
   import { stripCustomEmoji } from '../../emojiParser';
   /**
    * Pêche du RPG : espèces du serveur et récompenses du carnet.
@@ -407,8 +408,8 @@
 
 {#if editingFish}
   <div class="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-    <div class="bg-surface-container rounded-xl border border-outline-variant/30 p-8 w-full max-w-lg space-y-6 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-200">
-      <h3 class="text-xl font-semibold">{editingFish.key ? m.eco_fish_modal_edit() : m.eco_fish_modal_new()}</h3>
+    <div use:dialogFocus={{ onEscape: () => { editingFish = null; } }} role="dialog" aria-modal="true" aria-labelledby="rpg-fish-title" tabindex="-1" class="bg-surface-container rounded-xl border border-outline-variant/30 p-8 w-full max-w-lg space-y-6 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-200">
+      <h3 id="rpg-fish-title" class="text-xl font-semibold">{editingFish.key ? m.eco_fish_modal_edit() : m.eco_fish_modal_new()}</h3>
 
       {#if editingFish.nameLocked}
         <p class="text-2xs text-on-surface-variant bg-surface-container-high/40 rounded-lg px-3 py-2 leading-relaxed">{m.eco_fish_name_locked_hint()}</p>
@@ -476,8 +477,8 @@
 
 {#if editingReward}
   <div class="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-    <div class="bg-surface-container rounded-xl border border-outline-variant/30 p-8 w-full max-w-lg space-y-6 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-200">
-      <h3 class="text-xl font-semibold">{editingReward.tier === 'COMPLETE' ? m.eco_fish_tier_complete() : m.eco_fish_tier_rarity({ rarity: rarityLabel(editingReward.tier) })}</h3>
+    <div use:dialogFocus={{ onEscape: () => { editingReward = null; } }} role="dialog" aria-modal="true" aria-labelledby="rpg-fish-reward-title" tabindex="-1" class="bg-surface-container rounded-xl border border-outline-variant/30 p-8 w-full max-w-lg space-y-6 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-200">
+      <h3 id="rpg-fish-reward-title" class="text-xl font-semibold">{editingReward.tier === 'COMPLETE' ? m.eco_fish_tier_complete() : m.eco_fish_tier_rarity({ rarity: rarityLabel(editingReward.tier) })}</h3>
       <p class="text-2xs text-on-surface-variant leading-relaxed">{m.eco_fish_reward_modal_hint()}</p>
 
       <div class="grid grid-cols-2 gap-3">

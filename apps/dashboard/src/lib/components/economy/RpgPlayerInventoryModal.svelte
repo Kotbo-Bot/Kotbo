@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialogFocus } from '../../actions/dialogFocus';
   import { stripCustomEmoji } from '../../emojiParser';
   import { explainDisabled } from '../../actions/explainDisabled';
   /**
@@ -84,9 +85,9 @@
 </script>
 
 <div class="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-  <div class="bg-surface-container rounded-xl border border-outline-variant/30 p-8 w-full max-w-2xl space-y-6 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-200">
+  <div use:dialogFocus={{ onEscape: onClose }} role="dialog" aria-modal="true" aria-labelledby="rpg-inventory-title" tabindex="-1" class="bg-surface-container rounded-xl border border-outline-variant/30 p-8 w-full max-w-2xl space-y-6 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-200">
     <div class="flex items-center justify-between gap-4">
-      <h3 class="text-xl font-semibold">{m.eco_inventory_title({ name: player.displayName || player.username || player.userId })}</h3>
+      <h3 id="rpg-inventory-title" class="text-xl font-semibold">{m.eco_inventory_title({ name: player.displayName || player.username || player.userId })}</h3>
       <button type="button" onclick={onClose} aria-label={m.eco_btn_cancel()} class="p-2 rounded-lg hover:bg-outline-variant/15 transition-all">
         <Papicon icon="x" size={16} />
       </button>

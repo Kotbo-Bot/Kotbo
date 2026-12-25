@@ -2206,6 +2206,7 @@
               </div>
               <a
                 href="/notifications"
+                aria-label={m.ntf_view_all()}
                 class="w-6 h-6 rounded-md bg-surface-container flex items-center justify-center hover:bg-surface-container-high transition-colors text-on-surface-variant"
               >
                 <Papicon icon="arrow-up-right" size={12} />

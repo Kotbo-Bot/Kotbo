@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialogFocus } from '../../actions/dialogFocus';
   import { stripCustomEmoji } from '../../emojiParser';
   import { explainDisabled } from '../../actions/explainDisabled';
   /**
@@ -466,8 +467,8 @@
 
 {#if editing}
   <div class="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-    <div class="bg-surface-container rounded-xl border border-outline-variant/30 p-8 w-full max-w-2xl space-y-6 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-200">
-      <h3 class="text-xl font-semibold">{editing.id ? m.eco_dungeon_modal_edit() : m.eco_dungeon_modal_new()}</h3>
+    <div use:dialogFocus={{ onEscape: () => { editing = null; } }} role="dialog" aria-modal="true" aria-labelledby="rpg-dungeon-title" tabindex="-1" class="bg-surface-container rounded-xl border border-outline-variant/30 p-8 w-full max-w-2xl space-y-6 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-200">
+      <h3 id="rpg-dungeon-title" class="text-xl font-semibold">{editing.id ? m.eco_dungeon_modal_edit() : m.eco_dungeon_modal_new()}</h3>
 
       <div class="grid grid-cols-3 gap-3">
         <div class="col-span-2 space-y-1">

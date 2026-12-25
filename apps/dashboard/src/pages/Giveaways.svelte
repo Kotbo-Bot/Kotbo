@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialogFocus } from '../lib/actions/dialogFocus';
   import { stripCustomEmoji } from '../lib/emojiParser';
   import { explainDisabled } from '../lib/actions/explainDisabled';
   import { m, locales, dateLocale } from '../lib/i18n';
@@ -2113,7 +2114,7 @@
 <!-- Modale unique : lancer un concours, ou ranger les mêmes champs sous un nom -->
 {#if showModal}
   <div class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" transition:fade={{ duration: 150 }}>
-    <div class="bg-surface-container-low/95 border border-outline-variant/20 max-w-2xl w-full rounded-xl p-8 space-y-6 shadow-sm relative max-h-[90vh] overflow-y-auto" transition:scale={{ start: 0.97, duration: 150 }}>
+    <div use:dialogFocus={{ onEscape: () => { showModal = false; } }} role="dialog" aria-modal="true" aria-labelledby="giv-modal-title" tabindex="-1" class="bg-surface-container-low/95 border border-outline-variant/20 max-w-2xl w-full rounded-xl p-8 space-y-6 shadow-sm relative max-h-[90vh] overflow-y-auto" transition:scale={{ start: 0.97, duration: 150 }}>
 
       <!-- Close button -->
       <button
@@ -2133,7 +2134,7 @@
           <Papicon icon={modalMode === 'template' ? 'Copy' : 'Sparkles'} size={24} />
         </div>
         <div>
-          <h3 class="text-2xl font-semibold tracking-tight">
+          <h3 id="giv-modal-title" class="text-2xl font-semibold tracking-tight">
             {modalMode === 'template' ? m.giv_tpl_modal_title() : m.giv_modal_title()}
           </h3>
           <p class="text-xs text-on-surface-variant font-medium">
@@ -2547,7 +2548,7 @@
 <!-- Enregistrer la configuration : le nom sous lequel on la retrouvera -->
 {#if showConfigSaveModal}
   <div class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" transition:fade={{ duration: 150 }}>
-    <div class="bg-surface-container-low/95 border border-outline-variant/20 max-w-lg w-full rounded-xl p-8 space-y-6 shadow-sm relative" transition:scale={{ start: 0.97, duration: 150 }}>
+    <div use:dialogFocus={{ onEscape: () => { showConfigSaveModal = false; } }} role="dialog" aria-modal="true" aria-labelledby="giv-config-title" tabindex="-1" class="bg-surface-container-low/95 border border-outline-variant/20 max-w-lg w-full rounded-xl p-8 space-y-6 shadow-sm relative" transition:scale={{ start: 0.97, duration: 150 }}>
       <button
         onclick={() => showConfigSaveModal = false}
         class="absolute top-6 right-6 p-2 rounded-full bg-surface-container-high/40 hover:bg-error/15 hover:text-error text-on-surface-variant transition-colors cursor-pointer"
@@ -2561,7 +2562,7 @@
           <Papicon icon="Save" size={24} />
         </div>
         <div>
-          <h3 class="text-2xl font-semibold tracking-tight">{m.giv_cfg_save_modal_title()}</h3>
+          <h3 id="giv-config-title" class="text-2xl font-semibold tracking-tight">{m.giv_cfg_save_modal_title()}</h3>
           <p class="text-xs text-on-surface-variant font-medium">{m.giv_cfg_save_modal_desc()}</p>
         </div>
       </div>

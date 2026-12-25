@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialogFocus } from '../../actions/dialogFocus';
   import ChannelSelect from '../ChannelSelect.svelte';
   import { modKey } from '../../platform';
   import { explainDisabled } from '../../actions/explainDisabled';
@@ -955,7 +956,7 @@
 <!-- Modal Modèles de triggers prêts à l'emploi -->
 {#if showTemplateModal}
   <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-200">
-    <div class="w-full max-w-3xl rounded-2xl bg-surface-container-high border border-outline-variant/20 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+    <div use:dialogFocus={{ onEscape: () => { showTemplateModal = false; } }} role="dialog" aria-modal="true" aria-labelledby="wf-templates-title" tabindex="-1" class="w-full max-w-3xl rounded-2xl bg-surface-container-high border border-outline-variant/20 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
       <!-- Header -->
       <div class="px-5 py-4 border-b border-outline-variant/15 flex items-center justify-between bg-surface-container-highest/40">
         <div class="flex items-center gap-2">
@@ -963,7 +964,7 @@
             <Papicon icon="Sparkles" size={18} />
           </div>
           <div>
-            <h3 class="text-sm font-bold text-on-surface">{m.wf_templates_modal_title()}</h3>
+            <h3 id="wf-templates-title" class="text-sm font-bold text-on-surface">{m.wf_templates_modal_title()}</h3>
             <p class="text-2xs text-on-surface-variant">{m.wf_templates_modal_desc()}</p>
           </div>
         </div>

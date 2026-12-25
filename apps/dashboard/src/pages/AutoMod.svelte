@@ -1213,7 +1213,7 @@
               {#each config.antiBotRoleIds ?? [] as roleId (roleId)}
                 <span class="inline-flex items-center gap-1 rounded-lg border border-outline-variant/30 px-2 py-1 text-xs text-on-surface">
                   @{availableRoles.find((r: { id: string; name: string }) => r.id === roleId)?.name ?? roleId}
-                  <Button size="sm" variant="ghost" icon="X" onclick={() => (config.antiBotRoleIds = config.antiBotRoleIds.filter((id) => id !== roleId))} />
+                  <Button size="sm" variant="ghost" icon="X" aria-label={m.a11y_remove_item({ name: getRoleName(roleId) })} onclick={() => (config.antiBotRoleIds = config.antiBotRoleIds.filter((id) => id !== roleId))} />
                 </span>
               {:else}
                 <span class="text-xs text-on-surface-variant ml-2">{m.amx_bot_roles_none()}</span>
@@ -1517,7 +1517,7 @@
                   <div class="flex items-center gap-1.5 px-3 py-1 bg-surface-container-high/40 border border-outline-variant/10 rounded-xl text-xs font-bold">
                     <span>{getRoleName(roleId)}</span>
                     {#if canManageSettings}
-                      <button type="button" onclick={() => removeBypassRole(roleId)} class="text-error hover:text-error/80 transition-colors ml-1 text-sm font-bold leading-none">×</button>
+                      <button type="button" aria-label={m.a11y_remove_item({ name: getRoleName(roleId) })} onclick={() => removeBypassRole(roleId)} class="text-error hover:text-error/80 transition-colors ml-1 text-sm font-bold leading-none">×</button>
                     {/if}
                   </div>
                 {:else}
@@ -1556,7 +1556,7 @@
                   <div class="flex items-center gap-1.5 px-3 py-1 bg-surface-container-high/40 border border-outline-variant/10 rounded-xl text-xs font-bold">
                     <span>{getChannelName(channelId)}</span>
                     {#if canManageSettings}
-                      <button type="button" onclick={() => removeBypassChannel(channelId)} class="text-error hover:text-error/80 transition-colors ml-1 text-sm font-bold leading-none">×</button>
+                      <button type="button" aria-label={m.a11y_remove_item({ name: getChannelName(channelId) })} onclick={() => removeBypassChannel(channelId)} class="text-error hover:text-error/80 transition-colors ml-1 text-sm font-bold leading-none">×</button>
                     {/if}
                   </div>
                 {:else}

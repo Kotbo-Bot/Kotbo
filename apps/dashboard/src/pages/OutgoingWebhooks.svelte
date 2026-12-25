@@ -813,7 +813,7 @@ export function verifyKotbo(rawBody, header, secret, toleranceSec = 300) {
   }
   .owh-check input {
     margin-top: 0.2rem;
-    accent-color: var(--primary);
+    accent-color: var(--color-primary);
   }
 
   @media (max-width: 640px) {

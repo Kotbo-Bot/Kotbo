@@ -476,9 +476,7 @@
     <div
       class="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
       onclick={() => { selectedModalImage = null; }}
-      onkeydown={(e) => { if (e.key === 'Escape') selectedModalImage = null; }}
-      role="button"
-      tabindex="0"
+      role="presentation"
     >
       <div
         class="bg-surface-container-high rounded-2xl border border-outline-variant/40 p-5 max-w-xl w-full space-y-4 shadow-2xl"

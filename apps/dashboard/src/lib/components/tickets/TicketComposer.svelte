@@ -195,8 +195,8 @@
     transition: border-color 160ms ease, box-shadow 160ms ease;
   }
   .composer:focus-within {
-    border-color: color-mix(in srgb, var(--primary) 55%, transparent);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 12%, transparent);
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 1px var(--color-primary);
   }
   .composer__who {
     display: inline-flex;

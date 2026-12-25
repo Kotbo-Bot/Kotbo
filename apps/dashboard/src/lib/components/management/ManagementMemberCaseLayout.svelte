@@ -285,8 +285,8 @@
     transition: border-color 0.15s, background-color 0.15s;
   }
   .mcl-rule.is-active {
-    border-color: var(--primary);
-    background: color-mix(in srgb, var(--primary) 8%, transparent);
+    border-color: var(--color-primary);
+    background: color-mix(in srgb, var(--color-primary) 8%, transparent);
   }
   .mcl-rule__main {
     display: flex;
@@ -311,6 +311,6 @@
   }
   .mcl-rule.is-active .mcl-rule__rank {
     color: var(--on-primary);
-    background: var(--primary);
+    background: var(--color-primary);
   }
 </style>

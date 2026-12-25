@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialogFocus } from '../lib/actions/dialogFocus';
   import { m, dateLocale } from '../lib/i18n';
   import { MemberCaseState } from '../lib/memberCase.svelte';
   import { onMount, onDestroy } from 'svelte';
@@ -1052,10 +1053,10 @@
 <!-- Ticket Close Modal -->
 {#if showCloseModal}
   <div class="fixed inset-0 z-100 flex items-center justify-center p-4 bg-black/60">
-    <div class="bg-surface border border-outline-variant/30 rounded-xl w-full max-w-lg shadow-sm p-10 animate-in zoom-in-95 duration-300">
+    <div use:dialogFocus={{ onEscape: () => { showCloseModal = false; } }} role="dialog" aria-modal="true" aria-labelledby="tk-close-title" tabindex="-1" class="bg-surface border border-outline-variant/30 rounded-xl w-full max-w-lg shadow-sm p-10 animate-in zoom-in-95 duration-300">
       <div class="flex items-center gap-4 mb-2 text-error">
         <Papicon icon="x-circle" size={36} />
-        <h3 class="text-2xl font-semibold">{m.e1_tickets_close_modal_title()}</h3>
+        <h3 id="tk-close-title" class="text-2xl font-semibold">{m.e1_tickets_close_modal_title()}</h3>
       </div>
       <p class="text-sm text-on-surface-variant mb-6">{m.e1_tickets_close_modal_desc()}</p>
       
@@ -1080,10 +1081,10 @@
 <!-- Ticket Delete Confirm Modal -->
 {#if showDeleteConfirmModal}
   <div class="fixed inset-0 z-100 flex items-center justify-center p-4 bg-black/60">
-    <div class="bg-surface border border-outline-variant/30 rounded-xl w-full max-w-md shadow-sm p-10 animate-in zoom-in-95 duration-300">
+    <div use:dialogFocus={{ onEscape: () => { showDeleteConfirmModal = false; } }} role="dialog" aria-modal="true" aria-labelledby="tk-delete-title" tabindex="-1" class="bg-surface border border-outline-variant/30 rounded-xl w-full max-w-md shadow-sm p-10 animate-in zoom-in-95 duration-300">
       <div class="flex items-center gap-4 mb-2 text-error">
         <Papicon icon="delete" size={36} />
-        <h3 class="text-2xl font-semibold">{m.e1_tickets_delete_modal_title()}</h3>
+        <h3 id="tk-delete-title" class="text-2xl font-semibold">{m.e1_tickets_delete_modal_title()}</h3>
       </div>
       <p class="text-sm text-on-surface-variant mb-6">{selectedTicketDetail?.channelId ? m.e1_tickets_delete_modal_desc() : m.tickets_delete_web_desc()}</p>
       
@@ -1103,8 +1104,8 @@
 <!-- Transfert vers une autre catégorie -->
 {#if showTransferModal}
   <div class="fixed inset-0 z-100 flex items-center justify-center p-4 bg-black/60">
-    <div class="bg-surface border border-outline-variant/30 rounded-xl w-full max-w-md shadow-sm p-10 animate-in zoom-in-95 duration-300">
-      <h3 class="text-2xl font-semibold mb-2">{m.tkx_modal_title()}</h3>
+    <div use:dialogFocus={{ onEscape: () => { showTransferModal = false; } }} role="dialog" aria-modal="true" aria-labelledby="tk-transfer-title" tabindex="-1" class="bg-surface border border-outline-variant/30 rounded-xl w-full max-w-md shadow-sm p-10 animate-in zoom-in-95 duration-300">
+      <h3 id="tk-transfer-title" class="text-2xl font-semibold mb-2">{m.tkx_modal_title()}</h3>
       <p class="text-sm text-on-surface-variant mb-6">{m.tkx_modal_intro()}</p>
 
       <label class="block mb-4">
@@ -1134,10 +1135,10 @@
 <!-- Ticket Deletion Lock Modal -->
 {#if showLockModal}
   <div class="fixed inset-0 z-100 flex items-center justify-center p-4 bg-black/60">
-    <div class="bg-surface border border-outline-variant/30 rounded-xl w-full max-w-md shadow-sm p-10 animate-in zoom-in-95 duration-300">
+    <div use:dialogFocus={{ onEscape: () => { showLockModal = false; } }} role="dialog" aria-modal="true" aria-labelledby="tk-lock-title" tabindex="-1" class="bg-surface border border-outline-variant/30 rounded-xl w-full max-w-md shadow-sm p-10 animate-in zoom-in-95 duration-300">
       <div class="flex items-center gap-4 mb-2 text-warning">
         <Papicon icon="lock" size={36} />
-        <h3 class="text-2xl font-semibold">{m.e1_tickets_lock_modal_title()}</h3>
+        <h3 id="tk-lock-title" class="text-2xl font-semibold">{m.e1_tickets_lock_modal_title()}</h3>
       </div>
       <p class="text-sm text-on-surface-variant mb-6">{m.e1_tickets_lock_modal_intro()}</p>
 
@@ -1180,10 +1181,10 @@
   {@const rc = selectedTicketDetail?.restoreCount ?? 0}
   {@const maxRestores = selectedTicketDetail?.reopenMax === undefined ? 3 : selectedTicketDetail.reopenMax}
   <div class="fixed inset-0 z-100 flex items-center justify-center p-4 bg-black/60">
-    <div class="bg-surface border border-outline-variant/30 rounded-xl w-full max-w-lg shadow-sm p-10 animate-in zoom-in-95 duration-300">
+    <div use:dialogFocus={{ onEscape: () => { if (!restoring) showRestoreModal = false; } }} role="dialog" aria-modal="true" aria-labelledby="tk-restore-title" tabindex="-1" class="bg-surface border border-outline-variant/30 rounded-xl w-full max-w-lg shadow-sm p-10 animate-in zoom-in-95 duration-300">
       <div class="flex items-center gap-4 mb-2 text-purple-800 dark:text-purple-300">
         <Papicon icon="refresh-ccw" size={36} />
-        <h3 class="text-2xl font-semibold">{m.e1_tickets_restore_modal_title()}</h3>
+        <h3 id="tk-restore-title" class="text-2xl font-semibold">{m.e1_tickets_restore_modal_title()}</h3>
       </div>
       <p class="text-sm text-on-surface-variant mb-4">{m.e1_tickets_restore_modal_intro()}</p>
       <ul class="text-sm text-on-surface-variant mb-6 space-y-2 list-disc ml-5">

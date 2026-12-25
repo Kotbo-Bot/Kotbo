@@ -719,7 +719,7 @@
           {#if openTabs.length > 1}
             <div class="flex flex-wrap gap-2">
               {#each openTabs as tab}
-                <button
+                <button aria-pressed={activeTab === tab}
                   type="button"
                   onclick={() => activeTab = tab}
                   class="px-5 py-2.5 rounded-lg text-xs font-bold uppercase tracking-widest transition-all cursor-pointer border {activeTab === tab
@@ -845,7 +845,7 @@
                                 onclick={() => toggle(openQuests, key)}
                                 aria-expanded={openQuests[key] === true}
                                 aria-label={m.clan_board_quest_detail()}
-                                class="w-[15px] h-[15px] shrink-0 rounded-full grid place-items-center text-2xs font-bold leading-none bg-surface-container-high text-on-surface-variant hover:bg-sky-500/10 hover:text-sky-500 transition-colors cursor-pointer"
+                                class="w-[15px] h-[15px] shrink-0 rounded-full grid place-items-center text-2xs font-bold leading-none bg-surface-container-high text-on-surface-variant hover:bg-sky-500/10 hover:text-on-info-container transition-colors cursor-pointer"
                               >i</button>
                             </span>
                             <span class="ml-auto font-mono text-2xs text-on-surface-variant tabular-nums whitespace-nowrap">
@@ -1438,7 +1438,9 @@
    * sur une page de cartes arrondies. C'est le signal qu'il ne se lit pas comme
    * une donnee mais comme un evenement en cours.
    */
+  /* Toujours sombre, meme en theme clair : le texte secondaire suit le fond. */
   .raid-hud {
+    --color-on-surface-variant: #a8a8a8;
     background: #0b0d12;
     border: 1px solid #000;
     outline: 3px solid #3b3d38;

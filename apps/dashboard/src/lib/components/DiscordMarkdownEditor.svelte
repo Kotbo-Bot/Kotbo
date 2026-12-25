@@ -283,12 +283,12 @@
     <!-- Tab switcher (editor / preview) -->
     {#if showPreview}
       <div class="flex items-center bg-surface-container-high/30 rounded-lg p-0.5">
-        <button
+        <button aria-pressed={activeTab === 'editor'}
           type="button"
           onclick={() => activeTab = 'editor'}
           class="px-3 py-1 rounded-md text-xs font-medium transition-all {activeTab === 'editor' ? 'bg-primary/15 text-primary' : 'text-on-surface-variant hover:text-on-surface-variant'}"
         >{m.d1_dme_editor()}</button>
-        <button
+        <button aria-pressed={activeTab === 'preview'}
           type="button"
           onclick={() => activeTab = 'preview'}
           class="px-3 py-1 rounded-md text-xs font-medium transition-all {activeTab === 'preview' ? 'bg-primary/15 text-primary' : 'text-on-surface-variant hover:text-on-surface-variant'}"

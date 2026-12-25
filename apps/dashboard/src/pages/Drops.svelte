@@ -868,7 +868,7 @@
       {@const advice = unclaimedAdvice(type)}
       {@const detailed = activeTab === 'global' || activeTab === type}
       <li>
-        <button
+        <button aria-pressed={activeTab === type}
           type="button"
           onclick={() => { activeTab = type; statusOpen = false; }}
           class="w-full text-left rounded-lg px-2.5 py-2 transition-colors cursor-pointer hover:bg-surface-container-high/40 {activeTab === type ? 'bg-primary/5' : ''}"

@@ -618,6 +618,7 @@
   .spe-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--color-outline-variant); background: var(--color-surface-container); }
   .spe-title-wrap { flex: 1; min-width: 0; }
   .spe-title { width: 100%; background: transparent; border: 0; outline: none; color: inherit; font: 700 1.1rem/1.3 'Space Grotesk', Inter, sans-serif; }
+  .spe-title:focus-visible { border-radius: 4px; outline: 2px solid var(--color-primary); outline-offset: 2px; }
   .spe-title::placeholder { color: var(--color-on-surface-variant); }
   .spe-meta { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
   .spe-save { font-size: 12px; color: var(--color-on-surface-variant); }

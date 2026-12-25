@@ -111,6 +111,35 @@ describe("garde-fou d'accessibilite", () => {
     expect(offenders).toEqual([]);
   });
 
+  test('un voile plein ecran contient une vraie fenetre (RGAA 7.1, 12.8)', () => {
+    // Sans role="dialog" ni focus, le lecteur d'ecran reste sur la page cachee.
+    // La navigation mobile est un tiroir, rendu inerte quand il est ferme.
+    const offenders = sources
+      .filter(({ file }) => !file.endsWith('components/Sidebar.svelte'))
+      .filter(({ text }) => {
+        const divs = openingTags(text, 'div');
+        const veils = divs.filter((tag) => /fixed inset-0/.test(tag) && /bg-black/.test(tag) && !/role="(dialog|alertdialog)"/.test(tag));
+        const dialogs = divs.filter((tag) => /role="(dialog|alertdialog)"/.test(tag));
+        return veils.length > dialogs.length;
+      })
+      .map(({ file }) => file);
+    expect(offenders).toEqual([]);
+  });
+
+  test('un onglet ecrit a la main annonce lequel est actif (RGAA 7.1)', () => {
+    const offenders = sources.flatMap(({ file, text }) =>
+      openingTags(text, 'button')
+        .filter((tag) => /onclick=\{\(\) => \(?(?:activeTab|tab) = /.test(tag) && /\{(?:activeTab|tab) === /.test(tag) && !/aria-(pressed|selected|current|checked)/.test(tag))
+        .map(() => file),
+    );
+    expect(offenders).toEqual([]);
+  });
+
+  test('le focus ne repose pas sur une variable CSS inexistante (RGAA 10.7)', () => {
+    // var(--primary) n'est definie nulle part : la bordure de focus disparaissait.
+    expect(sources.filter(({ text }) => text.includes('var(--primary)')).map(({ file }) => file)).toEqual([]);
+  });
+
   test('les graphiques donnent leurs donnees en tableau (RGAA 1.1, 1.10)', () => {
     // Un canvas Chart.js est muet pour un lecteur d'ecran : il est masque, et
     // le tableau des memes donnees prend le relais.

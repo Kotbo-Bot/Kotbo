@@ -1687,7 +1687,7 @@
               </ListRow>
               {#if ticketInboundEmailEnabled}
                 <ListRow stacked label={m.tkc2_email_address()}>
-                  <input id="tkc-email-address" aria-label={m.tkc2_email_address()} type="email" bind:value={ticketInboundEmailAddress} class="input w-full" placeholder="support@domaine.fr" />
+                  <input id="tkc-email-address" aria-label={m.tkc2_email_address()} type="email" autocomplete="off" bind:value={ticketInboundEmailAddress} class="input w-full" placeholder="support@domaine.fr" />
                 </ListRow>
                 <ListRow stacked label={m.tkc2_email_secret()}>
                   <input id="tkc-email-secret" aria-label={m.tkc2_email_secret()} type="text" bind:value={ticketInboundEmailSecret} class="input w-full font-mono" placeholder="secret_..." />

@@ -580,7 +580,8 @@
     color: var(--on-surface-variant);
   }
   .srvsearch__field input:focus {
-    border-color: color-mix(in srgb, var(--primary-color) 55%, transparent);
+    border-color: var(--primary-color);
+    box-shadow: 0 0 0 1px var(--primary-color);
     outline: none;
   }
   .srvsearch__field input::-webkit-search-cancel-button {

@@ -565,7 +565,7 @@
         {@html siteIconSvg('grip', 16)}
       </button>
       {#if blockMenuOpen}
-        <div class="site-block-menu" role="menu">
+        <div class="site-block-menu" role="menu" aria-label={m.ste_block_handle()}>
           <!-- eslint-disable-next-line svelte/no-at-html-tags -- SVG constant de siteIconSvg, nom pris dans une liste fixe -->
           <button type="button" role="menuitem" onclick={() => blockAction((e, p) => moveBlock(e, p, 'up'))}>{@html siteIconSvg('arrow-up', 15)}{m.ste_move_up()}</button>
           <!-- eslint-disable-next-line svelte/no-at-html-tags -- SVG constant de siteIconSvg, nom pris dans une liste fixe -->
