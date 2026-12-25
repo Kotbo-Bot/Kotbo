@@ -104,8 +104,10 @@ export function parseMarketSettingsPatch(body: unknown): Partial<MarketSettings>
 
   const channel = input.marketAnnounceChannelId;
   if (channel !== undefined) {
-    if (channel !== null && (typeof channel !== 'string' || !SNOWFLAKE_RE.test(channel))) return null;
-    patch.marketAnnounceChannelId = channel;
+    // Cas séparés : hors mode strict (dashboard), `null` ne restreint pas `unknown`.
+    if (channel === null) patch.marketAnnounceChannelId = null;
+    else if (typeof channel === 'string' && SNOWFLAKE_RE.test(channel)) patch.marketAnnounceChannelId = channel;
+    else return null;
   }
   return Object.keys(patch).length > 0 ? patch : null;
 }

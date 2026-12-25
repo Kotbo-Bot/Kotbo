@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { PAGE_DOUBLOONS } from '../../services/features/archipelago/archipelagoBestiary.js';
 import { CORSAIR_COUNT, CRAB_SHIFT_MS, GHOST_SIGHT, THEME_FOE, foeSeen, foesOf, type Foe } from '../../services/features/archipelago/archipelagoFoes.js';
 import {
   FOE_RULES,
@@ -100,7 +101,7 @@ describe('chasse', () => {
   test('vaincu, il paie sa prime une fois par jour et par marin ; le lendemain, il revient', () => {
     const { sailor, outcome } = hunt(sea, 'CORSAIR', true);
     expect(sailor.supplies).toBe(createSailor(sea, NOW).supplies - 1);
-    expect(outcome.doubloons).toBe(FOE_RULES.CORSAIR.doubloons);
+    expect(outcome.doubloons).toBe(FOE_RULES.CORSAIR.doubloons + PAGE_DOUBLOONS);
     expect(outcome.renown).toBeGreaterThan(0);
     expect(outcome.hunt).toEqual({ foe: 'CORSAIR', won: true, burned: 0 });
     expect(code(() => resolveAction(sea, seen(sea), sailor, { kind: 'HUNT' }, context()))).toBe('ALREADY_HUNTED');
@@ -156,6 +157,6 @@ describe('monstres', () => {
     expect(hunt(sea, 'GIANT_CRAB', true).outcome.gained).toEqual(['PEARL', 'PEARL']);
     const full = hunt(sea, 'GIANT_CRAB', true, { cargo: Array<'GEM'>(CARGO_MAX).fill('GEM') });
     expect(full.outcome.gained).toEqual([]);
-    expect(full.outcome.doubloons).toBe(FOE_RULES.GIANT_CRAB.doubloons);
+    expect(full.outcome.doubloons).toBe(FOE_RULES.GIANT_CRAB.doubloons + PAGE_DOUBLOONS);
   });
 });
