@@ -3,7 +3,7 @@
  *
  * - GET   /archipelago         réglages, mer en cours et classement
  * - PATCH /archipelago/config  taille des mers, salon d'annonces
- * - GET   /archipelago/chart           bateaux, krakens, noms : ce qui se pose sur le fond
+ * - GET   /archipelago/chart           bateaux, krakens, rôdeurs, noms : ce qui se pose sur le fond
  * - GET   /archipelago/chart.webp      fond de la carte ; `?area=x,y,zoom` en détaille une part
  *   Pour les deux, `?fog=off` lève le brouillard
  * - POST  /archipelago/close           referme la mer en cours
@@ -19,6 +19,7 @@ import { checkSharedRateLimit, getGuildName, pushAudit } from '../../shared.js';
 import { announceSea } from '../../../services/features/archipelago/archipelagoAnnounce.js';
 import { chartLife, renderChartImage } from '../../../services/features/archipelago/archipelagoChart.js';
 import { krakens } from '../../../services/features/archipelago/archipelagoEngine.js';
+import { foesOf } from '../../../services/features/archipelago/archipelagoFoes.js';
 import { whaleCell } from '../../../services/features/archipelago/archipelagoMap.js';
 import { sceneOf } from '../../../services/features/archipelago/archipelagoTown.js';
 import { getArchipelagoSettings, updateArchipelagoSettings } from '../../../services/features/archipelago/archipelagoSettings.js';
@@ -114,7 +115,8 @@ export function createArchipelagoRouter(client: Client) {
       const chart = await getSeaChart(guildId);
       if (!chart) return send(c, NO_SEA, 404);
       const names = await sailorNames(guildId, chart.crew.map((mate) => mate.userId));
-      return send(c, chartLife(chartInput(chart, revealed), chart.crew.map((mate) => ({ ...mate, name: names.get(mate.userId) || mate.userId })), whaleCell(chart.sea, chart.dayKey)));
+      const crew = chart.crew.map((mate) => ({ ...mate, name: names.get(mate.userId) || mate.userId }));
+      return send(c, chartLife(chartInput(chart, revealed), crew, whaleCell(chart.sea, chart.dayKey), foesOf(chart.sea, chart.dayKey, Date.now())));
     } catch (err) {
       logger.error('ArchipelagoAPI', 'Error reading archipelago chart:', err);
       return fail(c, err, 'Erreur lors du dessin de la carte', 'ArchipelagoAPI');

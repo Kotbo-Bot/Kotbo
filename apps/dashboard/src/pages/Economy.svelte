@@ -1021,6 +1021,11 @@
     TOWER_FLOORS: m.eco_quest_obj_tower_floors,
     TOWER_MONSTER_KILLS: m.eco_quest_obj_tower_monsters,
     TOWER_BOSS_KILLS: m.eco_quest_obj_tower_bosses,
+    ARCHIPELAGO_CELLS: m.eco_quest_obj_sea_cells,
+    ARCHIPELAGO_ISLANDS: m.eco_quest_obj_sea_islands,
+    ARCHIPELAGO_KRAKEN_HITS: m.eco_quest_obj_sea_kraken,
+    ARCHIPELAGO_FOES: m.eco_quest_obj_sea_foes,
+    ARCHIPELAGO_RAIDERS: m.eco_quest_obj_sea_raiders,
   };
 
   function questObjectiveLabel(objective: string): string {
@@ -1064,6 +1069,16 @@
         "BLACK_MARKET_PURCHASES",
         "COINS_SPENT",
         "DAILY_CLAIMS",
+      ],
+    },
+    {
+      label: m.eco_quest_group_sea,
+      objectives: [
+        "ARCHIPELAGO_CELLS",
+        "ARCHIPELAGO_ISLANDS",
+        "ARCHIPELAGO_KRAKEN_HITS",
+        "ARCHIPELAGO_FOES",
+        "ARCHIPELAGO_RAIDERS",
       ],
     },
   ];

@@ -5,7 +5,7 @@ import { SeededRng } from '../../utils/seededRng.js';
 
 const NOW = Date.UTC(2026, 11, 23, 12);
 const sea = generateSea(11, 'SMALL');
-const context = (now = NOW) => ({ now, dayKey: '2026-12-23', rng: new SeededRng(1) });
+const context = (now = NOW) => ({ now, dayKey: '2026-12-23', rng: new SeededRng(1), sailorId: 'me' });
 const sailor = (over: Partial<Sailor> = {}): Sailor => ({ ...createSailor(sea, NOW), ...over });
 const near = neighbors(sea.start)[0]!;
 const far = neighbors(near)[0]!;

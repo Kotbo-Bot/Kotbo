@@ -107,10 +107,10 @@ export function simulateArchipelago(input: ArchipelagoSimInput): ArchipelagoSimR
   let day = 0;
 
   for (; day < DAYS_MAX && explorationPercent(sea, progress) < 100; day++) {
-    const context: ArchipelagoContext = { now: day * DAY_MS, dayKey: String(day), rng };
     for (let index = 0; index < crew.length; index++) {
       if (rng.next() >= input.attendance) continue;
       played++;
+      const context: ArchipelagoContext = { now: day * DAY_MS, dayKey: String(day), rng, sailorId: String(index) };
       for (let step = 0; step < STEPS_MAX; step++) {
         const offered = availableActions(sea, progress, crew[index], context);
         const action = chooseAction(sea, progress, crew[index], offered, context, input.style, index % DONOR_EVERY === 0);
@@ -119,6 +119,7 @@ export function simulateArchipelago(input: ArchipelagoSimInput): ArchipelagoSimR
         applyOutcome(progress, String(index), result.outcome);
         crew[index] = result.sailor;
         doubloons += result.outcome.doubloons;
+        for (const [sailorId, share] of result.outcome.bounty ?? []) if (sailorId !== context.sailorId) doubloons += share;
       }
     }
   }

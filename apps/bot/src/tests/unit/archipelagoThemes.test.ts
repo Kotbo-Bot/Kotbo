@@ -6,7 +6,7 @@ import { SeededRng } from '../../utils/seededRng.js';
 
 const NOW = Date.UTC(2026, 11, 23, 12);
 const SEEDS = Array.from({ length: 12 }, (_, index) => index * 7919 + 1);
-const context = () => ({ now: NOW, dayKey: '2026-12-23', rng: new SeededRng(1) });
+const context = () => ({ now: NOW, dayKey: '2026-12-23', rng: new SeededRng(1), sailorId: 'me' });
 const count = (theme: SeaTheme, kind: SeaCellKind) =>
   SEEDS.reduce((sum, seed) => sum + [...generateSea(seed, 'SMALL', theme).cells.values()].filter((cell) => cell.kind === kind).length, 0);
 const volcanoes = (theme: SeaTheme) => SEEDS.reduce((sum, seed) => sum + generateSea(seed, 'SMALL', theme).islands.filter((island) => island.type === 'VOLCANO').length, 0);

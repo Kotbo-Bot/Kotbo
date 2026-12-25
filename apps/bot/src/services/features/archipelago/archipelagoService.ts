@@ -23,18 +23,23 @@ import {
   explorationPercent,
   krakens,
   applyOutcome,
+  beastsOf,
   milestonesCrossed,
   nextTownStep,
+  raidLost,
   resolveAction,
+  siegeOf,
   supplyCastaway,
   townStage,
   type ArchipelagoAction,
   type ArchipelagoContext,
   type ArchipelagoOutcome,
   type CargoItem,
+  type ContractLog,
   type Sailor,
   type SeaProgress,
 } from './archipelagoEngine.js';
+import { bestiaryGain, type Bestiary } from './archipelagoBestiary.js';
 import { getArchipelagoSettings } from './archipelagoSettings.js';
 import { SEA_RADIUS, SEA_RULES, generateSea, nextTheme, type Sea, type SeaSize, type SeaTheme } from './archipelagoMap.js';
 import { NEW_SHIP, type Pet, type Ship, type WornDecors } from './archipelagoShip.js';
@@ -63,6 +68,8 @@ export type ArchipelagoGame = {
 
 const seaInclude = {
   discoveries: { select: { islandId: true, userId: true } },
+  krakenHits: { select: { kraken: true, userId: true, createdAt: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
+  raidHits: { select: { day: true, userId: true } },
   /** Les seuls marins que la mer commune regarde : qui appelle à l'aide, et qui a trouvé le trésor. */
   sailors: {
     where: { OR: [{ sosOpen: true }, { riddleFound: true }] },
@@ -101,18 +108,23 @@ function readProgress(row: SeaRow, exceptUserId?: string): SeaProgress {
     founders: new Map(row.discoveries.map((entry) => [entry.islandId, entry.userId])),
     lit: new Set(row.lit),
     looted: new Set(row.looted),
-    krakenHits: row.krakenHits,
+    krakenHits: row.krakenHits.map(({ kraken, userId, createdAt }) => ({ kraken, by: userId, at: createdAt.getTime() })),
     castaways: new Map(calls.map(({ userId, position }) => [userId, position])),
     riddleBy: row.sailors.find(({ riddleFound }) => riddleFound)?.userId ?? null,
     townGifts: row.townGifts,
     whalePhotoDay: row.whalePhotoDay,
+    raidHits: row.raidHits.map(({ day, userId }) => ({ day, by: userId })),
+    pillagedOn: row.pillagedOn,
   };
 }
 
 /** Un bateau enregistré avant l'ajout d'une amélioration la reçoit au niveau zéro. */
 const readShip = (value: Prisma.JsonValue): Ship => ({ ...NEW_SHIP, ...(value as Partial<Ship>) });
 
-function readSailor(row: ArchipelagoSailor, doubloons: number): Sailor {
+/** Un marin d'avant les primes n'en a rempli aucune. */
+const readContracts = (value: Prisma.JsonValue): ContractLog => ({ day: '', counts: {}, paid: [], ...(value as Partial<ContractLog>) });
+
+function readSailor(row: ArchipelagoSailor, doubloons: number, bestiary: Bestiary): Sailor {
   return {
     position: row.position,
     supplies: row.supplies,
@@ -127,21 +139,36 @@ function readSailor(row: ArchipelagoSailor, doubloons: number): Sailor {
     sosAt: row.sosAt?.getTime() ?? null,
     sosOpen: row.sosOpen,
     photoDay: row.photoDay,
+    hunts: row.hunts as Record<string, string>,
+    contracts: readContracts(row.contracts),
+    bestiary,
   };
 }
 
 const dayKeyAt = async (guildId: string, date: Date): Promise<string> => towerDayKey(date, await resolveGuildTimezone(guildId));
 
-async function buildContext(guildId: string): Promise<ArchipelagoContext> {
+/** La veille d'un jour « 2026-12-22 ». Midi : aucun changement d'heure ne fait sauter un jour. */
+const dayBefore = (dayKey: string): string => new Date(Date.parse(`${dayKey}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+
+async function buildContext(guildId: string, sailorId: string): Promise<ArchipelagoContext> {
   const now = new Date();
-  return { now: now.getTime(), dayKey: await dayKeyAt(guildId, now), rng: new SeededRng(randomSeed()) };
+  return { now: now.getTime(), dayKey: await dayKeyAt(guildId, now), rng: new SeededRng(randomSeed()), sailorId };
 }
 
-type Db = Pick<Prisma.TransactionClient, 'archipelagoPurse'>;
+type Db = Pick<Prisma.TransactionClient, 'archipelagoPurse' | 'archipelagoBestiary'>;
 
 async function readPurse(db: Db, guildId: string, userId: string): Promise<number> {
   const purse = await db.archipelagoPurse.findUnique({ where: { guildId_userId: { guildId, userId } }, select: { doubloons: true } });
   return purse?.doubloons ?? 0;
+}
+
+async function readBestiary(db: Db, guildId: string, userId: string): Promise<Bestiary> {
+  const row = await db.archipelagoBestiary.findUnique({ where: { guildId_userId: { guildId, userId } }, select: { kills: true } });
+  return (row?.kills ?? {}) as Bestiary;
+}
+
+async function writeBestiary(db: Db, guildId: string, userId: string, kills: Bestiary): Promise<void> {
+  await db.archipelagoBestiary.upsert({ where: { guildId_userId: { guildId, userId } }, create: { guildId, userId, kills }, update: { kills } });
 }
 
 /** Toujours relatif : un bonus commun et une vente peuvent tomber au même instant. */
@@ -237,8 +264,8 @@ export async function loadArchipelagoGame(guildId: string, userId: string): Prom
     sea,
     progress,
     percent: explorationPercent(sea, progress),
-    sailor: readSailor(sailor, await readPurse(prisma, guildId, userId)),
-    context: await buildContext(guildId),
+    sailor: readSailor(sailor, await readPurse(prisma, guildId, userId), await readBestiary(prisma, guildId, userId)),
+    context: await buildContext(guildId, userId),
     bonus,
   };
 }
@@ -246,11 +273,41 @@ export async function loadArchipelagoGame(guildId: string, userId: string): Prom
 /** La mer est verrouillée par l'appelant : le marin secouru ne peut pas jouer au même instant. */
 async function deliverSupplies(tx: Prisma.TransactionClient, seaId: string, userId: string, now: number): Promise<void> {
   const row = await tx.archipelagoSailor.findUniqueOrThrow({ where: { seaId_userId: { seaId, userId } } });
-  const { supplies, suppliesAt, sosOpen } = supplyCastaway(readSailor(row, 0), now);
+  const { supplies, suppliesAt, sosOpen } = supplyCastaway(readSailor(row, 0, {}), now);
   await tx.archipelagoSailor.update({ where: { id: row.id }, data: { supplies, suppliesAt: new Date(suppliesAt), sosOpen } });
 }
 
-export type ArchipelagoActResult = { outcome: ArchipelagoOutcome; milestones: number[]; sea: Sea };
+/** `RAID` : un siège commence, `RAID_LOST` : celui de la veille n'a pas été levé. */
+export type RaidNotice = 'RAID' | 'RAID_LOST';
+export type ArchipelagoActResult = { outcome: ArchipelagoOutcome; milestones: number[]; sea: Sea; notices: RaidNotice[] };
+
+/**
+ * Le premier geste du jour sur la mer annonce le siège du jour, et pille la ville si celui de la
+ * veille n'a pas été levé. La mer est verrouillée : un seul marin le fait.
+ */
+async function openDay(tx: Prisma.TransactionClient, row: SeaRow, sea: Sea, progress: SeaProgress, dayKey: string): Promise<RaidNotice[]> {
+  if (row.raidNotice === dayKey) return [];
+  const eve = dayBefore(dayKey);
+  // Une mer ouverte aujourd'hui n'a pas eu de veille.
+  const pillaged = (await dayKeyAt(row.guildId, row.startedAt)) <= eve && raidLost(sea, progress, eve);
+  if (pillaged) progress.pillagedOn = dayKey;
+  await tx.archipelagoSea.update({ where: { id: row.id }, data: { raidNotice: dayKey, ...(pillaged ? { pillagedOn: dayKey } : {}) } });
+  return [...(pillaged ? ['RAID_LOST' as const] : []), ...(siegeOf(sea, progress, dayKey) ? ['RAID' as const] : [])];
+}
+
+/** Ceux qui ont aidé à repousser un kraken l'inscrivent à leur bestiaire, et touchent leur part et leur page. */
+async function rewardCrew(tx: Prisma.TransactionClient, guildId: string, userId: string, outcome: ArchipelagoOutcome): Promise<void> {
+  for (const [sailorId, share] of outcome.bounty ?? []) {
+    if (sailorId === userId) continue;
+    let doubloons = share;
+    if (outcome.strike?.beaten) {
+      const gain = bestiaryGain(await readBestiary(tx, guildId, sailorId), ['KRAKEN']);
+      await writeBestiary(tx, guildId, sailorId, gain.after);
+      doubloons += gain.doubloons;
+    }
+    await changePurse(tx, guildId, sailorId, doubloons);
+  }
+}
 
 export async function actArchipelago(
   guildId: string,
@@ -259,7 +316,7 @@ export async function actArchipelago(
   action: ArchipelagoAction,
 ): Promise<ArchipelagoActResult> {
   const [context, target] = await Promise.all([
-    buildContext(guildId),
+    buildContext(guildId, userId),
     prisma.archipelagoSea.findFirst({ where: { guildId, number: expected.seaNumber }, select: { id: true } }),
   ]);
   if (!target) throw new ArchipelagoStale();
@@ -274,7 +331,9 @@ export async function actArchipelago(
 
     const sea = chartOf(row);
     const progress = readProgress(row, userId);
-    const { sailor, outcome } = resolveAction(sea, progress, readSailor(sailorRow, await readPurse(tx, guildId, userId)), action, context);
+    const notices = await openDay(tx, row, sea, progress, context.dayKey);
+    const before = readSailor(sailorRow, await readPurse(tx, guildId, userId), await readBestiary(tx, guildId, userId));
+    const { sailor, outcome } = resolveAction(sea, progress, before, action, context);
     applyOutcome(progress, userId, outcome);
     const milestones = milestonesCrossed(row.milestone, explorationPercent(sea, progress));
 
@@ -293,19 +352,20 @@ export async function actArchipelago(
         sosAt: sailor.sosAt === null ? null : new Date(sailor.sosAt),
         sosOpen: sailor.sosOpen,
         photoDay: sailor.photoDay,
+        hunts: sailor.hunts,
+        contracts: sailor.contracts,
         riddleFound: progress.riddleBy === userId,
         version: { increment: 1 },
         lastActionAt: new Date(context.now),
       },
     });
-    if (outcome.revealed.length > 0 || outcome.litIsland !== null || outcome.lootedCell !== null || outcome.strike?.hit || outcome.gifts > 0 || outcome.photo?.first) {
+    if (outcome.revealed.length > 0 || outcome.litIsland !== null || outcome.lootedCell !== null || outcome.krakenHits.length > 0 || outcome.gifts > 0 || outcome.photo?.first) {
       await tx.archipelagoSea.update({
         where: { id: row.id },
         data: {
           discovered: { push: outcome.revealed },
           lit: { push: outcome.litIsland === null ? [] : [outcome.litIsland] },
           looted: { push: outcome.lootedCell === null ? [] : [outcome.lootedCell] },
-          krakenHits: { push: outcome.strike?.hit ? [outcome.strike.kraken] : [] },
           townGifts: progress.townGifts,
           whalePhotoDay: progress.whalePhotoDay,
           milestone: milestones.at(-1) ?? row.milestone,
@@ -316,9 +376,18 @@ export async function actArchipelago(
     if (outcome.foundIslands.length > 0) {
       await tx.archipelagoDiscovery.createMany({ data: outcome.foundIslands.map((islandId) => ({ seaId: row.id, islandId, userId })) });
     }
+    if (outcome.krakenHits.length > 0) {
+      await tx.archipelagoKrakenHit.createMany({ data: outcome.krakenHits.map(({ kraken, by, at }) => ({ seaId: row.id, kraken, userId: by, createdAt: new Date(at) })) });
+    }
+    if (outcome.raidHits.length > 0) {
+      await tx.archipelagoRaidHit.createMany({ data: outcome.raidHits.map(({ day, by }) => ({ seaId: row.id, day, userId: by })) });
+    }
+    if (beastsOf(outcome).length > 0) await writeBestiary(tx, guildId, userId, sailor.bestiary);
     if (outcome.rescued !== null) await deliverSupplies(tx, row.id, outcome.rescued, context.now);
+    // La part et la page du joueur sont déjà dans ses doublons ; les autres reçoivent les leurs ici.
+    await rewardCrew(tx, guildId, userId, outcome);
     await changePurse(tx, guildId, userId, outcome.doubloons);
-    return { outcome, milestones, sea };
+    return { outcome, milestones, sea, notices };
   });
 }
 
@@ -339,6 +408,11 @@ export type SeaOverview = {
   /** Étape de la ville, de 0 à 3. `next` : dons à réunir pour la suivante, `null` au grand port. */
   town: { stage: number; gifts: number; next: number | null };
 };
+
+/** Le bestiaire d'un membre, toutes mers confondues. */
+export function getBestiary(guildId: string, userId: string): Promise<Bestiary> {
+  return readBestiary(prisma, guildId, userId);
+}
 
 /** Dernière mer du serveur, vue du dashboard. La consulter n'en ouvre pas une nouvelle. */
 export async function getSeaOverview(guildId: string): Promise<SeaOverview | null> {

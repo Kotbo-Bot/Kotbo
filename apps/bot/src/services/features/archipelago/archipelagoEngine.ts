@@ -8,13 +8,22 @@
  */
 
 import type { SeededRng } from '../../../utils/seededRng.js';
-import { DIRECTION_COUNT, SEA_RULES, cellsWithin, hexDistance, lairCells, neighbors, townOf, whaleCell, type Island, type Sea, type SeaSize } from './archipelagoMap.js';
-import { DECOR_PRICES, LEVEL_GAIN, NEW_SHIP, PET_PRICES, SUPPLIES_MAX, cargoMax, decorSlot, nextLevelPrice, nextSail, suppliesMax, type Decor, type Pet, type Ship, type ShipPart } from './archipelagoShip.js';
+import { bestiaryGain, type BeastKind, type Bestiary } from './archipelagoBestiary.js';
+import { THEME_FOE, foeSeen, foesOf, type Foe, type FoeKind } from './archipelagoFoes.js';
+import { DIRECTION_COUNT, SEA_RULES, cellsWithin, hexDistance, lairCells, momentRng, neighbors, townOf, whaleCell, type Island, type Sea, type SeaSize } from './archipelagoMap.js';
+import { DECOR_PRICES, LEVEL_GAIN, NEW_SHIP, PET_PRICES, SUPPLIES_MAX, aimBonus, cargoMax, decorSlot, nextLevelPrice, nextSail, suppliesMax, type Decor, type Pet, type Ship, type ShipPart } from './archipelagoShip.js';
 
 export type CargoItem = 'FRUIT' | 'SPICE' | 'PEARL' | 'RELIC' | 'GEM';
 
 export const ENCOUNTER_KINDS = ['BOTTLE', 'MERCHANT', 'CASTAWAY', 'WHALE', 'PIRATES'] as const;
 export type Encounter = (typeof ENCOUNTER_KINDS)[number];
+
+/** Primes du tableau de la ville : toucher le kraken, vaincre des corsaires, vaincre le monstre de la mer. */
+export const CONTRACT_KINDS = ['KRAKEN', 'CORSAIR', 'MONSTER'] as const;
+export type ContractKind = (typeof CONTRACT_KINDS)[number];
+export type Contract = { kind: ContractKind; target: number; reward: number };
+/** Ce qu'un marin a fait pour les primes du jour `day`, et celles déjà payées. */
+export type ContractLog = { day: string; counts: Partial<Record<ContractKind, number>>; paid: ContractKind[] };
 
 export type Sailor = {
   position: string;
@@ -37,7 +46,17 @@ export type Sailor = {
   sosOpen: boolean;
   /** Jour de sa dernière photo de la baleine blanche. */
   photoDay: string | null;
+  /** Jour de sa dernière victoire sur chaque rôdeur, par identifiant de rôdeur. */
+  hunts: Record<string, string>;
+  contracts: ContractLog;
+  /** Ce que le membre a vaincu, toutes mers confondues : comme les doublons, il le garde de mer en mer. */
+  bestiary: Bestiary;
 };
+
+/** Un coup porté à un kraken. `by` est vide pour ceux portés avant qu'on les attribue. */
+export type KrakenHit = { kraken: number; by: string; at: number };
+/** Un assaillant repoussé pendant le siège du jour `day`. */
+export type RaidHit = { day: string; by: string };
 
 export type SeaProgress = {
   discovered: Set<string>;
@@ -45,8 +64,8 @@ export type SeaProgress = {
   founders: Map<number, string>;
   lit: Set<number>;
   looted: Set<string>;
-  /** Un numéro de kraken par coup au but, tout le serveur confondu. */
-  krakenHits: number[];
+  /** Un coup par point de vie entamé, tout le serveur confondu, du plus ancien au plus récent. */
+  krakenHits: KrakenHit[];
   /** Marins qui appellent à l'aide, celui qui joue excepté, et leur case. */
   castaways: ReadonlyMap<string, string>;
   /** Qui a trouvé le trésor englouti, `null` s'il attend toujours. */
@@ -55,6 +74,9 @@ export type SeaProgress = {
   townGifts: number;
   /** Dernier jour où quelqu'un a photographié la baleine blanche. */
   whalePhotoDay: string | null;
+  raidHits: RaidHit[];
+  /** Jour où la ville, pillée la veille, ne paie pas son bonus. */
+  pillagedOn: string | null;
 };
 
 export type ArchipelagoAction =
@@ -76,13 +98,17 @@ export type ArchipelagoAction =
   | { kind: 'DECOR'; decor: Decor }
   | { kind: 'SOS' }
   | { kind: 'RESCUE' }
-  | { kind: 'DIVE' };
+  | { kind: 'DIVE' }
+  | { kind: 'HUNT' }
+  | { kind: 'DEFEND' };
 
 export type ArchipelagoContext = {
   now: number;
   /** Jour du serveur, « 2026-12-22 » : une île se visite une fois par jour. */
   dayKey: string;
   rng: SeededRng;
+  /** Le membre qui joue. */
+  sailorId: string;
 };
 
 export type ArchipelagoOutcome = {
@@ -99,7 +125,22 @@ export type ArchipelagoOutcome = {
   lootedCell: string | null;
   meeting: { encounter: Encounter; choice: 0 | 1; won: boolean } | null;
   sightedKraken: boolean;
-  strike: { kraken: number; hit: boolean; beaten: boolean } | null;
+  /** `broadside` : le coup suit de près celui d'un autre marin et compte double. */
+  strike: { kraken: number; hit: boolean; broadside: boolean; beaten: boolean } | null;
+  /** Coups que ce tir ajoute à la vie commune. */
+  krakenHits: KrakenHit[];
+  /** Kraken ou siège repoussé : la part de prime de chaque marin qui y a pris part. Celle du joueur est déjà dans `doubloons`. */
+  bounty: ReadonlyMap<string, number> | null;
+  /** Assaillants que ce geste repousse. */
+  raidHits: RaidHit[];
+  /** `repelled` : le dernier assaillant est repoussé, le siège est levé. */
+  raid: { hit: boolean; repelled: boolean } | null;
+  /** Pages du bestiaire ouvertes par ce geste, et s'il le complète. */
+  bestiary: { pages: BeastKind[]; completed: boolean } | null;
+  /** `burned` : vivres brûlés en plus par un tir manqué. */
+  hunt: { foe: FoeKind; won: boolean; burned: number } | null;
+  /** Primes du jour remplies par ce geste. */
+  contracts: ContractKind[];
   /** Marin secouru : l'appelant lui remet ses vivres avec `supplyCastaway`. */
   rescued: string | null;
   dive: 'FOUND' | 'WARM' | 'COLD' | null;
@@ -114,7 +155,7 @@ export type ArchipelagoOutcome = {
 export type RefusalCode =
   | 'NO_SUPPLIES' | 'LAND' | 'EDGE' | 'NOTHING_HERE' | 'EMPTY_CARGO' | 'CARGO_FULL'
   | 'ALREADY_VISITED' | 'ALREADY_LIT' | 'MISSING_FRAGMENTS'
-  | 'ENCOUNTER' | 'KRAKEN' | 'TOO_POOR' | 'MAXED' | 'NO_SOS' | 'ALREADY_PHOTO';
+  | 'ENCOUNTER' | 'KRAKEN' | 'TOO_POOR' | 'MAXED' | 'NO_SOS' | 'ALREADY_PHOTO' | 'ALREADY_HUNTED' | 'BESIEGED';
 
 export class ArchipelagoRefused extends Error {
   constructor(public readonly code: RefusalCode) {
@@ -133,9 +174,47 @@ export const MILESTONE_DOUBLOONS: Record<(typeof MILESTONES)[number], number> = 
 /** Coups à porter à chaque kraken : plus que n'en tire un marin seul dans sa journée. */
 export const KRAKEN_LIVES: Record<SeaSize, number> = { SMALL: 15, MEDIUM: 18, LARGE: 24 };
 export const KRAKEN_DOUBLOONS = 20;
+/** Prime d'un kraken repoussé, partagée selon les coups portés. */
+export const KRAKEN_BOUNTY: Record<SeaSize, number> = { SMALL: 300, MEDIUM: 360, LARGE: 480 };
+/** En plus de sa part, pour le coup de grâce. */
+export const KRAKEN_SLAYER_DOUBLOONS = 100;
+/** Délai pendant lequel un coup au but en suit un autre en bordée, et compte double. */
+export const BROADSIDE_MS = 60 * 60 * 1000;
+const BROADSIDE_DAMAGE = 2;
 /** Portée de tir : juste au bord de la zone barrée. */
 const KRAKEN_REACH = 2;
 const KRAKEN_HIT_CHANCE = 0.65;
+
+/**
+ * Ce que coûte et rapporte chaque rôdeur. `chance` : de le vaincre, canons non comptés.
+ * `supplies` : vivres d'une attaque. `burns` : vivres brûlés en plus quand on le manque.
+ */
+export const FOE_RULES: Record<FoeKind, { chance: number; supplies: number; doubloons: number; loot: 'serpent' | 'crab' | null; fragment: boolean; burns: number }> = {
+  CORSAIR: { chance: 0.5, supplies: 1, doubloons: 40, loot: null, fragment: false, burns: 0 },
+  GHOST_SHIP: { chance: 0.5, supplies: 1, doubloons: 25, loot: null, fragment: true, burns: 0 },
+  LAVA_SERPENT: { chance: 0.55, supplies: 1, doubloons: 30, loot: 'serpent', fragment: false, burns: 1 },
+  ICE_GIANT: { chance: 1, supplies: 2, doubloons: 60, loot: null, fragment: false, burns: 0 },
+  GIANT_CRAB: { chance: 0.6, supplies: 1, doubloons: 25, loot: 'crab', fragment: false, burns: 0 },
+};
+const FOE_REACH = 1;
+
+/** Ce que demande et rapporte chaque prime du tableau. */
+export const CONTRACTS: Record<ContractKind, Omit<Contract, 'kind'>> = {
+  KRAKEN: { target: 3, reward: 90 },
+  CORSAIR: { target: 2, reward: 80 },
+  MONSTER: { target: 1, reward: 70 },
+};
+const CONTRACT_SALT = 0x7072696d;
+
+/** Chance qu'un jour donné, des corsaires assiègent une ville qui a grandi. */
+const RAID_CHANCE = 0.2;
+/** Assaillants à repousser dans la journée : plus que n'en repousse un marin seul. */
+export const RAID_LIVES: Record<SeaSize, number> = { SMALL: 10, MEDIUM: 16, LARGE: 26 };
+export const RAID_DOUBLOONS = 10;
+/** Prime d'un siège levé, partagée selon les assaillants repoussés. */
+export const RAID_BOUNTY: Record<SeaSize, number> = { SMALL: 200, MEDIUM: 300, LARGE: 450 };
+const RAID_HIT_CHANCE = 0.6;
+const RAID_SALT = 0x72616964;
 
 /** Vivres que reçoit un marin secouru, pour un seul donné. */
 export const SOS_SUPPLIES = 3;
@@ -158,7 +237,7 @@ const PHOTO_REACH = 1;
 const START_RADIUS = 2;
 const SIGHT_RADIUS = 1;
 const TREASURE_DOUBLOONS = 350;
-const RENOWN = { cell: 1, island: 10, lighthouse: 15, treasure: 10, rescue: 20, victory: 10, strike: 5, riddle: 30, gift: 4, photo: 10 } as const;
+const RENOWN = { cell: 1, island: 10, lighthouse: 15, treasure: 10, rescue: 20, victory: 10, strike: 5, riddle: 30, gift: 4, photo: 10, slayer: 25, contract: 15, defense: 5, page: 10 } as const;
 
 const ENCOUNTER_CHANCE = 0.12;
 const STORM_HIT_CHANCE = 0.5;
@@ -179,15 +258,20 @@ const LOOT = {
   crate: { FRUIT: 35, PEARL: 35, GEM: 30 },
   dive: { PEARL: 100 },
   pirates: { PEARL: 50, RELIC: 50 },
+  serpent: { GEM: 100 },
+  crab: { PEARL: 100 },
 } as const satisfies Record<string, Loot>;
-const LOOT_COUNT = { wreck: 2, forest: 2, ruins: 1, daring: 2, volcano: 2, crate: 1, dive: 2, pirates: 2 } as const satisfies Record<keyof typeof LOOT, number>;
+const LOOT_COUNT = { wreck: 2, forest: 2, ruins: 1, daring: 2, volcano: 2, crate: 1, dive: 2, pirates: 2, serpent: 1, crab: 2 } as const satisfies Record<keyof typeof LOOT, number>;
 
 export function createSailor(sea: Sea, now: number): Sailor {
-  return { position: sea.start, supplies: SUPPLIES_MAX, suppliesAt: now, cargo: [], fragments: 0, renown: 0, doubloons: 0, visits: {}, ship: { ...NEW_SHIP }, encounter: null, sosAt: null, sosOpen: false, photoDay: null };
+  return {
+    position: sea.start, supplies: SUPPLIES_MAX, suppliesAt: now, cargo: [], fragments: 0, renown: 0, doubloons: 0, visits: {}, ship: { ...NEW_SHIP },
+    encounter: null, sosAt: null, sosOpen: false, photoDay: null, hunts: {}, contracts: { day: '', counts: {}, paid: [] }, bestiary: {},
+  };
 }
 
 export function createProgress(sea: Sea): SeaProgress {
-  return { discovered: new Set(cellsWithin(sea.start, START_RADIUS)), founders: new Map(), lit: new Set(), looted: new Set(), krakenHits: [], castaways: new Map(), riddleBy: null, townGifts: 0, whalePhotoDay: null };
+  return { discovered: new Set(cellsWithin(sea.start, START_RADIUS)), founders: new Map(), lit: new Set(), looted: new Set(), krakenHits: [], castaways: new Map(), riddleBy: null, townGifts: 0, whalePhotoDay: null, raidHits: [], pillagedOn: null };
 }
 
 export function refillSupplies(sailor: Sailor, now: number): Sailor {
@@ -228,10 +312,54 @@ export const nextTownStep = (sea: Sea, { townGifts }: Pick<SeaProgress, 'townGif
 export const isTown = (sea: Sea, island: Island): boolean => island.id === townOf(sea).id;
 const townGrows = (sea: Sea, progress: SeaProgress, island: Island): boolean => isTown(sea, island) && nextTownStep(sea, progress) !== null;
 
-/** Ce qu'un village paie de cette cale. La ville paie mieux à mesure qu'elle grandit. */
-export function cargoWorth(sea: Sea, progress: SeaProgress, village: Island, cargo: readonly CargoItem[]): number {
-  const bonus = isTown(sea, village) ? townStage(sea, progress) * TOWN_BONUS : 0;
+/** Ce qu'un village paie de cette cale. La ville paie mieux à mesure qu'elle grandit, sauf le lendemain d'un pillage. */
+export function cargoWorth(sea: Sea, progress: SeaProgress, village: Island, cargo: readonly CargoItem[], dayKey: string): number {
+  const bonus = isTown(sea, village) && progress.pillagedOn !== dayKey ? townStage(sea, progress) * TOWN_BONUS : 0;
   return Math.round(cargo.reduce((sum, item) => sum + CARGO_VALUE[item], 0) * (1 + bonus));
+}
+
+/** Des corsaires assiègent la ville ce jour-là. Un campement n'a rien qui les attire. */
+export function raidOn(sea: Sea, progress: Pick<SeaProgress, 'townGifts'>, dayKey: string): boolean {
+  return townStage(sea, progress) > 0 && momentRng(sea, RAID_SALT, dayKey).next() < RAID_CHANCE;
+}
+
+const repelledOn = ({ raidHits }: Pick<SeaProgress, 'raidHits'>, dayKey: string): number => raidHits.filter((hit) => hit.day === dayKey).length;
+
+/** Le siège en cours et les assaillants qu'il reste, `null` sans siège ou une fois levé. */
+export function siegeOf(sea: Sea, progress: Pick<SeaProgress, 'townGifts' | 'raidHits'>, dayKey: string): { left: number; total: number } | null {
+  if (!raidOn(sea, progress, dayKey)) return null;
+  const total = RAID_LIVES[sea.size];
+  const left = total - repelledOn(progress, dayKey);
+  return left > 0 ? { left, total } : null;
+}
+
+/** Le siège de ce jour-là n'a pas été levé : la ville est pillée. */
+export function raidLost(sea: Sea, progress: Pick<SeaProgress, 'townGifts' | 'raidHits'>, dayKey: string): boolean {
+  return raidOn(sea, progress, dayKey) && repelledOn(progress, dayKey) < RAID_LIVES[sea.size];
+}
+
+/** Le rôdeur qu'on peut attaquer d'ici : de préférence un qu'on n'a pas encore vaincu aujourd'hui. */
+export function foeInReach(sea: Sea, { discovered }: Pick<SeaProgress, 'discovered'>, sailor: Pick<Sailor, 'position' | 'hunts'>, { dayKey, now }: Pick<ArchipelagoContext, 'dayKey' | 'now'>): Foe | null {
+  const near = foesOf(sea, dayKey, now).filter((foe) => foeSeen(foe, discovered, sailor.position) && hexDistance(sailor.position, foe.cell) <= FOE_REACH);
+  return near.find((foe) => sailor.hunts[foe.id] !== dayKey) ?? near[0] ?? null;
+}
+
+/** Les primes du jour : une par étape de la ville, tirées parmi celles qu'on peut remplir. */
+export function dailyContracts(sea: Sea, progress: SeaProgress, dayKey: string): Contract[] {
+  const open = CONTRACT_KINDS.filter((kind) => {
+    if (kind === 'KRAKEN') return krakens(sea, progress).some(({ lair, left }) => left > 0 && progress.discovered.has(lair));
+    if (kind === 'MONSTER') return THEME_FOE[sea.theme] !== null;
+    return true;
+  });
+  const rng = momentRng(sea, CONTRACT_SALT, dayKey);
+  const drawn: ContractKind[] = [];
+  while (open.length > 0) drawn.push(...open.splice(rng.int(open.length), 1));
+  return drawn.slice(0, townStage(sea, progress)).map((kind) => ({ kind, ...CONTRACTS[kind] }));
+}
+
+/** Avancée du marin dans les primes de ce jour-là. */
+export function contractCounts({ contracts }: Pick<Sailor, 'contracts'>, dayKey: string): Omit<ContractLog, 'day'> {
+  return contracts.day === dayKey ? { counts: contracts.counts, paid: contracts.paid } : { counts: {}, paid: [] };
 }
 
 /** La baleine blanche nage à portée de photo, et on la voit. */
@@ -260,7 +388,25 @@ export type Kraken = { id: number; lair: string; left: number; total: number };
 
 export function krakens(sea: Sea, { krakenHits }: Pick<SeaProgress, 'krakenHits'>): Kraken[] {
   const total = KRAKEN_LIVES[sea.size];
-  return sea.lairs.map((lair, id) => ({ id, lair, total, left: Math.max(0, total - krakenHits.filter((hit) => hit === id).length) }));
+  return sea.lairs.map((lair, id) => ({ id, lair, total, left: Math.max(0, total - krakenHits.filter((hit) => hit.kraken === id).length) }));
+}
+
+/** Qui a porté le coup de grâce à chaque kraken repoussé, quand on le sait. */
+export function krakenSlayers(sea: Sea, { krakenHits }: Pick<SeaProgress, 'krakenHits'>): Map<number, string> {
+  const slayers = new Map<number, string>();
+  sea.lairs.forEach((_, id) => {
+    const by = krakenHits.filter((hit) => hit.kraken === id)[KRAKEN_LIVES[sea.size] - 1]?.by;
+    if (by) slayers.set(id, by);
+  });
+  return slayers;
+}
+
+/** Une prime au prorata des coups de chacun, un auteur par coup. Les coups sans auteur connu ne prennent pas de part. */
+function bountyShares(authors: readonly string[], pool: number): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const by of authors) if (by) counts.set(by, (counts.get(by) ?? 0) + 1);
+  const total = [...counts.values()].reduce((sum, count) => sum + count, 0);
+  return new Map([...counts].map(([by, count]) => [by, Math.floor((pool * count) / total)]));
 }
 
 /** Le kraken à portée de tir : ils sont trop éloignés pour qu'il y en ait deux. */
@@ -282,7 +428,8 @@ export function applyOutcome(progress: SeaProgress, sailorId: string, outcome: A
   for (const id of outcome.foundIslands) if (!progress.founders.has(id)) progress.founders.set(id, sailorId);
   if (outcome.litIsland !== null) progress.lit.add(outcome.litIsland);
   if (outcome.lootedCell !== null) progress.looted.add(outcome.lootedCell);
-  if (outcome.strike?.hit) progress.krakenHits.push(outcome.strike.kraken);
+  progress.krakenHits.push(...outcome.krakenHits);
+  progress.raidHits.push(...outcome.raidHits);
   if (outcome.dive === 'FOUND') progress.riddleBy = sailorId;
   if (outcome.photo) progress.whalePhotoDay = outcome.photo.day;
   progress.townGifts += outcome.gifts;
@@ -327,8 +474,10 @@ function sight({ sea, progress }: Turn, position: string, direction: number): st
   return [position, ...neighbors(position).filter((key, index) => index === direction || obstacle(key))];
 }
 
-function requireRoom({ sailor }: Turn): void {
-  if (sailor.cargo.length >= cargoMax(sailor.ship)) throw new ArchipelagoRefused('CARGO_FULL');
+const holdFull = ({ sailor }: Turn): boolean => sailor.cargo.length >= cargoMax(sailor.ship);
+
+function requireRoom(turn: Turn): void {
+  if (holdFull(turn)) throw new ArchipelagoRefused('CARGO_FULL');
 }
 
 function takeLoot({ sailor, outcome, context }: Turn, source: keyof typeof LOOT): void {
@@ -518,18 +667,124 @@ function loot(turn: Turn): void {
   outcome.lootedCell = sailor.position;
 }
 
-/** Un tir contre le kraken à portée. Raté, un tentacule attrape ce que la cale a de moins précieux. */
+/**
+ * Un tir contre le kraken à portée. Raté, un tentacule n'attrape une marchandise que dans une
+ * cale pleine. Juste après le coup d'un autre marin, il part en bordée et compte double. Le
+ * coup de grâce partage la prime entre tous ceux qui l'ont touché.
+ */
 function fight(turn: Turn): void {
   const { sea, progress, sailor, context, outcome } = turn;
   const target = krakenInReach(sea, progress, sailor.position);
   if (!target) throw new ArchipelagoRefused('NOTHING_HERE');
   spendSupply(turn);
-  const hit = context.rng.next() < KRAKEN_HIT_CHANCE + hullBonus(sailor);
-  outcome.strike = { kraken: target.id, hit, beaten: hit && target.left === 1 };
-  if (hit) {
-    earnDoubloons(turn, KRAKEN_DOUBLOONS);
-    earnRenown(turn, RENOWN.strike);
-  } else if (sailor.cargo.length > 0) giveCheapest(turn);
+  if (context.rng.next() >= KRAKEN_HIT_CHANCE + aimBonus(sailor.ship)) {
+    outcome.strike = { kraken: target.id, hit: false, broadside: false, beaten: false };
+    if (holdFull(turn)) giveCheapest(turn);
+    return;
+  }
+  const broadside = progress.krakenHits.some(({ kraken, by, at }) => kraken === target.id && by !== context.sailorId && context.now - at < BROADSIDE_MS);
+  const damage = Math.min(target.left, broadside ? BROADSIDE_DAMAGE : 1);
+  outcome.krakenHits = Array.from({ length: damage }, () => ({ kraken: target.id, by: context.sailorId, at: context.now }));
+  const beaten = damage === target.left;
+  outcome.strike = { kraken: target.id, hit: true, broadside, beaten };
+  earnDoubloons(turn, KRAKEN_DOUBLOONS);
+  earnRenown(turn, RENOWN.strike);
+  if (!beaten) return;
+  const authors = [...progress.krakenHits, ...outcome.krakenHits].filter(({ kraken }) => kraken === target.id).map(({ by }) => by);
+  outcome.bounty = bountyShares(authors, KRAKEN_BOUNTY[sea.size]);
+  earnDoubloons(turn, (outcome.bounty.get(context.sailorId) ?? 0) + KRAKEN_SLAYER_DOUBLOONS);
+  earnRenown(turn, RENOWN.slayer);
+}
+
+/** Une attaque contre le rôdeur à portée, une victoire par jour sur chacun. Chacun a sa règle : voir `FOE_RULES`. */
+function hunt(turn: Turn): void {
+  const { sea, progress, sailor, context, outcome } = turn;
+  const foe = foeInReach(sea, progress, sailor, context);
+  if (!foe) throw new ArchipelagoRefused('NOTHING_HERE');
+  if (sailor.hunts[foe.id] === context.dayKey) throw new ArchipelagoRefused('ALREADY_HUNTED');
+  const rules = FOE_RULES[foe.kind];
+  if (sailor.supplies < rules.supplies) throw new ArchipelagoRefused('NO_SUPPLIES');
+  sailor.supplies -= rules.supplies;
+  const won = context.rng.next() < rules.chance + aimBonus(sailor.ship);
+  const burned = won ? 0 : Math.min(rules.burns, sailor.supplies);
+  sailor.supplies -= burned;
+  outcome.hunt = { foe: foe.kind, won, burned };
+  if (!won) {
+    if (rules.burns === 0 && holdFull(turn)) giveCheapest(turn);
+    return;
+  }
+  sailor.hunts[foe.id] = context.dayKey;
+  earnDoubloons(turn, rules.doubloons);
+  earnRenown(turn, RENOWN.victory);
+  if (rules.loot) takeLoot(turn, rules.loot);
+  if (rules.fragment) rollFragment(turn, 1);
+}
+
+/** Repousser un assaillant de la ville assiégée. Le dernier lève le siège et partage la prime entre les défenseurs. */
+function defend(turn: Turn, village: Island): void {
+  const { sea, progress, sailor, context, outcome } = turn;
+  const siege = isTown(sea, village) ? siegeOf(sea, progress, context.dayKey) : null;
+  if (!siege) throw new ArchipelagoRefused('NOTHING_HERE');
+  spendSupply(turn);
+  const hit = context.rng.next() < RAID_HIT_CHANCE + aimBonus(sailor.ship);
+  outcome.raid = { hit, repelled: hit && siege.left === 1 };
+  if (!hit) {
+    if (holdFull(turn)) giveCheapest(turn);
+    return;
+  }
+  outcome.raidHits = [{ day: context.dayKey, by: context.sailorId }];
+  earnDoubloons(turn, RAID_DOUBLOONS);
+  earnRenown(turn, RENOWN.defense);
+  if (!outcome.raid.repelled) return;
+  const authors = [...progress.raidHits, ...outcome.raidHits].filter(({ day }) => day === context.dayKey).map(({ by }) => by);
+  outcome.bounty = bountyShares(authors, RAID_BOUNTY[sea.size]);
+  earnDoubloons(turn, outcome.bounty.get(context.sailorId) ?? 0);
+}
+
+/** La ville assiégée ne commerce plus. */
+function requireTrade({ sea, progress, context }: Turn, village: Island): void {
+  if (isTown(sea, village) && siegeOf(sea, progress, context.dayKey)) throw new ArchipelagoRefused('BESIEGED');
+}
+
+/** Ce que le geste a vaincu, pour le bestiaire. */
+export const beastsOf = ({ strike, hunt }: Pick<ArchipelagoOutcome, 'strike' | 'hunt'>): BeastKind[] => [
+  ...(strike?.beaten ? ['KRAKEN' as const] : []),
+  ...(hunt?.won ? [hunt.foe] : []),
+];
+
+/** Inscrit au bestiaire ce que le geste a vaincu. */
+function record(turn: Turn): void {
+  const { sailor, outcome } = turn;
+  const beasts = beastsOf(outcome);
+  if (beasts.length === 0) return;
+  const gain = bestiaryGain(sailor.bestiary, beasts);
+  sailor.bestiary = gain.after;
+  if (gain.pages.length === 0) return;
+  outcome.bestiary = { pages: gain.pages, completed: gain.completed };
+  earnDoubloons(turn, gain.doubloons);
+  earnRenown(turn, gain.pages.length * RENOWN.page);
+}
+
+/** Compte ce que le geste apporte aux primes du jour, et paie celles qu'il remplit. */
+function fulfil(turn: Turn): void {
+  const { sea, progress, sailor, context, outcome } = turn;
+  const gains: Partial<Record<ContractKind, number>> = {};
+  if (outcome.strike?.hit) gains.KRAKEN = 1;
+  if (outcome.hunt?.won) gains[outcome.hunt.foe === 'CORSAIR' ? 'CORSAIR' : 'MONSTER'] = 1;
+  // Repousser un assaillant, c'est vaincre un corsaire.
+  if (outcome.raid?.hit) gains.CORSAIR = (gains.CORSAIR ?? 0) + 1;
+  if (Object.keys(gains).length === 0) return;
+  const { counts, paid } = contractCounts(sailor, context.dayKey);
+  const log: ContractLog = { day: context.dayKey, counts: { ...counts }, paid: [...paid] };
+  for (const [kind, gain] of Object.entries(gains) as [ContractKind, number][]) log.counts[kind] = (log.counts[kind] ?? 0) + gain;
+  for (const { kind, target, reward } of dailyContracts(sea, progress, context.dayKey)) {
+    if ((log.counts[kind] ?? 0) < target || log.paid.includes(kind)) continue;
+    log.paid.push(kind);
+    outcome.contracts.push(kind);
+    earnDoubloons(turn, reward);
+    earnRenown(turn, RENOWN.contract);
+  }
+  sailor.contracts = log;
 }
 
 function unload({ sailor }: Turn): CargoItem[] {
@@ -538,12 +793,14 @@ function unload({ sailor }: Turn): CargoItem[] {
 }
 
 function sell(turn: Turn, village: Island): void {
-  earnDoubloons(turn, cargoWorth(turn.sea, turn.progress, village, unload(turn)));
+  requireTrade(turn, village);
+  earnDoubloons(turn, cargoWorth(turn.sea, turn.progress, village, unload(turn), turn.context.dayKey));
 }
 
 function give(turn: Turn, village: Island): void {
   const { sea, progress, outcome } = turn;
   if (!townGrows(sea, progress, village)) throw new ArchipelagoRefused('NOTHING_HERE');
+  requireTrade(turn, village);
   outcome.gifts = unload(turn).length;
   earnRenown(turn, outcome.gifts * RENOWN.gift);
   const reached = townStage(sea, { townGifts: progress.townGifts + outcome.gifts });
@@ -593,10 +850,11 @@ function dig(turn: Turn, island: Island): void {
   earnRenown(turn, RENOWN.treasure);
 }
 
-type IslandActionKind = Exclude<ArchipelagoAction['kind'], 'MOVE' | 'LOOT' | 'FIGHT' | 'MEET' | 'UPGRADE' | 'SAIL' | 'PET' | 'DECOR' | 'SOS' | 'RESCUE' | 'DIVE' | 'PHOTO'>;
+type IslandActionKind = Exclude<ArchipelagoAction['kind'], 'MOVE' | 'LOOT' | 'FIGHT' | 'HUNT' | 'MEET' | 'UPGRADE' | 'SAIL' | 'PET' | 'DECOR' | 'SOS' | 'RESCUE' | 'DIVE' | 'PHOTO'>;
 const ISLAND_ACTION: Record<IslandActionKind, Island['type']> = {
   SELL: 'VILLAGE',
   GIVE: 'VILLAGE',
+  DEFEND: 'VILLAGE',
   LIGHT: 'LIGHTHOUSE',
   GATHER: 'FOREST',
   SEARCH: 'RUINS',
@@ -610,6 +868,7 @@ function perform(turn: Turn, action: ArchipelagoAction): void {
   if (action.kind === 'MOVE') return move(turn, action.direction);
   if (action.kind === 'LOOT') return loot(turn);
   if (action.kind === 'FIGHT') return fight(turn);
+  if (action.kind === 'HUNT') return hunt(turn);
   if (action.kind === 'UPGRADE') return upgrade(turn, action.part);
   if (action.kind === 'SAIL') {
     turn.sailor.ship.sail = nextSail(turn.sailor.ship);
@@ -626,6 +885,7 @@ function perform(turn: Turn, action: ArchipelagoAction): void {
   switch (action.kind) {
     case 'SELL': return sell(turn, island);
     case 'GIVE': return give(turn, island);
+    case 'DEFEND': return defend(turn, island);
     case 'LIGHT': return light(turn, island);
     case 'GATHER': return harvest(turn, island, 'forest');
     case 'SEARCH': return action.daring ? gamble(turn, island, 'daring', DARING_CHANCE) : harvest(turn, island, 'ruins');
@@ -646,10 +906,16 @@ export function resolveAction(
     sea,
     progress,
     context,
-    sailor: { ...rested, cargo: [...rested.cargo], visits: { ...rested.visits }, ship: { ...rested.ship } },
-    outcome: { doubloons: 0, gained: [], lost: [], fragments: 0, supplies: 0, renown: 0, revealed: [], foundIslands: [], litIsland: null, lootedCell: null, meeting: null, sightedKraken: false, strike: null, rescued: null, dive: null, gifts: 0, townStage: null, photo: null },
+    sailor: { ...rested, cargo: [...rested.cargo], visits: { ...rested.visits }, ship: { ...rested.ship }, hunts: { ...rested.hunts } },
+    outcome: {
+      doubloons: 0, gained: [], lost: [], fragments: 0, supplies: 0, renown: 0, revealed: [], foundIslands: [], litIsland: null, lootedCell: null, meeting: null,
+      sightedKraken: false, strike: null, krakenHits: [], bounty: null, raidHits: [], raid: null, hunt: null, contracts: [], bestiary: null,
+      rescued: null, dive: null, gifts: 0, townStage: null, photo: null,
+    },
   };
   perform(turn, action);
+  fulfil(turn);
+  record(turn);
   return { sailor: turn.sailor, outcome: turn.outcome };
 }
 
@@ -658,11 +924,13 @@ const ALL_ACTIONS: readonly ArchipelagoAction[] = [
   ...Array.from({ length: DIRECTION_COUNT }, (_, direction) => ({ kind: 'MOVE' as const, direction })),
   { kind: 'LOOT' },
   { kind: 'FIGHT' },
+  { kind: 'HUNT' },
   { kind: 'PHOTO' },
   { kind: 'RESCUE' },
   { kind: 'SOS' },
   { kind: 'SELL' },
   { kind: 'GIVE' },
+  { kind: 'DEFEND' },
   { kind: 'LIGHT' },
   { kind: 'GATHER' },
   { kind: 'SEARCH', daring: false },
@@ -691,9 +959,11 @@ export function availableActions(sea: Sea, progress: SeaProgress, sailor: Sailor
   return ALL_ACTIONS.filter((action) => actionRefusal(sea, progress, sailor, action, context) === null);
 }
 
-/** Ce qu'offre une île, possible ou non : l'écran dit alors pourquoi. */
-export function islandActions(sea: Sea, progress: SeaProgress, island: Island): ArchipelagoAction[] {
+/** Ce qu'offre une île, possible ou non : l'écran dit alors pourquoi. La défense ne s'offre qu'en ville assiégée. */
+export function islandActions(sea: Sea, progress: SeaProgress, island: Island, dayKey: string): ArchipelagoAction[] {
   return ALL_ACTIONS.filter((action) => (
-    action.kind in ISLAND_ACTION && ISLAND_ACTION[action.kind as IslandActionKind] === island.type && (action.kind !== 'GIVE' || townGrows(sea, progress, island))
+    action.kind in ISLAND_ACTION && ISLAND_ACTION[action.kind as IslandActionKind] === island.type
+    && (action.kind !== 'GIVE' || townGrows(sea, progress, island))
+    && (action.kind !== 'DEFEND' || (isTown(sea, island) && siegeOf(sea, progress, dayKey) !== null))
   ));
 }

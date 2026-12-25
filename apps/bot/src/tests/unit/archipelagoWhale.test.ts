@@ -6,7 +6,7 @@ import { SeededRng } from '../../utils/seededRng.js';
 const sea = generateSea(11, 'SMALL');
 const DAY = '2026-12-23';
 const days = Array.from({ length: 30 }, (_, index) => `2027-01-${String(index + 1).padStart(2, '0')}`);
-const context = (dayKey = DAY) => ({ now: 0, dayKey, rng: new SeededRng(1) });
+const context = (dayKey = DAY) => ({ now: 0, dayKey, rng: new SeededRng(1), sailorId: 'me' });
 const whale = whaleCell(sea, DAY);
 const seen = () => ({ ...createProgress(sea), discovered: new Set(sea.cells.keys()) });
 const at = (position: string, over: Partial<Sailor> = {}): Sailor => ({ ...createSailor(sea, 0), position, ...over });
