@@ -32,7 +32,8 @@ import * as m from '../../lib/paraglide/messages.js';
 import { broadcastDashboardStateChange } from '../../api/shared/sharding.js';
 import * as altAccountService from './altAccountService.js';
 import * as sanctionService from './sanctionService.js';
-import { getActiveJail, isJailConfigured, releaseJail } from './jailService.js';
+import { getActiveJail, isJailConfigured } from './jailService.js';
+import { liftOnDiscord } from './sanctionLift.js';
 import { parseLinkedSanctionSettings, pickPrimary, propagationKeyOf, type LinkedSanctionSettings } from './linkedSanctionSettings.js';
 
 const SETTINGS_TTL_S = 60;
@@ -112,7 +113,9 @@ type Actor = { id: string; tag: string };
 async function ensureGroupKey(lead: Sanction): Promise<string> {
   const key = lead.groupId ?? lead.id;
   if (!lead.groupId) {
-    await prisma.sanction.update({ where: { id: lead.id }, data: { groupId: key } }).catch(() => null);
+    await prisma.sanction.update({ where: { id: lead.id }, data: { groupId: key } }).catch((error) => {
+      logger.warn('LinkedSanctions', `Clé de groupe non posée sur ${lead.id}: ${String(error)}`);
+    });
   }
   return key;
 }
@@ -229,8 +232,12 @@ export async function propagateToLinkedAccounts(params: {
 
   broadcastDashboardStateChange(sanction.guildId, 'sanctions_updated');
   const tags = await Promise.all(touched.map(async (id) => (await client.users.fetch(id).catch(() => null))?.tag ?? id));
-  await sanctionService.notifyStaffOfSyncedSanction(sanction.guildId, sanction, tags).catch(() => null);
-  await postGroupLog(guild, sanction, touched, pending, 'propagated').catch(() => null);
+  await sanctionService.notifyStaffOfSyncedSanction(sanction.guildId, sanction, tags).catch((error) => {
+    logger.warn('LinkedSanctions', `Alerte du staff impossible (${sanction.id}): ${String(error)}`);
+  });
+  await postGroupLog(guild, sanction, touched, pending, 'propagated').catch((error) => {
+    logger.warn('LinkedSanctions', `Journal de propagation impossible (${sanction.id}): ${String(error)}`);
+  });
 }
 
 // ── Levée d'un groupe ───────────────────────────────────────────────────────
@@ -239,7 +246,8 @@ const lifting = new Set<string>();
 
 /**
  * Lève toutes les sanctions encore actives d'un groupe : débannit, retire les
- * timeouts, sort de Jail. Idempotente : relancée, elle ne trouve plus rien.
+ * timeouts, sort de Jail. Idempotente : relancée, elle ne trouve plus rien. Un
+ * compte dont la levée échoue garde sa sanction active, à reprendre plus tard.
  * Retourne le nombre de comptes dont la sanction a été levée.
  */
 export async function liftSanctionGroup(client: Client, guildId: string, groupId: string, note: string): Promise<number> {
@@ -250,34 +258,22 @@ export async function liftSanctionGroup(client: Client, guildId: string, groupId
     const members = await prisma.sanction.findMany({ where: { guildId, groupId } });
     if (members.length === 0) return 0;
 
-    const guild = client.guilds.cache.get(guildId) ?? (await client.guilds.fetch(guildId).catch(() => null));
+    const guild = client.guilds.cache.get(guildId) ?? (await client.guilds.fetch(guildId));
     let lifted = 0;
+    const settled: string[] = [];
     for (const s of members) {
+      const isBan = s.type === SanctionType.BAN || s.type === SanctionType.TEMP_BAN;
       try {
-        if (s.type === SanctionType.BAN || s.type === SanctionType.TEMP_BAN) {
-          const banned = guild ? await guild.bans.fetch(s.targetUserId).then(() => true).catch(() => false) : false;
-          if (banned && guild) {
-            await guild.members.unban(s.targetUserId, note).catch(() => null);
-            lifted++;
-          }
-        } else if (s.type === SanctionType.TIMEOUT && s.status === SanctionStatus.ACTIVE) {
-          const member = guild ? await guild.members.fetch(s.targetUserId).catch(() => null) : null;
-          if (member?.isCommunicationDisabled()) await member.timeout(null, note).catch(() => null);
-          lifted++;
-        } else if (s.type === SanctionType.JAIL && s.status === SanctionStatus.ACTIVE) {
-          const jail = await getActiveJail(guildId, s.targetUserId);
-          if (jail && (!jail.sanctionId || jail.sanctionId === s.id)) {
-            await releaseJail(client, guildId, s.targetUserId, { note, auditReason: note });
-          }
-          lifted++;
-        }
+        // Un bannissement définitif est clos dès qu'il est posé : on le lève quel que soit son statut.
+        if ((isBan || s.status === SanctionStatus.ACTIVE) && await liftOnDiscord(client, guild, s, note)) lifted++;
+        settled.push(s.id);
       } catch (error) {
-        logger.warn('LinkedSanctions', `Levée de ${s.id} impossible: ${String(error)}`);
+        logger.warn('LinkedSanctions', `Levée de ${s.id} impossible, sanction laissée en l'état: ${String(error)}`);
       }
     }
 
     await prisma.sanction.updateMany({
-      where: { guildId, groupId, status: SanctionStatus.ACTIVE },
+      where: { id: { in: settled }, status: SanctionStatus.ACTIVE },
       data: { status: SanctionStatus.RESOLVED, resolvedAt: new Date(), nextActionAt: null, resolutionNote: note },
     });
     broadcastDashboardStateChange(guildId, 'sanctions_updated');

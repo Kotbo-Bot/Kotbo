@@ -15,8 +15,8 @@
  * en cause.
  */
 import { describe, expect, test } from 'bun:test';
-import { DiscordAPIError } from 'discord.js';
-import { classifyFailure } from '../../utils/failureKind.js';
+import { DiscordAPIError, HTTPError } from 'discord.js';
+import { classifyFailure, isTransientFailure } from '../../utils/failureKind.js';
 
 function erreurDiscord(code: number, status: number, message = 'Erreur'): DiscordAPIError {
   return new DiscordAPIError(
@@ -72,5 +72,25 @@ describe('classifyFailure sur une erreur Discord', () => {
     // et n'importe quoi en erreur Discord, donc que les cas précédents
     // mesurent bien quelque chose.
     expect(classifyFailure(new Error('quelque chose a mal tourné')).code).toBe('internal_error');
+  });
+});
+
+describe('isTransientFailure', () => {
+  const panneHttp = new HTTPError(502, 'Bad Gateway', 'DELETE', '/guilds/1/bans/2', { body: undefined, files: undefined });
+
+  test('une panne de Discord ou du réseau peut être retentée', () => {
+    for (const err of [
+      panneHttp,
+      erreurDiscord(0, 503),
+      erreurDiscord(0, 429),
+      Object.assign(new Error('coupure'), { code: 'ECONNRESET' }),
+      new TypeError('fetch failed', { cause: Object.assign(new Error('délai'), { code: 'UND_ERR_CONNECT_TIMEOUT' }) }),
+    ]) expect(isTransientFailure(err)).toBe(true);
+  });
+
+  test('un refus définitif ou un défaut du code ne se retente pas', () => {
+    for (const err of [erreurDiscord(50013, 403), erreurDiscord(10026, 404), new Error('bug'), null, 'texte']) {
+      expect(isTransientFailure(err)).toBe(false);
+    }
   });
 });
