@@ -321,7 +321,7 @@
                   {:else if cover.id === 'global'}
                     {#each otherGuilds as g (g.id)}{@render guildTile(g.id, g.name, g.icon)}{/each}
                   {:else if cover.id === 'staff'}
-                    {#each staffFaces as face (face)}<img class="face" src={face} alt="" />{:else}<span class="tile"><Papicon icon="shield" size={40} /></span>{/each}
+                    {#each staffFaces as face, i (i)}<img class="face" src={face} alt="" />{:else}<span class="tile"><Papicon icon="shield" size={40} /></span>{/each}
                   {:else}
                     <img class="logo" src="{import.meta.env.BASE_URL}favicon.svg" alt="" />
                   {/if}
