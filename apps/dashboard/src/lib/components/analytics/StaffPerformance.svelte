@@ -24,7 +24,7 @@
   const metrics: Array<{ key: 'sanctionsCount' | 'reportsCount' | 'warns' | 'bans'; readonly label: string; icon: string; color: string }> = [
     { key: 'sanctionsCount', get label() { return m.sp_metric_sanctions(); }, icon: 'Gavel', color: 'text-warning' },
     { key: 'reportsCount', get label() { return m.sp_metric_reports(); }, icon: 'Megaphone', color: 'text-error' },
-    { key: 'warns', get label() { return m.sp_metric_warns(); }, icon: 'Warning', color: 'text-orange-800 dark:text-orange-300' },
+    { key: 'warns', get label() { return m.sp_metric_warns(); }, icon: 'Warning', color: 'text-on-warning-container' },
     { key: 'bans', get label() { return m.sp_metric_bans(); }, icon: 'Banning', color: 'text-error' },
   ];
 </script>

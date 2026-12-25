@@ -106,7 +106,7 @@
     success: 'text-success',
     warning: 'text-warning',
     danger: 'text-error',
-    info: 'text-sky-800 dark:text-sky-300',
+    info: 'text-on-info-container',
     primary: 'text-primary',
     neutral: 'text-on-surface-variant',
   };

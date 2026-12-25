@@ -291,7 +291,7 @@
     <div class="h-64 rounded-2xl bg-surface-container-high/40 animate-pulse"></div>
   </div>
 {:else if error}
-  <div class="p-6 rounded-2xl bg-error/10 border border-error/20 text-red-800 dark:text-red-300 flex items-center gap-3">
+  <div class="p-6 rounded-2xl bg-error/10 border border-error/20 text-on-error-container flex items-center gap-3">
     <Papicon icon="Warning" size={20} />
     <span>{error}</span>
   </div>
@@ -324,7 +324,7 @@
           </button>
           <button
             onclick={openPrune}
-            class="px-4 py-2.5 rounded-xl text-xs font-semibold bg-error/15 text-red-800 dark:text-red-300 border border-error/25 hover:bg-error/25 transition-all flex items-center gap-2"
+            class="px-4 py-2.5 rounded-xl text-xs font-semibold bg-error/15 text-on-error-container border border-error/25 hover:bg-error/25 transition-all flex items-center gap-2"
           >
             <Papicon icon="Trash" size={14} />
             {m.ghost_prune_open()}
@@ -417,7 +417,7 @@
               id="ghost-protected-roles"
               bind:values={form.protectedRoleIds}
               options={availableRoles.map((r) => ({ id: r.id, name: `@${r.name}` }))}
-              accentClass="bg-success/20 text-emerald-800 dark:text-emerald-300 border-success/40"
+              accentClass="bg-success/20 text-on-success-container border-success/40"
             />
             <p class="text-2xs text-on-surface-variant">{m.ghost_protected_roles_help()}</p>
           </div>
@@ -535,7 +535,7 @@
                   <td class="px-4 py-3">
                     <div class="flex flex-wrap gap-1">
                       {#each member.protections as protection}
-                        <span class="px-1.5 py-0.5 rounded text-2xs font-medium bg-success/15 text-emerald-800 dark:text-emerald-300 whitespace-nowrap">
+                        <span class="px-1.5 py-0.5 rounded text-2xs font-medium bg-success/15 text-on-success-container whitespace-nowrap">
                           {PROTECTION_LABELS[protection]()}
                         </span>
                       {/each}
@@ -580,10 +580,10 @@
               <div class="flex items-center gap-2 min-w-0">
                 <span
                   class="px-2 py-0.5 rounded font-semibold whitespace-nowrap {run.status === 'COMPLETED'
-                    ? 'bg-success/15 text-emerald-800 dark:text-emerald-300'
+                    ? 'bg-success/15 text-on-success-container'
                     : run.status === 'PARTIAL'
-                      ? 'bg-warning/15 text-amber-800 dark:text-amber-300'
-                      : 'bg-error/15 text-red-800 dark:text-red-300'}"
+                      ? 'bg-warning/15 text-on-warning-container'
+                      : 'bg-error/15 text-on-error-container'}"
                 >{run.status}</span>
                 <span class="text-on-surface truncate">{m.ghost_history_entry({ n: run.successCount, t: run.totalTargeted })}</span>
               </div>
@@ -641,12 +641,12 @@
               <div class="px-4 py-3 rounded-xl bg-surface-container-high border border-outline-variant/10 text-xs text-on-surface">
                 {m.ghost_prune_summary({ n: preview.candidates.length, p: preview.protectedCount })}
                 {#if preview.truncated}
-                  <p class="mt-1 text-amber-800 dark:text-amber-300">{m.ghost_prune_truncated()}</p>
+                  <p class="mt-1 text-on-warning-container">{m.ghost_prune_truncated()}</p>
                 {/if}
               </div>
 
               {#if preview.candidates.length === 0}
-                <p class="px-4 py-3 rounded-xl bg-success/10 border border-success/20 text-emerald-800 dark:text-emerald-300 text-xs">
+                <p class="px-4 py-3 rounded-xl bg-success/10 border border-success/20 text-on-success-container text-xs">
                   {m.ghost_prune_empty()}
                 </p>
               {:else}

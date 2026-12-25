@@ -147,7 +147,7 @@
 
   const STATUS_META: Record<string, { label: string; classes: string }> = $derived({
     PENDING: { label: m.ba_status_pending(), classes: 'bg-warning/10 text-on-warning-container border-warning/30' },
-    NEEDS_INFO: { label: m.ba_status_needs_info(), classes: 'bg-blue-500/10 text-blue-800 dark:text-blue-300 border-blue-500/30' },
+    NEEDS_INFO: { label: m.ba_status_needs_info(), classes: 'bg-blue-500/10 text-on-info-container border-blue-500/30' },
     ACCEPTED: { label: m.ba_status_accepted(), classes: 'bg-success/10 text-on-success-container border-success/30' },
     DENIED: { label: m.ba_status_denied(), classes: 'bg-error/10 text-on-error-container border-error/30' },
     DENIED_PERMANENT: { label: m.ba_status_denied_permanent(), classes: 'bg-rose-900/20 text-error border-rose-900/40' },
@@ -574,7 +574,7 @@
 
                   {#if (detail.appeal.messages && detail.appeal.messages.length > 0) || detail.appeal.infoRequest}
                     <div class="rounded-lg bg-blue-500/5 border border-blue-500/20 p-4 space-y-4">
-                      <p class="text-xs font-semibold text-blue-800 dark:text-blue-300 flex items-center gap-1.5">
+                      <p class="text-xs font-semibold text-on-info-container flex items-center gap-1.5">
                         <Papicon icon="message-square" size={14} />
                         {m.ba_discussion()}
                       </p>

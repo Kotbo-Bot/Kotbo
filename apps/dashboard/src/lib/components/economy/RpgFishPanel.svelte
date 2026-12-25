@@ -308,7 +308,7 @@
 
                   <div class="flex flex-wrap gap-x-3 gap-y-1 text-2xs">
                     <span class="text-warning font-bold">+{fish.value} {currencyName}</span>
-                    <span class="text-sky-800 dark:text-sky-300 font-bold">+{fish.xp} XP</span>
+                    <span class="text-on-info-container font-bold">+{fish.xp} XP</span>
                     <span class="text-on-surface-variant">{m.eco_fish_caught({ count: fish.caught })}</span>
                   </div>
 
@@ -366,10 +366,10 @@
 
             <div class="flex flex-wrap gap-x-3 gap-y-1 text-2xs">
               {#if reward.coinReward > 0}<span class="text-warning font-bold">+{reward.coinReward} {currencyName}</span>{/if}
-              {#if reward.xpReward > 0}<span class="text-sky-800 dark:text-sky-300 font-bold">+{reward.xpReward} XP</span>{/if}
+              {#if reward.xpReward > 0}<span class="text-on-info-container font-bold">+{reward.xpReward} XP</span>{/if}
               {#if reward.clanPoints > 0}<span class="text-success font-bold flex items-center gap-1"><Papicon icon="Shield" size={11} /> +{reward.clanPoints}</span>{/if}
               {#if reward.itemName}<span class="font-semibold flex items-center gap-1"><Papicon icon="package" size={11} /> {reward.itemName}</span>{/if}
-              {#if reward.titleName}<span class="font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-1"><Papicon icon="award" size={11} /> {reward.titleName}</span>{/if}
+              {#if reward.titleName}<span class="font-semibold text-on-warning-container flex items-center gap-1"><Papicon icon="award" size={11} /> {reward.titleName}</span>{/if}
               {#if reward.roleId}<span class="font-semibold text-primary">{roleName(reward.roleId)}</span>{/if}
               {#if !reward.coinReward && !reward.xpReward && !reward.clanPoints && !reward.itemName && !reward.titleName && !reward.roleId}
                 <span class="text-on-surface-variant italic">{m.eco_fish_reward_none()}</span>

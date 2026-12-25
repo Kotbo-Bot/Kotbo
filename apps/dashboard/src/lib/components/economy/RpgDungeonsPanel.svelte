@@ -398,9 +398,9 @@
             <div class="flex flex-wrap gap-x-3 gap-y-1 text-2xs">
               <span class="text-on-surface-variant">{m.eco_dungeon_chest()}</span>
               {#if dungeon.completionCoins > 0}<span class="text-warning font-bold">+{dungeon.completionCoins} {currencyName}</span>{/if}
-              {#if dungeon.completionXp > 0}<span class="text-sky-800 dark:text-sky-300 font-bold">+{dungeon.completionXp} {m.eco_dungeon_rpg_xp()}</span>{/if}
+              {#if dungeon.completionXp > 0}<span class="text-on-info-container font-bold">+{dungeon.completionXp} {m.eco_dungeon_rpg_xp()}</span>{/if}
               {#if dungeon.completionItemName}<span class="font-semibold flex items-center gap-1"><Papicon icon="package" size={11} /> {dungeon.completionItemName}</span>{/if}
-              {#if dungeon.completionTitle}<span class="font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-1"><Papicon icon="award" size={11} /> {dungeon.completionTitle.name}</span>{/if}
+              {#if dungeon.completionTitle}<span class="font-semibold text-on-warning-container flex items-center gap-1"><Papicon icon="award" size={11} /> {dungeon.completionTitle.name}</span>{/if}
               {#if dungeon.completionRoleId}<span class="font-semibold text-primary">{roleName(dungeon.completionRoleId)}</span>{/if}
               {#if !dungeon.completionCoins && !dungeon.completionXp && !dungeon.completionItemName && !dungeon.completionTitle && !dungeon.completionRoleId}
                 <span class="text-on-surface-variant italic">{m.eco_dungeon_chest_empty()}</span>
@@ -423,9 +423,9 @@
                 {/if}
               {:else}
                 {#if dungeon.firstClearCoins > 0}<span class="text-warning font-bold">+{dungeon.firstClearCoins} {currencyName}</span>{/if}
-                {#if dungeon.firstClearXp > 0}<span class="text-sky-800 dark:text-sky-300 font-bold">+{dungeon.firstClearXp} {m.eco_dungeon_rpg_xp()}</span>{/if}
+                {#if dungeon.firstClearXp > 0}<span class="text-on-info-container font-bold">+{dungeon.firstClearXp} {m.eco_dungeon_rpg_xp()}</span>{/if}
                 {#if dungeon.firstClearItemName}<span class="font-semibold flex items-center gap-1"><Papicon icon="package" size={11} /> {dungeon.firstClearItemName}</span>{/if}
-                {#if dungeon.firstClearTitle}<span class="font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-1"><Papicon icon="award" size={11} /> {dungeon.firstClearTitle.name}</span>{/if}
+                {#if dungeon.firstClearTitle}<span class="font-semibold text-on-warning-container flex items-center gap-1"><Papicon icon="award" size={11} /> {dungeon.firstClearTitle.name}</span>{/if}
                 {#if dungeon.firstClearRoleId}<span class="font-semibold text-primary">{roleName(dungeon.firstClearRoleId)}</span>{/if}
                 {#if !dungeon.firstClearCoins && !dungeon.firstClearXp && !dungeon.firstClearItemName && !dungeon.firstClearTitle && !dungeon.firstClearRoleId}
                   <span class="text-on-surface-variant italic">{m.eco_dungeon_first_clear_none()}</span>

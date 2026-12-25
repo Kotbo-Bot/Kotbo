@@ -603,7 +603,7 @@
         </div>
         <div class="premium-card p-4 rounded-lg">
           <p class="text-xs font-semibold text-on-surface-variant">{m.iv_sources_count()}</p>
-          <p class="text-2xl font-semibold text-cyan-800 dark:text-cyan-300">{sourceStats.length}</p>
+          <p class="text-2xl font-semibold text-on-info-container">{sourceStats.length}</p>
         </div>
         <div class="premium-card p-4 rounded-lg">
           <p class="text-xs font-semibold text-on-surface-variant">{m.iv_attributed_joins()}</p>
@@ -615,7 +615,7 @@
         </div>
         <div class="premium-card p-4 rounded-lg">
           <p class="text-xs font-semibold text-on-surface-variant">{m.iv_retention()}</p>
-          <p class="text-2xl font-semibold text-cyan-800 dark:text-cyan-300">{retentionRate}%</p>
+          <p class="text-2xl font-semibold text-on-info-container">{retentionRate}%</p>
         </div>
       {/if}
     </div>
@@ -770,7 +770,7 @@
                       <span class="font-semibold text-success">{invite.joinedCount}</span>
                     </td>
                     <td class="py-3 pr-4 text-right">
-                      <span class="font-semibold text-orange-800 dark:text-orange-300">{invite.uses ?? 0}</span>
+                      <span class="font-semibold text-on-warning-container">{invite.uses ?? 0}</span>
                     </td>
                     <td class="py-3 pr-4 text-right">
                       <span class="font-semibold {invite.retention >= 70 ? 'text-success' : invite.retention >= 40 ? 'text-warning' : 'text-error'}">{invite.retention}%</span>
@@ -859,7 +859,7 @@
         {/if}
         <section class="source-overview">
           <div class="max-w-2xl">
-            <div class="flex items-center gap-2 text-cyan-800 dark:text-cyan-300 mb-3">
+            <div class="flex items-center gap-2 text-on-info-container mb-3">
               <Papicon icon="Route" size={18} />
               <span class="text-xs font-semibold">{m.iv_join_attribution()}</span>
             </div>

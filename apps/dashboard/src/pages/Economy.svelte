@@ -3290,7 +3290,7 @@
                     {/if}
                     {#if item.defBonus}
                       <span
-                        class="bg-blue-500/10 text-blue-800 dark:text-blue-300 px-2 py-0.5 rounded-lg flex items-center gap-1"
+                        class="bg-blue-500/10 text-on-info-container px-2 py-0.5 rounded-lg flex items-center gap-1"
                         ><Papicon icon="shield" size={10} /> DEF +{item.defBonus}</span
                       >
                     {/if}
@@ -3341,7 +3341,7 @@
                     {/if}
                     {#if item.levelXpReward}
                       <span
-                        class="bg-sky-500/10 text-sky-800 dark:text-sky-300 px-2 py-0.5 rounded-lg flex items-center gap-1"
+                        class="bg-sky-500/10 text-on-info-container px-2 py-0.5 rounded-lg flex items-center gap-1"
                         ><Papicon icon="star" size={10} /> XP +{item.levelXpReward}</span
                       >
                     {/if}
@@ -3768,7 +3768,7 @@
                       ><Papicon icon="zap" size={10} /> {monster.attack}</span
                     >
                     <span
-                      class="bg-blue-500/10 text-blue-800 dark:text-blue-300 px-2 py-0.5 rounded-lg flex items-center gap-1"
+                      class="bg-blue-500/10 text-on-info-container px-2 py-0.5 rounded-lg flex items-center gap-1"
                       ><Papicon icon="shield" size={10} />
                       {monster.defense}</span
                     >
@@ -5097,7 +5097,7 @@
                         ><Papicon icon="zap" size={10} /> {boss.attack}</span
                       >
                       <span
-                        class="bg-blue-500/10 text-blue-800 dark:text-blue-300 px-2 py-0.5 rounded-lg flex items-center gap-1"
+                        class="bg-blue-500/10 text-on-info-container px-2 py-0.5 rounded-lg flex items-center gap-1"
                         ><Papicon icon="shield" size={10} />
                         {boss.defense}</span
                       >
@@ -5552,7 +5552,7 @@
                             >⚔️ {player.attack} ATK</span
                           >
                           <span
-                            class="bg-blue-500/5 text-blue-800 dark:text-blue-300 px-1.5 py-0.5 rounded"
+                            class="bg-blue-500/5 text-on-info-container px-1.5 py-0.5 rounded"
                             >🛡️ {player.defense} DEF</span
                           >
                           <span

@@ -728,7 +728,7 @@
                                             </span>
                                           {/if}
                                           {#if art.published}
-                                            <span class="rounded-full bg-success/10 px-2.5 py-1 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+                                            <span class="rounded-full bg-success/10 px-2.5 py-1 text-xs font-semibold text-on-success-container">
                                               {m.news_badge_published()}
                                             </span>
                                           {:else}
@@ -823,7 +823,7 @@
                         </td>
                         <td class="px-6 py-5">
                           {#if art.published}
-                            <span class="px-2.5 py-1 text-xs font-semibold rounded-full bg-success/10 text-emerald-800 dark:text-emerald-300">
+                            <span class="px-2.5 py-1 text-xs font-semibold rounded-full bg-success/10 text-on-success-container">
                               {m.news_badge_published()}
                             </span>
                           {:else}

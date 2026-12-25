@@ -317,7 +317,7 @@
             {m.pa_login_desc()}
           </p>
           <button onclick={loginWithDiscord}
-            class="pf-submit px-6 py-3 rounded-xl text-white font-semibold text-sm shadow-lg transition-all "
+            class="pf-submit px-6 py-3 rounded-xl text-[var(--form-on-color)] font-semibold text-sm shadow-lg transition-all "
             style="background:#5865F2">
             {m.pa_login_button()}
           </button>
@@ -377,7 +377,7 @@
           {/if}
           <div class="flex justify-end">
             <button onclick={sendInfoResponse} disabled={submitting} use:explainDisabled={(!infoResponseText.trim()) ? m.common_reason_fill_field() : ''}
-              class="pf-submit px-6 py-2.5 rounded-xl text-white font-semibold text-sm shadow disabled:opacity-50"
+              class="pf-submit px-6 py-2.5 rounded-xl text-[var(--form-on-color)] font-semibold text-sm shadow disabled:opacity-50"
               style="background:var(--form-color)">
               {submitting ? m.pa_sending() : m.pa_send_response()}
             </button>
@@ -652,7 +652,7 @@
 
         <div class="flex justify-end pb-8">
           <button onclick={submit} disabled={submitting}
-            class="pf-submit px-8 py-3 rounded-xl text-white font-semibold text-sm shadow-lg transition-all active:scale-[0.98] disabled:opacity-60 disabled:scale-100"
+            class="pf-submit px-8 py-3 rounded-xl text-[var(--form-on-color)] font-semibold text-sm shadow-lg transition-all active:scale-[0.98] disabled:opacity-60 disabled:scale-100"
             style="background:var(--form-color)">
             {submitting ? m.pa_sending() : m.pa_submit()}
           </button>

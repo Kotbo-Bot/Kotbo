@@ -1435,7 +1435,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
           <li class="flex items-start gap-2"><Papicon icon="Check" size={13} class="text-success shrink-0 mt-0.5" /> {m.da_modal_bullet_2()}</li>
           <li class="flex items-start gap-2"><Papicon icon="Check" size={13} class="text-success shrink-0 mt-0.5" /> {m.da_modal_bullet_3()}</li>
         </ul>
-        <div class="flex items-start gap-2 p-3 rounded-lg bg-warning/5 border border-warning/15 text-2xs text-amber-800 dark:text-amber-300">
+        <div class="flex items-start gap-2 p-3 rounded-lg bg-warning/5 border border-warning/15 text-2xs text-on-warning-container">
           <Papicon icon="Info" size={13} class="shrink-0 mt-0.5" />
           <span>{m.da_modal_retention()}</span>
         </div>

@@ -337,7 +337,7 @@
  {authRequired ? 'border-warning/30 bg-warning/5' : 'border-blue-500/20 bg-blue-500/5'}">
           <div class="flex items-center gap-3">
             <div class="w-10 h-10 rounded-full flex items-center justify-center shrink-0
- {authRequired ? 'bg-warning/10 text-on-warning-container' : 'bg-blue-500/10 text-blue-800 dark:text-blue-300'}">
+ {authRequired ? 'bg-warning/10 text-on-warning-container' : 'bg-blue-500/10 text-on-info-container'}">
               <svg class="w-5 h-5 fill-current" viewBox="0 0 127.14 96.36">
                 <path d="M107.7,8.07A105.15,105.15,0,0,0,77.26,0a77.19,77.19,0,0,0-3.3,6.83A96.67,96.67,0,0,0,53.22,6.83,77.19,77.19,0,0,0,49.88,0,105.15,105.15,0,0,0,19.44,8.07C3.66,31.58-1.86,54.65,1,77.53A105.73,105.73,0,0,0,32,96.36a77.7,77.7,0,0,0,6.63-10.85,68.43,68.43,0,0,1-10.5-5c.9-.65,1.76-1.34,2.58-2a75.58,75.58,0,0,0,72.9,0c.82.71,1.68,1.4,2.58,2a68.69,68.69,0,0,1-10.5,5,77.7,77.7,0,0,0,6.63,10.85,105.73,105.73,0,0,0,31-18.83C129.87,49.86,124.15,26.91,107.7,8.07ZM42.45,65.69C36.18,65.69,31,60,31,53S36.18,40.36,42.45,40.36,53.83,46,53.83,53,48.72,65.69,42.45,65.69Zm42.24,0C78.41,65.69,73.24,60,73.24,53S78.41,40.36,84.69,40.36,96.07,46,96.07,53,91,65.69,84.69,65.69Z"/>
               </svg>
@@ -469,8 +469,8 @@
  {checked ? 'border-primary' : 'border-field-border group-hover:border-primary/50'}"
                     style={checked ? `border-color:var(--form-color);background:var(--form-color)` : ''}>
                     {#if checked}
-                      <svg class="w-3 h-3 text-white" viewBox="0 0 12 12" fill="none">
-                        <path d="M2 6l3 3 5-5" stroke="white" stroke-width="2" stroke-linecap="round"/>
+                      <svg class="w-3 h-3 text-[var(--form-on-color)]" viewBox="0 0 12 12" fill="none">
+                        <path d="M2 6l3 3 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
                       </svg>
                     {/if}
                   </div>
@@ -505,7 +505,7 @@
                     {@const selected = answers[field.id] === String(n)}
                     <label class="flex flex-col items-center gap-1 cursor-pointer rounded-xl has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary">
                       <div class="w-9 h-9 rounded-full border-2 flex items-center justify-center text-sm font-bold transition-all
- {selected ? 'text-white scale-110' : 'border-field-border hover:border-primary/50 text-on-surface-variant'}"
+ {selected ? 'text-[var(--form-on-color)] scale-110' : 'border-field-border hover:border-primary/50 text-on-surface-variant'}"
                         style={selected ? `background:var(--form-color);border-color:var(--form-color)` : ''}>
                         {n}
                       </div>
@@ -559,10 +559,10 @@
                               {selected ? 'border-primary scale-110' : 'border-field-border hover:border-primary/50'}"
                             style={selected ? `border-color:var(--form-color);background:var(--form-color)` : ''}>
                             {#if selected && !isMulti}
-                              <div class="w-2 h-2 rounded-full bg-white"></div>
+                              <div class="w-2 h-2 rounded-full bg-[var(--form-on-color)]"></div>
                             {:else if selected}
-                              <svg class="w-3 h-3 text-white" viewBox="0 0 12 12" fill="none">
-                                <path d="M2 6l3 3 5-5" stroke="white" stroke-width="2" stroke-linecap="round"/>
+                              <svg class="w-3 h-3 text-[var(--form-on-color)]" viewBox="0 0 12 12" fill="none">
+                                <path d="M2 6l3 3 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
                               </svg>
                             {/if}
                           </button>
@@ -611,11 +611,11 @@
         {/if}
         <div class="flex-1"></div>
         <button onclick={nextSection} disabled={submitting}
-          class="pf-submit px-8 py-3 rounded-xl text-white font-semibold text-sm shadow-lg transition-all active:scale-[0.98] disabled:opacity-60 disabled:scale-100"
+          class="pf-submit px-8 py-3 rounded-xl text-[var(--form-on-color)] font-semibold text-sm shadow-lg transition-all active:scale-[0.98] disabled:opacity-60 disabled:scale-100"
           style="background:var(--form-color)">
           {#if submitting}
             <span class="flex items-center gap-2">
-              <div class="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin"></div>
+              <div class="w-4 h-4 border-2 border-current/40 border-t-current rounded-full animate-spin"></div>
               {m.pfm_sending()}
             </span>
           {:else if currentSection < totalSections - 1}

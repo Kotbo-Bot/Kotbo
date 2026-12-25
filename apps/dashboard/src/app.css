@@ -109,6 +109,7 @@
      bg-warning/15) : 4,5:1 dans les deux themes (RGAA 3.2). */
   --color-on-warning-container: var(--on-warning-container-color);
   --color-on-success-container: var(--on-success-container-color);
+  --color-on-info-container: var(--on-info-container-color);
   /* Bordure des champs de saisie : 3:1 avec tous les fonds de surface (RGAA 3.3). */
   --color-field-border: var(--field-border-color);
 
@@ -211,6 +212,7 @@
   --success-color: #166534;
   --on-warning-container-color: #78350f;
   --on-success-container-color: #14532d;
+  --on-info-container-color: #1e40af;
   --field-border-color: color-mix(in srgb, var(--on-surface) 62%, transparent);
   --error-color: #b91c1c;
   --on-error-color: #ffffff;
@@ -259,6 +261,7 @@
   --success-color: #4ade80;
   --on-warning-container-color: #f4bd67;
   --on-success-container-color: #5ae18b;
+  --on-info-container-color: #93c5fd;
   --field-border-color: color-mix(in srgb, var(--on-surface) 62%, transparent);
   --error-color: #ff8d87;
   --on-error-color: #450a0a;

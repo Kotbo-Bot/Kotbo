@@ -2139,7 +2139,7 @@ savedBetSettings = {
           <!-- Card 2: Annuler la dernière saison (Rollback) -->
           <section class="bg-surface-container-low/40 border border-orange-500/20 p-6 rounded-xl space-y-6 flex flex-col justify-between">
             <div class="space-y-4">
-              <h3 class="text-lg font-semibold border-b border-orange-500/10 pb-2 flex items-center gap-2 text-orange-800 dark:text-orange-300">
+              <h3 class="text-lg font-semibold border-b border-orange-500/10 pb-2 flex items-center gap-2 text-on-warning-container">
                 <Papicon icon="RotateCcw" size={16} />
                 {m.clan_rollback_heading()}
               </h3>

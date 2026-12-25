@@ -2651,7 +2651,7 @@
                 </div>
               {:else}
                 {#each changelogCommits.slice(0, maxNewsItems) as commit}
-                  {@const typeColors: Record<string, string> = { feat: 'text-success', fix: 'text-warning', refactor: 'text-blue-800 dark:text-blue-300', perf: 'text-cyan-800 dark:text-cyan-300', test: 'text-violet-800 dark:text-violet-300' }}
+                  {@const typeColors: Record<string, string> = { feat: 'text-success', fix: 'text-warning', refactor: 'text-on-info-container', perf: 'text-on-info-container', test: 'text-violet-800 dark:text-violet-300' }}
                   {@const typeBgColors: Record<string, string> = { feat: 'bg-success/15', fix: 'bg-warning/15', refactor: 'bg-blue-500/15', perf: 'bg-cyan-500/15', test: 'bg-violet-500/15' }}
                   {@const typeLabels: Record<string, string> = { feat: m.home_type_feat(), fix: m.home_type_fix(), refactor: m.home_type_refactor(), perf: 'Perf', test: 'Test' }}
                   {@const typeColor =

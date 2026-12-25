@@ -345,7 +345,7 @@
               />
             </label>
 
-            <div class="flex items-start gap-2 p-3 rounded-lg bg-orange-500/5 border border-orange-500/15 text-xs text-orange-800 dark:text-orange-300">
+            <div class="flex items-start gap-2 p-3 rounded-lg bg-orange-500/5 border border-orange-500/15 text-xs text-on-warning-container">
               <Papicon icon="Info" size={13} class_="shrink-0 mt-0.5" />
               <span>
                 {#if verifConfig.verificationWarnAutoMode === 'FULL_AUTO'}

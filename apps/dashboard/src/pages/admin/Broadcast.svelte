@@ -1890,7 +1890,7 @@
               <!-- Rapport de simulation (Dry-Run) -->
               {#if lastResult?.dryRun}
                 <div
-                  class="rounded-xl border border-sky-500/25 bg-sky-500/8 p-3 text-xs text-sky-800 dark:text-sky-300 space-y-1"
+                  class="rounded-xl border border-sky-500/25 bg-sky-500/8 p-3 text-xs text-on-info-container space-y-1"
                 >
                   <div class="flex items-center gap-1.5 font-bold">
                     <Papicon icon="CheckCircle" size={13} />

@@ -60,7 +60,7 @@
   const CATEGORIES: Record<string, CategoryMeta> = $derived({
     custom:     { label: m.nm_cat_custom(),     color: 'text-primary',      bg: 'bg-primary/10 border-primary/20' },
     racism:     { label: m.nm_cat_racism(),     color: 'text-error',        bg: 'bg-error/10 border-error/20' },
-    threat:     { label: m.nm_cat_threat(),     color: 'text-orange-800 dark:text-orange-300',   bg: 'bg-orange-400/10 border-orange-400/20' },
+    threat:     { label: m.nm_cat_threat(),     color: 'text-on-warning-container',   bg: 'bg-orange-400/10 border-orange-400/20' },
     sexual:     { label: m.nm_cat_sexual(),     color: 'text-pink-800 dark:text-pink-300',     bg: 'bg-pink-400/10 border-pink-400/20' },
     lgbtphobia: { label: m.nm_cat_lgbtphobia(), color: 'text-purple-800 dark:text-purple-300',   bg: 'bg-purple-400/10 border-purple-400/20' },
     hate:       { label: m.nm_cat_hate(),       color: 'text-error',      bg: 'bg-error/10 border-error/20' },

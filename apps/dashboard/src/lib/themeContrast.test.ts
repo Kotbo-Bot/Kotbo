@@ -73,10 +73,13 @@ describe('contrastes des themes', () => {
       const palettes = Object.keys(accent).length
         ? [{ id: 'impose', colors: accent }]
         : [{ id: 'base', colors: BASE[mode] }, ...accents.map((a) => ({ id: a.id, colors: a[mode] }))];
+      const onContainers = ['warning', 'success', 'error', 'info'].flatMap((status) =>
+        BACKGROUNDS.flatMap((bg) => below(4.5, `${id} on-${status}-container sur ${bg}`, theme[`--on-${status}-container-color`], theme[bg])),
+      );
       const statuses = ['warning', 'success', 'error'].flatMap((status) =>
         BACKGROUNDS.flatMap((bg) => below(4.45, `${id} ${status} sur ${bg}`, theme[`--${status}-color`], theme[bg])),
       );
-      return statuses.concat(
+      return [...onContainers, ...statuses].concat(
         palettes.flatMap((palette) =>
           KEYS.flatMap((key) => {
             const color = palette.colors[`--${key}-color`];

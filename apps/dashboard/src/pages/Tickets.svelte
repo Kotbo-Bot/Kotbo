@@ -688,16 +688,16 @@
 
   function getStatusColor(status: string) {
     switch (status) {
-      case 'PENDING': return 'bg-sky-500/10 text-sky-800 dark:text-sky-300 border-sky-500/20';
+      case 'PENDING': return 'bg-sky-500/10 text-on-info-container border-sky-500/20';
       // Même teinte que l'attente de validation : le ticket n'a pas encore de salon.
-      case 'QUEUED': return 'bg-sky-500/10 text-sky-800 dark:text-sky-300 border-sky-500/20';
+      case 'QUEUED': return 'bg-sky-500/10 text-on-info-container border-sky-500/20';
       case 'OPEN': return 'bg-success/10 text-on-success-container border-success/20';
       case 'CLAIMED': return 'bg-warning/10 text-on-warning-container border-warning/20';
       case 'CLOSED': return 'bg-error/10 text-on-error-container border-error/20';
       case 'ARCHIVED': return 'bg-slate-500/10 text-on-surface-variant border-slate-500/20';
       case 'REJECTED': return 'bg-error/10 text-on-error-container border-error/20';
       // Orange et non rouge : ce n'est pas une decision du staff, c'est un accident.
-      case 'ORPHANED': return 'bg-orange-500/10 text-orange-800 dark:text-orange-300 border-orange-500/20';
+      case 'ORPHANED': return 'bg-orange-500/10 text-on-warning-container border-orange-500/20';
       default: return 'bg-outline-variant/10 text-on-surface-variant border-outline-variant/20';
     }
   }
@@ -823,7 +823,7 @@
                         {getStatusLabel(selectedTicketDetail?.status)}
                       </span>
                       {#if selectedTicketDetail?.mode && selectedTicketDetail.mode !== 'CHANNEL'}
-                        <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-800 dark:text-blue-300 border border-blue-500/20">
+                        <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-500/10 text-on-info-container border border-blue-500/20">
                           {selectedTicketDetail.mode === 'DM' ? m.e1_tickets_mode_dm() : m.e1_tickets_mode_thread()}
                         </span>
                       {/if}

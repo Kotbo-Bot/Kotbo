@@ -72,7 +72,7 @@
 
   const STATUS_META: Record<string, { label: string; text: string; bg: string }> = {
     DRAFT: { get label() { return m.camp_status_draft(); }, text: 'text-on-surface-variant', bg: 'bg-surface-container' },
-    SCHEDULED: { get label() { return m.camp_status_scheduled(); }, text: 'text-sky-800 dark:text-sky-300', bg: 'bg-sky-500/10' },
+    SCHEDULED: { get label() { return m.camp_status_scheduled(); }, text: 'text-on-info-container', bg: 'bg-sky-500/10' },
     RUNNING: { get label() { return m.camp_status_running(); }, text: 'text-success', bg: 'bg-success/10' },
     COMPLETED: { get label() { return m.camp_status_completed(); }, text: 'text-on-surface-variant', bg: 'bg-surface-container' },
     CANCELLED: { get label() { return m.camp_status_cancelled(); }, text: 'text-error', bg: 'bg-error/10' },

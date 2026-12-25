@@ -29,7 +29,7 @@
     success: { chip: 'bg-success/12 text-on-success-container border-success/25', dot: 'bg-emerald-500' },
     warning: { chip: 'bg-warning/12 text-on-warning-container border-warning/25', dot: 'bg-amber-500' },
     danger: { chip: 'bg-error/12 text-on-error-container border-error/25', dot: 'bg-red-500' },
-    info: { chip: 'bg-sky-500/12 text-sky-800 dark:text-sky-300 border-sky-500/25', dot: 'bg-sky-500' },
+    info: { chip: 'bg-sky-500/12 text-on-info-container border-sky-500/25', dot: 'bg-sky-500' },
     neutral: { chip: 'bg-on-surface/6 text-on-surface-variant border-outline-variant/25', dot: 'bg-on-surface-variant' },
   };
 

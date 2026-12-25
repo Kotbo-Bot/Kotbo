@@ -39,7 +39,7 @@
     success: { chip: 'bg-success/12 text-on-success-container', accent: '#10b981' },
     warning: { chip: 'bg-warning/12 text-on-warning-container', accent: '#f59e0b' },
     danger: { chip: 'bg-error/12 text-on-error-container', accent: '#ef4444' },
-    info: { chip: 'bg-sky-500/12 text-sky-800 dark:text-sky-300', accent: '#0ea5e9' },
+    info: { chip: 'bg-sky-500/12 text-on-info-container', accent: '#0ea5e9' },
     neutral: { chip: 'bg-on-surface/8 text-on-surface-variant', accent: '#71717a' },
   };
 

@@ -575,7 +575,7 @@
             
             {#if selectedTopInteractors.length === 0}
               <div class="flex items-center gap-2 p-3 rounded-lg bg-[#242526]/20 border border-dashed border-white/5 justify-center text-slate-400 text-xs">
-                <ShieldAlert class="w-4 h-4 text-slate-500" />
+                <ShieldAlert class="w-4 h-4 text-slate-400" />
                 {m.d6_gig_no_direct_interaction()}
               </div>
             {:else}
@@ -653,7 +653,7 @@
               class="w-full flex items-center gap-3 p-2 rounded-lg bg-[#242526]/30 hover:bg-[#242526]/70 border border-transparent hover:border-white/5 transition-all text-left group"
             >
               <div class="flex items-center justify-center relative">
-                <span class="w-5 inline-flex items-center justify-center text-xs font-bold text-slate-500">
+                <span class="w-5 inline-flex items-center justify-center text-xs font-bold text-slate-400">
                   {#if index === 0}<Papicon icon="crown" size={13} class="text-amber-400" />{:else}#{index + 1}{/if}
                 </span>
                 {#if connector.avatar}
@@ -674,7 +674,7 @@
         </div>
 
         <p class="flex items-start gap-2 text-2xs text-slate-400 leading-relaxed mt-2 bg-slate-900/50 p-3 rounded-lg border border-white/5">
-          <Papicon icon="info" size={14} class="mt-px text-slate-500" />
+          <Papicon icon="info" size={14} class="mt-px text-slate-400" />
           <span>{m.d6_gig_hint()}</span>
         </p>
       </div>
@@ -703,13 +703,13 @@
         </button>
         <button 
           onclick={() => selectedTypeFilter = 'reply'}
-          class="px-2.5 py-1 rounded text-2xs font-bold transition-all flex items-center gap-1 {selectedTypeFilter === 'reply' ? 'bg-[#faa61a] text-white' : 'text-slate-400 hover:text-slate-200'}"
+          class="px-2.5 py-1 rounded text-2xs font-bold transition-all flex items-center gap-1 {selectedTypeFilter === 'reply' ? 'bg-[#faa61a] text-black' : 'text-slate-400 hover:text-slate-200'}"
         >
           <span class="w-1.5 h-1.5 rounded-full bg-[#faa61a]"></span> {m.d6_it_replies()}
         </button>
         <button 
           onclick={() => selectedTypeFilter = 'reaction'}
-          class="px-2.5 py-1 rounded text-2xs font-bold transition-all flex items-center gap-1 {selectedTypeFilter === 'reaction' ? 'bg-[#f368e0] text-white' : 'text-slate-400 hover:text-slate-200'}"
+          class="px-2.5 py-1 rounded text-2xs font-bold transition-all flex items-center gap-1 {selectedTypeFilter === 'reaction' ? 'bg-[#f368e0] text-black' : 'text-slate-400 hover:text-slate-200'}"
         >
           <span class="w-1.5 h-1.5 rounded-full bg-[#f368e0]"></span> {m.d6_it_reactions()}
         </button>

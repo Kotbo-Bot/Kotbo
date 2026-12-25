@@ -7,7 +7,7 @@
   import { dashboardFetch } from '../lib/api';
   import Papicon from '../lib/components/Papicon.svelte';
   import { toast } from '../lib/stores/toast.svelte';
-  import { ALLOWED_FONTS, loadGoogleFont, themeStyleVars, type FormTheme } from '../lib/formTheme';
+  import { ALLOWED_FONTS, loadGoogleFont, textOnAccent, themeStyleVars, type FormTheme } from '../lib/formTheme';
   import { m } from '../lib/i18n';
   import { isMobile } from '../lib/stores/media.svelte';
 
@@ -472,7 +472,7 @@
       {/each}
 
       <div class="flex justify-end pt-4">
-        <button class="px-8 py-3 rounded-xl text-white font-semibold text-sm" style="background:{headerColor}">
+        <button class="px-8 py-3 rounded-xl font-semibold text-sm" style="background:{headerColor};color:{textOnAccent(headerColor)}">
           {m.fb_submit()}
         </button>
       </div>

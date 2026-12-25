@@ -264,7 +264,7 @@
                         </SettingsRow>
 
                         {#if feature.featureKey === 'absences'}
-                          <p class="px-4 py-3 text-2xs leading-relaxed text-amber-800 dark:text-amber-300 bg-warning/5">
+                          <p class="px-4 py-3 text-2xs leading-relaxed text-on-warning-container bg-warning/5">
                             {m.mn_absences_note()}
                           </p>
                         {/if}

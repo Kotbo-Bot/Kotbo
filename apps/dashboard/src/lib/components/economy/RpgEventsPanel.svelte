@@ -214,7 +214,7 @@
                   <span class="font-semibold text-on-surface">{choice.text}</span>
                   {#if choice.hpEffect}<span class="{choice.hpEffect < 0 ? 'text-error' : 'text-success'} font-bold">{effectLabel(choice.hpEffect, m.eco_events_unit_hp())}</span>{/if}
                   {#if choice.coinEffect}<span class="{choice.coinEffect < 0 ? 'text-error' : 'text-warning'} font-bold">{effectLabel(choice.coinEffect, m.eco_events_unit_coins())}</span>{/if}
-                  {#if choice.xpEffect}<span class="text-sky-800 dark:text-sky-300 font-bold">{effectLabel(choice.xpEffect, 'XP')}</span>{/if}
+                  {#if choice.xpEffect}<span class="text-on-info-container font-bold">{effectLabel(choice.xpEffect, 'XP')}</span>{/if}
                   {#if choice.minLevel > 1}<span class="text-on-surface-variant">{m.eco_events_min_level({ level: choice.minLevel })}</span>{/if}
                   {#if titleOf(choice.titleId)}
                     <span class="font-bold flex items-center gap-1" style="color: {titleOf(choice.titleId)?.color}"><Papicon icon="award" size={11} /> {titleOf(choice.titleId)?.name}</span>

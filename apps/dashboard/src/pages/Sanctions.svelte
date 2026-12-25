@@ -1691,7 +1691,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
                                   onchange={(e) => patchTierGroup(selectedTableIndex, group.start, group.count, actionPatch(tier, (e.target as HTMLSelectElement).value))}
                                   class="w-full bg-transparent font-bold py-1.5 px-2 rounded-lg cursor-pointer outline-hidden focus:bg-surface-container-high/40 border border-transparent focus:border-primary/20 transition-all
  {tier.action === 'WARN' ? 'text-warning' : ''}
-                                    {tier.action === 'TIMEOUT' ? 'text-blue-800 dark:text-blue-300' : ''}
+                                    {tier.action === 'TIMEOUT' ? 'text-on-info-container' : ''}
                                     {tier.action === 'KICK' ? 'text-error' : ''}
                                     {tier.action === 'TEMP_BAN' ? 'text-error font-semibold' : ''}
                                     {tier.action === 'BAN' ? 'text-error font-semibold' : ''}
