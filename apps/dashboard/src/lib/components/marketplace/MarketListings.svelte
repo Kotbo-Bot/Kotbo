@@ -66,9 +66,9 @@
       label={m.mar_filter_type()}
       value={type}
       options={[
-        { id: 'all', label: m.mar_type_all() },
-        { id: 'FIXED_PRICE', label: m.mar_type_buy_now() },
-        { id: 'AUCTION', label: m.mar_type_auction() },
+        { value: 'all', label: m.mar_type_all() },
+        { value: 'FIXED_PRICE', label: m.mar_type_buy_now() },
+        { value: 'AUCTION', label: m.mar_type_auction() },
       ]}
       onchange={(next) => { type = next; void list.load(); }}
     />
