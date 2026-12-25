@@ -4,6 +4,7 @@
   import { m } from '../lib/i18n';
   import { bot } from '../lib/stores/botLocale.svelte';
   import { channelDisplayName } from '../lib/channelUtils';
+  import { effectiveTagAutoRole } from '../lib/tagAutoRole';
   import { onMount, onDestroy, untrack } from 'svelte';
   import { router } from 'tinro';
   import { resolveTabFromUrl, gotoTab } from '../lib/tabRouting';
@@ -217,7 +218,8 @@
       await dashboardStore.refresh();
       const res = await fetchWelcomeConfig();
       if (res && res.config) {
-        config = {
+        const shield = (await fetchRaidProtection().catch(() => null))?.config;
+        const loaded = {
           welcomeEnabled: res.config.welcomeEnabled ?? false,
           welcomeChannelId: res.config.welcomeChannelId ?? null,
           welcomeMessage: res.config.welcomeMessage ?? '',
@@ -233,22 +235,17 @@
           boostImageEnabled: res.config.boostImageEnabled ?? false,
           boostImageUrl: res.config.boostImageUrl ?? null,
           joinRoleId: res.config.joinRoleId ?? null,
-          tagAutoRoleEnabled: res.config.tagAutoRoleEnabled ?? false,
-          tagAutoRoleId: res.config.tagAutoRoleId ?? null,
+          ...effectiveTagAutoRole({
+            tagAutoRoleEnabled: res.config.tagAutoRoleEnabled ?? false,
+            tagAutoRoleId: res.config.tagAutoRoleId ?? null,
+          }, shield),
           statusScanEnabled: res.config.statusScanEnabled ?? false,
           statusScanKeyword: res.config.statusScanKeyword ?? '',
           statusScanRoleId: res.config.statusScanRoleId ?? null,
           statusScanScope: res.config.statusScanScope ?? 'STATUS',
         };
-        // Le rôle du tag se règle ici seulement : s'il n'existait que côté
-        // Shield (ancien réglage), on le reprend pour ne rien perdre. Il est
-        // alors proposé à l'enregistrement.
-        const shield = (await fetchRaidProtection().catch(() => null))?.config;
-        savedConfig = { ...config };
-        if (shield?.tagRoleEnabled && shield.tagRoleId && !config.tagAutoRoleEnabled) {
-          config.tagAutoRoleEnabled = true;
-          config.tagAutoRoleId = config.tagAutoRoleId ?? shield.tagRoleId;
-        }
+        config = loaded;
+        savedConfig = { ...loaded };
       }
     } catch (err) {
       console.error(err);
