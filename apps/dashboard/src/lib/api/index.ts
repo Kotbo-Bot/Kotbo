@@ -35,6 +35,7 @@ export * from './channelHealth';
 export * from './insights';
 export * from './reputation';
 export * from './archipelago';
+export * from './marketplace';
 export * from './birthdays';
 export * from './suggestions';
 export * from './starboard';
