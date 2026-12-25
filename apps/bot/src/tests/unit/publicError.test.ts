@@ -27,7 +27,7 @@ describe('publicErrorMessage', () => {
   });
 
   test('masque une erreur système portant un code', () => {
-    const err = Object.assign(new Error('getaddrinfo failed'), { code: 'EAI_AGAIN' });
+    const err = Object.assign(new Error('open failed'), { code: 'EACCES' });
     expect(publicErrorMessage(err, FALLBACK)).toBe(FALLBACK);
   });
 
