@@ -44,6 +44,8 @@
     staffItems,
   } from "./lib/config/pages";
   import { m, getLocale } from "./lib/i18n";
+  import { handleSubmitShortcut } from "./lib/submitShortcut";
+  import { unsavedChanges } from "./lib/stores/unsavedChanges.svelte";
   import { isDashboardApiError, isExpectedRefusal } from "./lib/api";
   import { startTelemetry, trackRoute } from "./lib/telemetry/telemetry";
   import { resolveDashboardTelemetryPage } from "./lib/telemetry/registry";
@@ -476,6 +478,8 @@
     };
 
     window.addEventListener("keydown", handleKeyDown);
+    const submitShortcut = (e: KeyboardEvent) => handleSubmitShortcut(e, unsavedChanges);
+    window.addEventListener("keydown", submitShortcut);
     window.addEventListener(
       "open-keyboard-shortcuts",
       handleOpenKeyboardShortcuts,
@@ -567,6 +571,7 @@
     return () => {
       clearTimeout(timer);
       window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keydown", submitShortcut);
       window.removeEventListener(
         "open-keyboard-shortcuts",
         handleOpenKeyboardShortcuts,
