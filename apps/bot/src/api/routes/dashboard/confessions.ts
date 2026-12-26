@@ -93,11 +93,11 @@ export function createConfessionsRouter(client: Client) {
       return send(c, {
         config,
         confessions: confessions.map(({ _count, ...entry }) => ({ ...entry, replies: _count.replies })),
-        reveals: reveals.map(({ confession, replyId, revealedBy, ...entry }) => ({
+        reveals: reveals.map(({ confession, replyId, ...entry }) => ({
           ...entry,
           number: confession.number,
           isReply: replyId !== null,
-          revealedBy: identities.get(revealedBy)?.displayName ?? revealedBy,
+          revealedByName: identities.get(entry.revealedBy)?.displayName ?? entry.revealedBy,
         })),
       });
     } catch (err) {

@@ -25139,7 +25139,6 @@
   "cfs_section_moderation": "Modération",
   "cfs_channel_label": "Salon des confessions",
   "cfs_log_label": "Journal du staff",
-  "cfs_log_hint": "Un salon à part, invisible pour @everyone.",
   "cfs_no_channel": "Aucun salon",
   "cfs_cooldown_label": "Délai entre deux messages (secondes)",
   "cfs_cooldown_hint": "Par membre. 0 pour aucun délai, 86400 au maximum (24 h).",

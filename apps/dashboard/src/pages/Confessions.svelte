@@ -13,6 +13,7 @@
   import { unsavedChanges } from '../lib/stores/unsavedChanges.svelte';
   import { dateLocale, m } from '../lib/i18n';
   import EmptyState from '../lib/components/EmptyState.svelte';
+  import MemberName from '../lib/components/MemberName.svelte';
   import ModulePage from '../lib/components/ModulePage.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
   import SearchableSelect from '../lib/components/SearchableSelect.svelte';
@@ -165,7 +166,7 @@
         {#each data.reveals as entry (entry.id)}
           <li class="bg-surface-container-low/40 border border-outline-variant/30 rounded-xl p-4 space-y-1 text-sm">
             <p>
-              <span class="font-semibold">{entry.revealedBy}</span>
+              <MemberName userId={entry.revealedBy} name={entry.revealedByName} class="font-semibold" />
               <span class="text-on-surface-variant">
                 · {entry.isReply ? m.cfs_reveal_reply({ number: entry.number }) : m.cfs_reveal_confession({ number: entry.number })}
                 · {formatDate(entry.createdAt)}
@@ -186,9 +187,9 @@
               <SearchableSelect {id} bind:value={form.channelId} options={channelOptions} placeholder={m.cfs_no_channel()} disabled={!canManageSettings} />
             {/snippet}
           </Field>
-          <Field label={m.cfs_log_label()} hint={m.cfs_log_hint()}>
-            {#snippet children(id, describedBy)}
-              <SearchableSelect {id} {describedBy} bind:value={form.logChannelId} options={channelOptions} placeholder={m.cfs_no_channel()} disabled={!canManageSettings} />
+          <Field label={m.cfs_log_label()}>
+            {#snippet children(id)}
+              <SearchableSelect {id} bind:value={form.logChannelId} options={channelOptions} placeholder={m.cfs_no_channel()} disabled={!canManageSettings} />
             {/snippet}
           </Field>
           <Field label={m.cfs_cooldown_label()} hint={m.cfs_cooldown_hint()}>
@@ -218,7 +219,7 @@
         {/if}
         <p class="text-xs text-on-surface-variant">
           {m.cfs_words_hint()}
-          <a href="/security/filters" class="font-semibold underline">{m.cfs_words_link()}</a>
+          <a href="/security/filters/discord" class="font-semibold underline">{m.cfs_words_link()}</a>
         </p>
       </section>
 

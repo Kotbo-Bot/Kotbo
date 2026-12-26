@@ -25139,7 +25139,6 @@
   "cfs_section_moderation": "Moderation",
   "cfs_channel_label": "Confession channel",
   "cfs_log_label": "Staff log",
-  "cfs_log_hint": "A separate channel, hidden from @everyone.",
   "cfs_no_channel": "No channel",
   "cfs_cooldown_label": "Delay between two messages (seconds)",
   "cfs_cooldown_hint": "Per member. 0 for no delay, 86400 at most (24 h).",

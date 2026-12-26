@@ -25,6 +25,7 @@ export interface ConfessionRevealEntry {
   number: number;
   isReply: boolean;
   revealedBy: string;
+  revealedByName: string;
   reason: string | null;
   createdAt: string;
 }
