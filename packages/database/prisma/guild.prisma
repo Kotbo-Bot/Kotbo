@@ -118,6 +118,9 @@ model Guild {
   // Thème structuré, validé par `sanitizePublicTheme` ; null = apparence par défaut.
   publicTheme              Json?
 
+  // Offre Plus : retire le nom Kotbo des messages Discord (`utils/branding.ts`).
+  hideBranding             Boolean @default(false)
+
   // Configuration de la modération du personnel
   warnsToDemote               Int      @default(3)
   warnsToBlacklist            Int      @default(5)
