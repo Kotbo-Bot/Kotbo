@@ -463,7 +463,12 @@ function appendSendFromButton(transformed: unknown, locale: BotLocale): unknown 
     .setStyle(discord.ButtonStyle.Secondary)
     .setDisabled(true);
 
-  const row = new discord.ActionRowBuilder<discord.ButtonBuilder>().addComponents(button);
+  const deleteButton = new discord.ButtonBuilder()
+    .setCustomId('dm_delete')
+    .setLabel(m.y3_patch_delete_message({}, { locale }))
+    .setStyle(discord.ButtonStyle.Secondary);
+
+  const row = new discord.ActionRowBuilder<discord.ButtonBuilder>().addComponents(button, deleteButton);
 
   if (!payload.components) {
     payload.components = [];

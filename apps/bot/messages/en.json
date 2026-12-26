@@ -9418,6 +9418,7 @@
   "y3_template_health": "Channel health",
   "y3_patch_server_fallback": "server",
   "y3_patch_sent_from": "Sent from: {server}",
+  "y3_patch_delete_message": "Delete message",
   "y3_richlink_open": "Open {site}",
   "y3_richlink_merged": "🟣 Merged",
   "y3_richlink_opened": "🟢 Open",

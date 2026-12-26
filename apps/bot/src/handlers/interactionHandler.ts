@@ -110,6 +110,14 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
 
   const { customId, guildId, user } = interaction;
 
+  // ── « Supprimer le message » posé sur les MP du bot (voir utils/patchV2.ts) ──
+  if (customId === 'dm_delete') {
+    await interaction.deferUpdate();
+    // Passe par le webhook d'interaction : marche même si le salon MP n'est pas en cache.
+    await interaction.deleteReply();
+    return;
+  }
+
   // ── Retours du dashboard : prise en charge depuis le MP des admins ──
   if (customId.startsWith(FEEDBACK_BUTTON_PREFIX)) {
     await handleFeedbackButton(interaction);

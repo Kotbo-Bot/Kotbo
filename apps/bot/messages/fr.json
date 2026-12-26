@@ -9418,6 +9418,7 @@
   "y3_template_health": "Santé des salons",
   "y3_patch_server_fallback": "serveur",
   "y3_patch_sent_from": "Envoyé depuis : {server}",
+  "y3_patch_delete_message": "Supprimer le message",
   "y3_richlink_open": "Ouvrir {site}",
   "y3_richlink_merged": "🟣 Fusionnée",
   "y3_richlink_opened": "🟢 Ouverte",
