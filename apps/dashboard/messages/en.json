@@ -25147,7 +25147,7 @@
   "cfs_show_author_title": "Show the author in the log",
   "cfs_show_author_desc": "Members are told in the form. Older messages stay anonymous. Only an administrator can turn this on.",
   "cfs_log_required": "Pick a staff log to use this option.",
-  "cfs_words_hint": "A word banned by your server blocks the message and sanctions its author. Mentions are always refused.",
+  "cfs_words_hint": "A word banned in your Discord filters blocks the message and sanctions its author. Mentions are always refused.",
   "cfs_words_link": "Manage banned words",
   "cfs_panel_title": "\"Confide\" message",
   "cfs_panel_desc": "Posts a message in the confession channel with the button that opens the form.",

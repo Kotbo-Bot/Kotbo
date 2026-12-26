@@ -19,7 +19,6 @@ import { COLORS } from '../../utils/embeds.js';
 import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import { logger } from '../../utils/logger.js';
 import * as m from '../../lib/paraglide/messages.js';
-import { loadBannedWords } from '../moderation/bannedWordsService.js';
 import { punishForbiddenWords } from './confessionModeration.js';
 import {
   CONFESSION_DEFAULT_COOLDOWN_SECONDS,
@@ -51,7 +50,7 @@ export interface ConfessionDraft {
 
 export type ConfessionFailure = {
   ok: false;
-  reason: ConfessionRefusal | 'not_configured' | 'review_unavailable' | 'send_failed' | 'closed';
+  reason: ConfessionRefusal | 'blocked' | 'not_configured' | 'review_unavailable' | 'send_failed' | 'closed';
   retryInSeconds?: number;
 };
 export type ConfessionResult = { ok: true; number: number; pending: boolean } | ConfessionFailure;
@@ -187,7 +186,7 @@ function withGuildLock<T>(guildId: string, write: (tx: Prisma.TransactionClient)
 async function reserveConfession(
   guildId: string,
   authorId: string,
-  input: { draft: ConfessionDraft; channelId: string; cooldownSeconds: number; pending: boolean; bannedWords: string[] },
+  input: { draft: ConfessionDraft; channelId: string; cooldownSeconds: number; pending: boolean },
 ) {
   return withGuildLock(guildId, async (tx) => {
     const lastOfAuthor = await tx.confession.findFirst({
@@ -197,7 +196,6 @@ async function reserveConfession(
     });
     const check = checkConfession({
       content: input.draft.content,
-      bannedWords: input.bannedWords,
       lastSentAt: lastOfAuthor?.createdAt ?? null,
       cooldownSeconds: input.cooldownSeconds,
       now: Date.now(),
@@ -275,7 +273,6 @@ export async function submitConfession(
     channelId: config.channelId,
     cooldownSeconds: config.cooldownSeconds,
     pending,
-    bannedWords: await loadBannedWords(guild.id),
   });
   if (!reserved.ok) return reserved;
   const { confession } = reserved;
@@ -334,7 +331,6 @@ export async function reviewConfession(guild: Guild, confessionId: string, appro
 async function reserveReply(guildId: string, authorId: string, confessionId: string, input: {
   content: string;
   cooldownSeconds: number;
-  bannedWords: string[];
 }) {
   return withGuildLock(guildId, async (tx) => {
     const confession = await tx.confession.findFirst({ where: { id: confessionId, guildId } });
@@ -348,7 +344,6 @@ async function reserveReply(guildId: string, authorId: string, confessionId: str
     });
     const check = checkConfession({
       content: input.content,
-      bannedWords: input.bannedWords,
       lastSentAt: last?.createdAt ?? null,
       cooldownSeconds: input.cooldownSeconds,
       now: Date.now(),
@@ -396,7 +391,6 @@ export async function submitReply(
   const reserved = await reserveReply(guild.id, authorId, confessionId, {
     content: draft.content,
     cooldownSeconds: config.cooldownSeconds,
-    bannedWords: await loadBannedWords(guild.id),
   });
   if (!reserved.ok) return reserved;
   const { confession, reply } = reserved;

@@ -25147,7 +25147,7 @@
   "cfs_show_author_title": "Afficher l'auteur dans le journal",
   "cfs_show_author_desc": "Les membres sont prévenus dans le formulaire. Les anciens messages restent anonymes. Seul un administrateur peut activer cette option.",
   "cfs_log_required": "Choisis un journal du staff pour utiliser cette option.",
-  "cfs_words_hint": "Un mot interdit par ton serveur bloque le message et sanctionne son auteur. Les mentions sont toujours refusées.",
+  "cfs_words_hint": "Un mot interdit dans tes filtres Discord bloque le message et sanctionne son auteur. Les mentions sont toujours refusées.",
   "cfs_words_link": "Gérer les mots interdits",
   "cfs_panel_title": "Message « Se confier »",
   "cfs_panel_desc": "Publie dans le salon des confessions un message avec le bouton qui ouvre le formulaire.",

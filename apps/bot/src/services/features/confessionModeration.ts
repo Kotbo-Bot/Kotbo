@@ -4,17 +4,15 @@ import { logger } from '../../utils/logger.js';
 import { resolveGuildLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
-import { loadCustomWords } from '../moderation/bannedWordsService.js';
 import { getAutomodWarnWeight, registerTimeoutSanction, registerWarnSanction } from '../moderation/sanctionService.js';
-import { matchServerWords } from './confessionPolicy.js';
+import { matchFilterWords } from './confessionPolicy.js';
 
 /**
- * Sanctionne un texte contenant un mot interdit par le serveur. Renvoie `true`
+ * Sanctionne un texte contenant un mot des filtres Discord du serveur. Renvoie `true`
  * dès que le texte est interdit, même quand le membre est exempté de sanction.
  */
 export async function punishForbiddenWords(guild: Guild, authorId: string, content: string): Promise<boolean> {
-  const [serverWords, automodEnabled, automod] = await Promise.all([
-    loadCustomWords(guild.id),
+  const [automodEnabled, automod] = await Promise.all([
     isModuleEnabled(guild.id, 'automod'),
     prisma.autoModConfig.findUnique({
       where: { guildId: guild.id },
@@ -28,13 +26,14 @@ export async function punishForbiddenWords(guild: Guild, authorId: string, conte
       },
     }),
   ]);
-  const penalty = matchServerWords(content, serverWords, automodEnabled ? automod : null);
+  if (!automodEnabled || !automod) return false;
+  const penalty = matchFilterWords(content, automod);
   if (!penalty) return false;
 
   try {
     const member = await guild.members.fetch(authorId);
     const exempt = member.permissions.has(PermissionFlagsBits.Administrator)
-      || member.roles.cache.some((role) => automod?.bypassRoles.includes(role.id));
+      || member.roles.cache.some((role) => automod.bypassRoles.includes(role.id));
     if (exempt) return true;
 
     const { client } = guild;

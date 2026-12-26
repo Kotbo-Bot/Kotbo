@@ -95,10 +95,11 @@ const prismaMock = {
 
 const registerWarnSanction = mock(async (_input: Record<string, unknown>) => undefined);
 const registerTimeoutSanction = mock(async (_input: Record<string, unknown>) => undefined);
-let serverWords: string[] = [];
 let automodEnabled = true;
 
-const hasWord = (content: string, words: string[]) => words.some((word) => content.split(' ').includes(word));
+const PATATE = {
+  customWordsEnabled: true, customWords: ['patate'], customWordsAllowList: [], customWordsAction: 'BLOCK', customWordsTimeoutSec: 300, bypassRoles: [],
+};
 
 function mockSource(relative: string, overrides: Record<string, unknown>): void {
   for (const extension of ['ts', 'js']) {
@@ -109,11 +110,6 @@ function mockSource(relative: string, overrides: Record<string, unknown>): void 
 
 mockSource('../../utils/db', { default: prismaMock, prisma: prismaMock, prismaRead: prismaMock });
 mockSource('../../utils/cache', { cache: { invalidateGuild: async () => undefined }, getCachedGuild: async () => guildRow });
-mockSource('../../services/moderation/bannedWordsService', {
-  loadBannedWords: async () => ['insulte', ...serverWords],
-  loadCustomWords: async () => serverWords,
-  containsBannedWord: hasWord,
-});
 mockSource('../../services/core/moduleGate', { isModuleEnabled: async () => automodEnabled });
 mockSource('../../services/moderation/sanctionService', {
   registerWarnSanction,
@@ -195,7 +191,6 @@ beforeEach(() => {
   advisoryLocks.clear();
   sent = [];
   automod = null;
-  serverWords = [];
   automodEnabled = true;
   deleted = [];
   failUpdate = false;
@@ -260,8 +255,8 @@ describe('submitConfession', () => {
 });
 
 describe('mots interdits', () => {
-  test('un mot du serveur bloque et avertit, sans recopier le texte', async () => {
-    serverWords = ['patate'];
+  test('un mot des filtres Discord bloque et avertit, sans recopier le texte', async () => {
+    automod = PATATE;
     expect(await submitConfession(fakeGuild(), CONFIG, 'membre-1', draft('une patate secrete'))).toMatchObject({ ok: false, reason: 'blocked' });
     expect(registerWarnSanction).toHaveBeenCalledTimes(1);
     expect(String(registerWarnSanction.mock.calls[0]![0].reason)).not.toContain('secrete');
@@ -270,29 +265,20 @@ describe('mots interdits', () => {
   });
 
   test('l’exclusion temporaire de l’AutoMod est reprise', async () => {
-    automod = {
-      customWordsEnabled: true, customWords: ['patate'], customWordsAllowList: [], customWordsAction: 'TIMEOUT', customWordsTimeoutSec: 300, bypassRoles: [],
-    };
+    automod = { ...PATATE, customWordsAction: 'TIMEOUT' };
     await submitConfession(fakeGuild(), CONFIG, 'membre-1', draft('une patate'));
     expect(registerTimeoutSanction.mock.calls[0]![0]).toMatchObject({ durationMs: 300_000 });
   });
 
   test('les mots de l’AutoMod ne comptent pas quand son module est éteint', async () => {
     automodEnabled = false;
-    automod = {
-      customWordsEnabled: true, customWords: ['patate'], customWordsAllowList: [], customWordsAction: 'BLOCK', customWordsTimeoutSec: 60, bypassRoles: [],
-    };
+    automod = PATATE;
     expect(await submitConfession(fakeGuild(), CONFIG, 'membre-1', draft('une patate'))).toMatchObject({ ok: true });
     expect(registerWarnSanction).not.toHaveBeenCalled();
   });
 
-  test('la liste globale bloque sans sanctionner', async () => {
-    expect(await submitConfession(fakeGuild(), CONFIG, 'membre-1', draft('une insulte'))).toMatchObject({ ok: false, reason: 'blocked' });
-    expect(registerWarnSanction).not.toHaveBeenCalled();
-  });
-
   test('un administrateur est bloqué mais pas sanctionné', async () => {
-    serverWords = ['patate'];
+    automod = PATATE;
     expect(await submitConfession(fakeGuild({ memberAdmin: true }), CONFIG, 'membre-1', draft('une patate'))).toMatchObject({ ok: false, reason: 'blocked' });
     expect(registerWarnSanction).not.toHaveBeenCalled();
   });
@@ -300,7 +286,7 @@ describe('mots interdits', () => {
   test('une réponse est contrôlée comme une confession', async () => {
     const guild = fakeGuild();
     await submitConfession(guild, CONFIG, 'auteur', draft('bonjour'));
-    serverWords = ['patate'];
+    automod = PATATE;
     expect(await submitReply(guild, CONFIG, 'membre-2', confession.rows[0]!.id, draft('une patate'))).toMatchObject({ ok: false, reason: 'blocked' });
     expect(registerWarnSanction).toHaveBeenCalledTimes(1);
   });

@@ -9,7 +9,7 @@ import {
   checkConfession,
   containsMention,
   maskName,
-  matchServerWords,
+  matchFilterWords,
   normalizeConfessionCooldown,
   pickMask,
 } from '../../services/features/confessionPolicy.js';
@@ -19,7 +19,6 @@ const NOW = Date.parse('2026-11-03T12:00:00Z');
 function check(overrides: Partial<Parameters<typeof checkConfession>[0]> = {}) {
   return checkConfession({
     content: 'Je mange les croissants du staff.',
-    bannedWords: [],
     lastSentAt: null,
     cooldownSeconds: 60,
     now: NOW,
@@ -53,14 +52,6 @@ describe('checkConfession', () => {
   it('sans délai configuré, accepte immédiatement', () => {
     expect(check({ lastSentAt: new Date(NOW - 1000), cooldownSeconds: 0 }).ok).toBe(true);
   });
-
-  it('refuse un message contenant un mot interdit du serveur', () => {
-    expect(check({ content: 'Quel gros caca ce serveur', bannedWords: ['caca'] })).toEqual({ ok: false, reason: 'blocked' });
-  });
-
-  it("n'est pas piégé par un mot interdit contenu dans un autre mot", () => {
-    expect(check({ content: 'Un bon cacao chaud', bannedWords: ['caca'] }).ok).toBe(true);
-  });
 });
 
 describe('mentions dans une confession', () => {
@@ -78,14 +69,7 @@ describe('mentions dans une confession', () => {
   );
 });
 
-describe('priorité des refus', () => {
-  it('un mot interdit passe avant le délai et la mention', () => {
-    expect(check({ content: 'caca @everyone', bannedWords: ['caca'], lastSentAt: new Date(NOW - 1000) }))
-      .toEqual({ ok: false, reason: 'blocked' });
-  });
-});
-
-describe('matchServerWords', () => {
+describe('matchFilterWords', () => {
   const automod = {
     customWordsEnabled: true,
     customWords: ['patate*'],
@@ -94,29 +78,25 @@ describe('matchServerWords', () => {
     customWordsTimeoutSec: 120,
   };
 
-  it('avertit pour un mot de la liste du serveur', () => {
-    expect(matchServerWords('quel caca', ['caca'], null)).toEqual({ type: 'WARN' });
-  });
-
   it("avertit pour un mot personnalisé de l'AutoMod", () => {
-    expect(matchServerWords('une patate chaude', [], automod)).toEqual({ type: 'WARN' });
+    expect(matchFilterWords('une patate chaude', automod)).toEqual({ type: 'WARN' });
   });
 
   it("reprend l'exclusion temporaire réglée dans l'AutoMod", () => {
-    expect(matchServerWords('une patate', [], { ...automod, customWordsAction: 'TIMEOUT' }))
+    expect(matchFilterWords('une patate', { ...automod, customWordsAction: 'TIMEOUT' }))
       .toEqual({ type: 'TIMEOUT', durationMs: 120_000 });
   });
 
   it("ignore les mots de l'AutoMod quand la règle est éteinte", () => {
-    expect(matchServerWords('une patate', [], { ...automod, customWordsEnabled: false })).toBeNull();
+    expect(matchFilterWords('une patate', { ...automod, customWordsEnabled: false })).toBeNull();
   });
 
   it("respecte la liste d'exceptions", () => {
-    expect(matchServerWords('un patatester', [], automod)).toBeNull();
+    expect(matchFilterWords('un patatester', automod)).toBeNull();
   });
 
   it('ne sanctionne pas un texte propre', () => {
-    expect(matchServerWords('Un bon cacao chaud', ['caca'], automod)).toBeNull();
+    expect(matchFilterWords('Un bon cacao chaud', automod)).toBeNull();
   });
 });
 
