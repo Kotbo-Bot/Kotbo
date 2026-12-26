@@ -150,7 +150,7 @@ const confessionConfigSeed = () => ({
 });
 
 const confessionReveals = () => [
-  { id: 'reveal-1', number: 37, isReply: false, revealedBy: PEOPLE[1].displayName, reason: 'Menace envers un membre', createdAt: ago(5 * DAY) },
+  { id: 'reveal-1', number: 37, isReply: false, revealedBy: PEOPLE[1].id, revealedByName: PEOPLE[1].displayName, reason: 'Menace envers un membre', createdAt: ago(5 * DAY) },
 ];
 
 export function registerEngagementRoutes(): void {

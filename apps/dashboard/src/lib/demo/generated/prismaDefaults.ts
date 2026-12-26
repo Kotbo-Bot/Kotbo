@@ -1913,6 +1913,8 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "messageId": null,
     "status": "PUBLISHED",
     "repliesOpen": true,
+    "sensitive": false,
+    "authorNotified": false,
     "revealedAt": null,
     "revealedBy": null,
     "deletedAt": null,

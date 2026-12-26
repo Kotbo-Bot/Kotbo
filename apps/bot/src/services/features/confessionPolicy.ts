@@ -1,10 +1,9 @@
 import type { AutoModConfig } from '@prisma/client';
-import { containsBannedWord } from '../moderation/bannedWordsService.js';
 import { findKeywordRanges } from '../moderation/censorship.js';
 
 /**
  * Règles d'acceptation d'une confession, sans accès à Discord ni à la base :
- * le service charge la dernière confession du membre et les mots interdits,
+ * le service charge la dernière confession du membre et les filtres du serveur,
  * puis décide ici.
  */
 
@@ -12,7 +11,7 @@ export const CONFESSION_MAX_LENGTH = 1500;
 export const CONFESSION_DEFAULT_COOLDOWN_SECONDS = 60;
 const CONFESSION_MAX_COOLDOWN_SECONDS = 86_400;
 
-export type ConfessionRefusal = 'empty' | 'too_long' | 'cooldown' | 'blocked' | 'mention';
+export type ConfessionRefusal = 'empty' | 'too_long' | 'cooldown' | 'mention';
 
 export type ConfessionCheck =
   | { ok: true; content: string }
@@ -29,20 +28,17 @@ export type ConfessionPenalty = { type: 'WARN' } | { type: 'TIMEOUT'; durationMs
 type AutoModWords = Pick<AutoModConfig,
   'customWordsEnabled' | 'customWords' | 'customWordsAllowList' | 'customWordsAction' | 'customWordsTimeoutSec'>;
 
-/** Sanction due pour un mot interdit par le serveur lui-même ; la liste globale de Kotbo bloque sans sanctionner. */
-export function matchServerWords(content: string, serverWords: string[], automod: AutoModWords | null): ConfessionPenalty | null {
-  if (automod?.customWordsEnabled
-    && findKeywordRanges(content, automod.customWords, automod.customWordsAllowList, 'word').length > 0) {
-    return automod.customWordsAction === 'TIMEOUT'
-      ? { type: 'TIMEOUT', durationMs: automod.customWordsTimeoutSec * 1000 }
-      : { type: 'WARN' };
-  }
-  return containsBannedWord(content, serverWords) ? { type: 'WARN' } : null;
+/** Sanction due pour un mot des filtres Discord du serveur. */
+export function matchFilterWords(content: string, automod: AutoModWords): ConfessionPenalty | null {
+  if (!automod.customWordsEnabled) return null;
+  if (findKeywordRanges(content, automod.customWords, automod.customWordsAllowList, 'word').length === 0) return null;
+  return automod.customWordsAction === 'TIMEOUT'
+    ? { type: 'TIMEOUT', durationMs: automod.customWordsTimeoutSec * 1000 }
+    : { type: 'WARN' };
 }
 
 export function checkConfession(input: {
   content: string;
-  bannedWords: string[];
   /** Date de la dernière confession du membre sur ce serveur. */
   lastSentAt: Date | null;
   cooldownSeconds: number;
@@ -52,7 +48,6 @@ export function checkConfession(input: {
   if (!content) return { ok: false, reason: 'empty' };
   if (content.length > CONFESSION_MAX_LENGTH) return { ok: false, reason: 'too_long' };
 
-  if (containsBannedWord(content, input.bannedWords)) return { ok: false, reason: 'blocked' };
   if (containsMention(content)) return { ok: false, reason: 'mention' };
 
   if (input.lastSentAt) {

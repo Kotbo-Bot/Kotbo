@@ -2,25 +2,26 @@ import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-  EmbedBuilder,
+  CheckboxBuilder,
   LabelBuilder,
   MessageFlags,
   ModalBuilder,
   PermissionFlagsBits,
-  StringSelectMenuBuilder,
+  RadioGroupBuilder,
   TextInputBuilder,
   TextInputStyle,
   type ButtonInteraction,
   type ChatInputCommandInteraction,
+  type MenuActionItemInteraction,
   type ModalSubmitInteraction,
 } from 'discord.js';
-import { getEffectiveLocale, resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
+import { getEffectiveLocale, type BotLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
+import type { ConfessionTarget } from './confessionMessages.js';
 import { CONFESSION_MAX_LENGTH } from './confessionPolicy.js';
 import {
   CONFESSION_MODULE,
-  journalButtons,
   loadConfessionConfig,
   loadConfessionTarget,
   removeConfessionTarget,
@@ -30,19 +31,20 @@ import {
   submitConfession,
   submitReply,
   type ConfessionFailure,
-  type ConfessionTarget,
   type RemovalOutcome,
 } from './confessionService.js';
 
 const CONTENT_FIELD = 'content';
 const REPLIES_FIELD = 'replies';
+const SENSITIVE_FIELD = 'sensitive';
 const REASON_FIELD = 'reason';
 /** Le formulaire annonçait que le staff verrait le nom. */
 const NOTIFIED = 'staff';
 const NOT_NOTIFIED = 'admin';
 
-type AnyInteraction = ButtonInteraction | ModalSubmitInteraction | ChatInputCommandInteraction;
-type CachedButton = ButtonInteraction<'cached'>;
+type ClickInteraction = ButtonInteraction | MenuActionItemInteraction;
+type AnyInteraction = ClickInteraction | ModalSubmitInteraction | ChatInputCommandInteraction;
+type CachedClick = ButtonInteraction<'cached'> | MenuActionItemInteraction<'cached'>;
 type CachedModal = ModalSubmitInteraction<'cached'>;
 
 const can = (interaction: AnyInteraction, permission: bigint) => interaction.memberPermissions?.has(permission) ?? false;
@@ -67,14 +69,14 @@ function contentLabel(label: string, showAuthor: boolean, locale: BotLocale): La
       .setMaxLength(CONFESSION_MAX_LENGTH));
 }
 
-export async function openConfessionForm(interaction: ButtonInteraction | ChatInputCommandInteraction): Promise<void> {
+export async function openConfessionForm(interaction: ClickInteraction | ChatInputCommandInteraction): Promise<void> {
   if (!interaction.guildId) return;
   const [locale, config] = await Promise.all([getEffectiveLocale(interaction), loadConfessionConfig(interaction.guildId)]);
   if (!config.channelId) {
     await ephemeral(interaction, m.conf_err_not_configured({}, { locale }));
     return;
   }
-  const replies = new StringSelectMenuBuilder().setCustomId(REPLIES_FIELD).setRequired(true).addOptions(
+  const replies = new RadioGroupBuilder().setCustomId(REPLIES_FIELD).setRequired(true).addOptions(
     { label: m.conf_form_replies_open({}, { locale }), value: 'open', default: true },
     { label: m.conf_form_replies_closed({}, { locale }), value: 'closed' },
   );
@@ -83,11 +85,15 @@ export async function openConfessionForm(interaction: ButtonInteraction | ChatIn
     .setTitle(m.conf_form_title({}, { locale }))
     .addLabelComponents(
       contentLabel(m.conf_form_content({}, { locale }), config.showAuthor, locale),
-      new LabelBuilder().setLabel(m.conf_form_replies({}, { locale })).setStringSelectMenuComponent(replies),
+      new LabelBuilder().setLabel(m.conf_form_replies({}, { locale })).setRadioGroupComponent(replies),
+      new LabelBuilder()
+        .setLabel(m.conf_sensitive({}, { locale }))
+        .setDescription(m.conf_form_sensitive_hint({}, { locale }))
+        .setCheckboxComponent(new CheckboxBuilder().setCustomId(SENSITIVE_FIELD).setDefault(false)),
     ));
 }
 
-async function openReplyForm(interaction: CachedButton, confessionId: string, locale: BotLocale): Promise<void> {
+async function openReplyForm(interaction: CachedClick, confessionId: string, locale: BotLocale): Promise<void> {
   const [config, loaded] = await Promise.all([
     loadConfessionConfig(interaction.guildId),
     loadConfessionTarget(interaction.guildId, { kind: 'c', id: confessionId }),
@@ -102,7 +108,7 @@ async function openReplyForm(interaction: CachedButton, confessionId: string, lo
     .addLabelComponents(contentLabel(m.conf_reply_content({}, { locale }), config.showAuthor, locale)));
 }
 
-async function openManageMenu(interaction: CachedButton, target: ConfessionTarget, locale: BotLocale): Promise<void> {
+async function openManageMenu(interaction: CachedClick, target: ConfessionTarget, locale: BotLocale): Promise<void> {
   const loaded = await loadConfessionTarget(interaction.guildId, target);
   if (!loaded || loaded.entry.deletedAt) {
     await ephemeral(interaction, m.conf_err_not_found({}, { locale }));
@@ -131,7 +137,7 @@ async function openManageMenu(interaction: CachedButton, target: ConfessionTarge
   });
 }
 
-async function openRevealForm(interaction: CachedButton, target: ConfessionTarget, locale: BotLocale): Promise<void> {
+async function openRevealForm(interaction: CachedClick, target: ConfessionTarget, locale: BotLocale): Promise<void> {
   if (!isAdmin(interaction)) {
     await ephemeral(interaction, m.conf_err_admin_only({}, { locale }));
     return;
@@ -162,7 +168,7 @@ export function revealedMessage(found: { authorId: string; content: string }, lo
   return m.conf_revealed({ author: `<@${found.authorId}>`, content: found.content.slice(0, 500).replace(/\n/g, '\n> ') }, { locale });
 }
 
-async function remove(interaction: CachedButton, target: ConfessionTarget, locale: BotLocale): Promise<void> {
+async function remove(interaction: CachedClick, target: ConfessionTarget, locale: BotLocale): Promise<void> {
   const loaded = await loadConfessionTarget(interaction.guildId, target);
   if (loaded?.entry.authorId !== interaction.user.id && !isModerator(interaction)) {
     await ephemeral(interaction, m.conf_err_not_yours({}, { locale }));
@@ -172,7 +178,7 @@ async function remove(interaction: CachedButton, target: ConfessionTarget, local
   await interaction.editReply(removalMessage(await removeConfessionTarget(interaction.guild, target, interaction.user.id), locale));
 }
 
-async function review(interaction: CachedButton, confessionId: string, approve: boolean, locale: BotLocale): Promise<void> {
+async function review(interaction: CachedClick, confessionId: string, approve: boolean, locale: BotLocale): Promise<void> {
   if (!isModerator(interaction)) {
     await ephemeral(interaction, m.conf_err_staff_only({}, { locale }));
     return;
@@ -185,18 +191,10 @@ async function review(interaction: CachedButton, confessionId: string, approve: 
     already_decided: m.conf_review_already,
     send_failed: m.conf_err_send_failed,
   }[result.outcome]({}, { locale }));
-  if (result.outcome !== 'approved' && result.outcome !== 'refused') return;
-
-  const guildLocale = await resolveGuildLocale(interaction.guildId, interaction.guild.preferredLocale);
-  const state = result.outcome === 'approved' ? 'published' : 'refused';
-  const embeds = interaction.message.embeds.map((embed) =>
-    EmbedBuilder.from(embed).setURL(result.outcome === 'approved' ? result.url : null));
-  await interaction.message
-    .edit({ embeds, components: [journalButtons({ kind: 'c', id: confessionId }, state, guildLocale)] })
-    .catch(() => undefined);
+  if ('journal' in result) await interaction.message.edit(result.journal).catch(() => undefined);
 }
 
-async function toggleReplies(interaction: CachedButton, confessionId: string, open: boolean, locale: BotLocale): Promise<void> {
+async function toggleReplies(interaction: CachedClick, confessionId: string, open: boolean, locale: BotLocale): Promise<void> {
   await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
   const done = await setRepliesOpen(interaction.guild, confessionId, interaction.user.id, open);
   await interaction.editReply(done
@@ -210,7 +208,7 @@ async function refuseIfUnavailable(interaction: AnyInteraction, locale: BotLocal
   return true;
 }
 
-export async function handleConfessionButton(interaction: ButtonInteraction): Promise<void> {
+export async function handleConfessionButton(interaction: ClickInteraction): Promise<void> {
   const locale = await getEffectiveLocale(interaction);
   if (await refuseIfUnavailable(interaction, locale) || !interaction.inCachedGuild()) return;
 
@@ -257,9 +255,10 @@ async function answerFailure(interaction: CachedModal, failure: ConfessionFailur
 async function submitForm(interaction: CachedModal, authorNotified: boolean, locale: BotLocale): Promise<void> {
   await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
   const content = interaction.fields.getTextInputValue(CONTENT_FIELD);
-  const repliesOpen = interaction.fields.getStringSelectValues(REPLIES_FIELD)[0] !== 'closed';
+  const repliesOpen = interaction.fields.getRadioGroup(REPLIES_FIELD, true) !== 'closed';
+  const sensitive = interaction.fields.getCheckbox(SENSITIVE_FIELD);
   const result = await submitConfession(interaction.guild, await loadConfessionConfig(interaction.guildId), interaction.user.id, {
-    content, repliesOpen, authorNotified,
+    content, repliesOpen, sensitive, authorNotified,
   });
   if (!result.ok) return answerFailure(interaction, result, content, locale);
   await interaction.editReply(result.pending

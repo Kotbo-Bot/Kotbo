@@ -106,7 +106,13 @@ async function resolveGuildMemberByUserId(interaction: Interaction, userId: stri
 }
 
 export async function handleButton(interaction: Interaction, client: Client): Promise<void> {
-  if (!interaction.isButton()) return;
+  if (!interaction.isButton()) {
+    if (interaction.isMenuActionItem() && interaction.customId.startsWith('confess:')) {
+      const { handleConfessionButton } = await import('../services/features/confessionInteractions.js');
+      await handleConfessionButton(interaction);
+    }
+    return;
+  }
 
   const { customId, guildId, user } = interaction;
 

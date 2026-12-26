@@ -17,12 +17,12 @@ import { checkSharedRateLimit, getGuildName, pushAudit } from '../../shared.js';
 import { normalizeConfessionCooldown } from '../../../services/features/confessionPolicy.js';
 import {
   checkConfessionSettings,
-  confessionPanelMessage,
   loadConfessionConfig,
   saveConfessionConfig,
   type ConfessionConfig,
   type ConfessionSettingsError,
 } from '../../../services/features/confessionService.js';
+import { confessionPanelMessage } from '../../../services/features/confessionMessages.js';
 import { getMemberIdentities } from '../../../services/moderation/memberIdentityService.js';
 import { fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
 
@@ -93,11 +93,11 @@ export function createConfessionsRouter(client: Client) {
       return send(c, {
         config,
         confessions: confessions.map(({ _count, ...entry }) => ({ ...entry, replies: _count.replies })),
-        reveals: reveals.map(({ confession, replyId, revealedBy, ...entry }) => ({
+        reveals: reveals.map(({ confession, replyId, ...entry }) => ({
           ...entry,
           number: confession.number,
           isReply: replyId !== null,
-          revealedBy: identities.get(revealedBy)?.displayName ?? revealedBy,
+          revealedByName: identities.get(entry.revealedBy)?.displayName ?? entry.revealedBy,
         })),
       });
     } catch (err) {

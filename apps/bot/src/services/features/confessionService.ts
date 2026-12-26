@@ -1,14 +1,9 @@
 import {
-  ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle,
   EmbedBuilder,
   PermissionFlagsBits,
   type Guild,
   type GuildBasedChannel,
   type Message,
-  type MessageCreateOptions,
-  type MessageEditOptions,
   type SendableChannels,
 } from 'discord.js';
 import type { Confession, ConfessionReply, Prisma } from '@prisma/client';
@@ -19,7 +14,15 @@ import { COLORS } from '../../utils/embeds.js';
 import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import { logger } from '../../utils/logger.js';
 import * as m from '../../lib/paraglide/messages.js';
-import { loadBannedWords } from '../moderation/bannedWordsService.js';
+import {
+  NO_PING,
+  confessionMessage,
+  journalMessage,
+  replyMessage,
+  type ConfessionTarget,
+  type JournalEntry,
+  type JournalState,
+} from './confessionMessages.js';
 import { punishForbiddenWords } from './confessionModeration.js';
 import {
   CONFESSION_DEFAULT_COOLDOWN_SECONDS,
@@ -39,25 +42,22 @@ export interface ConfessionConfig {
   reviewEnabled: boolean;
 }
 
-/** Une confession (`c`) ou une réponse (`r`), telle que portée par les boutons. */
-export interface ConfessionTarget { kind: 'c' | 'r'; id: string }
-
 export interface ConfessionDraft {
   content: string;
   repliesOpen: boolean;
+  sensitive: boolean;
   /** Le formulaire annonçait-il que le staff verrait le nom ? Sinon il reste caché, même si le réglage a changé depuis. */
   authorNotified: boolean;
 }
 
 export type ConfessionFailure = {
   ok: false;
-  reason: ConfessionRefusal | 'not_configured' | 'review_unavailable' | 'send_failed' | 'closed';
+  reason: ConfessionRefusal | 'blocked' | 'not_configured' | 'review_unavailable' | 'send_failed' | 'closed';
   retryInSeconds?: number;
 };
 export type ConfessionResult = { ok: true; number: number; pending: boolean } | ConfessionFailure;
 export type ConfessionReplyResult = { ok: true; mask: string } | ConfessionFailure;
 
-const NO_PING = { allowedMentions: { parse: [] } } satisfies MessageCreateOptions;
 /** Code Discord d'un message ou d'un salon déjà supprimé : le but est atteint. */
 const ALREADY_GONE = new Set([10003, 10008]);
 
@@ -69,42 +69,6 @@ export async function loadConfessionConfig(guildId: string): Promise<ConfessionC
     cooldownSeconds: guild?.funConfessionCooldownSeconds ?? CONFESSION_DEFAULT_COOLDOWN_SECONDS,
     showAuthor: guild?.confessionShowAuthor ?? false,
     reviewEnabled: guild?.confessionReviewEnabled ?? false,
-  };
-}
-
-function customId(action: string, target: ConfessionTarget): string {
-  return `confess:${action}:${target.kind}:${target.id}`;
-}
-
-function button(id: string, label: string, style: ButtonStyle = ButtonStyle.Secondary): ButtonBuilder {
-  return new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style);
-}
-
-const row = (...buttons: ButtonBuilder[]) => new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons);
-
-export function confessionPanelMessage(locale: BotLocale): MessageCreateOptions {
-  return {
-    content: m.conf_panel_text({}, { locale }),
-    components: [row(button('confess:new', m.conf_btn_new({}, { locale }), ButtonStyle.Primary))],
-    ...NO_PING,
-  };
-}
-
-function confessionMessage(confession: Confession, locale: BotLocale): MessageCreateOptions & MessageEditOptions {
-  const target: ConfessionTarget = { kind: 'c', id: confession.id };
-  const buttons = [
-    ...(confession.repliesOpen ? [button(customId('reply', target), m.conf_btn_reply({}, { locale }), ButtonStyle.Primary)] : []),
-    button('confess:new', m.conf_btn_new({}, { locale })),
-    button(customId('manage', target), m.conf_btn_manage({}, { locale })),
-  ];
-  return {
-    embeds: [new EmbedBuilder()
-      .setColor(COLORS.primary)
-      .setTitle(m.conf_title({ number: confession.number }, { locale }))
-      .setDescription(confession.content)
-      .setTimestamp(confession.createdAt)],
-    components: [row(...buttons)],
-    ...NO_PING,
   };
 }
 
@@ -132,44 +96,33 @@ async function postStaffLog(guild: Guild, logChannelId: string | null, message: 
     .catch((err) => logger.warn('Confession', `Journal staff injoignable sur ${guild.id}`, err));
 }
 
-export function journalButtons(target: ConfessionTarget, state: 'pending' | 'published' | 'refused', locale: BotLocale) {
-  const actions = {
-    pending: () => [
-      button(customId('approve', target), m.conf_btn_approve({}, { locale }), ButtonStyle.Success),
-      button(customId('refuse', target), m.conf_btn_refuse({}, { locale }), ButtonStyle.Danger),
-    ],
-    published: () => [button(customId('delete', target), m.conf_btn_delete({}, { locale }), ButtonStyle.Danger)],
-    refused: () => [],
-  };
-  return row(...actions[state](), button(customId('reveal', target), m.conf_btn_reveal({}, { locale })));
-}
-
-async function postJournalEntry(guild: Guild, config: ConfessionConfig, locale: BotLocale, entry: {
-  target: ConfessionTarget;
-  title: string;
-  content: string;
-  url: string | null;
-  authorId: string | null;
-  pending: boolean;
-}): Promise<boolean> {
+async function postJournalEntry(guild: Guild, config: ConfessionConfig, locale: BotLocale, entry: JournalEntry): Promise<boolean> {
   const privateChannel = await privateLogChannel(guild, config);
   // Un ancien réglage peut viser un salon public : les textes y passent, mais jamais dans le salon des confessions.
-  const publicLogAllowed = !entry.pending && config.logChannelId !== config.channelId;
+  const publicLogAllowed = entry.state !== 'pending' && config.logChannelId !== config.channelId;
   const channel = privateChannel ?? (publicLogAllowed ? await fetchChannel(guild, config.logChannelId) : null);
   if (!channel) return false;
 
-  const embed = new EmbedBuilder().setColor(COLORS.warning).setTitle(entry.title).setDescription(entry.content).setTimestamp();
-  if (entry.url) embed.setURL(entry.url);
-  if (entry.authorId && privateChannel) embed.addFields({ name: m.conf_log_author({}, { locale }), value: `<@${entry.authorId}>` });
-
-  const components = [journalButtons(entry.target, entry.pending ? 'pending' : 'published', locale)];
-  return channel.send({ embeds: [embed], components, ...NO_PING }).then(
+  const authorId = privateChannel ? entry.authorId : null;
+  return channel.send(journalMessage({ ...entry, authorId }, locale)).then(
     () => true,
     (err) => {
       logger.warn('Confession', `Journal staff injoignable sur ${guild.id}`, err);
       return false;
     },
   );
+}
+
+function confessionJournal(config: ConfessionConfig, confession: Confession, state: JournalState, url: string | null, locale: BotLocale): JournalEntry {
+  return {
+    target: { kind: 'c', id: confession.id },
+    state,
+    title: m.conf_title({ number: confession.number }, { locale }),
+    content: confession.content,
+    url,
+    authorId: config.showAuthor && confession.authorNotified ? confession.authorId : null,
+    sensitive: confession.sensitive,
+  };
 }
 
 /**
@@ -187,7 +140,7 @@ function withGuildLock<T>(guildId: string, write: (tx: Prisma.TransactionClient)
 async function reserveConfession(
   guildId: string,
   authorId: string,
-  input: { draft: ConfessionDraft; channelId: string; cooldownSeconds: number; pending: boolean; bannedWords: string[] },
+  input: { draft: ConfessionDraft; channelId: string; cooldownSeconds: number; pending: boolean },
 ) {
   return withGuildLock(guildId, async (tx) => {
     const lastOfAuthor = await tx.confession.findFirst({
@@ -197,7 +150,6 @@ async function reserveConfession(
     });
     const check = checkConfession({
       content: input.draft.content,
-      bannedWords: input.bannedWords,
       lastSentAt: lastOfAuthor?.createdAt ?? null,
       cooldownSeconds: input.cooldownSeconds,
       now: Date.now(),
@@ -217,6 +169,8 @@ async function reserveConfession(
         channelId: input.channelId,
         number: (lastOfGuild?.number ?? 0) + 1,
         repliesOpen: input.draft.repliesOpen,
+        sensitive: input.draft.sensitive,
+        authorNotified: input.draft.authorNotified,
         status: input.pending ? 'PENDING' : 'PUBLISHED',
       },
     });
@@ -275,7 +229,6 @@ export async function submitConfession(
     channelId: config.channelId,
     cooldownSeconds: config.cooldownSeconds,
     pending,
-    bannedWords: await loadBannedWords(guild.id),
   });
   if (!reserved.ok) return reserved;
   const { confession } = reserved;
@@ -283,14 +236,7 @@ export async function submitConfession(
   const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
   const url = pending ? null : await publishConfession(guild, confession, locale);
   const logged = pending || url
-    ? await postJournalEntry(guild, config, locale, {
-      target: { kind: 'c', id: confession.id },
-      title: m.conf_title({ number: confession.number }, { locale }),
-      content: confession.content,
-      url,
-      authorId: config.showAuthor && draft.authorNotified ? authorId : null,
-      pending,
-    })
+    ? await postJournalEntry(guild, config, locale, confessionJournal(config, confession, pending ? 'pending' : 'published', url, locale))
     : false;
 
   // Rien n'est parti : la confession ne doit ni compter dans le délai, ni attendre un avis impossible.
@@ -302,8 +248,8 @@ export async function submitConfession(
 }
 
 export type ReviewResult =
-  | { outcome: 'approved'; url: string }
-  | { outcome: 'refused' | 'already_decided' | 'send_failed' };
+  | { outcome: 'approved' | 'refused'; journal: ReturnType<typeof journalMessage> }
+  | { outcome: 'already_decided' | 'send_failed' };
 
 export async function reviewConfession(guild: Guild, confessionId: string, approve: boolean, staffId: string): Promise<ReviewResult> {
   const claimed = await prisma.confession.updateMany({
@@ -328,13 +274,15 @@ export async function reviewConfession(guild: Guild, confessionId: string, appro
     ? m.conf_dm_approved({ number, server: guild.name }, { locale })
     : m.conf_dm_refused({ number, server: guild.name }, { locale });
   await guild.client.users.send(confession.authorId, { content: text, ...NO_PING }).catch(() => undefined);
-  return url ? { outcome: 'approved', url } : { outcome: 'refused' };
+
+  const entry = confessionJournal(config, confession, approve ? 'published' : 'refused', url, locale);
+  const authorId = await privateLogChannel(guild, config) ? entry.authorId : null;
+  return { outcome: approve ? 'approved' : 'refused', journal: journalMessage({ ...entry, authorId }, locale) };
 }
 
 async function reserveReply(guildId: string, authorId: string, confessionId: string, input: {
   content: string;
   cooldownSeconds: number;
-  bannedWords: string[];
 }) {
   return withGuildLock(guildId, async (tx) => {
     const confession = await tx.confession.findFirst({ where: { id: confessionId, guildId } });
@@ -348,7 +296,6 @@ async function reserveReply(guildId: string, authorId: string, confessionId: str
     });
     const check = checkConfession({
       content: input.content,
-      bannedWords: input.bannedWords,
       lastSentAt: last?.createdAt ?? null,
       cooldownSeconds: input.cooldownSeconds,
       now: Date.now(),
@@ -396,14 +343,12 @@ export async function submitReply(
   const reserved = await reserveReply(guild.id, authorId, confessionId, {
     content: draft.content,
     cooldownSeconds: config.cooldownSeconds,
-    bannedWords: await loadBannedWords(guild.id),
   });
   if (!reserved.ok) return reserved;
   const { confession, reply } = reserved;
 
   const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
   const mask = reply.mask === null ? m.conf_mask_author({}, { locale }) : maskName(reply.mask, locale);
-  const target: ConfessionTarget = { kind: 'r', id: reply.id };
   try {
     const thread = await confessionThread(guild, confession, locale);
     if (!thread) {
@@ -411,22 +356,16 @@ export async function submitReply(
       return { ok: false, reason: 'send_failed' };
     }
     if (thread.archived) await thread.setArchived(false);
-    const sent = await thread.send({
-      embeds: [new EmbedBuilder().setColor(COLORS.primary).setAuthor({ name: mask }).setDescription(reply.content)],
-      components: [row(
-        button(customId('reply', { kind: 'c', id: confession.id }), m.conf_btn_reply({}, { locale })),
-        button(customId('manage', target), m.conf_btn_manage({}, { locale })),
-      )],
-      ...NO_PING,
-    });
+    const sent = await thread.send(replyMessage(reply, mask, locale));
     await trackMessage(sent, prisma.confessionReply.update({ where: { id: reply.id }, data: { messageId: sent.id } }));
     await postJournalEntry(guild, config, locale, {
-      target,
+      target: { kind: 'r', id: reply.id },
+      state: 'published',
       title: m.conf_log_reply_title({ number: confession.number, mask }, { locale }),
       content: reply.content,
       url: messageUrl(guild.id, thread.id, sent.id),
       authorId: config.showAuthor && draft.authorNotified ? authorId : null,
-      pending: false,
+      sensitive: false,
     });
     return { ok: true, mask };
   } catch (err) {

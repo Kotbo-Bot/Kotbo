@@ -54,7 +54,7 @@ function fakeTable(defaults: Record<string, unknown>) {
   return table;
 }
 
-const confession = fakeTable({ status: 'PUBLISHED', repliesOpen: true });
+const confession = fakeTable({ status: 'PUBLISHED', repliesOpen: true, sensitive: false, authorNotified: false });
 const confessionReply = fakeTable({ mask: null });
 const confessionReveal = fakeTable({});
 let automod: Record<string, unknown> | null = null;
@@ -95,10 +95,11 @@ const prismaMock = {
 
 const registerWarnSanction = mock(async (_input: Record<string, unknown>) => undefined);
 const registerTimeoutSanction = mock(async (_input: Record<string, unknown>) => undefined);
-let serverWords: string[] = [];
 let automodEnabled = true;
 
-const hasWord = (content: string, words: string[]) => words.some((word) => content.split(' ').includes(word));
+const PATATE = {
+  customWordsEnabled: true, customWords: ['patate'], customWordsAllowList: [], customWordsAction: 'BLOCK', customWordsTimeoutSec: 300, bypassRoles: [],
+};
 
 function mockSource(relative: string, overrides: Record<string, unknown>): void {
   for (const extension of ['ts', 'js']) {
@@ -109,11 +110,6 @@ function mockSource(relative: string, overrides: Record<string, unknown>): void 
 
 mockSource('../../utils/db', { default: prismaMock, prisma: prismaMock, prismaRead: prismaMock });
 mockSource('../../utils/cache', { cache: { invalidateGuild: async () => undefined }, getCachedGuild: async () => guildRow });
-mockSource('../../services/moderation/bannedWordsService', {
-  loadBannedWords: async () => ['insulte', ...serverWords],
-  loadCustomWords: async () => serverWords,
-  containsBannedWord: hasWord,
-});
 mockSource('../../services/core/moduleGate', { isModuleEnabled: async () => automodEnabled });
 mockSource('../../services/moderation/sanctionService', {
   registerWarnSanction,
@@ -121,13 +117,14 @@ mockSource('../../services/moderation/sanctionService', {
   getAutomodWarnWeight: async () => 2,
 });
 
-const { submitConfession, submitReply, reviewConfession, removeConfessionTarget, revealAuthor } =
+const { submitConfession, submitReply, reviewConfession, removeConfessionTarget, revealAuthor, setRepliesOpen } =
   await import('../../services/features/confessionService.js');
 
-interface Sent { channelId: string; payload: { embeds: Array<{ data: Record<string, unknown> }>; allowedMentions?: unknown; components?: unknown[] } }
+interface Sent { channelId: string; payload: { allowedMentions?: unknown; components?: unknown[] } }
 
 let sent: Sent[] = [];
 let deleted: string[] = [];
+let edited: Sent[] = [];
 
 function fakeGuild(options: { failSend?: boolean; publicLog?: boolean; memberAdmin?: boolean; memberRoles?: string[] } = {}) {
   const threads = new Map<string, unknown>();
@@ -146,7 +143,7 @@ function fakeGuild(options: { failSend?: boolean; publicLog?: boolean; memberAdm
     send: sender(id),
     messages: {
       delete: async () => undefined,
-      edit: async () => undefined,
+      edit: async (_messageId: string, payload: Sent['payload']) => { edited.push({ channelId: id, payload }); },
       fetch: async (messageId: string) => ({
         startThread: async () => {
           const thread = {
@@ -184,8 +181,8 @@ function fakeGuild(options: { failSend?: boolean; publicLog?: boolean; memberAdm
 }
 
 const CONFIG = { channelId: 'confessions', logChannelId: 'journal', cooldownSeconds: 60, showAuthor: false, reviewEnabled: false };
-const draft = (content: string, extra: { repliesOpen?: boolean; authorNotified?: boolean } = {}) =>
-  ({ content, repliesOpen: true, authorNotified: false, ...extra });
+const draft = (content: string, extra: { repliesOpen?: boolean; sensitive?: boolean; authorNotified?: boolean } = {}) =>
+  ({ content, repliesOpen: true, sensitive: false, authorNotified: false, ...extra });
 const sentTo = (channelId: string) => JSON.stringify(sent.filter((entry) => entry.channelId === channelId).map((entry) => entry.payload));
 
 beforeEach(() => {
@@ -195,9 +192,9 @@ beforeEach(() => {
   advisoryLocks.clear();
   sent = [];
   automod = null;
-  serverWords = [];
   automodEnabled = true;
   deleted = [];
+  edited = [];
   failUpdate = false;
   guildRow = { funConfessionChannelId: 'confessions', funConfessionLogChannelId: 'journal' };
   registerWarnSanction.mockClear();
@@ -260,8 +257,8 @@ describe('submitConfession', () => {
 });
 
 describe('mots interdits', () => {
-  test('un mot du serveur bloque et avertit, sans recopier le texte', async () => {
-    serverWords = ['patate'];
+  test('un mot des filtres Discord bloque et avertit, sans recopier le texte', async () => {
+    automod = PATATE;
     expect(await submitConfession(fakeGuild(), CONFIG, 'membre-1', draft('une patate secrete'))).toMatchObject({ ok: false, reason: 'blocked' });
     expect(registerWarnSanction).toHaveBeenCalledTimes(1);
     expect(String(registerWarnSanction.mock.calls[0]![0].reason)).not.toContain('secrete');
@@ -270,29 +267,20 @@ describe('mots interdits', () => {
   });
 
   test('l’exclusion temporaire de l’AutoMod est reprise', async () => {
-    automod = {
-      customWordsEnabled: true, customWords: ['patate'], customWordsAllowList: [], customWordsAction: 'TIMEOUT', customWordsTimeoutSec: 300, bypassRoles: [],
-    };
+    automod = { ...PATATE, customWordsAction: 'TIMEOUT' };
     await submitConfession(fakeGuild(), CONFIG, 'membre-1', draft('une patate'));
     expect(registerTimeoutSanction.mock.calls[0]![0]).toMatchObject({ durationMs: 300_000 });
   });
 
   test('les mots de l’AutoMod ne comptent pas quand son module est éteint', async () => {
     automodEnabled = false;
-    automod = {
-      customWordsEnabled: true, customWords: ['patate'], customWordsAllowList: [], customWordsAction: 'BLOCK', customWordsTimeoutSec: 60, bypassRoles: [],
-    };
+    automod = PATATE;
     expect(await submitConfession(fakeGuild(), CONFIG, 'membre-1', draft('une patate'))).toMatchObject({ ok: true });
     expect(registerWarnSanction).not.toHaveBeenCalled();
   });
 
-  test('la liste globale bloque sans sanctionner', async () => {
-    expect(await submitConfession(fakeGuild(), CONFIG, 'membre-1', draft('une insulte'))).toMatchObject({ ok: false, reason: 'blocked' });
-    expect(registerWarnSanction).not.toHaveBeenCalled();
-  });
-
   test('un administrateur est bloqué mais pas sanctionné', async () => {
-    serverWords = ['patate'];
+    automod = PATATE;
     expect(await submitConfession(fakeGuild({ memberAdmin: true }), CONFIG, 'membre-1', draft('une patate'))).toMatchObject({ ok: false, reason: 'blocked' });
     expect(registerWarnSanction).not.toHaveBeenCalled();
   });
@@ -300,7 +288,7 @@ describe('mots interdits', () => {
   test('une réponse est contrôlée comme une confession', async () => {
     const guild = fakeGuild();
     await submitConfession(guild, CONFIG, 'auteur', draft('bonjour'));
-    serverWords = ['patate'];
+    automod = PATATE;
     expect(await submitReply(guild, CONFIG, 'membre-2', confession.rows[0]!.id, draft('une patate'))).toMatchObject({ ok: false, reason: 'blocked' });
     expect(registerWarnSanction).toHaveBeenCalledTimes(1);
   });
@@ -404,5 +392,62 @@ describe('réponses', () => {
     const guild = fakeGuild();
     await submitConfession(guild, NO_WAIT, 'auteur', draft('juste le dire', { repliesOpen: false }));
     expect(await submitReply(guild, NO_WAIT, 'membre-2', confession.rows[0]!.id, draft('oui'))).toMatchObject({ ok: false, reason: 'closed' });
+  });
+});
+
+describe('présentation', () => {
+  interface Node { type?: number; custom_id?: string; content?: string; components?: Node[]; groups?: Node[]; items?: Node[] }
+  const TEXT = 10;
+  const COLLAPSIBLE = 24;
+
+  const flatten = (nodes: Node[]): Node[] => nodes.flatMap((node) => [
+    node, ...flatten([...(node.components ?? []), ...(node.groups ?? []), ...(node.items ?? [])]),
+  ]);
+  const nodes = (payload: unknown): Node[] =>
+    flatten((JSON.parse(JSON.stringify(payload)) as { components: Node[] }).components);
+  const actions = (payload: unknown) => nodes(payload).flatMap((node) => node.custom_id?.split(':')[1] ?? []);
+  const last = (channelId: string) => sent.filter((entry) => entry.channelId === channelId).at(-1)!.payload;
+
+  test('une confession propose réponse, envoi et menu de son auteur', async () => {
+    await submitConfession(fakeGuild(), CONFIG, 'membre-1', draft('bonjour'));
+    expect(actions(last('confessions'))).toEqual(['reply', 'new', 'close', 'delete']);
+    expect(last('confessions').allowedMentions).toEqual({ parse: [] });
+  });
+
+  test('un contenu sensible n’est lisible que dans la partie repliée', async () => {
+    await submitConfession(fakeGuild(), CONFIG, 'membre-1', draft('texte difficile', { sensitive: true }));
+    const published = nodes(last('confessions'));
+    const folded = published.filter((node) => node.type === COLLAPSIBLE);
+    const holdsText = (list: Node[]) => list.filter((node) => node.type === TEXT && node.content?.includes('texte difficile'));
+    expect(holdsText(published)).toHaveLength(1);
+    expect(holdsText(flatten(folded))).toHaveLength(1);
+  });
+
+  test('fermer les réponses retire le bouton et propose de rouvrir', async () => {
+    const guild = fakeGuild();
+    await submitConfession(guild, CONFIG, 'membre-1', draft('bonjour'));
+    expect(await setRepliesOpen(guild, confession.rows[0]!.id, 'membre-1', false)).toBe(true);
+    expect(actions(edited[0]!.payload)).toEqual(['new', 'open', 'delete']);
+  });
+
+  test('le journal suit la décision et garde le nom annoncé au membre', async () => {
+    const guild = fakeGuild();
+    guildRow = { ...guildRow, confessionShowAuthor: true };
+    await submitConfession(guild, { ...CONFIG, showAuthor: true, reviewEnabled: true }, 'membre-1', draft('bonjour', { authorNotified: true }));
+    expect(actions(last('journal'))).toEqual(['approve', 'refuse', 'reveal']);
+
+    const result = await reviewConfession(guild, confession.rows[0]!.id, true, 'staff');
+    if (!('journal' in result)) throw new Error('journal attendu');
+    expect(actions(result.journal)).toEqual(['delete', 'reveal']);
+    expect(JSON.stringify(result.journal)).toContain('membre-1');
+  });
+
+  test('après un refus, seul l’auteur reste consultable', async () => {
+    const guild = fakeGuild();
+    await submitConfession(guild, { ...CONFIG, reviewEnabled: true }, 'membre-1', draft('bonjour'));
+    const result = await reviewConfession(guild, confession.rows[0]!.id, false, 'staff');
+    if (!('journal' in result)) throw new Error('journal attendu');
+    expect(actions(result.journal)).toEqual(['reveal']);
+    expect(JSON.stringify(result.journal)).not.toContain('membre-1');
   });
 });
