@@ -20,6 +20,7 @@ import * as gvwMessages from '../lib/paraglide/messages.js';
 import { handleRpgButton, handleRpgModalSubmit, handleRpgSelectMenu } from '../services/features/rpgPanelService.js';
 import { DROP_CLAIM_PREFIX, handleDropClaim } from '../services/features/dropService.js';
 import { LOTTERY_PREFIX, handleLotteryInteraction } from '../services/features/lotteryService.js';
+import type { ActionInteraction } from '../utils/actionMenu.js';
 import { TOURNEY_PREFIX, handleTourneyInteraction } from '../services/features/tournaments/tournamentsService.js';
 import { handleTourneyReport, isTourneyReportId } from '../services/features/tournaments/tournamentReport.js';
 import { handleTourneyTeam, isTourneyTeamId } from '../services/features/tournaments/tournamentTeams.js';
@@ -105,14 +106,36 @@ async function resolveGuildMemberByUserId(interaction: Interaction, userId: stri
   return guild.members.fetch(userId).catch(() => null);
 }
 
+/** Actions présentes en bouton comme dans le menu « ... ». Vrai si l'identifiant a été pris en charge. */
+async function routeSharedAction(interaction: ActionInteraction): Promise<boolean> {
+  const { customId } = interaction;
+  if (customId.startsWith('confess:')) {
+    const { handleConfessionButton } = await import('../services/features/confessionInteractions.js');
+    await handleConfessionButton(interaction);
+    return true;
+  }
+  if (customId.startsWith('bet:')) {
+    const { handleBetButton } = await import('../services/community/clanBetService.js');
+    await handleBetButton(interaction);
+    return true;
+  }
+  if (isTourneyReportId(customId)) {
+    await handleTourneyReport(interaction);
+    return true;
+  }
+  if (customId.startsWith(TOURNEY_PREFIX) && !isTourneyTeamId(customId)) {
+    await handleTourneyInteraction(interaction);
+    return true;
+  }
+  return false;
+}
+
 export async function handleButton(interaction: Interaction, client: Client): Promise<void> {
-  if (!interaction.isButton()) {
-    if (interaction.isMenuActionItem() && interaction.customId.startsWith('confess:')) {
-      const { handleConfessionButton } = await import('../services/features/confessionInteractions.js');
-      await handleConfessionButton(interaction);
-    }
+  if (interaction.isMenuActionItem()) {
+    await routeSharedAction(interaction);
     return;
   }
+  if (!interaction.isButton()) return;
 
   const { customId, guildId, user } = interaction;
 
@@ -371,19 +394,12 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     return;
   }
 
-  // ── Tournois : inscription, équipes, saisie d'un résultat par le staff ──
-  if (isTourneyReportId(customId)) {
-    await handleTourneyReport(interaction);
-    return;
-  }
+  // ── Confessions, paris, tournois ──
   if (isTourneyTeamId(customId)) {
     await handleTourneyTeam(interaction);
     return;
   }
-  if (customId.startsWith(TOURNEY_PREFIX)) {
-    await handleTourneyInteraction(interaction);
-    return;
-  }
+  if (await routeSharedAction(interaction)) return;
 
   // ── Événements saisonniers : case de l'avent, œuf à ramasser ────────
   if (customId.startsWith(ADVENT_OPEN_PREFIX)) {
@@ -627,13 +643,6 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     return;
   }
 
-  // ── Paris entre membres (points de clan) ────────────────────────────
-  if (customId.startsWith('bet:')) {
-    const { handleBetButton } = await import('../services/community/clanBetService.js');
-    await handleBetButton(interaction);
-    return;
-  }
-
   // ── Reaction Role buttons ───────────────────────────────────────────
   if (customId.startsWith('role_toggle:')) {
     const { handleRoleToggleInteraction } = await import('../services/features/reactionRoleService.js');
@@ -775,12 +784,6 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
   if (customId.startsWith('staffserver:')) {
     const { handleStaffServerButton } = await import('../services/staff/staffServerService.js');
     await handleStaffServerButton(client, customId, interaction);
-    return;
-  }
-
-  if (customId.startsWith('confess:')) {
-    const { handleConfessionButton } = await import('../services/features/confessionInteractions.js');
-    await handleConfessionButton(interaction);
     return;
   }
 

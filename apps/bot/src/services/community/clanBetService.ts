@@ -34,7 +34,6 @@ import {
   PermissionFlagsBits,
   StringSelectMenuBuilder,
   userMention,
-  type ButtonInteraction,
   type Channel,
   type ChatInputCommandInteraction,
   type Client,
@@ -46,7 +45,7 @@ import {
   type TextChannel,
 } from 'discord.js';
 import { Prisma } from '@prisma/client';
-import type { ClanBet, ClanBetParticipant, ClanBetSide } from '@prisma/client';
+import type { ClanBet, ClanBetParticipant } from '@prisma/client';
 import {
   BET_PARTICIPANTS_MIN,
   BET_SIDE_LABEL_MAX_LENGTH,
@@ -73,6 +72,8 @@ import {
 import { kotboEventBus } from '@kotbo/core';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
+import { actionMessage, type ActionInteraction } from '../../utils/actionMenu.js';
+import { betActionRows, hasOpposition, joinedOf, sideHasRoom, type FullBet, type SideWithParticipants } from './clanBetActions.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { getEffectiveLocale, resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import { COLORS_RAW } from '../../utils/embeds.js';
@@ -113,9 +114,7 @@ function notifyBetsChanged(guildId: string): void {
 /** Salons où le bot sait publier un pari et y ouvrir un fil. */
 type BetTextChannel = TextChannel | NewsChannel;
 
-type SideWithParticipants = ClanBetSide & { participants: ClanBetParticipant[] };
-/** Un pari ne se lit jamais seul : son argent vit sur ses participants. */
-export type FullBet = ClanBet & { sides: SideWithParticipants[] };
+export type { FullBet };
 
 const BET_INCLUDE = {
   sides: {
@@ -144,11 +143,6 @@ async function loadBet(betId: string): Promise<FullBet | null> {
   return prisma.clanBet.findUnique({ where: { id: betId }, include: BET_INCLUDE });
 }
 
-/** Participants ayant réellement engagé une mise. Les invités n'ont rien payé. */
-function joinedOf(side: SideWithParticipants): ClanBetParticipant[] {
-  return side.participants.filter((entry) => entry.status === 'JOINED');
-}
-
 function allJoined(bet: FullBet): ClanBetParticipant[] {
   return bet.sides.flatMap(joinedOf);
 }
@@ -174,12 +168,6 @@ function sideById(bet: FullBet, sideId: string | null): SideWithParticipants | n
   return bet.sides.find((side) => side.id === sideId) ?? null;
 }
 
-/** Un camp plein n'accepte plus personne ; une capacité nulle ne limite rien. */
-function sideHasRoom(side: SideWithParticipants): boolean {
-  if (side.capacity === null) return true;
-  return side.participants.filter((entry) => entry.status !== 'DECLINED').length < side.capacity;
-}
-
 /**
  * Un pari démarre quand plus personne n'est attendu : tous les camps à effectif
  * fixe sont pleins, et au moins deux camps sont occupés.
@@ -190,11 +178,6 @@ function sideHasRoom(side: SideWithParticipants): boolean {
 function isReadyToStart(bet: FullBet): boolean {
   if (!hasOpposition(bet)) return false;
   return bet.sides.every((side) => side.capacity !== null && !sideHasRoom(side));
-}
-
-/** Deux camps occupés au minimum : un pari à camp unique n'a pas d'adversaire. */
-function hasOpposition(bet: FullBet): boolean {
-  return bet.sides.filter((side) => joinedOf(side).length > 0).length >= 2;
 }
 
 /**
@@ -556,103 +539,9 @@ function buildBetEmbed(bet: FullBet, clanNames: Map<string, string>, locale: Bot
   return embed;
 }
 
-/**
- * Les messages du bot partent en Components V2 : une édition qui ne repasse pas
- * les composants les efface. Cette fonction est donc la seule source des
- * boutons, et elle renvoie une liste vide pour les paris clos.
- */
-function buildBetComponents(bet: FullBet, locale: BotLocale): ActionRowBuilder<ButtonBuilder>[] {
-  // Le bouton d'annulation est affiché à tout le monde : le droit est vérifié au
-  // clic. Le masquer supposerait de connaître les rôles de chaque lecteur au
-  // moment du rendu, ce que l'édition d'un message ne permet pas.
-  const voidButton = new ButtonBuilder()
-    .setCustomId(`bet:void:${bet.id}`)
-    .setLabel(m.y4_clanBet_btn_void({}, { locale }))
-    .setEmoji('↩️')
-    .setStyle(ButtonStyle.Secondary);
-
-  if (bet.status === 'ACTIVE') {
-    return [
-      new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder().setCustomId(`bet:resolve:${bet.id}`).setLabel(m.y4_clanBet_btn_resolve({}, { locale })).setEmoji('⚖️').setStyle(ButtonStyle.Primary),
-        voidButton,
-      ),
-    ];
-  }
-
-  if (bet.status !== 'PENDING') return [];
-
-  const rows: ActionRowBuilder<ButtonBuilder>[] = [];
-  const openSides = bet.sides.filter(sideHasRoom);
-
-  if (bet.access === 'TARGETED' && bet.shape === 'DUEL') {
-    // Le duel nominatif garde ses deux boutons : la place est réservée à la
-    // personne défiée, un « Rejoindre » laisserait croire qu'elle est ouverte.
-    rows.push(new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder().setCustomId(`bet:accept:${bet.id}`).setLabel(m.y4_clanBet_btn_accept({}, { locale })).setEmoji('✅').setStyle(ButtonStyle.Success),
-      new ButtonBuilder().setCustomId(`bet:decline:${bet.id}`).setLabel(m.y4_clanBet_btn_decline({}, { locale })).setEmoji('❌').setStyle(ButtonStyle.Danger),
-    ));
-  } else if (bet.shape === 'DUEL') {
-    // Duel ouvert : une seule place est à prendre, celle d'en face. Un bouton
-    // par camp afficherait le nom de l'auteur sur un bouton grisé, à côté du
-    // seul qui sert.
-    const free = bet.sides.find(sideHasRoom);
-    rows.push(new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder()
-        .setCustomId(`bet:join:${bet.id}:${free?.position ?? 1}`)
-        .setLabel(m.y4_clanBet_btn_challenge({}, { locale }))
-        .setEmoji('⚔️')
-        .setStyle(ButtonStyle.Success)
-        .setDisabled(!free),
-    ));
-  } else if (bet.shape === 'POOL') {
-    // Tous les camps d'un pool sont équivalents : un bouton unique suffit, et
-    // c'est le premier siège libre qui est pris.
-    rows.push(new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder()
-        .setCustomId(`bet:join:${bet.id}:*`)
-        .setLabel(m.y4_clanBet_btn_join_bet({}, { locale }))
-        .setEmoji('🎲')
-        .setStyle(ButtonStyle.Success)
-        .setDisabled(openSides.length === 0),
-    ));
-  } else {
-    // Un bouton par camp, cinq au plus par rangée.
-    const buttons = bet.sides.map((side) =>
-      new ButtonBuilder()
-        .setCustomId(`bet:join:${bet.id}:${side.position}`)
-        .setLabel(m.y4_clanBet_btn_join_side({ side: side.label }, { locale }).slice(0, 80))
-        .setStyle(ButtonStyle.Success)
-        .setDisabled(!sideHasRoom(side)),
-    );
-    for (let i = 0; i < buttons.length; i += 5) {
-      rows.push(new ActionRowBuilder<ButtonBuilder>().addComponents(buttons.slice(i, i + 5)));
-    }
-  }
-
-  const manage: ButtonBuilder[] = [];
-
-  // Sur un duel nominatif, l'auteur est seul inscrit et attend une réponse :
-  // « Quitter » n'a personne à faire sortir et « Lancer » n'aurait aucun
-  // adversaire à opposer. Les afficher inviterait à cliquer dans le vide.
-  if (bet.shape !== 'DUEL' || bet.access === 'OPEN') {
-    manage.push(
-      new ButtonBuilder().setCustomId(`bet:leave:${bet.id}`).setLabel(m.y4_clanBet_btn_leave({}, { locale })).setEmoji('🚪').setStyle(ButtonStyle.Secondary),
-    );
-    if (hasOpposition(bet)) {
-      manage.push(
-        new ButtonBuilder().setCustomId(`bet:start:${bet.id}`).setLabel(m.y4_clanBet_btn_start({}, { locale })).setEmoji('▶️').setStyle(ButtonStyle.Primary),
-      );
-    }
-  }
-
-  manage.push(
-    new ButtonBuilder().setCustomId(`bet:cancel:${bet.id}`).setLabel(m.y4_clanBet_btn_cancel({}, { locale })).setEmoji('🚫').setStyle(ButtonStyle.Secondary),
-    voidButton,
-  );
-  rows.push(new ActionRowBuilder<ButtonBuilder>().addComponents(manage));
-
-  return rows.slice(0, 5);
+/** Annonce d'un pari, ses actions dans le même cadre. Une édition doit toujours les repasser. */
+function betMessage(bet: FullBet, clanNames: Map<string, string>, locale: BotLocale, content?: string) {
+  return actionMessage(buildBetEmbed(bet, clanNames, locale), betActionRows(bet, locale), content);
 }
 
 async function clanNamesFor(bet: FullBet): Promise<Map<string, string>> {
@@ -674,7 +563,7 @@ async function refreshBetMessage(client: Client, bet: FullBet): Promise<void> {
     const message = await channel.messages.fetch(bet.messageId);
     const names = await clanNamesFor(bet);
     const locale = await resolveGuildLocale(bet.guildId, guild.preferredLocale);
-    await message.edit({ embeds: [buildBetEmbed(bet, names, locale)], components: buildBetComponents(bet, locale) });
+    await message.edit(betMessage(bet, names, locale));
   } catch (err) {
     logger.warn('ClanBet', `Annonce du pari ${bet.id} non rafraîchie :`, err);
   }
@@ -776,7 +665,7 @@ async function announceBetOutcome(client: Client, bet: FullBet): Promise<void> {
 // ─── Commande ────────────────────────────────────────────────────────────────
 
 async function replyEphemeral(
-  interaction: ChatInputCommandInteraction | ButtonInteraction | StringSelectMenuInteraction,
+  interaction: ChatInputCommandInteraction | ActionInteraction | StringSelectMenuInteraction,
   content: string,
 ): Promise<void> {
   if (interaction.deferred || interaction.replied) {
@@ -1171,11 +1060,7 @@ async function createBet(params: {
       ? m.y4_clanBet_challenge({ mentions, user: interaction.user.toString() }, { locale })
       : m.y4_clanBet_open_call({ user: interaction.user.toString() }, { locale });
 
-    message = await channel.send({
-      content,
-      embeds: [buildBetEmbed(published, await clanNamesFor(published), locale)],
-      components: buildBetComponents(published, locale),
-    });
+    message = await channel.send(betMessage(published, await clanNamesFor(published), locale, content));
 
     const thread = await message.startThread({
       name: m.y4_clanBet_thread_name({ subject }, { locale }).slice(0, 100),
@@ -1483,7 +1368,7 @@ async function activateClaimedBet(client: Client, betId: string): Promise<FullBe
   return active;
 }
 
-export async function handleBetButton(interaction: ButtonInteraction): Promise<void> {
+export async function handleBetButton(interaction: ActionInteraction): Promise<void> {
   const [, action, betId, extra] = interaction.customId.split(':');
   if (!action || !betId || !interaction.guildId) return;
 
@@ -1554,7 +1439,7 @@ function pickSide(bet: FullBet, selector: string, userKeys: string[]): SideWithP
 }
 
 async function handleJoin(
-  interaction: ButtonInteraction,
+  interaction: ActionInteraction,
   bet: FullBet,
   settings: ClanBetSettings,
   selector: string,
@@ -1678,7 +1563,7 @@ async function handleJoin(
   );
 }
 
-async function declineBet(interaction: ButtonInteraction, bet: FullBet, locale: BotLocale): Promise<void> {
+async function declineBet(interaction: ActionInteraction, bet: FullBet, locale: BotLocale): Promise<void> {
   const userKeys = await linkedUserIds(bet.guildId, interaction.user.id);
   const invitation = findParticipant(bet, userKeys);
   if (!invitation || invitation.status !== 'INVITED') {
@@ -1713,7 +1598,7 @@ async function declineBet(interaction: ButtonInteraction, bet: FullBet, locale: 
  * inscriptions : une fois le pari lancé, partir reviendrait à annuler un pari
  * qu'on est en train de perdre.
  */
-async function leaveBet(interaction: ButtonInteraction, bet: FullBet, locale: BotLocale): Promise<void> {
+async function leaveBet(interaction: ActionInteraction, bet: FullBet, locale: BotLocale): Promise<void> {
   if (bet.status !== 'PENDING') {
     await replyEphemeral(interaction, m.y4_clanBet_err_leave_late({}, { locale }));
     return;
@@ -1751,7 +1636,7 @@ async function leaveBet(interaction: ButtonInteraction, bet: FullBet, locale: Bo
   await replyEphemeral(interaction, m.y4_clanBet_left({ amount: formatNumber(engagedAmount(participant), locale) }, { locale }));
 }
 
-async function cancelBet(interaction: ButtonInteraction, bet: FullBet, locale: BotLocale): Promise<void> {
+async function cancelBet(interaction: ActionInteraction, bet: FullBet, locale: BotLocale): Promise<void> {
   if (interaction.user.id !== bet.authorId) {
     await replyEphemeral(interaction, m.y4_clanBet_err_cancel_author({}, { locale }));
     return;
@@ -1779,7 +1664,7 @@ async function cancelBet(interaction: ButtonInteraction, bet: FullBet, locale: B
  * Un pari libre à effectif ouvert n'a aucun moment naturel de bascule : sans ce
  * bouton, il faudrait attendre l'échéance même une fois tout le monde présent.
  */
-async function startBetManually(interaction: ButtonInteraction, bet: FullBet, locale: BotLocale): Promise<void> {
+async function startBetManually(interaction: ActionInteraction, bet: FullBet, locale: BotLocale): Promise<void> {
   if (interaction.user.id !== bet.authorId) {
     await replyEphemeral(interaction, m.y4_clanBet_err_start_author({}, { locale }));
     return;
@@ -1821,7 +1706,7 @@ function describeResolverRight(settings: ClanBetSettings, action: 'resolve' | 'v
     : m.y4_clanBet_only_admin_void({ roles }, { locale });
 }
 
-function canResolveBets(interaction: ButtonInteraction | StringSelectMenuInteraction, settings: ClanBetSettings): boolean {
+function canResolveBets(interaction: ActionInteraction | StringSelectMenuInteraction, settings: ClanBetSettings): boolean {
   if (interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) return true;
   if (settings.betResolverRoleIds.length === 0) return false;
 
@@ -1832,7 +1717,7 @@ function canResolveBets(interaction: ButtonInteraction | StringSelectMenuInterac
   return settings.betResolverRoleIds.some((id) => roles.cache.has(id));
 }
 
-async function promptBetResolution(interaction: ButtonInteraction, bet: FullBet, settings: ClanBetSettings, locale: BotLocale): Promise<void> {
+async function promptBetResolution(interaction: ActionInteraction, bet: FullBet, settings: ClanBetSettings, locale: BotLocale): Promise<void> {
   if (!canResolveBets(interaction, settings)) {
     await replyEphemeral(interaction, describeResolverRight(settings, 'resolve', locale));
     return;
@@ -1875,7 +1760,7 @@ async function promptBetResolution(interaction: ButtonInteraction, bet: FullBet,
  * accepté : un clic isolé ne doit pas suffire, d'autant que le bouton est
  * affiché sous les yeux de tout le salon.
  */
-async function promptBetVoid(interaction: ButtonInteraction, bet: FullBet, settings: ClanBetSettings, locale: BotLocale): Promise<void> {
+async function promptBetVoid(interaction: ActionInteraction, bet: FullBet, settings: ClanBetSettings, locale: BotLocale): Promise<void> {
   if (!canResolveBets(interaction, settings)) {
     await replyEphemeral(interaction, describeResolverRight(settings, 'void', locale));
     return;
@@ -1896,7 +1781,7 @@ async function promptBetVoid(interaction: ButtonInteraction, bet: FullBet, setti
   });
 }
 
-async function confirmBetVoid(interaction: ButtonInteraction, bet: FullBet, settings: ClanBetSettings, locale: BotLocale): Promise<void> {
+async function confirmBetVoid(interaction: ActionInteraction, bet: FullBet, settings: ClanBetSettings, locale: BotLocale): Promise<void> {
   if (!canResolveBets(interaction, settings)) {
     await replyEphemeral(interaction, describeResolverRight(settings, 'void', locale));
     return;
@@ -2115,12 +2000,9 @@ export async function openOutcomeBet(params: {
   });
 
   try {
-    const message = await channel.send({
-      content: m.y4_clanBet_predictions_open({ user: userMention(openedBy) }, { locale }),
-      embeds: [buildBetEmbed(bet, await clanNamesFor(bet), locale)],
-      components: buildBetComponents(bet, locale),
-      allowedMentions: { parse: [] },
-    });
+    const message = await channel.send(betMessage(
+      bet, await clanNamesFor(bet), locale, m.y4_clanBet_predictions_open({ user: userMention(openedBy) }, { locale }),
+    ));
     const thread = await message.startThread({ name: m.y4_clanBet_thread_name({ subject }, { locale }).slice(0, 100), autoArchiveDuration: 1440, reason: m.y4_clanBet_thread_reason({}, { locale }) }).catch(() => null);
     await prisma.clanBet.update({ where: { id: bet.id }, data: { messageId: message.id, threadId: thread?.id ?? null } });
   } catch (err) {

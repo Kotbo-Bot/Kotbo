@@ -3,8 +3,9 @@
  * boutons, puis suivi (phase en cours, matchs à jouer, podium) une fois lancé. Un
  * bouton lien mène toujours à la page publique du tableau.
  */
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
+import { ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
 import { TOURNAMENT_MAX_ENTRANTS, swissRoundCount, tournamentAgenda, tournamentPlacesLeft, type TournamentBoard, type TournamentMatch, type TournamentPhase } from '@kotbo/shared';
+import { actionMessage, actionRows, menuGroup, staffGroup, type MenuGroup } from '../../../utils/actionMenu.js';
 import { COLORS } from '../../../utils/embeds.js';
 import type { BotLocale } from '../../../utils/i18n.js';
 import * as m from '../../../lib/paraglide/messages.js';
@@ -140,6 +141,40 @@ function podium(board: TournamentBoard, labelOf: (id: string, name: string) => s
     .join('\n');
 }
 
+/** Boutons des membres et lien du tableau ; le reste dans le menu, où c'est le clic qui vérifie les droits. */
+export function tournamentActionRows(tournament: MessageTournament, entrants: MessageEntrant[], locale: BotLocale, publicUrl: string, betsAvailable: boolean) {
+  const id = (action: string) => actionId(action, tournament.id);
+  const button = (action: string, label: string, style: ButtonStyle) => new ButtonBuilder().setCustomId(id(action)).setLabel(label).setStyle(style);
+  const buttons: ButtonBuilder[] = [];
+  const groups: MenuGroup[] = [];
+
+  if (tournament.status === 'REGISTRATION') {
+    if (tournament.teamSize > 1) {
+      buttons.push(
+        button(TEAM_NEW_ACTION, m.tourney_button_team_new({}, { locale }), ButtonStyle.Success),
+        button(TEAM_JOIN_ACTION, m.tourney_button_team_join({}, { locale }), ButtonStyle.Primary),
+        button(TEAM_MINE_ACTION, m.tourney_button_team_mine({}, { locale }), ButtonStyle.Secondary),
+      );
+    } else {
+      const full = tournamentPlacesLeft(tournament.maxEntrants, entrants.length) === 0;
+      buttons.push(button(JOIN_ACTION, full ? m.tourney_button_wait({}, { locale }) : m.tourney_button_join({}, { locale }), ButtonStyle.Success));
+    }
+    groups.push(menuGroup(m.action_menu_participant({}, { locale }), [{ id: id(LEAVE_ACTION), label: m.tourney_button_leave({}, { locale }) }]));
+  }
+  if (tournament.status === 'RUNNING') {
+    // Sans aucun membre inscrit (films, logos…), personne n'a de match à chercher.
+    if (entrants.some((entrant) => entrant.userId || entrant.members?.length)) {
+      buttons.push(button(MY_MATCH_ACTION, m.tourney_button_mymatch({}, { locale }), ButtonStyle.Primary));
+    }
+    groups.push(staffGroup(locale, [
+      { id: id(REPORT_ACTION), label: m.tourney_button_report({}, { locale }), description: m.action_access_results({}, { locale }) },
+      ...(betsAvailable ? [{ id: id(BETS_ACTION), label: m.tourney_button_bets({}, { locale }), description: m.action_access_manager({}, { locale }) }] : []),
+    ]));
+  }
+  buttons.push(new ButtonBuilder().setURL(publicUrl).setLabel(m.tourney_button_bracket({}, { locale })).setStyle(ButtonStyle.Link));
+  return actionRows(buttons, groups);
+}
+
 export function buildTournamentMessage(
   tournament: MessageTournament,
   phases: TournamentPhase[],
@@ -195,32 +230,5 @@ export function buildTournamentMessage(
   const top = tournament.status === 'FINISHED' ? podium(board, labelOf) : '';
   if (top) embed.addFields({ name: m.tourney_embed_podium({}, { locale }), value: top });
 
-  const row = new ActionRowBuilder<ButtonBuilder>();
-  const button = (action: string, label: string, style: ButtonStyle) => new ButtonBuilder().setCustomId(actionId(action, tournament.id)).setLabel(label).setStyle(style);
-  if (tournament.status === 'REGISTRATION') {
-    const full = tournamentPlacesLeft(tournament.maxEntrants, entrants.length) === 0;
-    if (teams) {
-      row.addComponents(
-        button(TEAM_NEW_ACTION, m.tourney_button_team_new({}, { locale }), ButtonStyle.Success),
-        button(TEAM_JOIN_ACTION, m.tourney_button_team_join({}, { locale }), ButtonStyle.Primary),
-        button(TEAM_MINE_ACTION, m.tourney_button_team_mine({}, { locale }), ButtonStyle.Secondary),
-      );
-    } else {
-      row.addComponents(button(JOIN_ACTION, full ? m.tourney_button_wait({}, { locale }) : m.tourney_button_join({}, { locale }), ButtonStyle.Success));
-    }
-    row.addComponents(button(LEAVE_ACTION, m.tourney_button_leave({}, { locale }), ButtonStyle.Secondary));
-  }
-  if (tournament.status === 'RUNNING') {
-    // Sans aucun membre inscrit (films, logos…), personne n'a de match à chercher.
-    if (entrants.some((entrant) => entrant.userId || entrant.members?.length)) {
-      row.addComponents(button(MY_MATCH_ACTION, m.tourney_button_mymatch({}, { locale }), ButtonStyle.Primary));
-    }
-    // Visibles de tous : c'est le clic qui vérifie les droits.
-    row.addComponents(button(REPORT_ACTION, m.tourney_button_report({}, { locale }), ButtonStyle.Secondary));
-    if (betsAvailable) {
-      row.addComponents(button(BETS_ACTION, m.tourney_button_bets({}, { locale }), ButtonStyle.Secondary));
-    }
-  }
-  row.addComponents(new ButtonBuilder().setURL(publicUrl).setLabel(m.tourney_button_bracket({}, { locale })).setStyle(ButtonStyle.Link));
-  return { embeds: [embed], components: [row] };
+  return actionMessage(embed, tournamentActionRows(tournament, entrants, locale, publicUrl, betsAvailable));
 }
