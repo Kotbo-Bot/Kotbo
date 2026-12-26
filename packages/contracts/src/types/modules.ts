@@ -626,6 +626,7 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     legacyField: 'funEnabled',
     apiSegments: ['fun'],
     paths: ['/fun'],
+    interactionPrefixes: ['funriddle:'],
   },
   {
     key: 'confessions',

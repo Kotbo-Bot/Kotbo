@@ -7,13 +7,22 @@ model FunGameState {
   countingUpdatedAt  DateTime?
   /** Message d'état reposté en bas du salon de comptage, supprimé à chaque nouvelle version. */
   countingStatusMessageId String?
+  /** Message du dernier nombre validé : modifié ou supprimé, le bot rappelle où en est le comptage. */
+  countingLastMessageId String?
   oneWordStoryLastUserId String?
+  /** Histoire en cours, vidée quand un point final la publie. */
+  oneWordStoryText       String   @default("")
+  oneWordStoryAuthorIds  String[] @default([])
   guessNumberTarget  Int      @default(0)
   wordChainLastWord    String?
   wordChainLastUserId  String?
+  wordChainLength      Int      @default(0)
+  wordChainRecord      Int      @default(0)
   /** Rébus courant, ex. "🦁👑" - résolu contre `emojiRiddleAnswer` (JSON des réponses acceptées). */
   emojiRiddleEmojis    String?
   emojiRiddleAnswer    String?
+  /** Un rébus ne se passe qu'après un délai. */
+  emojiRiddleStartedAt DateTime?
 
   guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
 
@@ -34,6 +43,34 @@ model FunCountingPlayer {
   @@id([guildId, userId])
   @@index([guildId, score])
   @@map("fun_counting_players")
+}
+
+/// Mots déjà joués dans la chaîne en cours, sans accents ni casse.
+model FunWordChainWord {
+  guildId String
+  word    String
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@id([guildId, word])
+  @@map("fun_word_chain_words")
+}
+
+/// Score d'un membre par jeu : mots posés, parties gagnées, ou fois piégé à « ni oui ni non ».
+model FunGamePlayer {
+  guildId       String
+  userId        String
+  game          String
+  score         Int     @default(0)
+  /// Jour (heure du serveur) des derniers gains, et leur nombre ce jour-là.
+  rewardedDay   String?
+  rewardedToday Int     @default(0)
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@id([guildId, userId, game])
+  @@index([guildId, game, score])
+  @@map("fun_game_players")
 }
 
 /// Rébus écrits par le staff pour le salon « Rébus emoji ».
@@ -452,6 +489,9 @@ model Confession {
   sensitive   Boolean          @default(false)
   /// Le formulaire annonçait que le staff verrait le nom.
   authorNotified Boolean       @default(false)
+  /// L'auteur veut un message privé quand on lui répond.
+  notifyReplies   Boolean      @default(false)
+  replyNotifiedAt DateTime?
   revealedAt DateTime?
   revealedBy String?
   deletedAt DateTime?
@@ -460,6 +500,7 @@ model Confession {
   guild   Guild              @relation(fields: [guildId], references: [id], onDelete: Cascade)
   replies ConfessionReply[]
   reveals ConfessionReveal[]
+  reports ConfessionReport[]
 
   createdAt DateTime @default(now())
 
@@ -482,12 +523,34 @@ model ConfessionReply {
 
   confession Confession         @relation(fields: [confessionId], references: [id], onDelete: Cascade)
   reveals    ConfessionReveal[]
+  reports    ConfessionReport[]
 
   createdAt DateTime @default(now())
 
   @@index([confessionId, authorId])
   @@index([guildId, authorId, createdAt])
   @@map("confession_replies")
+}
+
+model ConfessionReport {
+  id           String  @id @default(cuid())
+  guildId      String
+  confessionId String
+  replyId      String?
+  /// Identifiant du message signalé, confession ou réponse : un membre ne le signale qu'une fois.
+  targetId     String
+  reporterId   String
+  reason       String
+
+  confession Confession       @relation(fields: [confessionId], references: [id], onDelete: Cascade)
+  reply      ConfessionReply? @relation(fields: [replyId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([targetId, reporterId])
+  @@index([confessionId])
+  @@index([replyId])
+  @@map("confession_reports")
 }
 
 model ConfessionReveal {

@@ -122,14 +122,20 @@ const funSeed = () => ({
     funImageOfDayChannelId: '900000000000000367',
     funPunitiveMode: true,
     funEmojiRiddleUseDefaults: true,
+    funRewardCoins: 50,
+    funRewardXp: 20,
   },
+  rewardsPerDay: 5,
   gameState: {
     countingCurrent: 1_284,
     countingLastUserId: PEOPLE[6].id,
     oneWordStoryLastUserId: PEOPLE[7].id,
+    oneWordStoryText: 'Un matin, le dragon du serveur',
     guessNumberTarget: 417,
     wordChainLastWord: 'éléphant',
     wordChainLastUserId: PEOPLE[8].id,
+    wordChainLength: 37,
+    wordChainRecord: 112,
     emojiRiddleEmojis: '🦁👑',
   },
 });
@@ -145,6 +151,7 @@ const confessionConfigSeed = () => ({
   channelId: '900000000000000368' as string | null,
   logChannelId: channelByName('logs').id as string | null,
   cooldownSeconds: 600,
+  replyCooldownSeconds: 60,
   showAuthor: false,
   reviewEnabled: true,
 });
@@ -253,7 +260,7 @@ export function registerEngagementRoutes(): void {
     route('POST', `${G}/fun/${game}/reset`, () => {
       demoDb.update('fun', funSeed, (f) => ({
         ...f,
-        gameState: { ...f.gameState, ...(game === 'counting' ? { countingCurrent: 0, countingLastUserId: null } : game === 'guess-number' ? { guessNumberTarget: 1 + Math.floor(Math.random() * 1000) } : game === 'word-chain' ? { wordChainLastWord: null, wordChainLastUserId: null } : { emojiRiddleEmojis: '🍕🗼' }) },
+        gameState: { ...f.gameState, ...(game === 'counting' ? { countingCurrent: 0, countingLastUserId: null } : game === 'guess-number' ? { guessNumberTarget: 1 + Math.floor(Math.random() * 1000) } : game === 'word-chain' ? { wordChainLastWord: null, wordChainLastUserId: null, wordChainLength: 0 } : { emojiRiddleEmojis: '🍕🗼' }) },
       }));
       return { success: true };
     });

@@ -7,6 +7,7 @@ export interface ConfessionSettings {
   channelId: string | null;
   logChannelId: string | null;
   cooldownSeconds: number;
+  replyCooldownSeconds: number;
   showAuthor: boolean;
   reviewEnabled: boolean;
 }

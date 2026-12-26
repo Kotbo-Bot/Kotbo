@@ -26,7 +26,7 @@
 
   type Tab = 'messages' | 'reveals' | 'settings';
 
-  const EMPTY: ConfessionSettings = { channelId: null, logChannelId: null, cooldownSeconds: 60, showAuthor: false, reviewEnabled: false };
+  const EMPTY: ConfessionSettings = { channelId: null, logChannelId: null, cooldownSeconds: 60, replyCooldownSeconds: 60, showAuthor: false, reviewEnabled: false };
 
   let loading = $state(true);
   let posting = $state(false);
@@ -61,7 +61,11 @@
 
   async function save(): Promise<boolean> {
     // Un champ numérique vidé vaut null : aucun délai.
-    const result = await updateConfessionSettings({ ...form, cooldownSeconds: form.cooldownSeconds ?? 0 });
+    const result = await updateConfessionSettings({
+      ...form,
+      cooldownSeconds: form.cooldownSeconds ?? 0,
+      replyCooldownSeconds: form.replyCooldownSeconds ?? 0,
+    });
     if (!result) return false;
     applyConfig(result.config);
     return true;
@@ -117,6 +121,24 @@
     </div>
     <ToggleSwitch {checked} disabled={!canManageSettings} {onToggle} ariaLabel={title} />
   </div>
+{/snippet}
+
+{#snippet delayField(label: string, key: 'cooldownSeconds' | 'replyCooldownSeconds')}
+  <Field {label} hint={m.cfs_cooldown_hint()}>
+    {#snippet children(id, describedBy)}
+      <input
+        {id}
+        aria-describedby={describedBy}
+        type="number"
+        min="0"
+        max="86400"
+        step="1"
+        bind:value={form[key]}
+        class="input"
+        disabled={!canManageSettings}
+      />
+    {/snippet}
+  </Field>
 {/snippet}
 
 <ModulePage title={m.cfs_title()} description={m.cfs_desc()} icon="message-circle" featureKey="confessions">
@@ -192,21 +214,8 @@
               <SearchableSelect {id} bind:value={form.logChannelId} options={channelOptions} placeholder={m.cfs_no_channel()} disabled={!canManageSettings} />
             {/snippet}
           </Field>
-          <Field label={m.cfs_cooldown_label()} hint={m.cfs_cooldown_hint()}>
-            {#snippet children(id, describedBy)}
-              <input
-                {id}
-                aria-describedby={describedBy}
-                type="number"
-                min="0"
-                max="86400"
-                step="1"
-                bind:value={form.cooldownSeconds}
-                class="input"
-                disabled={!canManageSettings}
-              />
-            {/snippet}
-          </Field>
+          {@render delayField(m.cfs_cooldown_label(), 'cooldownSeconds')}
+          {@render delayField(m.cfs_reply_cooldown_label(), 'replyCooldownSeconds')}
         </div>
       </section>
 

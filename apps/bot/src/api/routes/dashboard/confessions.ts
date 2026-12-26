@@ -57,10 +57,11 @@ function parseConfig(body: Record<string, unknown> | null): ConfessionConfig | n
   const channelId = parseChannel(body?.channelId);
   const logChannelId = parseChannel(body?.logChannelId);
   const cooldownSeconds = normalizeConfessionCooldown(body?.cooldownSeconds);
+  const replyCooldownSeconds = normalizeConfessionCooldown(body?.replyCooldownSeconds);
   const { showAuthor, reviewEnabled } = body ?? {};
-  if (channelId === undefined || logChannelId === undefined || cooldownSeconds === null) return null;
+  if (channelId === undefined || logChannelId === undefined || cooldownSeconds === null || replyCooldownSeconds === null) return null;
   if (typeof showAuthor !== 'boolean' || typeof reviewEnabled !== 'boolean') return null;
-  return { channelId, logChannelId, cooldownSeconds, showAuthor, reviewEnabled };
+  return { channelId, logChannelId, cooldownSeconds, replyCooldownSeconds, showAuthor, reviewEnabled };
 }
 
 export function createConfessionsRouter(client: Client) {
@@ -137,6 +138,7 @@ export function createConfessionsRouter(client: Client) {
           `Salon : ${config.channelId ?? 'aucun'}`,
           `journal : ${config.logChannelId ?? 'aucun'}`,
           `délai : ${config.cooldownSeconds} s`,
+          `délai des réponses : ${config.replyCooldownSeconds} s`,
           `validation : ${config.reviewEnabled ? 'oui' : 'non'}`,
           `auteur affiché au staff : ${config.showAuthor ? 'oui' : 'non'}`,
         ].join(', ') + '.',
