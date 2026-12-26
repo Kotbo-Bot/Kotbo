@@ -187,8 +187,8 @@
             {/snippet}
           </Field>
           <Field label={m.cfs_log_label()} hint={m.cfs_log_hint()}>
-            {#snippet children(id)}
-              <SearchableSelect {id} bind:value={form.logChannelId} options={channelOptions} placeholder={m.cfs_no_channel()} disabled={!canManageSettings} />
+            {#snippet children(id, describedBy)}
+              <SearchableSelect {id} {describedBy} bind:value={form.logChannelId} options={channelOptions} placeholder={m.cfs_no_channel()} disabled={!canManageSettings} />
             {/snippet}
           </Field>
           <Field label={m.cfs_cooldown_label()} hint={m.cfs_cooldown_hint()}>
