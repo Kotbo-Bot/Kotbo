@@ -63,7 +63,6 @@ import { hasNewRoles, materializeNewRoles, previewReactionRolePreset, type React
 import { REACTION_ROLE_PRESET_KEYS, type ReactionRolePresetKey } from '@kotbo/contracts';
 import { invalidateAutoResponseCacheAcrossShards } from '../../../services/features/autoResponseService.js';
 import { normalizeAnswer } from '../../../services/features/funService.js';
-import { normalizeConfessionCooldown } from '../../../services/features/confessionPolicy.js';
 import { checkRateLimit, getGuildName, pushAudit, resolveMemberFeatureAccess } from '../../shared.js';
 import { acquireProvisionLock, ensureTextChannel, missingProvisionPermissions, provisionCooldown, provisionCooldownMessage, releaseProvisionLock, startProvisionCooldown } from '../../../services/core/channelProvisioningService.js';
 import { fetchAllMembers } from '../../../utils/discord.js';
@@ -2978,9 +2977,6 @@ export function createGeneralistModulesRouter(client: Client) {
           funNeverSayChannelId: true,
           funEmojiOnlyChannelId: true,
           funImageOfDayChannelId: true,
-          funConfessionChannelId: true,
-          funConfessionLogChannelId: true,
-          funConfessionCooldownSeconds: true,
           funPunitiveMode: true,
           funEmojiRiddleUseDefaults: true,
         }
@@ -3025,22 +3021,12 @@ export function createGeneralistModulesRouter(client: Client) {
         funNeverSayChannelId?: string | null;
         funEmojiOnlyChannelId?: string | null;
         funImageOfDayChannelId?: string | null;
-        funConfessionChannelId?: string | null;
-        funConfessionLogChannelId?: string | null;
-        funConfessionCooldownSeconds?: number;
         funPunitiveMode?: boolean;
         funEmojiRiddleUseDefaults?: boolean;
       }>(c);
 
       if (!body) {
         return send(c, { error: 'Corps de requête manquant' }, 400);
-      }
-
-      const confessionCooldown = body.funConfessionCooldownSeconds === undefined
-        ? undefined
-        : normalizeConfessionCooldown(body.funConfessionCooldownSeconds);
-      if (confessionCooldown === null) {
-        return send(c, { error: 'Le délai entre deux confessions doit être un nombre de secondes' }, 400);
       }
 
       const previousFun = await prisma.guild.findUnique({
@@ -3065,9 +3051,6 @@ export function createGeneralistModulesRouter(client: Client) {
           funNeverSayChannelId: body.funNeverSayChannelId,
           funEmojiOnlyChannelId: body.funEmojiOnlyChannelId,
           funImageOfDayChannelId: body.funImageOfDayChannelId,
-          funConfessionChannelId: body.funConfessionChannelId,
-          funConfessionLogChannelId: body.funConfessionLogChannelId,
-          funConfessionCooldownSeconds: confessionCooldown,
           funPunitiveMode: body.funPunitiveMode,
           funEmojiRiddleUseDefaults: typeof body.funEmojiRiddleUseDefaults === 'boolean'
             ? body.funEmojiRiddleUseDefaults
@@ -3117,9 +3100,6 @@ export function createGeneralistModulesRouter(client: Client) {
           funNeverSayChannelId: updatedGuild.funNeverSayChannelId,
           funEmojiOnlyChannelId: updatedGuild.funEmojiOnlyChannelId,
           funImageOfDayChannelId: updatedGuild.funImageOfDayChannelId,
-          funConfessionChannelId: updatedGuild.funConfessionChannelId,
-          funConfessionLogChannelId: updatedGuild.funConfessionLogChannelId,
-          funConfessionCooldownSeconds: updatedGuild.funConfessionCooldownSeconds,
           funPunitiveMode: updatedGuild.funPunitiveMode,
           funEmojiRiddleUseDefaults: updatedGuild.funEmojiRiddleUseDefaults,
         },
@@ -3136,23 +3116,6 @@ export function createGeneralistModulesRouter(client: Client) {
     } catch (err) {
       logger.error('FunAPI', 'Error updating fun config:', err);
       return fail(c, err, 'Erreur lors de la mise à jour de la configuration fun', 'FunAPI');
-    }
-  });
-
-  // L'auteur n'est jamais renvoyé : seule la commande /confession reveler le montre.
-  router.get(`${base}/fun/confessions`, ...funGate, async (c) => {
-    const guildId = c.req.param('guildId');
-    try {
-      const confessions = await prisma.confession.findMany({
-        where: { guildId },
-        orderBy: { number: 'desc' },
-        take: 50,
-        select: { number: true, content: true, createdAt: true, revealedAt: true, deletedAt: true },
-      });
-      return send(c, { confessions });
-    } catch (err) {
-      logger.error('FunAPI', 'Error fetching confessions:', err);
-      return fail(c, err, 'Erreur lors de la récupération des confessions', 'FunAPI');
     }
   });
 

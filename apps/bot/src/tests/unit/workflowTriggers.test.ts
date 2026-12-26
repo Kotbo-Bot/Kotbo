@@ -1074,7 +1074,7 @@ describe('déclencheurs : tickets, jeu, salons fun, confessions, vocal temporair
     ['OnArenaDuel', 'rpg:arena-duel', 'economy', ['member.displayName', 'opponent.displayName', 'victory', 'rating', 'streak']],
     ['OnCountingMilestone', 'counting:counted', 'fun', ['member.displayName', 'count', 'channel.name']],
     ['OnCountingBroken', 'counting:broken', 'fun', ['member.displayName', 'count', 'channel.name']],
-    ['OnConfessionPosted', 'confession:posted', undefined, ['number', 'content', 'channel.name', 'message.content']],
+    ['OnConfessionPosted', 'confession:posted', 'confessions', ['number', 'content', 'channel.name', 'message.content']],
     ['OnTempVoiceCreated', 'tempvoice:created', undefined, ['member.displayName', 'channel.name']],
     ['OnDropClaimed', 'drop:claimed', 'drops', ['member.displayName', 'reward', 'amount', 'channel.name']],
     ['OnStaffTaskCompleted', 'staff:task-completed', undefined, ['member.displayName', 'title', 'priority']],

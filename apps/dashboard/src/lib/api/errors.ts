@@ -213,6 +213,15 @@ const CODE_MESSAGES = new Map<string, (p: CodeParams) => string>([
   ['bday_role_busy', () => m.api_err_bday_role_busy()],
   ['bday_role_cooldown', (p) => m.api_err_bday_role_cooldown({ by: String(p.by ?? ''), minutes: String(p.minutes ?? '') })],
   ['bday_bot_missing_permissions', (p) => m.api_err_bday_bot_missing_permissions({ permissions: String(p.permissions ?? '') })],
+  ['conf_forbidden', () => m.api_err_forbidden()],
+  ['conf_admin_only', () => m.api_err_conf_admin_only()],
+  ['conf_invalid', () => m.api_err_conf_invalid()],
+  ['conf_guild_not_found', () => m.api_err_bday_guild_not_found()],
+  ['conf_rate_limited', () => m.api_err_bday_rate_limited()],
+  ['conf_channel_unavailable', () => m.api_err_bday_channel_unavailable()],
+  ['conf_log_unavailable', () => m.api_err_conf_log_unavailable()],
+  ['conf_log_not_private', () => m.api_err_conf_log_not_private()],
+  ['conf_log_required', () => m.cfs_log_required()],
   // Loteries : les refus de validation reprennent les textes du formulaire.
   ...LOTTERY_API_CODE_MESSAGES,
   // Pannes classées par le bot (`failureKind.ts`), communes à toutes les routes.

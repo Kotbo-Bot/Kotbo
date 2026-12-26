@@ -7,7 +7,11 @@ import { describe, it, expect } from 'bun:test';
 import {
   CONFESSION_MAX_LENGTH,
   checkConfession,
+  containsMention,
+  maskName,
+  matchServerWords,
   normalizeConfessionCooldown,
+  pickMask,
 } from '../../services/features/confessionPolicy.js';
 
 const NOW = Date.parse('2026-11-03T12:00:00Z');
@@ -56,6 +60,82 @@ describe('checkConfession', () => {
 
   it("n'est pas piégé par un mot interdit contenu dans un autre mot", () => {
     expect(check({ content: 'Un bon cacao chaud', bannedWords: ['caca'] }).ok).toBe(true);
+  });
+});
+
+describe('mentions dans une confession', () => {
+  it.each(['coucou @everyone', 'x@everyone', '@here venez', 'salut <@123456789012345678>', '<@!123456789012345678>', 'les <@&123456789012345678>', '@EVERYONE'])(
+    'refuse %s', (content) => {
+      expect(containsMention(content)).toBe(true);
+      expect(check({ content })).toEqual({ ok: false, reason: 'mention' });
+    },
+  );
+
+  it.each(['mon mail est a@exemple.fr', 'voir <#123456789012345678>', 'everyone le sait', 'emoji <:ok:123456789012345678>'])(
+    'laisse passer %s', (content) => {
+      expect(containsMention(content)).toBe(false);
+    },
+  );
+});
+
+describe('priorité des refus', () => {
+  it('un mot interdit passe avant le délai et la mention', () => {
+    expect(check({ content: 'caca @everyone', bannedWords: ['caca'], lastSentAt: new Date(NOW - 1000) }))
+      .toEqual({ ok: false, reason: 'blocked' });
+  });
+});
+
+describe('matchServerWords', () => {
+  const automod = {
+    customWordsEnabled: true,
+    customWords: ['patate*'],
+    customWordsAllowList: ['patates douces', 'patatester'],
+    customWordsAction: 'BLOCK',
+    customWordsTimeoutSec: 120,
+  };
+
+  it('avertit pour un mot de la liste du serveur', () => {
+    expect(matchServerWords('quel caca', ['caca'], null)).toEqual({ type: 'WARN' });
+  });
+
+  it("avertit pour un mot personnalisé de l'AutoMod", () => {
+    expect(matchServerWords('une patate chaude', [], automod)).toEqual({ type: 'WARN' });
+  });
+
+  it("reprend l'exclusion temporaire réglée dans l'AutoMod", () => {
+    expect(matchServerWords('une patate', [], { ...automod, customWordsAction: 'TIMEOUT' }))
+      .toEqual({ type: 'TIMEOUT', durationMs: 120_000 });
+  });
+
+  it("ignore les mots de l'AutoMod quand la règle est éteinte", () => {
+    expect(matchServerWords('une patate', [], { ...automod, customWordsEnabled: false })).toBeNull();
+  });
+
+  it("respecte la liste d'exceptions", () => {
+    expect(matchServerWords('un patatester', [], automod)).toBeNull();
+  });
+
+  it('ne sanctionne pas un texte propre', () => {
+    expect(matchServerWords('Un bon cacao chaud', ['caca'], automod)).toBeNull();
+  });
+});
+
+describe('masques', () => {
+  it('ne redonne jamais un masque déjà porté', () => {
+    const used: number[] = [];
+    for (let i = 0; i < 200; i += 1) used.push(pickMask(used, () => 0));
+    expect(new Set(used).size).toBe(200);
+  });
+
+  it('reste unique une fois tous les noms épuisés', () => {
+    const used = Array.from({ length: 200 }, (_, index) => index);
+    expect(pickMask(used, () => 0.5)).toBe(200);
+    expect(maskName(200, 'fr')).not.toBe(maskName(0, 'fr'));
+  });
+
+  it('donne un nom dans chaque langue', () => {
+    expect(maskName(0, 'fr')).toBe('Renard turquoise');
+    expect(maskName(0, 'en')).toBe('Turquoise Fox');
   });
 });
 

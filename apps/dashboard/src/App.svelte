@@ -265,6 +265,7 @@
     if (path.startsWith("/webhooks")) return "settings";
     if (path.startsWith("/network")) return "settings";
     if (path.startsWith("/fun")) return "fun";
+    if (path.startsWith("/confessions")) return "confessions";
     if (path.startsWith("/channel-health")) return "channel_health";
     if (path.startsWith("/channel-links")) return "channel_links";
     if (path.startsWith("/staff-server")) return "staff_server";
@@ -1202,6 +1203,10 @@
             <LazyRoute
               path="/birthdays"
               load={() => import("./pages/Birthdays.svelte")}
+            />
+            <LazyRoute
+              path="/confessions"
+              load={() => import("./pages/Confessions.svelte")}
             />
             <Route path="/satisfaction">
               <div use:redirectTo={"/tickets"}></div>

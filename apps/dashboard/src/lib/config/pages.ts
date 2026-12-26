@@ -193,6 +193,7 @@ export const communityItems: PageConfig[] = [
   { get name() { return m.nav_reaction_roles(); },      icon: "mouse-pointer", href: "/reaction-roles",   featureKey: "reaction_roles", beta: false, wip: false },
   { get name() { return m.nav_starboard(); },           icon: "bookmark",      href: "/starboard",        featureKey: "starboard", beta: true, wip: false },
   { get name() { return m.nav_fun_channels(); },          icon: "smile",         href: "/fun",              featureKey: "fun",  beta: false, wip: false },
+  { get name() { return m.nav_confessions(); },         icon: "message-circle", href: "/confessions",     featureKey: "confessions", beta: true, wip: false },
   { get name() { return m.nav_triggers(); },        icon: "git-branch",    href: "/triggers",         featureKey: "workflows", beta: false, wip: false },
 ];
 
