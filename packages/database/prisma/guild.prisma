@@ -778,7 +778,10 @@ model Guild {
   funNeverSayChannelId     String?
   funEmojiOnlyChannelId    String?
   funImageOfDayChannelId    String?
-  // Confessions anonymes : salon public, et salon staff où l'auteur est consigné.
+  confessionEnabled         Boolean @default(false)
+  // Le journal staff affiche l'auteur sans passer par la révélation.
+  confessionShowAuthor      Boolean @default(false)
+  confessionReviewEnabled   Boolean @default(false)
   funConfessionChannelId    String?
   funConfessionLogChannelId String?
   // Délai minimal entre deux confessions d'un même membre, en secondes (0 = aucun).

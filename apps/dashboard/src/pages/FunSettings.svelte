@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { m, dateLocale } from '../lib/i18n';
+  import { m } from '../lib/i18n';
   import { channelDisplayName } from '../lib/channelUtils';
   import { onMount, onDestroy, untrack } from 'svelte';
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
@@ -16,7 +16,6 @@
   import LoadingHint from '../lib/components/LoadingHint.svelte';
   import ModulePage from '../lib/components/ModulePage.svelte';
   import ToggleSwitch from '../lib/components/ToggleSwitch.svelte';
-  import EmptyState from '../lib/components/EmptyState.svelte';
   import MemberName from '../lib/components/MemberName.svelte';
   import Button from '../lib/components/ui/Button.svelte';
   import Field from '../lib/components/ui/Field.svelte';
@@ -26,7 +25,6 @@
   import EmojiRiddleEditor from '../lib/components/fun/EmojiRiddleEditor.svelte';
   import {
     fetchFunConfig,
-    fetchConfessions,
     updateFunConfig,
     resetCountingGame,
     resetGuessNumberGame,
@@ -53,9 +51,6 @@
     funNeverSayChannelId: null as string | null,
     funEmojiOnlyChannelId: null as string | null,
     funImageOfDayChannelId: null as string | null,
-    funConfessionChannelId: null as string | null,
-    funConfessionLogChannelId: null as string | null,
-    funConfessionCooldownSeconds: 60,
     funPunitiveMode: true,
     funEmojiRiddleUseDefaults: true
   });
@@ -69,14 +64,9 @@
     funNeverSayChannelId: null as string | null,
     funEmojiOnlyChannelId: null as string | null,
     funImageOfDayChannelId: null as string | null,
-    funConfessionChannelId: null as string | null,
-    funConfessionLogChannelId: null as string | null,
-    funConfessionCooldownSeconds: 60,
     funPunitiveMode: true,
     funEmojiRiddleUseDefaults: true
   });
-
-  let confessions = $state<{ number: number; content: string; createdAt: string; revealedAt: string | null; deletedAt: string | null }[]>([]);
 
   let gameState = $state({
     countingCurrent: 0,
@@ -127,9 +117,6 @@
       funNeverSayChannelId: source.funNeverSayChannelId ?? null,
       funEmojiOnlyChannelId: source.funEmojiOnlyChannelId ?? null,
       funImageOfDayChannelId: source.funImageOfDayChannelId ?? null,
-      funConfessionChannelId: source.funConfessionChannelId ?? null,
-      funConfessionLogChannelId: source.funConfessionLogChannelId ?? null,
-      funConfessionCooldownSeconds: source.funConfessionCooldownSeconds ?? 60,
       funPunitiveMode: source.funPunitiveMode ?? true,
       funEmojiRiddleUseDefaults: source.funEmojiRiddleUseDefaults ?? true
     };
@@ -151,8 +138,7 @@
     loading = true;
     try {
       await dashboardStore.refresh();
-      const [res, confRes] = await Promise.all([fetchFunConfig(), fetchConfessions()]);
-      confessions = confRes?.confessions ?? [];
+      const res = await fetchFunConfig();
       if (res && res.config) {
         const loaded = mapConfig(res.config);
         config = loaded;
@@ -172,8 +158,7 @@
     if (!canManageSettings) return false;
     let success = false;
     await actionState.run(async () => {
-      // Un champ numérique vidé vaut null : on l'enregistre comme « aucun délai ».
-      const res = await updateFunConfig({ ...config, funConfessionCooldownSeconds: config.funConfessionCooldownSeconds ?? 0 });
+      const res = await updateFunConfig({ ...config });
       if (!res) throw new Error(m.fun_save_error());
       const saved = mapConfig(res.config);
       config = saved;
@@ -240,7 +225,7 @@
     emojiriddle: m.fun_reset_emojiriddle_btn(),
   });
 
-  type Tab = 'overview' | 'confessions' | 'riddles' | 'settings';
+  type Tab = 'overview' | 'riddles' | 'settings';
   let activeTab = $state<Tab>('overview');
 
   /** Sur grand écran, l'état du module reste à côté du contenu ; sinon il s'ouvre en fenêtre. */
@@ -266,7 +251,6 @@
 
   const tabItems = $derived<TabItem[]>([
     { id: 'overview', label: m.fun_tab_overview(), icon: 'Gamepad2' },
-    { id: 'confessions', label: m.fun_tab_confessions(), icon: 'MessageCircle' },
     { id: 'riddles', label: m.fun_tab_riddles(), icon: 'Puzzle', badge: riddlesDirty ? m.fun_tab_modified() : undefined },
     { id: 'settings', label: m.fun_tab_settings(), icon: 'Gears', badge: settingsDirty ? m.fun_tab_modified() : undefined },
   ]);
@@ -281,10 +265,6 @@
     emojionly: { title: m.fun_emojionly_title(), subtitle: m.fun_emojionly_subtitle(), rule: m.fun_emojionly_hint() },
     imageofday: { title: m.fun_imageofday_title(), subtitle: m.fun_imageofday_subtitle(), rule: m.fun_imageofday_hint() },
   });
-
-  function formatDate(iso: string): string {
-    return new Date(iso).toLocaleString(dateLocale(), { dateStyle: 'medium', timeStyle: 'short' });
-  }
 </script>
 
 {#snippet sectionHeader(icon: string, title: string, description: string)}
@@ -351,10 +331,6 @@
         </div>
       {/each}
       <div class="flex items-center justify-between gap-3 border-t border-outline-variant/15 pt-2">
-        <dt class="text-on-surface-variant shrink-0">{m.fun_confession_title()}</dt>
-        <dd class="font-semibold text-right truncate {savedConfig.funConfessionChannelId ? '' : 'text-on-surface-variant'}">{channelName(savedConfig.funConfessionChannelId)}</dd>
-      </div>
-      <div class="flex items-center justify-between gap-3">
         <dt class="text-on-surface-variant shrink-0">{m.fun_punitive_title()}</dt>
         <dd class="font-semibold">{savedConfig.funPunitiveMode ? m.fun_status_on() : m.fun_status_off()}</dd>
       </div>
@@ -469,41 +445,6 @@
             </section>
           {/if}
         </div>
-      {:else if activeTab === 'confessions'}
-        <section class="bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-4">
-          <h3 class="text-base font-semibold flex items-center gap-2.5">
-            <Papicon icon="List" size={16} />
-            {m.fun_confession_recent_title()}
-          </h3>
-          {#if !savedConfig.funConfessionChannelId && confessions.length === 0}
-            <Callout variant="info" title={m.fun_confession_off_title()}>
-              <p>{m.fun_confession_subtitle()}</p>
-              {#snippet actions()}
-                <Button size="sm" icon="Gears" onclick={() => (activeTab = 'settings')}>{m.fun_empty_action()}</Button>
-              {/snippet}
-            </Callout>
-          {:else if confessions.length === 0}
-            <EmptyState icon="MessageCircle" title={m.fun_confession_empty()} reason="accumulating" />
-          {:else}
-            <ul class="space-y-3">
-              {#each confessions as c (c.number)}
-                <li class="bg-surface-container-high/20 border border-outline-variant/10 rounded-xl p-4 space-y-2 {c.deletedAt ? 'opacity-80' : ''}">
-                  <div class="flex flex-wrap items-center gap-2 text-xs text-on-surface-variant">
-                    <span class="font-semibold text-on-surface">#{c.number}</span>
-                    <span>{formatDate(c.createdAt)}</span>
-                    {#if c.revealedAt}
-                      <span class="rounded-full bg-warning/10 px-2 py-0.5 font-semibold text-on-warning-container">{m.fun_confession_revealed()}</span>
-                    {/if}
-                    {#if c.deletedAt}
-                      <span class="rounded-full bg-error/10 px-2 py-0.5 font-semibold text-on-error-container">{m.fun_confession_deleted()}</span>
-                    {/if}
-                  </div>
-                  <p class="whitespace-pre-wrap break-words text-sm text-on-surface {c.deletedAt ? 'line-through' : ''}">{c.content}</p>
-                </li>
-              {/each}
-            </ul>
-          {/if}
-        </section>
       {:else if activeTab === 'riddles'}
         <EmojiRiddleEditor bind:useDefaults={config.funEmojiRiddleUseDefaults} canManage={canManageSettings} />
       {:else}
@@ -548,38 +489,6 @@
                 ariaLabel={m.fun_punitive_title()}
               />
             </div>
-          </section>
-
-          <section class="bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-5">
-            {@render sectionHeader('MessageCircle', m.fun_confession_title(), m.fun_confession_subtitle())}
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <Field label={m.fun_channel_label()}>
-                {#snippet children(id)}
-                  <SearchableSelect {id} bind:value={config.funConfessionChannelId} options={channelOptions} placeholder={m.fun_no_channel()} disabled={!canManageSettings} />
-                {/snippet}
-              </Field>
-              <Field label={m.fun_confession_log_label()}>
-                {#snippet children(id)}
-                  <SearchableSelect {id} bind:value={config.funConfessionLogChannelId} options={channelOptions} placeholder={m.fun_no_channel()} disabled={!canManageSettings} />
-                {/snippet}
-              </Field>
-              <Field label={m.fun_confession_cooldown_label()} hint={m.fun_confession_cooldown_hint()}>
-                {#snippet children(id, describedBy)}
-                  <input
-                    {id}
-                    aria-describedby={describedBy}
-                    type="number"
-                    min="0"
-                    max="86400"
-                    step="1"
-                    bind:value={config.funConfessionCooldownSeconds}
-                    class="input"
-                    disabled={!canManageSettings}
-                  />
-                {/snippet}
-              </Field>
-            </div>
-            <p class="text-xs text-on-surface-variant">{m.fun_confession_hint()}</p>
           </section>
         </div>
       {/if}

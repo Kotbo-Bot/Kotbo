@@ -1583,6 +1583,7 @@ const TRIGGERS: NodeDef[] = [
     description:
       "Se déclenche quand une confession anonyme est publiée. Son auteur n'est jamais exposé.",
     event: 'confession:posted',
+    module: 'confessions',
     inputs: [],
     outputs: [
       EXEC_OUT,

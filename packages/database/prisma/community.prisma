@@ -427,10 +427,15 @@ model ReactionRoleMenu {
 // CONFESSIONS ANONYMES
 // ============================================================================
 // Le message publié ne porte aucun nom. `authorId` reste en base pour qu'un
-// administrateur puisse révéler l'auteur en cas d'abus (/confession reveler) :
-// chaque révélation est tracée dans le salon staff. Une confession retirée par
-// le staff (/confession supprimer) garde sa ligne : le message Discord disparaît,
-// la trace et l'auteur restent.
+// administrateur puisse révéler l'auteur en cas d'abus : chaque révélation est
+// gardée dans `ConfessionReveal`. Une confession retirée garde sa ligne : le
+// message Discord disparaît, la trace et l'auteur restent.
+enum ConfessionStatus {
+  PENDING
+  PUBLISHED
+  REJECTED
+}
+
 model Confession {
   id        String  @id @default(cuid())
   guildId   String
@@ -441,16 +446,61 @@ model Confession {
   /// Salon de publication : il peut changer ensuite, le retrait vise celui-ci.
   channelId String?
   messageId String?
+  status      ConfessionStatus @default(PUBLISHED)
+  repliesOpen Boolean          @default(true)
   revealedAt DateTime?
   revealedBy String?
   deletedAt DateTime?
   deletedBy String?
 
-  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  guild   Guild              @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  replies ConfessionReply[]
+  reveals ConfessionReveal[]
 
   createdAt DateTime @default(now())
 
   @@unique([guildId, number])
   @@index([guildId, authorId, createdAt])
   @@map("confessions")
+}
+
+model ConfessionReply {
+  id           String    @id @default(cuid())
+  guildId      String
+  confessionId String
+  authorId     String
+  /// Index du masque, stable pour un membre dans une confession ; null pour l'auteur de la confession.
+  mask         Int?
+  content      String
+  messageId    String?
+  deletedAt    DateTime?
+  deletedBy    String?
+
+  confession Confession         @relation(fields: [confessionId], references: [id], onDelete: Cascade)
+  reveals    ConfessionReveal[]
+
+  createdAt DateTime @default(now())
+
+  @@index([confessionId, authorId])
+  @@index([guildId, authorId, createdAt])
+  @@map("confession_replies")
+}
+
+model ConfessionReveal {
+  id           String  @id @default(cuid())
+  guildId      String
+  confessionId String
+  replyId      String?
+  revealedBy   String
+  reason       String?
+
+  confession Confession       @relation(fields: [confessionId], references: [id], onDelete: Cascade)
+  reply      ConfessionReply? @relation(fields: [replyId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([guildId, createdAt])
+  @@index([confessionId])
+  @@index([replyId])
+  @@map("confession_reveals")
 }

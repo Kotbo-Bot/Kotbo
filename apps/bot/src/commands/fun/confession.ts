@@ -7,17 +7,19 @@ import {
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from 'discord.js';
-import { getCachedGuild } from '../../utils/cache.js';
 import { errorEmbed, successEmbed } from '../../utils/embeds.js';
 import { getEffectiveLocale } from '../../utils/i18n.js';
+import { normalizeConfessionCooldown } from '../../services/features/confessionPolicy.js';
 import {
-  CONFESSION_MAX_LENGTH,
-  deleteConfession,
-  revealConfession,
-  setConfessionSettings,
-  submitConfession,
+  checkConfessionSettings,
+  findConfessionByNumber,
+  loadConfessionConfig,
+  removeConfessionTarget,
+  revealAuthor,
+  saveConfessionConfig,
 } from '../../services/features/confessionService.js';
-import { CONFESSION_DEFAULT_COOLDOWN_SECONDS } from '../../services/features/confessionPolicy.js';
+import { openConfessionForm, removalMessage, revealedMessage } from '../../services/features/confessionInteractions.js';
+import * as m from '../../lib/paraglide/messages.js';
 
 const data = new SlashCommandBuilder()
   .setName('confession')
@@ -29,16 +31,8 @@ const data = new SlashCommandBuilder()
     sub
       .setName('send')
       .setNameLocalizations({ fr: 'envoyer' })
-      .setDescription('Post a confession (hidden from members; an admin can reveal the author)')
-      .setDescriptionLocalizations({ fr: 'Publier une confession (masquée aux membres, révélable par un admin)' })
-      .addStringOption((o) =>
-        o
-          .setName('message')
-          .setDescription('Your confession')
-          .setDescriptionLocalizations({ fr: 'Ta confession' })
-          .setRequired(true)
-          .setMaxLength(CONFESSION_MAX_LENGTH),
-      ),
+      .setDescription('Write a confession (hidden from members; an admin can find the author)')
+      .setDescriptionLocalizations({ fr: "Écrire une confession (masquée aux membres, un admin peut retrouver l'auteur)" })
   )
   .addSubcommand((sub) =>
     sub
@@ -107,116 +101,66 @@ const data = new SlashCommandBuilder()
       ),
   );
 
+const SETTINGS_ERRORS = {
+  channel_unavailable: m.conf_err_channel_unavailable,
+  log_unavailable: m.conf_err_log_unavailable,
+  log_not_private: m.conf_err_log_not_private,
+  log_required: m.conf_err_log_required,
+} as const;
+
 async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
   if (!interaction.inCachedGuild()) return;
-  const fr = (await getEffectiveLocale(interaction)) === 'fr';
-  const t = (frText: string, enText: string) => (fr ? frText : enText);
-  const reply = (embed: ReturnType<typeof errorEmbed>) =>
-    interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
-
-  const guildConfig = await getCachedGuild(interaction.guildId);
   const sub = interaction.options.getSubcommand();
-  const isAdmin = interaction.memberPermissions.has(PermissionFlagsBits.Administrator);
+  if (sub === 'send') return openConfessionForm(interaction);
 
-  if (sub !== 'send' && !isAdmin) {
-    await reply(errorEmbed(t('Accès refusé', 'Access denied'), t('Réservé aux administrateurs.', 'Administrators only.')));
+  const locale = await getEffectiveLocale(interaction);
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const fail = (text: string) => interaction.editReply({ embeds: [errorEmbed(m.conf_title_plain({}, { locale }), text)] });
+  const succeed = (text: string) => interaction.editReply({ embeds: [successEmbed(m.conf_title_plain({}, { locale }), text)] });
+
+  if (!interaction.memberPermissions.has(PermissionFlagsBits.Administrator)) {
+    await fail(m.conf_err_admin_only({}, { locale }));
     return;
   }
 
   if (sub === 'setup') {
-    const channel = interaction.options.getChannel('channel', true);
-    const log = interaction.options.getChannel('log');
-    const cooldown = interaction.options.getInteger('cooldown');
-    await setConfessionSettings(interaction.guildId, {
-      channelId: channel.id,
-      logChannelId: log?.id ?? null,
-      cooldownSeconds: cooldown ?? undefined,
-    });
-    const details = [
-      `<#${channel.id}>`,
-      log ? `${t('journal', 'log')} <#${log.id}>` : null,
-      cooldown !== null ? `${t('délai', 'cooldown')} ${cooldown} s` : null,
-    ].filter(Boolean).join(' · ');
-    await reply(successEmbed(t('Confessions configurées', 'Confessions configured'), details));
+    const current = await loadConfessionConfig(interaction.guildId);
+    const config = {
+      ...current,
+      channelId: interaction.options.getChannel('channel', true).id,
+      logChannelId: interaction.options.getChannel('log')?.id ?? current.logChannelId,
+      cooldownSeconds: normalizeConfessionCooldown(interaction.options.getInteger('cooldown')) ?? current.cooldownSeconds,
+    };
+    const error = await checkConfessionSettings(interaction.guild, config);
+    if (error) {
+      await fail(SETTINGS_ERRORS[error]({}, { locale }));
+      return;
+    }
+    await saveConfessionConfig(interaction.guildId, config);
+    await succeed(m.conf_setup_done({
+      channel: `<#${config.channelId}>`,
+      log: config.logChannelId ? `<#${config.logChannelId}>` : '-',
+      cooldown: config.cooldownSeconds,
+    }, { locale }));
+    return;
+  }
+
+  const target = await findConfessionByNumber(interaction.guildId, interaction.options.getInteger('number', true));
+  if (!target) {
+    await fail(m.conf_err_not_found({}, { locale }));
     return;
   }
 
   if (sub === 'delete') {
-    const number = interaction.options.getInteger('number', true);
-    const outcome = await deleteConfession(
-      interaction.guild,
-      {
-        channelId: guildConfig?.funConfessionChannelId ?? null,
-        logChannelId: guildConfig?.funConfessionLogChannelId ?? null,
-      },
-      number,
-      interaction.user.id,
-    );
-    const messages = {
-      deleted: successEmbed(t('Confession supprimée', 'Confession removed'), t(`La confession #${number} a été retirée.`, `Confession #${number} was removed.`)),
-      message_kept: errorEmbed(
-        t('Message à retirer à la main', 'Remove the message manually'),
-        t(
-          `La confession #${number} est marquée supprimée, mais le bot n'a pas pu effacer son message : vérifie ses permissions dans le salon.`,
-          `Confession #${number} is marked as removed, but the bot could not delete its message: check its permissions in the channel.`,
-        ),
-      ),
-      not_found: errorEmbed(t('Introuvable', 'Not found'), t('Aucune confession avec ce numéro.', 'No confession with that number.')),
-      already_deleted: errorEmbed(t('Déjà supprimée', 'Already removed'), t('Cette confession est déjà supprimée.', 'This confession is already removed.')),
-    } as const;
-    await reply(messages[outcome]);
+    const outcome = await removeConfessionTarget(interaction.guild, target, interaction.user.id);
+    await (outcome === 'deleted' ? succeed : fail)(removalMessage(outcome, locale));
     return;
   }
 
-  if (sub === 'reveal') {
-    const found = await revealConfession(
-      interaction.guild,
-      guildConfig?.funConfessionLogChannelId ?? null,
-      interaction.options.getInteger('number', true),
-      interaction.user.id,
-    );
-    if (!found) {
-      await reply(errorEmbed(t('Introuvable', 'Not found'), t('Aucune confession avec ce numéro.', 'No confession with that number.')));
-      return;
-    }
-    await reply(successEmbed(t('Auteur révélé', 'Author revealed'), `<@${found.authorId}>\n> ${found.content.slice(0, 500)}`));
-    return;
-  }
-
-  // sub === 'send'
-  if (!guildConfig?.funEnabled || !guildConfig.funConfessionChannelId) {
-    await reply(errorEmbed(t('Confessions fermées', 'Confessions closed'), t("Le staff n'a pas activé les confessions.", 'Staff has not enabled confessions.')));
-    return;
-  }
-
-  const result = await submitConfession(
-    interaction.guild,
-    {
-      channelId: guildConfig.funConfessionChannelId,
-      logChannelId: guildConfig.funConfessionLogChannelId,
-      cooldownSeconds: guildConfig.funConfessionCooldownSeconds ?? CONFESSION_DEFAULT_COOLDOWN_SECONDS,
-    },
-    interaction.user.id,
-    interaction.options.getString('message', true),
-  );
-
-  if (result.ok) {
-    await reply(successEmbed(t('Confession envoyée', 'Confession sent'), t(`Publiée sans votre nom (#${result.number}). Votre identité est enregistrée : un administrateur du serveur peut la révéler.`, `Posted without your name (#${result.number}). Your identity is recorded: a server administrator can reveal it.`)));
-    return;
-  }
-
-  const reasons = {
-    cooldown: (() => {
-      const when = `<t:${Math.floor(Date.now() / 1000) + (result.retryInSeconds ?? 0)}:R>`;
-      return t(`Tu pourras en envoyer une autre ${when}.`, `You can send another ${when}.`);
-    })(),
-    empty: t('Le message est vide.', 'The message is empty.'),
-    too_long: t(`Maximum ${CONFESSION_MAX_LENGTH} caractères.`, `Maximum ${CONFESSION_MAX_LENGTH} characters.`),
-    blocked: t('Ton message contient un mot interdit sur ce serveur.', 'Your message contains a word banned on this server.'),
-    not_configured: t('Le salon des confessions est introuvable.', 'The confession channel could not be found.'),
-    send_failed: t("Impossible de publier : vérifie les permissions du bot dans le salon.", 'Could not post: check the bot permissions in the channel.'),
-  } as const;
-  await reply(errorEmbed(t('Confession non envoyée', 'Confession not sent'), reasons[result.reason]));
+  const found = await revealAuthor(interaction.guild, target, interaction.user.id, null);
+  await (found
+    ? succeed(revealedMessage(found, locale))
+    : fail(m.conf_err_not_found({}, { locale })));
 }
 
 export const confessionCommand = { data, execute } satisfies SlashCommandDefinition;

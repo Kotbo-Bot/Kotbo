@@ -187,6 +187,7 @@ const DASHBOARD_SECTIONS: { prefix: string; fr: string; en: string }[] = [
   { prefix: '/regulation', fr: 'Règlement', en: 'Rules' },
   { prefix: '/news', fr: 'Actualités', en: 'News' },
   { prefix: '/fun', fr: 'Salons fun', en: 'Fun channels' },
+  { prefix: '/confessions', fr: 'Confessions', en: 'Confessions' },
   { prefix: '/social-networks', fr: 'Réseaux sociaux', en: 'Social networks' },
   { prefix: '/staff-management', fr: 'Gestion du staff', en: 'Staff management' },
   { prefix: '/recruitment', fr: 'Recrutement', en: 'Recruitment' },

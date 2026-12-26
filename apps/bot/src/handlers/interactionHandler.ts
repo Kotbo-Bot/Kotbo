@@ -772,6 +772,12 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     return;
   }
 
+  if (customId.startsWith('confess:')) {
+    const { handleConfessionButton } = await import('../services/features/confessionInteractions.js');
+    await handleConfessionButton(interaction);
+    return;
+  }
+
   // Anniversaires : vœux sous l'annonce, message permanent d'inscription.
   if (customId === 'bday:wish' || customId === 'bday:panel' || customId === 'bday:gift') {
     const { handleBirthdayWishButton, handleBirthdayPanelButton, handleBirthdayGiftButton } = await import('../services/features/birthdayInteractions.js');
@@ -1888,6 +1894,12 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
         content: gvwMessages.b5_suggest_error({ error: publicErrorMessage(err, gvwMessages.b5_unknown_error({}, { locale })) }, { locale }),
       });
     }
+    return;
+  }
+
+  if (customId.startsWith('confess:')) {
+    const { handleConfessionModal } = await import('../services/features/confessionInteractions.js');
+    await handleConfessionModal(interaction);
     return;
   }
 

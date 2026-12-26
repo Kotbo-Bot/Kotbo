@@ -25,6 +25,7 @@ export * from './clearanceLevels';
 export * from './modules';
 export * from './backups';
 export * from './fun';
+export * from './confessions';
 export * from './schedules';
 export * from './economy';
 export * from './mcp';

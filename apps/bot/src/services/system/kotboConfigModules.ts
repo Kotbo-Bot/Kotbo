@@ -51,6 +51,7 @@ const GUILD_FIELD_MODULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/^verification/, 'security_verification'],
   [/^honeypot/, 'raid_protection'],
   [/^tempVoice/, 'auto_thread'],
+  [/^(funConfession|confession)/, 'confessions'],
   [/^fun/, 'fun'],
   [/^digest/, 'digest'],
   [/^recruitment/, 'recruitment'],
