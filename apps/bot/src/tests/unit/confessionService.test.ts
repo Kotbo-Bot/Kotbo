@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import path from 'node:path';
 import type { Guild } from 'discord.js';
+import { flatten, nodesOf, type ActionNode } from '../helpers/actionNodes.js';
 import { completeModuleMock } from '../helpers/moduleMock.js';
 
 type Row = Record<string, unknown> & { id: string };
@@ -469,29 +470,23 @@ describe('signalements', () => {
 });
 
 describe('présentation', () => {
-  interface Node { type?: number; custom_id?: string; content?: string; components?: Node[]; groups?: Node[]; items?: Node[] }
   const TEXT = 10;
   const COLLAPSIBLE = 24;
 
-  const flatten = (nodes: Node[]): Node[] => nodes.flatMap((node) => [
-    node, ...flatten([...(node.components ?? []), ...(node.groups ?? []), ...(node.items ?? [])]),
-  ]);
-  const nodes = (payload: unknown): Node[] =>
-    flatten((JSON.parse(JSON.stringify(payload)) as { components: Node[] }).components);
-  const actions = (payload: unknown) => nodes(payload).flatMap((node) => node.custom_id?.split(':')[1] ?? []);
+  const actions = (payload: unknown) => nodesOf(payload).flatMap((node) => node.custom_id?.split(':')[1] ?? []);
   const last = (channelId: string) => sent.filter((entry) => entry.channelId === channelId).at(-1)!.payload;
 
   test('une confession propose réponse, envoi et menu de son auteur', async () => {
     await submitConfession(fakeGuild(), CONFIG, 'membre-1', draft('bonjour'));
-    expect(actions(last('confessions'))).toEqual(['reply', 'new', 'close', 'delete', 'report']);
+    expect(actions(last('confessions'))).toEqual(['reply', 'new', 'close', 'delete', 'report', 'remove', 'reveal']);
     expect(last('confessions').allowedMentions).toEqual({ parse: [] });
   });
 
   test('un contenu sensible n’est lisible que dans la partie repliée', async () => {
     await submitConfession(fakeGuild(), CONFIG, 'membre-1', draft('texte difficile', { sensitive: true }));
-    const published = nodes(last('confessions'));
+    const published = nodesOf(last('confessions'));
     const folded = published.filter((node) => node.type === COLLAPSIBLE);
-    const holdsText = (list: Node[]) => list.filter((node) => node.type === TEXT && node.content?.includes('texte difficile'));
+    const holdsText = (list: ActionNode[]) => list.filter((node) => node.type === TEXT && node.content?.includes('texte difficile'));
     expect(holdsText(published)).toHaveLength(1);
     expect(holdsText(flatten(folded))).toHaveLength(1);
   });
@@ -500,7 +495,7 @@ describe('présentation', () => {
     const guild = fakeGuild();
     await submitConfession(guild, CONFIG, 'membre-1', draft('bonjour'));
     expect(await setRepliesOpen(guild, confession.rows[0]!.id, 'membre-1', false)).toBe(true);
-    expect(actions(edited[0]!.payload)).toEqual(['new', 'open', 'delete', 'report']);
+    expect(actions(edited[0]!.payload)).toEqual(['new', 'open', 'delete', 'report', 'remove', 'reveal']);
   });
 
   test('le journal suit la décision et garde le nom annoncé au membre', async () => {
@@ -511,7 +506,7 @@ describe('présentation', () => {
 
     const result = await reviewConfession(guild, confession.rows[0]!.id, true, 'staff');
     if (!('journal' in result)) throw new Error('journal attendu');
-    expect(actions(result.journal)).toEqual(['delete', 'reveal']);
+    expect(actions(result.journal)).toEqual(['remove', 'reveal']);
     expect(JSON.stringify(result.journal)).toContain('membre-1');
   });
 

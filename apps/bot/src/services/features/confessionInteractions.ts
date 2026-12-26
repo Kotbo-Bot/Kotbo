@@ -15,6 +15,7 @@ import {
   type MenuActionItemInteraction,
   type ModalSubmitInteraction,
 } from 'discord.js';
+import type { ActionInteraction } from '../../utils/actionMenu.js';
 import { getEffectiveLocale, type BotLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
@@ -44,8 +45,7 @@ const REASON_FIELD = 'reason';
 const NOTIFIED = 'staff';
 const NOT_NOTIFIED = 'admin';
 
-type ClickInteraction = ButtonInteraction | MenuActionItemInteraction;
-type AnyInteraction = ClickInteraction | ModalSubmitInteraction | ChatInputCommandInteraction;
+type AnyInteraction = ActionInteraction | ModalSubmitInteraction | ChatInputCommandInteraction;
 type CachedClick = ButtonInteraction<'cached'> | MenuActionItemInteraction<'cached'>;
 type CachedModal = ModalSubmitInteraction<'cached'>;
 
@@ -71,7 +71,7 @@ function contentLabel(label: string, showAuthor: boolean, locale: BotLocale): La
       .setMaxLength(CONFESSION_MAX_LENGTH));
 }
 
-export async function openConfessionForm(interaction: ClickInteraction | ChatInputCommandInteraction): Promise<void> {
+export async function openConfessionForm(interaction: ActionInteraction | ChatInputCommandInteraction): Promise<void> {
   if (!interaction.guildId) return;
   const [locale, config] = await Promise.all([getEffectiveLocale(interaction), loadConfessionConfig(interaction.guildId)]);
   if (!config.channelId) {
@@ -228,7 +228,7 @@ async function refuseIfUnavailable(interaction: AnyInteraction, locale: BotLocal
   return true;
 }
 
-export async function handleConfessionButton(interaction: ClickInteraction): Promise<void> {
+export async function handleConfessionButton(interaction: ActionInteraction): Promise<void> {
   const locale = await getEffectiveLocale(interaction);
   if (await refuseIfUnavailable(interaction, locale) || !interaction.inCachedGuild()) return;
 
@@ -239,8 +239,10 @@ export async function handleConfessionButton(interaction: ClickInteraction): Pro
   if (!target) return;
   switch (action) {
     case 'reply': return openReplyForm(interaction, target.id, locale);
+    // Anciens messages : les actions du staff sont désormais dans le menu.
     case 'manage': return openManageMenu(interaction, target, locale);
-    case 'delete': return remove(interaction, target, locale);
+    case 'delete':
+    case 'remove': return remove(interaction, target, locale);
     case 'reveal': return openRevealForm(interaction, target, locale);
     case 'report': return openReportForm(interaction, target, locale);
     case 'open': return toggleReplies(interaction, target.id, true, locale);

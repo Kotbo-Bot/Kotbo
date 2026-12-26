@@ -1,18 +1,13 @@
 import {
-  ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
   CollapsibleBuilder,
   CollapsibleItemBuilder,
   ContainerBuilder,
-  MenuActionItemBuilder,
-  MenuActionItemStyle,
-  OverflowMenuBuilder,
-  OverflowMenuGroupBuilder,
   TextDisplayBuilder,
-  type MessageActionRowComponentBuilder,
 } from 'discord.js';
 import type { Confession } from '@prisma/client';
+import { actionRows, authorGroup, memberGroup, staffGroup, type MenuEntry, type StaffEntry } from '../../utils/actionMenu.js';
 import { COLORS_RAW, v2 } from '../../utils/embeds.js';
 import type { BotLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
@@ -40,32 +35,33 @@ const customId = (action: string, target: ConfessionTarget) => `confess:${action
 const button = (id: string, label: string, style: ButtonStyle = ButtonStyle.Secondary) =>
   new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style);
 
-const item = (id: string, label: string, style: MenuActionItemStyle = MenuActionItemStyle.Default) =>
-  new MenuActionItemBuilder().setCustomId(id).setLabel(label).setStyle(style);
-
-const group = (label: string, ...items: MenuActionItemBuilder[]) =>
-  new OverflowMenuGroupBuilder().setLabel(label).addComponents(...items);
-
-const row = (...components: MessageActionRowComponentBuilder[]) =>
-  new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(...components);
-
 const text = (content: string) => new TextDisplayBuilder().setContent(content);
 
 const send = (container: ContainerBuilder) => ({ ...v2(container), ...NO_PING });
 
 const newButton = (locale: BotLocale, style?: ButtonStyle) => button('confess:new', m.conf_btn_new({}, { locale }), style);
 
-const removeItem = (target: ConfessionTarget, locale: BotLocale) =>
-  item(customId('delete', target), m.conf_btn_delete({}, { locale }), MenuActionItemStyle.Danger);
+const removeEntry = (target: ConfessionTarget, locale: BotLocale): MenuEntry =>
+  ({ id: customId('delete', target), label: m.conf_btn_delete({}, { locale }), danger: true });
 
-const reportItem = (target: ConfessionTarget, locale: BotLocale) =>
-  item(customId('report', target), m.conf_btn_report({}, { locale }));
+/** `remove` fait comme `delete` : deux entrées d'un même message ne peuvent pas partager un identifiant. */
+const staffRemoveEntry = (target: ConfessionTarget, locale: BotLocale): StaffEntry =>
+  ({ id: customId('remove', target), label: m.conf_btn_delete({}, { locale }), description: m.action_access_moderator({}, { locale }), danger: true });
+
+const revealEntry = (target: ConfessionTarget, locale: BotLocale): StaffEntry =>
+  ({ id: customId('reveal', target), label: m.conf_btn_reveal({}, { locale }), description: m.action_access_admin_logged({}, { locale }) });
+
+/** Groupes communs aux confessions et aux réponses. */
+const sharedGroups = (target: ConfessionTarget, locale: BotLocale) => [
+  memberGroup(locale, [{ id: customId('report', target), label: m.conf_btn_report({}, { locale }) }]),
+  staffGroup(locale, [staffRemoveEntry(target, locale), revealEntry(target, locale)]),
+];
 
 export function confessionPanelMessage(locale: BotLocale) {
   return send(new ContainerBuilder()
     .setAccentColor(COLORS_RAW.primary)
     .addTextDisplayComponents(text(`### ${m.conf_form_title({}, { locale })}`), text(m.conf_panel_text({}, { locale })))
-    .addActionRowComponents(row(newButton(locale, ButtonStyle.Primary))));
+    .addActionRowComponents(...actionRows([newButton(locale, ButtonStyle.Primary)], [])));
 }
 
 export function confessionMessage(confession: Confession, locale: BotLocale) {
@@ -85,20 +81,18 @@ export function confessionMessage(confession: Confession, locale: BotLocale) {
   }
 
   const expectation = repliesOpen ? m.conf_replies_welcome({}, { locale }) : m.conf_replies_none({}, { locale });
-  const toggle = repliesOpen
-    ? item(customId('close', target), m.conf_btn_close({}, { locale }))
-    : item(customId('open', target), m.conf_btn_open({}, { locale }));
-  const menu = new OverflowMenuBuilder().addGroups(
-    group(m.conf_menu_author({}, { locale }), toggle, removeItem(target, locale)),
-    group(m.conf_menu_members({}, { locale }), reportItem(target, locale)),
-  );
+  const toggle: MenuEntry = repliesOpen
+    ? { id: customId('close', target), label: m.conf_btn_close({}, { locale }) }
+    : { id: customId('open', target), label: m.conf_btn_open({}, { locale }) };
   return send(container
     .addTextDisplayComponents(text(`-# ${expectation} · <t:${Math.floor(confession.createdAt.getTime() / 1000)}:R>`))
-    .addActionRowComponents(row(
+    .addActionRowComponents(...actionRows([
       ...(repliesOpen ? [button(customId('reply', target), m.conf_btn_reply({}, { locale }), ButtonStyle.Primary)] : []),
       newButton(locale),
-      menu,
-    )));
+    ], [
+      authorGroup(locale, [toggle, removeEntry(target, locale)]),
+      ...sharedGroups(target, locale),
+    ])));
 }
 
 export function replyMessage(reply: { id: string; confessionId: string; content: string }, mask: string, locale: BotLocale) {
@@ -106,16 +100,9 @@ export function replyMessage(reply: { id: string; confessionId: string; content:
   return send(new ContainerBuilder()
     .setAccentColor(COLORS_RAW.primary)
     .addTextDisplayComponents(text(`**${mask}**`), text(reply.content))
-    .addActionRowComponents(row(
-      button(customId('reply', { kind: 'c', id: reply.confessionId }), m.conf_btn_reply({}, { locale })),
-      new OverflowMenuBuilder().addGroups(
-        group(m.conf_menu_author_reply({}, { locale }), removeItem(target, locale)),
-        group(
-          m.conf_menu_members({}, { locale }),
-          reportItem(target, locale),
-          item(customId('manage', target), m.conf_btn_manage({}, { locale })).setDescription(m.conf_menu_staff({}, { locale })),
-        ),
-      ),
+    .addActionRowComponents(...actionRows(
+      [button(customId('reply', { kind: 'c', id: reply.confessionId }), m.conf_btn_reply({}, { locale }))],
+      [authorGroup(locale, [removeEntry(target, locale)]), ...sharedGroups(target, locale)],
     )));
 }
 
@@ -129,14 +116,12 @@ export function journalMessage(entry: JournalEntry, locale: BotLocale) {
   }[state];
   const status = [look.label({}, { locale }), ...(entry.sensitive ? [m.conf_sensitive({}, { locale })] : [])].join(' · ');
 
-  const reveal = item(customId('reveal', target), m.conf_btn_reveal({}, { locale })).setDescription(m.conf_reveal_logged({}, { locale }));
-  const menu = new OverflowMenuBuilder().addGroups(group(m.conf_menu_admin({}, { locale }), reveal));
   const buttons = [
     ...(state === 'pending' ? [
       button(customId('approve', target), m.conf_btn_approve({}, { locale }), ButtonStyle.Success),
       button(customId('refuse', target), m.conf_btn_refuse({}, { locale }), ButtonStyle.Danger),
     ] : []),
-    ...(state === 'published' || state === 'reported' ? [button(customId('delete', target), m.conf_btn_delete({}, { locale }), ButtonStyle.Danger)] : []),
+    ...(state === 'reported' ? [button(customId('delete', target), m.conf_btn_delete({}, { locale }), ButtonStyle.Danger)] : []),
     ...(url ? [new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(m.conf_btn_view({}, { locale })).setURL(url)] : []),
   ];
 
@@ -148,5 +133,8 @@ export function journalMessage(entry: JournalEntry, locale: BotLocale) {
     container.addTextDisplayComponents(text(`**${m.conf_log_reporter({}, { locale })}** <@${reporterId}>\n> ${reason.replace(/\s+/g, ' ')}`));
   }
   if (entry.authorId) container.addTextDisplayComponents(text(`**${m.conf_log_author({}, { locale })}** <@${entry.authorId}>`));
-  return send(container.addActionRowComponents(row(...buttons, menu)));
+  return send(container.addActionRowComponents(...actionRows(buttons, [staffGroup(locale, [
+    ...(state === 'published' ? [staffRemoveEntry(target, locale)] : []),
+    revealEntry(target, locale),
+  ])])));
 }

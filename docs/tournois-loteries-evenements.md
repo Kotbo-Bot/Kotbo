@@ -81,7 +81,7 @@ sur la page publique et dans un message Discord (`drawMessageId`).
   (`TournamentMatchSlot`), onglet « À jouer ».
 - Historique (`TournamentResultChange`) : une ligne par saisie, correction ou
   effacement, avec annulation de la dernière.
-- Depuis Discord : le bouton **Saisir un résultat** du message du tournoi ouvre,
+- Depuis Discord : **Saisir un résultat**, dans le menu « ... » du message, ouvre,
   pour le seul staff qui clique, la liste des matchs à jouer. Un duel se règle
   d'un bouton par score possible ; une manche à points se classe pas à pas.
   Peuvent saisir : qui gère le serveur et les rôles de `resultRoleIds`
@@ -91,7 +91,7 @@ sur la page publique et dans un message Discord (`drawMessageId`).
 - Tournoi de votes : `voteMinutes` > 0, le bot poste un vote à boutons par
   match (`votesAtOnce` en parallèle), dépouille à l'heure dite ; égalité au
   tirage au sort, le staff peut toujours saisir le résultat.
-- Pronostics : le bouton staff **Ouvrir des pronostics** crée un pari libre du
+- Pronostics : **Ouvrir des pronostics**, dans le même menu, crée un pari libre du
   module Paris par match (`TournamentBet`), tranché au premier résultat,
   remboursé si le tournoi est annulé, rouvert ou supprimé.
 - Bouton **Mon match** : adversaire, numéro du match et suite, en réponse privée.
