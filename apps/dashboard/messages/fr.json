@@ -22095,7 +22095,7 @@
   "wr_retry": "Réessayer",
   "wr_back": "Retour",
   "wr_home": "Accueil",
-  "wr_no_guild": "Choisis d’abord un serveur pour voir ton Wrapped.",
+  "wr_no_guild": "Pas de Wrapped à montrer : Kotbo ne suit les statistiques d’aucun de tes serveurs.",
   "wr_public_note": "Wrapped partagé par {name}.",
   "wr_banner_title": "Ton Wrapped 2026 est prêt",
   "wr_banner_desc": "Ton année sur {guild}, en stories. Privé par défaut.",

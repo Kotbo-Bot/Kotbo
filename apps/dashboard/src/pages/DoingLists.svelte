@@ -902,7 +902,8 @@
                   {@const blocked = !done && blockersOf(item.id).length > 0}
                   {@const comments = item._count?.events ?? 0}
                   <!-- Le titre porte l'acces clavier ; le clic sur la carte n'est qu'un confort a la souris. -->
-                  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+                  <!-- svelte-ignore a11y_click_events_have_key_events -->
+                  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
                   <div
                     class="dl-card {dropAt?.columnId === column.id && dropAt.index === index && drag?.kind === 'item' ? 'dl-card--drop' : ''} {drag?.kind === 'item' && drag.id === item.id ? 'opacity-40' : ''}"
                     draggable={canDrag}
