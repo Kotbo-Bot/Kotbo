@@ -17,12 +17,12 @@ import { checkSharedRateLimit, getGuildName, pushAudit } from '../../shared.js';
 import { normalizeConfessionCooldown } from '../../../services/features/confessionPolicy.js';
 import {
   checkConfessionSettings,
-  confessionPanelMessage,
   loadConfessionConfig,
   saveConfessionConfig,
   type ConfessionConfig,
   type ConfessionSettingsError,
 } from '../../../services/features/confessionService.js';
+import { confessionPanelMessage } from '../../../services/features/confessionMessages.js';
 import { getMemberIdentities } from '../../../services/moderation/memberIdentityService.js';
 import { fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
 

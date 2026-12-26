@@ -448,6 +448,10 @@ model Confession {
   messageId String?
   status      ConfessionStatus @default(PUBLISHED)
   repliesOpen Boolean          @default(true)
+  /// Texte replié à l'affichage, à la demande de l'auteur.
+  sensitive   Boolean          @default(false)
+  /// Le formulaire annonçait que le staff verrait le nom.
+  authorNotified Boolean       @default(false)
   revealedAt DateTime?
   revealedBy String?
   deletedAt DateTime?
