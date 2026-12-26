@@ -38,6 +38,7 @@ export interface ConfessionConfig {
   channelId: string | null;
   logChannelId: string | null;
   cooldownSeconds: number;
+  replyCooldownSeconds: number;
   showAuthor: boolean;
   reviewEnabled: boolean;
 }
@@ -46,6 +47,7 @@ export interface ConfessionDraft {
   content: string;
   repliesOpen: boolean;
   sensitive: boolean;
+  notifyReplies: boolean;
   /** Le formulaire annonçait-il que le staff verrait le nom ? Sinon il reste caché, même si le réglage a changé depuis. */
   authorNotified: boolean;
 }
@@ -67,6 +69,7 @@ export async function loadConfessionConfig(guildId: string): Promise<ConfessionC
     channelId: guild?.funConfessionChannelId ?? null,
     logChannelId: guild?.funConfessionLogChannelId ?? null,
     cooldownSeconds: guild?.funConfessionCooldownSeconds ?? CONFESSION_DEFAULT_COOLDOWN_SECONDS,
+    replyCooldownSeconds: guild?.confessionReplyCooldownSeconds ?? CONFESSION_DEFAULT_COOLDOWN_SECONDS,
     showAuthor: guild?.confessionShowAuthor ?? false,
     reviewEnabled: guild?.confessionReviewEnabled ?? false,
   };
@@ -99,7 +102,7 @@ async function postStaffLog(guild: Guild, logChannelId: string | null, message: 
 async function postJournalEntry(guild: Guild, config: ConfessionConfig, locale: BotLocale, entry: JournalEntry): Promise<boolean> {
   const privateChannel = await privateLogChannel(guild, config);
   // Un ancien réglage peut viser un salon public : les textes y passent, mais jamais dans le salon des confessions.
-  const publicLogAllowed = entry.state !== 'pending' && config.logChannelId !== config.channelId;
+  const publicLogAllowed = !entry.report && entry.state !== 'pending' && config.logChannelId !== config.channelId;
   const channel = privateChannel ?? (publicLogAllowed ? await fetchChannel(guild, config.logChannelId) : null);
   if (!channel) return false;
 
@@ -170,6 +173,7 @@ async function reserveConfession(
         number: (lastOfGuild?.number ?? 0) + 1,
         repliesOpen: input.draft.repliesOpen,
         sensitive: input.draft.sensitive,
+        notifyReplies: input.draft.repliesOpen && input.draft.notifyReplies,
         authorNotified: input.draft.authorNotified,
         status: input.pending ? 'PENDING' : 'PUBLISHED',
       },
@@ -332,6 +336,72 @@ async function confessionThread(guild: Guild, confession: Confession, locale: Bo
   return thread;
 }
 
+const REPLY_NOTICE_INTERVAL_MS = 10 * 60 * 1000;
+
+/** Prévient l'auteur qui l'a demandé, au plus une fois toutes les dix minutes. Le texte reste sur le serveur. */
+async function notifyAuthor(guild: Guild, confession: Confession, locale: BotLocale): Promise<void> {
+  try {
+    const now = new Date();
+    const claimed = await prisma.confession.updateMany({
+      where: {
+        id: confession.id,
+        notifyReplies: true,
+        OR: [{ replyNotifiedAt: null }, { replyNotifiedAt: { lt: new Date(now.getTime() - REPLY_NOTICE_INTERVAL_MS) } }],
+      },
+      data: { replyNotifiedAt: now },
+    });
+    if (claimed.count === 0 || !confession.messageId) return;
+    const content = m.conf_dm_reply({
+      number: confession.number,
+      server: guild.name,
+      url: `https://discord.com/channels/${guild.id}/${confession.messageId}`,
+    }, { locale });
+    await guild.client.users.send(confession.authorId, { content, ...NO_PING });
+  } catch (err) {
+    logger.debug('Confession', `Auteur non prévenu d'une réponse sur ${guild.id}`, err);
+  }
+}
+
+export type ReportOutcome = 'reported' | 'already_reported' | 'not_found' | 'unavailable';
+
+/** Transmet un signalement au journal privé du staff, une fois par membre et par message. */
+export async function reportTarget(guild: Guild, target: ConfessionTarget, reporterId: string, reason: string): Promise<ReportOutcome> {
+  const [loaded, config] = await Promise.all([loadConfessionTarget(guild.id, target), loadConfessionConfig(guild.id)]);
+  const messageId = loaded?.entry.messageId;
+  if (!loaded || !messageId || loaded.entry.deletedAt) return 'not_found';
+  if (!(await privateLogChannel(guild, config))) return 'unavailable';
+
+  const { confession, entry } = loaded;
+  const created = await prisma.confessionReport.createMany({
+    data: [{
+      guildId: guild.id,
+      confessionId: confession.id,
+      replyId: loaded.kind === 'r' ? entry.id : null,
+      targetId: entry.id,
+      reporterId,
+      reason,
+    }],
+    skipDuplicates: true,
+  });
+  if (created.count === 0) return 'already_reported';
+
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
+  const channelId = loaded.kind === 'c' ? confession.channelId ?? config.channelId : confession.messageId;
+  const logged = await postJournalEntry(guild, config, locale, {
+    target,
+    state: 'reported',
+    title: targetLabel(loaded, locale),
+    content: entry.content,
+    url: channelId ? messageUrl(guild.id, channelId, messageId) : null,
+    authorId: null,
+    sensitive: loaded.kind === 'c' && confession.sensitive,
+    report: { reporterId, reason },
+  });
+  if (logged) return 'reported';
+  await prisma.confessionReport.deleteMany({ where: { targetId: entry.id, reporterId } });
+  return 'unavailable';
+}
+
 export async function submitReply(
   guild: Guild,
   config: ConfessionConfig,
@@ -342,7 +412,7 @@ export async function submitReply(
   if (await punishForbiddenWords(guild, authorId, draft.content)) return { ok: false, reason: 'blocked' };
   const reserved = await reserveReply(guild.id, authorId, confessionId, {
     content: draft.content,
-    cooldownSeconds: config.cooldownSeconds,
+    cooldownSeconds: config.replyCooldownSeconds,
   });
   if (!reserved.ok) return reserved;
   const { confession, reply } = reserved;
@@ -367,6 +437,7 @@ export async function submitReply(
       authorId: config.showAuthor && draft.authorNotified ? authorId : null,
       sensitive: false,
     });
+    if (confession.authorId !== authorId) await notifyAuthor(guild, confession, locale);
     return { ok: true, mask };
   } catch (err) {
     logger.warn('Confession', `Réponse impossible sur ${guild.id}`, err);
@@ -505,6 +576,7 @@ export async function saveConfessionConfig(guildId: string, config: ConfessionCo
       funConfessionChannelId: config.channelId,
       funConfessionLogChannelId: config.logChannelId,
       funConfessionCooldownSeconds: config.cooldownSeconds,
+      confessionReplyCooldownSeconds: config.replyCooldownSeconds,
       confessionShowAuthor: config.showAuthor,
       confessionReviewEnabled: config.reviewEnabled,
     },

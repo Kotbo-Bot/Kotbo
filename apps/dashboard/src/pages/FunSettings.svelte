@@ -52,7 +52,9 @@
     funEmojiOnlyChannelId: null as string | null,
     funImageOfDayChannelId: null as string | null,
     funPunitiveMode: true,
-    funEmojiRiddleUseDefaults: true
+    funEmojiRiddleUseDefaults: true,
+    funRewardCoins: 0,
+    funRewardXp: 0
   });
 
   let savedConfig = $state({
@@ -65,18 +67,25 @@
     funEmojiOnlyChannelId: null as string | null,
     funImageOfDayChannelId: null as string | null,
     funPunitiveMode: true,
-    funEmojiRiddleUseDefaults: true
+    funEmojiRiddleUseDefaults: true,
+    funRewardCoins: 0,
+    funRewardXp: 0
   });
 
   let gameState = $state({
     countingCurrent: 0,
     countingLastUserId: null as string | null,
     oneWordStoryLastUserId: null as string | null,
+    oneWordStoryText: '',
     guessNumberTarget: 0,
     wordChainLastWord: null as string | null,
     wordChainLastUserId: null as string | null,
+    wordChainLength: 0,
+    wordChainRecord: 0,
     emojiRiddleEmojis: null as string | null
   });
+
+  let rewardsPerDay = $state(0);
 
   const dirty = $derived(JSON.stringify(config) !== JSON.stringify(savedConfig));
   // Le choix « rébus fournis » vit dans l'onglet Rébus : il marque cet onglet, pas Réglages.
@@ -118,7 +127,9 @@
       funEmojiOnlyChannelId: source.funEmojiOnlyChannelId ?? null,
       funImageOfDayChannelId: source.funImageOfDayChannelId ?? null,
       funPunitiveMode: source.funPunitiveMode ?? true,
-      funEmojiRiddleUseDefaults: source.funEmojiRiddleUseDefaults ?? true
+      funEmojiRiddleUseDefaults: source.funEmojiRiddleUseDefaults ?? true,
+      funRewardCoins: source.funRewardCoins ?? 0,
+      funRewardXp: source.funRewardXp ?? 0
     };
   }
 
@@ -127,9 +138,12 @@
       countingCurrent: source.countingCurrent ?? 0,
       countingLastUserId: source.countingLastUserId ?? null,
       oneWordStoryLastUserId: source.oneWordStoryLastUserId ?? null,
+      oneWordStoryText: source.oneWordStoryText ?? '',
       guessNumberTarget: source.guessNumberTarget ?? 0,
       wordChainLastWord: source.wordChainLastWord ?? null,
       wordChainLastUserId: source.wordChainLastUserId ?? null,
+      wordChainLength: source.wordChainLength ?? 0,
+      wordChainRecord: source.wordChainRecord ?? 0,
       emojiRiddleEmojis: source.emojiRiddleEmojis ?? null
     };
   }
@@ -147,6 +161,7 @@
       if (res && res.gameState) {
         gameState = mapGameState(res.gameState);
       }
+      rewardsPerDay = res?.rewardsPerDay ?? 0;
     } catch (err) {
       console.error(err);
     } finally {
@@ -158,7 +173,12 @@
     if (!canManageSettings) return false;
     let success = false;
     await actionState.run(async () => {
-      const res = await updateFunConfig({ ...config });
+      const res = await updateFunConfig({
+        ...config,
+        // Un champ numérique vidé vaut null : aucun gain.
+        funRewardCoins: config.funRewardCoins ?? 0,
+        funRewardXp: config.funRewardXp ?? 0,
+      });
       if (!res) throw new Error(m.fun_save_error());
       const saved = mapConfig(res.config);
       config = saved;
@@ -308,15 +328,40 @@
   {:else if game.id === 'wordchain'}
     <span>{m.fun_wordchain_last_word()} :</span>
     <span class="font-semibold text-on-surface">{gameState.wordChainLastWord || m.fun_none()}</span>
+    <span>· {m.fun_wordchain_length()} :</span>
+    <span class="font-semibold text-on-surface">{gameState.wordChainLength}</span>
+    <span>· {m.fun_wordchain_record()} :</span>
+    <span class="font-semibold text-on-surface">{gameState.wordChainRecord}</span>
     <span>· {m.fun_last_player()} :</span> {@render player(gameState.wordChainLastUserId)}
   {:else if game.id === 'emojiriddle'}
     <span>{m.fun_emojiriddle_current_clue()} :</span>
     <span class="text-lg leading-none">{gameState.emojiRiddleEmojis || '❓'}</span>
   {:else if game.id === 'oneword'}
     <span>{m.fun_last_author()} :</span> {@render player(gameState.oneWordStoryLastUserId)}
+    {#if gameState.oneWordStoryText}
+      <p class="w-full break-words">{m.fun_story_words()} : {gameState.oneWordStoryText}</p>
+    {/if}
   {:else}
     <span>{gameTexts[game.id].subtitle}</span>
   {/if}
+{/snippet}
+
+{#snippet rewardField(label: string, hint: string, key: 'funRewardCoins' | 'funRewardXp')}
+  <Field {label} {hint}>
+    {#snippet children(id, describedBy)}
+      <input
+        {id}
+        aria-describedby={describedBy}
+        type="number"
+        min="0"
+        max="100000"
+        step="1"
+        bind:value={config[key]}
+        class="input"
+        disabled={!canManageSettings}
+      />
+    {/snippet}
+  </Field>
 {/snippet}
 
 {#snippet statusPanel()}
@@ -489,6 +534,17 @@
                 ariaLabel={m.fun_punitive_title()}
               />
             </div>
+          </section>
+
+          <section class="bg-surface-container-low/40 border border-outline-variant/30 p-6 rounded-xl space-y-5">
+            {@render sectionHeader('Gift', m.fun_rewards_title(), m.fun_rewards_desc())}
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
+              {@render rewardField(m.fun_rewards_coins(), m.fun_rewards_coins_hint(), 'funRewardCoins')}
+              {@render rewardField(m.fun_rewards_xp(), m.fun_rewards_xp_hint(), 'funRewardXp')}
+            </div>
+            {#if rewardsPerDay > 0}
+              <p class="text-xs text-on-surface-variant">{m.fun_rewards_limit({ count: rewardsPerDay })}</p>
+            {/if}
           </section>
         </div>
       {/if}

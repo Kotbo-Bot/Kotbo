@@ -1724,12 +1724,18 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "countingRecord": 0,
     "countingUpdatedAt": null,
     "countingStatusMessageId": null,
+    "countingLastMessageId": null,
     "oneWordStoryLastUserId": null,
+    "oneWordStoryText": "",
+    "oneWordStoryAuthorIds": [],
     "guessNumberTarget": 0,
     "wordChainLastWord": null,
     "wordChainLastUserId": null,
+    "wordChainLength": 0,
+    "wordChainRecord": 0,
     "emojiRiddleEmojis": null,
-    "emojiRiddleAnswer": null
+    "emojiRiddleAnswer": null,
+    "emojiRiddleStartedAt": null
   },
   "FunCountingPlayer": {
     "guildId": "",
@@ -1737,6 +1743,18 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "correct": 0,
     "failed": 0,
     "score": 0
+  },
+  "FunWordChainWord": {
+    "guildId": "",
+    "word": ""
+  },
+  "FunGamePlayer": {
+    "guildId": "",
+    "userId": "",
+    "game": "",
+    "score": 0,
+    "rewardedDay": null,
+    "rewardedToday": 0
   },
   "FunEmojiRiddle": {
     "id": "",
@@ -1915,6 +1933,8 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "repliesOpen": true,
     "sensitive": false,
     "authorNotified": false,
+    "notifyReplies": false,
+    "replyNotifiedAt": null,
     "revealedAt": null,
     "revealedBy": null,
     "deletedAt": null,
@@ -1931,6 +1951,16 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "messageId": null,
     "deletedAt": null,
     "deletedBy": null,
+    "createdAt": "__NOW__"
+  },
+  "ConfessionReport": {
+    "id": "",
+    "guildId": "",
+    "confessionId": "",
+    "replyId": null,
+    "targetId": "",
+    "reporterId": "",
+    "reason": "",
     "createdAt": "__NOW__"
   },
   "ConfessionReveal": {
@@ -3586,8 +3616,11 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "funConfessionChannelId": null,
     "funConfessionLogChannelId": null,
     "funConfessionCooldownSeconds": 60,
+    "confessionReplyCooldownSeconds": 60,
     "funPunitiveMode": true,
     "funEmojiRiddleUseDefaults": true,
+    "funRewardCoins": 0,
+    "funRewardXp": 0,
     "economyEnabled": false,
     "economyChannelId": null,
     "verificationEnabled": false,

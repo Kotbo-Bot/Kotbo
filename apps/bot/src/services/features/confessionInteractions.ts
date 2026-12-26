@@ -25,6 +25,7 @@ import {
   loadConfessionConfig,
   loadConfessionTarget,
   removeConfessionTarget,
+  reportTarget,
   revealAuthor,
   reviewConfession,
   setRepliesOpen,
@@ -37,6 +38,7 @@ import {
 const CONTENT_FIELD = 'content';
 const REPLIES_FIELD = 'replies';
 const SENSITIVE_FIELD = 'sensitive';
+const NOTIFY_FIELD = 'notify';
 const REASON_FIELD = 'reason';
 /** Le formulaire annonçait que le staff verrait le nom. */
 const NOTIFIED = 'staff';
@@ -90,6 +92,10 @@ export async function openConfessionForm(interaction: ClickInteraction | ChatInp
         .setLabel(m.conf_sensitive({}, { locale }))
         .setDescription(m.conf_form_sensitive_hint({}, { locale }))
         .setCheckboxComponent(new CheckboxBuilder().setCustomId(SENSITIVE_FIELD).setDefault(false)),
+      new LabelBuilder()
+        .setLabel(m.conf_form_notify({}, { locale }))
+        .setDescription(m.conf_form_notify_hint({}, { locale }))
+        .setCheckboxComponent(new CheckboxBuilder().setCustomId(NOTIFY_FIELD).setDefault(false)),
     ));
 }
 
@@ -152,6 +158,20 @@ async function openRevealForm(interaction: CachedClick, target: ConfessionTarget
         .setCustomId(REASON_FIELD)
         .setStyle(TextInputStyle.Short)
         .setRequired(false)
+        .setMaxLength(300))));
+}
+
+async function openReportForm(interaction: CachedClick, target: ConfessionTarget, locale: BotLocale): Promise<void> {
+  await interaction.showModal(new ModalBuilder()
+    .setCustomId(`confess:reportform:${target.kind}:${target.id}`)
+    .setTitle(m.conf_btn_report({}, { locale }))
+    .addLabelComponents(new LabelBuilder()
+      .setLabel(m.conf_report_reason({}, { locale }))
+      .setDescription(m.conf_report_notice({}, { locale }))
+      .setTextInputComponent(new TextInputBuilder()
+        .setCustomId(REASON_FIELD)
+        .setStyle(TextInputStyle.Short)
+        .setRequired(true)
         .setMaxLength(300))));
 }
 
@@ -222,6 +242,7 @@ export async function handleConfessionButton(interaction: ClickInteraction): Pro
     case 'manage': return openManageMenu(interaction, target, locale);
     case 'delete': return remove(interaction, target, locale);
     case 'reveal': return openRevealForm(interaction, target, locale);
+    case 'report': return openReportForm(interaction, target, locale);
     case 'open': return toggleReplies(interaction, target.id, true, locale);
     case 'close': return toggleReplies(interaction, target.id, false, locale);
     case 'approve': return review(interaction, target.id, true, locale);
@@ -257,8 +278,10 @@ async function submitForm(interaction: CachedModal, authorNotified: boolean, loc
   const content = interaction.fields.getTextInputValue(CONTENT_FIELD);
   const repliesOpen = interaction.fields.getRadioGroup(REPLIES_FIELD, true) !== 'closed';
   const sensitive = interaction.fields.getCheckbox(SENSITIVE_FIELD);
+  // Un formulaire ouvert avant la mise à jour n'a pas cette case.
+  const notifyReplies = interaction.fields.fields.has(NOTIFY_FIELD) && interaction.fields.getCheckbox(NOTIFY_FIELD);
   const result = await submitConfession(interaction.guild, await loadConfessionConfig(interaction.guildId), interaction.user.id, {
-    content, repliesOpen, sensitive, authorNotified,
+    content, repliesOpen, sensitive, notifyReplies, authorNotified,
   });
   if (!result.ok) return answerFailure(interaction, result, content, locale);
   await interaction.editReply(result.pending
@@ -292,6 +315,18 @@ async function submitReveal(interaction: CachedModal, target: ConfessionTarget, 
   });
 }
 
+async function submitReport(interaction: CachedModal, target: ConfessionTarget, locale: BotLocale): Promise<void> {
+  await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
+  const reason = interaction.fields.getTextInputValue(REASON_FIELD).trim();
+  const outcome = await reportTarget(interaction.guild, target, interaction.user.id, reason);
+  await interaction.editReply({
+    reported: m.conf_report_sent,
+    already_reported: m.conf_report_already,
+    not_found: m.conf_err_not_found,
+    unavailable: m.conf_report_unavailable,
+  }[outcome]({}, { locale }));
+}
+
 export async function handleConfessionModal(interaction: ModalSubmitInteraction): Promise<void> {
   const locale = await getEffectiveLocale(interaction);
   if (await refuseIfUnavailable(interaction, locale) || !interaction.inCachedGuild()) return;
@@ -301,4 +336,5 @@ export async function handleConfessionModal(interaction: ModalSubmitInteraction)
   if (form === 'replyform' && first) return submitReplyForm(interaction, first, second === NOTIFIED, locale);
   const target = parseTarget(first, second);
   if (form === 'revealform' && target) return submitReveal(interaction, target, locale);
+  if (form === 'reportform' && target) return submitReport(interaction, target, locale);
 }

@@ -13,9 +13,12 @@ let failUpdate = false;
 const tick = () => new Promise((resolve) => setTimeout(resolve, 1));
 
 function matches(row: Row, where: Where = {}): boolean {
-  return Object.entries(where).every(([key, value]) => (
-    value && typeof value === 'object' && 'not' in value ? row[key] !== value.not : (row[key] ?? null) === value
-  ));
+  return Object.entries(where).every(([key, value]) => {
+    if (key === 'OR') return (value as Where[]).some((option) => matches(row, option));
+    if (value && typeof value === 'object' && 'not' in value) return row[key] !== value.not;
+    if (value && typeof value === 'object' && 'lt' in value) return row[key] != null && Number(row[key]) < Number(value.lt);
+    return (row[key] ?? null) === value;
+  });
 }
 
 function fakeTable(defaults: Record<string, unknown>) {
@@ -57,6 +60,19 @@ function fakeTable(defaults: Record<string, unknown>) {
 const confession = fakeTable({ status: 'PUBLISHED', repliesOpen: true, sensitive: false, authorNotified: false });
 const confessionReply = fakeTable({ mask: null });
 const confessionReveal = fakeTable({});
+const reports: Row[] = [];
+const confessionReport = {
+  createMany: async ({ data }: { data: Array<Record<string, unknown>> }) => {
+    const fresh = data.filter((entry) => !reports.some((row) => row.targetId === entry.targetId && row.reporterId === entry.reporterId));
+    reports.push(...fresh.map((entry) => ({ id: `s${++nextId}`, ...entry })));
+    return { count: fresh.length };
+  },
+  deleteMany: async ({ where }: { where: Where }) => {
+    const kept = reports.filter((row) => !matches(row, where));
+    reports.splice(0, reports.length, ...kept);
+    return {};
+  },
+};
 let automod: Record<string, unknown> | null = null;
 let guildRow: Record<string, unknown> = {};
 
@@ -67,6 +83,7 @@ const prismaMock = {
   confession,
   confessionReply,
   confessionReveal,
+  confessionReport,
   autoModConfig: { findUnique: async () => automod },
   $transaction: async (run: (tx: unknown) => Promise<unknown>) => {
     const releases: Array<() => void> = [];
@@ -117,7 +134,7 @@ mockSource('../../services/moderation/sanctionService', {
   getAutomodWarnWeight: async () => 2,
 });
 
-const { submitConfession, submitReply, reviewConfession, removeConfessionTarget, revealAuthor, setRepliesOpen } =
+const { submitConfession, submitReply, reviewConfession, removeConfessionTarget, revealAuthor, reportTarget, setRepliesOpen } =
   await import('../../services/features/confessionService.js');
 
 interface Sent { channelId: string; payload: { allowedMentions?: unknown; components?: unknown[] } }
@@ -125,6 +142,7 @@ interface Sent { channelId: string; payload: { allowedMentions?: unknown; compon
 let sent: Sent[] = [];
 let deleted: string[] = [];
 let edited: Sent[] = [];
+let privateMessages: Array<{ userId: string; content: string }> = [];
 
 function fakeGuild(options: { failSend?: boolean; publicLog?: boolean; memberAdmin?: boolean; memberRoles?: string[] } = {}) {
   const threads = new Map<string, unknown>();
@@ -164,7 +182,7 @@ function fakeGuild(options: { failSend?: boolean; publicLog?: boolean; memberAdm
     name: 'Serveur',
     preferredLocale: 'fr',
     roles: { everyone: {} },
-    client: { user: { id: 'bot', tag: 'Kotbo' }, users: { send: async () => undefined } },
+    client: { user: { id: 'bot', tag: 'Kotbo' }, users: { send: async (userId: string, { content }: { content: string }) => { privateMessages.push({ userId, content }); } } },
     members: {
       fetch: async (id: string) => ({
         id,
@@ -180,9 +198,9 @@ function fakeGuild(options: { failSend?: boolean; publicLog?: boolean; memberAdm
   } as unknown as Guild;
 }
 
-const CONFIG = { channelId: 'confessions', logChannelId: 'journal', cooldownSeconds: 60, showAuthor: false, reviewEnabled: false };
-const draft = (content: string, extra: { repliesOpen?: boolean; sensitive?: boolean; authorNotified?: boolean } = {}) =>
-  ({ content, repliesOpen: true, sensitive: false, authorNotified: false, ...extra });
+const CONFIG = { channelId: 'confessions', logChannelId: 'journal', cooldownSeconds: 60, replyCooldownSeconds: 60, showAuthor: false, reviewEnabled: false };
+const draft = (content: string, extra: { repliesOpen?: boolean; sensitive?: boolean; notifyReplies?: boolean; authorNotified?: boolean } = {}) =>
+  ({ content, repliesOpen: true, sensitive: false, notifyReplies: false, authorNotified: false, ...extra });
 const sentTo = (channelId: string) => JSON.stringify(sent.filter((entry) => entry.channelId === channelId).map((entry) => entry.payload));
 
 beforeEach(() => {
@@ -195,6 +213,8 @@ beforeEach(() => {
   automodEnabled = true;
   deleted = [];
   edited = [];
+  privateMessages = [];
+  reports.length = 0;
   failUpdate = false;
   guildRow = { funConfessionChannelId: 'confessions', funConfessionLogChannelId: 'journal' };
   registerWarnSanction.mockClear();
@@ -366,7 +386,7 @@ describe('validation', () => {
 });
 
 describe('réponses', () => {
-  const NO_WAIT = { ...CONFIG, cooldownSeconds: 0 };
+  const NO_WAIT = { ...CONFIG, cooldownSeconds: 0, replyCooldownSeconds: 0 };
 
   test('le masque suit la personne dans une confession et diffère entre deux personnes', async () => {
     const guild = fakeGuild();
@@ -393,6 +413,59 @@ describe('réponses', () => {
     await submitConfession(guild, NO_WAIT, 'auteur', draft('juste le dire', { repliesOpen: false }));
     expect(await submitReply(guild, NO_WAIT, 'membre-2', confession.rows[0]!.id, draft('oui'))).toMatchObject({ ok: false, reason: 'closed' });
   });
+
+  test('les réponses suivent leur propre délai', async () => {
+    const guild = fakeGuild();
+    const slow = { ...CONFIG, cooldownSeconds: 86_400, replyCooldownSeconds: 0 };
+    await submitConfession(guild, slow, 'auteur', draft('un conseil ?'));
+    const { id } = confession.rows[0]!;
+    expect(await submitReply(guild, slow, 'membre-2', id, draft('un'))).toMatchObject({ ok: true });
+    expect(await submitReply(guild, slow, 'membre-2', id, draft('deux'))).toMatchObject({ ok: true });
+    expect(await submitReply(guild, { ...slow, replyCooldownSeconds: 60 }, 'membre-2', id, draft('trois')))
+      .toMatchObject({ ok: false, reason: 'cooldown' });
+  });
+
+  test('l’auteur qui l’a demandé est prévenu une fois, sans le texte ni pour ses propres réponses', async () => {
+    const guild = fakeGuild();
+    await submitConfession(guild, NO_WAIT, 'auteur', draft('un conseil ?', { notifyReplies: true }));
+    const { id } = confession.rows[0]!;
+    await submitReply(guild, NO_WAIT, 'auteur', id, draft('je précise'));
+    expect(privateMessages).toHaveLength(0);
+    await submitReply(guild, NO_WAIT, 'membre-2', id, draft('courage'));
+    await submitReply(guild, NO_WAIT, 'membre-3', id, draft('tiens bon'));
+    expect(privateMessages).toHaveLength(1);
+    expect(privateMessages[0]!.userId).toBe('auteur');
+    expect(privateMessages[0]!.content).not.toContain('courage');
+  });
+
+  test('sans demande, aucun message privé', async () => {
+    const guild = fakeGuild();
+    await submitConfession(guild, NO_WAIT, 'auteur', draft('un conseil ?'));
+    await submitReply(guild, NO_WAIT, 'membre-2', confession.rows[0]!.id, draft('courage'));
+    expect(privateMessages).toHaveLength(0);
+  });
+});
+
+describe('signalements', () => {
+  const target = () => ({ kind: 'c' as const, id: confession.rows[0]!.id });
+
+  test('le staff reçoit le motif une seule fois par membre, sans l’auteur', async () => {
+    const guild = fakeGuild();
+    await submitConfession(guild, CONFIG, 'membre-1', draft('bonjour'));
+    expect(await reportTarget(guild, target(), 'membre-2', 'insulte')).toBe('reported');
+    expect(await reportTarget(guild, target(), 'membre-2', 'encore')).toBe('already_reported');
+    expect(sentTo('journal')).toContain('insulte');
+    expect(sentTo('journal')).not.toContain('encore');
+    expect(sentTo('journal')).not.toContain('membre-1');
+  });
+
+  test('sans journal privé, rien n’est transmis ni gardé', async () => {
+    const guild = fakeGuild({ publicLog: true });
+    await submitConfession(guild, CONFIG, 'membre-1', draft('bonjour'));
+    expect(await reportTarget(guild, target(), 'membre-2', 'insulte')).toBe('unavailable');
+    expect(sentTo('journal')).not.toContain('insulte');
+    expect(reports).toHaveLength(0);
+  });
 });
 
 describe('présentation', () => {
@@ -410,7 +483,7 @@ describe('présentation', () => {
 
   test('une confession propose réponse, envoi et menu de son auteur', async () => {
     await submitConfession(fakeGuild(), CONFIG, 'membre-1', draft('bonjour'));
-    expect(actions(last('confessions'))).toEqual(['reply', 'new', 'close', 'delete']);
+    expect(actions(last('confessions'))).toEqual(['reply', 'new', 'close', 'delete', 'report']);
     expect(last('confessions').allowedMentions).toEqual({ parse: [] });
   });
 
@@ -427,7 +500,7 @@ describe('présentation', () => {
     const guild = fakeGuild();
     await submitConfession(guild, CONFIG, 'membre-1', draft('bonjour'));
     expect(await setRepliesOpen(guild, confession.rows[0]!.id, 'membre-1', false)).toBe(true);
-    expect(actions(edited[0]!.payload)).toEqual(['new', 'open', 'delete']);
+    expect(actions(edited[0]!.payload)).toEqual(['new', 'open', 'delete', 'report']);
   });
 
   test('le journal suit la décision et garde le nom annoncé au membre', async () => {

@@ -784,6 +784,12 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     return;
   }
 
+  if (customId.startsWith('funriddle:')) {
+    const { handleRiddleButton } = await import('../services/features/riddleInteractions.js');
+    await handleRiddleButton(interaction);
+    return;
+  }
+
   // Anniversaires : vœux sous l'annonce, message permanent d'inscription.
   if (customId === 'bday:wish' || customId === 'bday:panel' || customId === 'bday:gift') {
     const { handleBirthdayWishButton, handleBirthdayPanelButton, handleBirthdayGiftButton } = await import('../services/features/birthdayInteractions.js');

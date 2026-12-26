@@ -20,7 +20,7 @@ import * as m from '../../lib/paraglide/messages.js';
 /** Une confession (`c`) ou une réponse (`r`), telle que portée par les boutons. */
 export interface ConfessionTarget { kind: 'c' | 'r'; id: string }
 
-export type JournalState = 'pending' | 'published' | 'refused';
+export type JournalState = 'pending' | 'published' | 'refused' | 'reported';
 
 export interface JournalEntry {
   target: ConfessionTarget;
@@ -30,6 +30,7 @@ export interface JournalEntry {
   url: string | null;
   authorId: string | null;
   sensitive: boolean;
+  report?: { reporterId: string; reason: string };
 }
 
 export const NO_PING = { allowedMentions: { parse: [] } };
@@ -56,6 +57,9 @@ const newButton = (locale: BotLocale, style?: ButtonStyle) => button('confess:ne
 
 const removeItem = (target: ConfessionTarget, locale: BotLocale) =>
   item(customId('delete', target), m.conf_btn_delete({}, { locale }), MenuActionItemStyle.Danger);
+
+const reportItem = (target: ConfessionTarget, locale: BotLocale) =>
+  item(customId('report', target), m.conf_btn_report({}, { locale }));
 
 export function confessionPanelMessage(locale: BotLocale) {
   return send(new ContainerBuilder()
@@ -84,7 +88,10 @@ export function confessionMessage(confession: Confession, locale: BotLocale) {
   const toggle = repliesOpen
     ? item(customId('close', target), m.conf_btn_close({}, { locale }))
     : item(customId('open', target), m.conf_btn_open({}, { locale }));
-  const menu = new OverflowMenuBuilder().addGroups(group(m.conf_menu_author({}, { locale }), toggle, removeItem(target, locale)));
+  const menu = new OverflowMenuBuilder().addGroups(
+    group(m.conf_menu_author({}, { locale }), toggle, removeItem(target, locale)),
+    group(m.conf_menu_members({}, { locale }), reportItem(target, locale)),
+  );
   return send(container
     .addTextDisplayComponents(text(`-# ${expectation} · <t:${Math.floor(confession.createdAt.getTime() / 1000)}:R>`))
     .addActionRowComponents(row(
@@ -103,7 +110,11 @@ export function replyMessage(reply: { id: string; confessionId: string; content:
       button(customId('reply', { kind: 'c', id: reply.confessionId }), m.conf_btn_reply({}, { locale })),
       new OverflowMenuBuilder().addGroups(
         group(m.conf_menu_author_reply({}, { locale }), removeItem(target, locale)),
-        group(m.conf_menu_staff({}, { locale }), item(customId('manage', target), m.conf_btn_manage({}, { locale }))),
+        group(
+          m.conf_menu_members({}, { locale }),
+          reportItem(target, locale),
+          item(customId('manage', target), m.conf_btn_manage({}, { locale })).setDescription(m.conf_menu_staff({}, { locale })),
+        ),
       ),
     )));
 }
@@ -114,6 +125,7 @@ export function journalMessage(entry: JournalEntry, locale: BotLocale) {
     pending: { color: COLORS_RAW.warning, label: m.conf_state_pending },
     published: { color: COLORS_RAW.success, label: m.conf_state_published },
     refused: { color: COLORS_RAW.danger, label: m.conf_state_refused },
+    reported: { color: COLORS_RAW.danger, label: m.conf_state_reported },
   }[state];
   const status = [look.label({}, { locale }), ...(entry.sensitive ? [m.conf_sensitive({}, { locale })] : [])].join(' · ');
 
@@ -124,13 +136,17 @@ export function journalMessage(entry: JournalEntry, locale: BotLocale) {
       button(customId('approve', target), m.conf_btn_approve({}, { locale }), ButtonStyle.Success),
       button(customId('refuse', target), m.conf_btn_refuse({}, { locale }), ButtonStyle.Danger),
     ] : []),
-    ...(state === 'published' ? [button(customId('delete', target), m.conf_btn_delete({}, { locale }), ButtonStyle.Danger)] : []),
+    ...(state === 'published' || state === 'reported' ? [button(customId('delete', target), m.conf_btn_delete({}, { locale }), ButtonStyle.Danger)] : []),
     ...(url ? [new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(m.conf_btn_view({}, { locale })).setURL(url)] : []),
   ];
 
   const container = new ContainerBuilder()
     .setAccentColor(look.color)
     .addTextDisplayComponents(text(`### ${entry.title}\n-# ${status}`), text(entry.content));
+  if (entry.report) {
+    const { reporterId, reason } = entry.report;
+    container.addTextDisplayComponents(text(`**${m.conf_log_reporter({}, { locale })}** <@${reporterId}>\n> ${reason.replace(/\s+/g, ' ')}`));
+  }
   if (entry.authorId) container.addTextDisplayComponents(text(`**${m.conf_log_author({}, { locale })}** <@${entry.authorId}>`));
   return send(container.addActionRowComponents(row(...buttons, menu)));
 }
