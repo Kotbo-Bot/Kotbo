@@ -478,7 +478,7 @@ describe('présentation', () => {
 
   test('une confession propose réponse, envoi et menu de son auteur', async () => {
     await submitConfession(fakeGuild(), CONFIG, 'membre-1', draft('bonjour'));
-    expect(actions(last('confessions'))).toEqual(['reply', 'new', 'close', 'delete', 'report', 'manage']);
+    expect(actions(last('confessions'))).toEqual(['reply', 'new', 'close', 'delete', 'report', 'remove', 'reveal']);
     expect(last('confessions').allowedMentions).toEqual({ parse: [] });
   });
 
@@ -495,7 +495,7 @@ describe('présentation', () => {
     const guild = fakeGuild();
     await submitConfession(guild, CONFIG, 'membre-1', draft('bonjour'));
     expect(await setRepliesOpen(guild, confession.rows[0]!.id, 'membre-1', false)).toBe(true);
-    expect(actions(edited[0]!.payload)).toEqual(['new', 'open', 'delete', 'report', 'manage']);
+    expect(actions(edited[0]!.payload)).toEqual(['new', 'open', 'delete', 'report', 'remove', 'reveal']);
   });
 
   test('le journal suit la décision et garde le nom annoncé au membre', async () => {
@@ -506,7 +506,7 @@ describe('présentation', () => {
 
     const result = await reviewConfession(guild, confession.rows[0]!.id, true, 'staff');
     if (!('journal' in result)) throw new Error('journal attendu');
-    expect(actions(result.journal)).toEqual(['delete', 'reveal']);
+    expect(actions(result.journal)).toEqual(['remove', 'reveal']);
     expect(JSON.stringify(result.journal)).toContain('membre-1');
   });
 

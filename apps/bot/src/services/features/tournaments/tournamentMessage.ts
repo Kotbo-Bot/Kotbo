@@ -3,10 +3,10 @@
  * boutons, puis suivi (phase en cours, matchs à jouer, podium) une fois lancé. Un
  * bouton lien mène toujours à la page publique du tableau.
  */
-import { ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
+import { ButtonBuilder, ButtonStyle } from 'discord.js';
 import { TOURNAMENT_MAX_ENTRANTS, swissRoundCount, tournamentAgenda, tournamentPlacesLeft, type TournamentBoard, type TournamentMatch, type TournamentPhase } from '@kotbo/shared';
-import { actionMessage, actionRows, menuGroup, staffGroup, type MenuGroup } from '../../../utils/actionMenu.js';
-import { COLORS } from '../../../utils/embeds.js';
+import { actionCard, actionRows, memberGroup, staffGroup, type MenuEntry, type MenuGroup } from '../../../utils/actionMenu.js';
+import { COLORS_RAW } from '../../../utils/embeds.js';
 import type { BotLocale } from '../../../utils/i18n.js';
 import * as m from '../../../lib/paraglide/messages.js';
 
@@ -141,25 +141,31 @@ function podium(board: TournamentBoard, labelOf: (id: string, name: string) => s
     .join('\n');
 }
 
-/** Boutons des membres et lien du tableau ; le reste dans le menu, où c'est le clic qui vérifie les droits. */
+/** Actions du tournoi. Le menu est le même pour tous : c'est le clic qui vérifie les droits. */
 export function tournamentActionRows(tournament: MessageTournament, entrants: MessageEntrant[], locale: BotLocale, publicUrl: string, betsAvailable: boolean) {
   const id = (action: string) => actionId(action, tournament.id);
   const button = (action: string, label: string, style: ButtonStyle) => new ButtonBuilder().setCustomId(id(action)).setLabel(label).setStyle(style);
   const buttons: ButtonBuilder[] = [];
   const groups: MenuGroup[] = [];
 
+  // Avant le départ, le tableau est encore vide : son lien passe dans le menu.
   if (tournament.status === 'REGISTRATION') {
+    const member: MenuEntry[] = [];
     if (tournament.teamSize > 1) {
       buttons.push(
         button(TEAM_NEW_ACTION, m.tourney_button_team_new({}, { locale }), ButtonStyle.Success),
         button(TEAM_JOIN_ACTION, m.tourney_button_team_join({}, { locale }), ButtonStyle.Primary),
-        button(TEAM_MINE_ACTION, m.tourney_button_team_mine({}, { locale }), ButtonStyle.Secondary),
       );
+      member.push({ id: id(TEAM_MINE_ACTION), label: m.tourney_button_team_mine({}, { locale }) });
     } else {
       const full = tournamentPlacesLeft(tournament.maxEntrants, entrants.length) === 0;
       buttons.push(button(JOIN_ACTION, full ? m.tourney_button_wait({}, { locale }) : m.tourney_button_join({}, { locale }), ButtonStyle.Success));
     }
-    groups.push(menuGroup(m.action_menu_participant({}, { locale }), [{ id: id(LEAVE_ACTION), label: m.tourney_button_leave({}, { locale }) }]));
+    member.push(
+      { id: id(LEAVE_ACTION), label: m.tourney_button_leave({}, { locale }) },
+      { url: publicUrl, label: m.tourney_button_bracket({}, { locale }) },
+    );
+    groups.push(memberGroup(locale, member));
   }
   if (tournament.status === 'RUNNING') {
     // Sans aucun membre inscrit (films, logos…), personne n'a de match à chercher.
@@ -171,7 +177,9 @@ export function tournamentActionRows(tournament: MessageTournament, entrants: Me
       ...(betsAvailable ? [{ id: id(BETS_ACTION), label: m.tourney_button_bets({}, { locale }), description: m.action_access_manager({}, { locale }) }] : []),
     ]));
   }
-  buttons.push(new ButtonBuilder().setURL(publicUrl).setLabel(m.tourney_button_bracket({}, { locale })).setStyle(ButtonStyle.Link));
+  if (tournament.status !== 'REGISTRATION') {
+    buttons.push(new ButtonBuilder().setURL(publicUrl).setLabel(m.tourney_button_bracket({}, { locale })).setStyle(ButtonStyle.Link));
+  }
   return actionRows(buttons, groups);
 }
 
@@ -200,35 +208,39 @@ export function buildTournamentMessage(
   } = {},
 ) {
   const teams = tournament.teamSize > 1;
-  const color = tournament.status === 'CANCELLED' ? COLORS.dark : tournament.status === 'FINISHED' ? COLORS.success : COLORS.primary;
+  const color = tournament.status === 'CANCELLED' ? COLORS_RAW.dark : tournament.status === 'FINISHED' ? COLORS_RAW.success : COLORS_RAW.primary;
   const count = tournament.maxEntrants > 0 ? `${entrants.length} / ${tournament.maxEntrants}` : String(entrants.length);
-  const embed = new EmbedBuilder()
-    .setTitle(tournament.title)
-    .setColor(color)
-    .addFields(
-      { name: m.tourney_embed_status({}, { locale }), value: statusLine(tournament, phases, board, drawing, locale) },
-      { name: m.tourney_embed_format({}, { locale }), value: phases.map((_, i) => phaseLabel(phases, i, entrants.length, locale)).join('\n') },
-      { name: teams ? m.tourney_embed_teams({ count, size: tournament.teamSize }, { locale }) : m.tourney_embed_entrants({ count }, { locale }), value: entrantList(entrants, tournament.teamSize, locale) },
-    );
-  if (tournament.description) embed.setDescription(tournament.description);
+  const block = (name: string, value: string) => `**${name}**\n${value}`;
+  const registering = tournament.status === 'REGISTRATION';
+
+  const body = [
+    tournament.description,
+    block(m.tourney_embed_format({}, { locale }), phases.map((_, i) => phaseLabel(phases, i, entrants.length, locale)).join('\n')),
+    block(teams ? m.tourney_embed_teams({ count, size: tournament.teamSize }, { locale }) : m.tourney_embed_entrants({ count }, { locale }), entrantList(entrants, tournament.teamSize, locale)),
+  ];
   if (tournament.voteMinutes > 0) {
-    embed.addFields({ name: m.tourney_embed_votes({}, { locale }), value: m.tourney_embed_votes_value({ duration: voteDuration(tournament.voteMinutes, locale) }, { locale }) });
+    body.push(block(m.tourney_embed_votes({}, { locale }), m.tourney_embed_votes_value({ duration: voteDuration(tournament.voteMinutes, locale) }, { locale })));
   }
-  if (tournament.status === 'REGISTRATION' && waiters.length) {
-    embed.addFields({ name: m.tourney_embed_waiters({ count: waiters.length }, { locale }), value: cappedList(waiters.map((waiter) => (teams ? waiter.name : `<@${waiter.userId}>`)), LISTED_WAITERS, ', ', locale) });
+  if (registering && waiters.length) {
+    body.push(block(m.tourney_embed_waiters({ count: waiters.length }, { locale }), cappedList(waiters.map((waiter) => (teams ? waiter.name : `<@${waiter.userId}>`)), LISTED_WAITERS, ', ', locale)));
   }
-  if (hasImage) embed.setImage(`attachment://${BOARD_IMAGE_NAME}`);
-  if (tournament.requiredRoleIds.length && tournament.status === 'REGISTRATION') {
-    embed.addFields({ name: m.tourney_embed_roles({}, { locale }), value: tournament.requiredRoleIds.map((id) => `<@&${id}>`).join(' '), inline: true });
+  if (registering && tournament.requiredRoleIds.length) {
+    body.push(block(m.tourney_embed_roles({}, { locale }), tournament.requiredRoleIds.map((id) => `<@&${id}>`).join(' ')));
   }
   const labelOf = boardLabeler(entrants);
   const toPlay = tournament.status === 'RUNNING' ? tournamentAgenda(board) : [];
   if (toPlay.length) {
-    const lines = toPlay.map((match) => matchLine(match, labelOf, locale));
-    embed.addFields({ name: m.tourney_embed_to_play({}, { locale }), value: cappedList(lines, LISTED_MATCHES, '\n', locale) });
+    body.push(block(m.tourney_embed_to_play({}, { locale }), cappedList(toPlay.map((match) => matchLine(match, labelOf, locale)), LISTED_MATCHES, '\n', locale)));
   }
   const top = tournament.status === 'FINISHED' ? podium(board, labelOf) : '';
-  if (top) embed.addFields({ name: m.tourney_embed_podium({}, { locale }), value: top });
+  if (top) body.push(block(m.tourney_embed_podium({}, { locale }), top));
 
-  return actionMessage(embed, tournamentActionRows(tournament, entrants, locale, publicUrl, betsAvailable));
+  return actionCard({
+    color,
+    title: tournament.title,
+    body,
+    imageUrl: hasImage ? `attachment://${BOARD_IMAGE_NAME}` : undefined,
+    meta: [statusLine(tournament, phases, board, drawing, locale)],
+    rows: tournamentActionRows(tournament, entrants, locale, publicUrl, betsAvailable),
+  });
 }

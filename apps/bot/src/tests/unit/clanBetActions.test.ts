@@ -1,16 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import * as m from '../../lib/paraglide/messages.js';
-import { betActionRows, type FullBet } from '../../services/community/clanBetActions.js';
+import { betActionRows, betSideRows, type FullBet } from '../../services/community/clanBetActions.js';
 import { actionsOf } from '../helpers/actionNodes.js';
 
 const locale = 'fr' as const;
-const AUTHOR = m.y4_clanBet_menu_author({}, { locale });
-const MEMBER = m.action_menu_participant({}, { locale });
+const AUTHOR = m.action_menu_author({}, { locale });
+const MEMBER = m.action_menu_member({}, { locale });
 const STAFF = m.action_menu_staff({}, { locale });
 
 function bet(overrides: Record<string, unknown>, joined = [1, 0], capacity: number | null = null): FullBet {
   return {
-    id: 'b1', status: 'PENDING', shape: 'TEAM', access: 'OPEN',
+    id: 'b1', status: 'PENDING', shape: 'TEAMS', access: 'OPEN',
     sides: joined.map((count, position) => ({
       id: `s${position}`, position, label: `Camp ${position}`, capacity,
       participants: Array.from({ length: count }, () => ({ status: 'JOINED' })),
@@ -34,6 +34,12 @@ describe('actions d’un pari', () => {
         { label: STAFF, actions: ['void'] },
       ],
     });
+  });
+
+  test('au-delà de deux camps, un seul bouton ouvre le choix du camp', () => {
+    const value = bet({}, [1, 0, 0]);
+    expect(actions(value).buttons).toEqual(['pick']);
+    expect(actionsOf({ components: betSideRows(value, locale) }).buttons).toEqual(['join', 'join', 'join']);
   });
 
   test('l’auteur peut lancer dès que deux camps sont occupés', () => {

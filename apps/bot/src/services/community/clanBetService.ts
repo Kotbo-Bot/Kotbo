@@ -72,8 +72,8 @@ import {
 import { kotboEventBus } from '@kotbo/core';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
-import { actionMessage, type ActionInteraction } from '../../utils/actionMenu.js';
-import { betActionRows, hasOpposition, joinedOf, sideHasRoom, type FullBet, type SideWithParticipants } from './clanBetActions.js';
+import { actionCard, type ActionInteraction } from '../../utils/actionMenu.js';
+import { betActionRows, betSideRows, hasOpposition, joinedOf, sideHasRoom, type FullBet, type SideWithParticipants } from './clanBetActions.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { getEffectiveLocale, resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import { COLORS_RAW } from '../../utils/embeds.js';
@@ -461,87 +461,59 @@ function describeShape(bet: ClanBet, locale: BotLocale): string {
  * « <@123456 » en clair. Les lignes entières sont donc gardées, et le reste
  * annoncé par un décompte.
  */
-function capLines(lines: string[], locale: BotLocale, separator = '\n'): string {
+function capLines(lines: string[], locale: BotLocale): string {
   const kept: string[] = [];
   let used = 0;
   for (const line of lines) {
-    if (kept.length > 0 && used + line.length + separator.length > FIELD_VALUE_LIMIT - 40) break;
+    if (kept.length > 0 && used + line.length + 1 > FIELD_VALUE_LIMIT - 40) break;
     kept.push(line);
-    used += line.length + separator.length;
+    used += line.length + 1;
   }
   const hidden = lines.length - kept.length;
   if (hidden > 0) kept.push(m.y4_clanBet_and_more({ count: hidden }, { locale }));
-  return kept.join(separator) || m.y4_clanBet_none({}, { locale });
-}
-
-function buildBetEmbed(bet: FullBet, clanNames: Map<string, string>, locale: BotLocale): EmbedBuilder {
-  const status = statusLine(bet, locale);
-  const pot = betPot(bet);
-
-  const stakeLabel = bet.stakeMode === 'PER_SIDE'
-    ? m.y4_clanBet_stake_per_side({ stake: formatNumber(bet.stake, locale) }, { locale })
-    : m.y4_clanBet_stake_per_member({ stake: formatNumber(bet.stake, locale) }, { locale });
-
-  const embed = new EmbedBuilder()
-    .setTitle(m.y4_clanBet_embed_title({ subject: bet.subject }, { locale }).slice(0, 256))
-    .setColor(status.color)
-    .setDescription(status.text)
-    .addFields(
-      { name: m.y4_clanBet_field_stake({}, { locale }), value: stakeLabel, inline: true },
-      { name: 'Pot', value: m.y4_clanBet_points({ amount: formatNumber(pot, locale) }, { locale }), inline: true },
-      { name: 'Format', value: describeShape(bet, locale), inline: true },
-    )
-    .setFooter({ text: m.y4_clanBet_footer({ season: bet.season, id: bet.id }, { locale }) })
-    .setTimestamp(bet.createdAt);
-
-  // Un pool est fait de camps d'une place tous équivalents : les détailler un à
-  // un remplirait l'embed de « Place 4 (0/1) » et de cotes identiques. Seuls les
-  // parieurs comptent, et le siège vide se résume à un décompte.
-  if (bet.shape === 'POOL') {
-    const seats = bet.sides.length;
-    const players = allJoined(bet);
-    const lines = players.map((entry) => {
-      const clan = entry.clanId ? clanNames.get(entry.clanId) : null;
-      const credit = entry.debt > 0 ? m.y4_clanBet_on_credit({ amount: formatNumber(entry.debt, locale) }, { locale }) : '';
-      const crown = entry.sideId === bet.winningSideId ? '🏆 ' : '';
-      return `${crown}${userMention(entry.userId)}${clan ? ` - *${clan}*` : ''}${credit}`;
-    });
-    if (lines.length === 0) lines.push(m.y4_clanBet_nobody_yet({}, { locale }));
-
-    embed.addFields({
-      name: m.y4_clanBet_bettors({ count: players.length, seats }, { locale }),
-      value: capLines(lines, locale),
-      inline: false,
-    });
-  } else if (bet.sides.length <= 6) {
-    // Un camp par champ tant que Discord en accepte.
-    for (const side of bet.sides) {
-      embed.addFields({ name: '​', value: renderSide(bet, side, clanNames, locale).slice(0, FIELD_VALUE_LIMIT), inline: false });
-    }
-  } else {
-    // Au-delà, la liste est repliée dans un seul champ, sans quoi l'embed entier
-    // est refusé.
-    embed.addFields({
-      name: m.y4_clanBet_field_sides({}, { locale }),
-      value: capLines(bet.sides.map((side) => renderSide(bet, side, clanNames, locale)), locale, '\n\n'),
-      inline: false,
-    });
-  }
-
-  const onCredit = allJoined(bet).reduce((sum, entry) => sum + Math.max(0, entry.debt), 0);
-  if (bet.status === 'ACTIVE' && onCredit > 0) {
-    embed.addFields({
-      name: m.y4_clanBet_field_credit({}, { locale }),
-      value: m.y4_clanBet_credit_body({ amount: formatNumber(onCredit, locale) }, { locale }),
-    });
-  }
-
-  return embed;
+  return kept.join('\n') || m.y4_clanBet_none({}, { locale });
 }
 
 /** Annonce d'un pari, ses actions dans le même cadre. Une édition doit toujours les repasser. */
 function betMessage(bet: FullBet, clanNames: Map<string, string>, locale: BotLocale, content?: string) {
-  return actionMessage(buildBetEmbed(bet, clanNames, locale), betActionRows(bet, locale), content);
+  const status = statusLine(bet, locale);
+  const stake = { stake: formatNumber(bet.stake, locale) };
+  const body = [status.text];
+
+  // Un pool est fait de camps d'une place tous équivalents : les détailler un à
+  // un remplirait le message de « Place 4 (0/1) » et de cotes identiques. Seuls
+  // les parieurs comptent, et le siège vide se résume à un décompte.
+  if (bet.shape === 'POOL') {
+    const players = allJoined(bet);
+    const lines = players.map((entry) => {
+      const clan = entry.clanId ? clanNames.get(entry.clanId) : null;
+      const credit = entry.debt > 0 ? m.y4_clanBet_on_credit({ amount: formatNumber(entry.debt, locale) }, { locale }) : '';
+      const crown = entry.sideId === bet.winningSideId ? '\u{1F3C6} ' : '';
+      return `${crown}${userMention(entry.userId)}${clan ? ` - *${clan}*` : ''}${credit}`;
+    });
+    if (lines.length === 0) lines.push(m.y4_clanBet_nobody_yet({}, { locale }));
+    body.push(`**${m.y4_clanBet_bettors({ count: players.length, seats: bet.sides.length }, { locale })}**\n${capLines(lines, locale)}`);
+  } else {
+    body.push(...bet.sides.map((side) => capLines(renderSide(bet, side, clanNames, locale).split('\n'), locale)));
+  }
+
+  const onCredit = allJoined(bet).reduce((sum, entry) => sum + Math.max(0, entry.debt), 0);
+  if (bet.status === 'ACTIVE' && onCredit > 0) body.push(m.y4_clanBet_credit_body({ amount: formatNumber(onCredit, locale) }, { locale }));
+
+  return actionCard({
+    color: status.color,
+    title: m.y4_clanBet_embed_title({ subject: bet.subject }, { locale }),
+    body,
+    meta: [
+      bet.stakeMode === 'PER_SIDE' ? m.y4_clanBet_stake_per_side(stake, { locale }) : m.y4_clanBet_stake_per_member(stake, { locale }),
+      m.y4_clanBet_meta_pot({ amount: formatNumber(betPot(bet), locale) }, { locale }),
+      describeShape(bet, locale),
+      m.y4_clanBet_meta_season({ season: bet.season }, { locale }),
+      `<t:${Math.floor(bet.createdAt.getTime() / 1000)}:R>`,
+    ],
+    rows: betActionRows(bet, locale),
+    content,
+  });
 }
 
 async function clanNamesFor(bet: FullBet): Promise<Map<string, string>> {
@@ -1389,6 +1361,9 @@ export async function handleBetButton(interaction: ActionInteraction): Promise<v
     case 'join':
       await handleJoin(interaction, bet, settings, extra ?? '*', locale);
       return;
+    case 'pick':
+      await promptSideChoice(interaction, bet, locale);
+      return;
     case 'accept':
       await handleJoin(interaction, bet, settings, 'invited', locale);
       return;
@@ -1436,6 +1411,18 @@ function pickSide(bet: FullBet, selector: string, userKeys: string[]): SideWithP
   const position = Number(selector);
   if (!Number.isInteger(position)) return null;
   return bet.sides.find((side) => side.position === position) ?? null;
+}
+
+async function promptSideChoice(interaction: ActionInteraction, bet: FullBet, locale: BotLocale): Promise<void> {
+  if (bet.status !== 'PENDING') {
+    await replyEphemeral(interaction, m.y4_clanBet_err_closed_signup({}, { locale }));
+    return;
+  }
+  await interaction.reply({
+    content: m.y4_clanBet_pick_side({}, { locale }),
+    components: betSideRows(bet, locale),
+    flags: [MessageFlags.Ephemeral],
+  });
 }
 
 async function handleJoin(

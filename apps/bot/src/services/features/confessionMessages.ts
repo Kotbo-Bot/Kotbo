@@ -7,7 +7,7 @@ import {
   TextDisplayBuilder,
 } from 'discord.js';
 import type { Confession } from '@prisma/client';
-import { actionRows, menuGroup, staffGroup, type MenuEntry } from '../../utils/actionMenu.js';
+import { actionRows, authorGroup, memberGroup, staffGroup, type MenuEntry, type StaffEntry } from '../../utils/actionMenu.js';
 import { COLORS_RAW, v2 } from '../../utils/embeds.js';
 import type { BotLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
@@ -44,10 +44,17 @@ const newButton = (locale: BotLocale, style?: ButtonStyle) => button('confess:ne
 const removeEntry = (target: ConfessionTarget, locale: BotLocale): MenuEntry =>
   ({ id: customId('delete', target), label: m.conf_btn_delete({}, { locale }), danger: true });
 
-/** Groupes communs aux confessions et aux réponses : signaler, puis gérer pour le staff. */
+/** `remove` fait comme `delete` : deux entrées d'un même message ne peuvent pas partager un identifiant. */
+const staffRemoveEntry = (target: ConfessionTarget, locale: BotLocale): StaffEntry =>
+  ({ id: customId('remove', target), label: m.conf_btn_delete({}, { locale }), description: m.action_access_moderator({}, { locale }), danger: true });
+
+const revealEntry = (target: ConfessionTarget, locale: BotLocale): StaffEntry =>
+  ({ id: customId('reveal', target), label: m.conf_btn_reveal({}, { locale }), description: m.action_access_admin_logged({}, { locale }) });
+
+/** Groupes communs aux confessions et aux réponses. */
 const sharedGroups = (target: ConfessionTarget, locale: BotLocale) => [
-  menuGroup(m.conf_menu_members({}, { locale }), [{ id: customId('report', target), label: m.conf_btn_report({}, { locale }) }]),
-  staffGroup(locale, [{ id: customId('manage', target), label: m.conf_btn_manage({}, { locale }), description: m.action_access_moderator({}, { locale }) }]),
+  memberGroup(locale, [{ id: customId('report', target), label: m.conf_btn_report({}, { locale }) }]),
+  staffGroup(locale, [staffRemoveEntry(target, locale), revealEntry(target, locale)]),
 ];
 
 export function confessionPanelMessage(locale: BotLocale) {
@@ -83,7 +90,7 @@ export function confessionMessage(confession: Confession, locale: BotLocale) {
       ...(repliesOpen ? [button(customId('reply', target), m.conf_btn_reply({}, { locale }), ButtonStyle.Primary)] : []),
       newButton(locale),
     ], [
-      menuGroup(m.conf_menu_author({}, { locale }), [toggle, removeEntry(target, locale)]),
+      authorGroup(locale, [toggle, removeEntry(target, locale)]),
       ...sharedGroups(target, locale),
     ])));
 }
@@ -95,7 +102,7 @@ export function replyMessage(reply: { id: string; confessionId: string; content:
     .addTextDisplayComponents(text(`**${mask}**`), text(reply.content))
     .addActionRowComponents(...actionRows(
       [button(customId('reply', { kind: 'c', id: reply.confessionId }), m.conf_btn_reply({}, { locale }))],
-      [menuGroup(m.conf_menu_author_reply({}, { locale }), [removeEntry(target, locale)]), ...sharedGroups(target, locale)],
+      [authorGroup(locale, [removeEntry(target, locale)]), ...sharedGroups(target, locale)],
     )));
 }
 
@@ -109,13 +116,12 @@ export function journalMessage(entry: JournalEntry, locale: BotLocale) {
   }[state];
   const status = [look.label({}, { locale }), ...(entry.sensitive ? [m.conf_sensitive({}, { locale })] : [])].join(' · ');
 
-  const reveal = { id: customId('reveal', target), label: m.conf_btn_reveal({}, { locale }), description: m.action_access_admin_logged({}, { locale }) };
   const buttons = [
     ...(state === 'pending' ? [
       button(customId('approve', target), m.conf_btn_approve({}, { locale }), ButtonStyle.Success),
       button(customId('refuse', target), m.conf_btn_refuse({}, { locale }), ButtonStyle.Danger),
     ] : []),
-    ...(state === 'published' || state === 'reported' ? [button(customId('delete', target), m.conf_btn_delete({}, { locale }), ButtonStyle.Danger)] : []),
+    ...(state === 'reported' ? [button(customId('delete', target), m.conf_btn_delete({}, { locale }), ButtonStyle.Danger)] : []),
     ...(url ? [new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(m.conf_btn_view({}, { locale })).setURL(url)] : []),
   ];
 
@@ -127,5 +133,8 @@ export function journalMessage(entry: JournalEntry, locale: BotLocale) {
     container.addTextDisplayComponents(text(`**${m.conf_log_reporter({}, { locale })}** <@${reporterId}>\n> ${reason.replace(/\s+/g, ' ')}`));
   }
   if (entry.authorId) container.addTextDisplayComponents(text(`**${m.conf_log_author({}, { locale })}** <@${entry.authorId}>`));
-  return send(container.addActionRowComponents(...actionRows(buttons, [staffGroup(locale, [reveal])])));
+  return send(container.addActionRowComponents(...actionRows(buttons, [staffGroup(locale, [
+    ...(state === 'published' ? [staffRemoveEntry(target, locale)] : []),
+    revealEntry(target, locale),
+  ])])));
 }

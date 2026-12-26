@@ -1,6 +1,6 @@
-import { ButtonBuilder, ButtonStyle } from 'discord.js';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import type { ClanBet, ClanBetParticipant, ClanBetSide } from '@prisma/client';
-import { actionRows, menuGroup, staffGroup, type MenuEntry } from '../../utils/actionMenu.js';
+import { actionRows, authorGroup, memberGroup, staffGroup, type MenuEntry } from '../../utils/actionMenu.js';
 import type { BotLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 
@@ -29,6 +29,17 @@ const button = (id: string, label: string, emoji: string | null, style: ButtonSt
   return emoji ? built.setEmoji(emoji) : built;
 };
 
+const sideButtons = (bet: FullBet, locale: BotLocale): ButtonBuilder[] => bet.sides.map((side) =>
+  button(`bet:join:${bet.id}:${side.position}`, m.y4_clanBet_btn_join_side({ side: side.label }, { locale }), null).setDisabled(!sideHasRoom(side)));
+
+/** Un bouton par camp, cinq par rangée : réponse privée à « Rejoindre le pari ». */
+export function betSideRows(bet: FullBet, locale: BotLocale): ActionRowBuilder<ButtonBuilder>[] {
+  const buttons = sideButtons(bet, locale);
+  const rows: ActionRowBuilder<ButtonBuilder>[] = [];
+  for (let i = 0; i < buttons.length; i += 5) rows.push(new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons.slice(i, i + 5)));
+  return rows;
+}
+
 /** Boutons pour entrer dans le pari, selon sa forme. */
 function joinButtons(bet: FullBet, locale: BotLocale): ButtonBuilder[] {
   // Duel nominatif : la place est réservée à la personne défiée, un
@@ -48,8 +59,11 @@ function joinButtons(bet: FullBet, locale: BotLocale): ButtonBuilder[] {
   if (bet.shape === 'POOL') {
     return [button(`bet:join:${bet.id}:*`, m.y4_clanBet_btn_join_bet({}, { locale }), '\u{1F3B2}').setDisabled(!bet.sides.some(sideHasRoom))];
   }
-  return bet.sides.map((side) =>
-    button(`bet:join:${bet.id}:${side.position}`, m.y4_clanBet_btn_join_side({ side: side.label }, { locale }), null).setDisabled(!sideHasRoom(side)));
+  // Au-delà de deux camps, le choix se fait en réponse privée.
+  if (bet.sides.length > 2) {
+    return [button(`bet:pick:${bet.id}`, m.y4_clanBet_btn_join_bet({}, { locale }), null).setDisabled(!bet.sides.some(sideHasRoom))];
+  }
+  return sideButtons(bet, locale);
 }
 
 /** Actions d'un pari. Le menu est le même pour tous : le droit est vérifié au clic. */
@@ -75,8 +89,8 @@ export function betActionRows(bet: FullBet, locale: BotLocale) {
   const participant: MenuEntry[] = targetedDuel ? [] : [{ id: `bet:leave:${bet.id}`, label: m.y4_clanBet_btn_leave({}, { locale }) }];
 
   return actionRows(joinButtons(bet, locale), [
-    menuGroup(m.y4_clanBet_menu_author({}, { locale }), author),
-    menuGroup(m.action_menu_participant({}, { locale }), participant),
+    authorGroup(locale, author),
+    memberGroup(locale, participant),
     staffGroup(locale, [voidItem]),
   ]);
 }

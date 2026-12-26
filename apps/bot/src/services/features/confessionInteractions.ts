@@ -239,8 +239,10 @@ export async function handleConfessionButton(interaction: ActionInteraction): Pr
   if (!target) return;
   switch (action) {
     case 'reply': return openReplyForm(interaction, target.id, locale);
+    // Anciens messages : les actions du staff sont désormais dans le menu.
     case 'manage': return openManageMenu(interaction, target, locale);
-    case 'delete': return remove(interaction, target, locale);
+    case 'delete':
+    case 'remove': return remove(interaction, target, locale);
     case 'reveal': return openRevealForm(interaction, target, locale);
     case 'report': return openReportForm(interaction, target, locale);
     case 'open': return toggleReplies(interaction, target.id, true, locale);

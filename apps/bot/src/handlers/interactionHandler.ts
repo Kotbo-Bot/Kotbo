@@ -123,7 +123,11 @@ async function routeSharedAction(interaction: ActionInteraction): Promise<boolea
     await handleTourneyReport(interaction);
     return true;
   }
-  if (customId.startsWith(TOURNEY_PREFIX) && !isTourneyTeamId(customId)) {
+  if (isTourneyTeamId(customId)) {
+    await handleTourneyTeam(interaction);
+    return true;
+  }
+  if (customId.startsWith(TOURNEY_PREFIX)) {
     await handleTourneyInteraction(interaction);
     return true;
   }
@@ -395,10 +399,6 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
   }
 
   // ── Confessions, paris, tournois ──
-  if (isTourneyTeamId(customId)) {
-    await handleTourneyTeam(interaction);
-    return;
-  }
   if (await routeSharedAction(interaction)) return;
 
   // ── Événements saisonniers : case de l'avent, œuf à ramasser ────────

@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
-import { actionMessage, actionRows, menuGroup, staffGroup } from '../../utils/actionMenu.js';
+import { ButtonBuilder, ButtonStyle } from 'discord.js';
+import { actionCard, actionRows, authorGroup, memberGroup, staffGroup } from '../../utils/actionMenu.js';
 import * as m from '../../lib/paraglide/messages.js';
-import { actionsOf } from '../helpers/actionNodes.js';
+import { actionsOf, nodesOf } from '../helpers/actionNodes.js';
 
 const locale = 'fr' as const;
 const button = (id: string) => new ButtonBuilder().setCustomId(`t:${id}`).setLabel(id).setStyle(ButtonStyle.Secondary);
@@ -16,18 +16,27 @@ describe('menu d’actions', () => {
   });
 
   test('un groupe vide est ignoré, et sans groupe il n’y a pas de menu', () => {
-    expect(actionRows([], [menuGroup('Vide', [])])).toHaveLength(0);
-    expect(actionsOf({ components: actionRows([button('a')], [menuGroup('Vide', [])]) })).toMatchObject({ buttons: ['a'], menu: [] });
+    expect(actionRows([], [memberGroup(locale, [])])).toHaveLength(0);
+    expect(actionsOf({ components: actionRows([button('a')], [memberGroup(locale, [])]) })).toMatchObject({ buttons: ['a'], menu: [] });
   });
 
-  test('le menu passe à la ligne quand cinq boutons occupent déjà la rangée', () => {
-    const rows = actionRows(['a', 'b', 'c', 'd', 'e'].map(button), [staff]);
-    expect(rows.map((row) => row.components.length)).toEqual([5, 1]);
+  test('les sections portent les mêmes titres partout', () => {
+    const entry = { id: 't:x', label: 'X' };
+    const { menu } = actionsOf({ components: actionRows([], [authorGroup(locale, [entry]), memberGroup(locale, [{ url: 'https://example.com', label: 'Lien' }]), staff]) });
+    expect(menu.map((group) => group.label)).toEqual([
+      m.action_menu_author({}, { locale }), m.action_menu_member({}, { locale }), m.action_menu_staff({}, { locale }),
+    ]);
   });
 
-  test('les actions sont rangées dans le cadre de l’embed', () => {
-    const payload = actionMessage(new EmbedBuilder().setTitle('Titre'), actionRows([button('a')], [staff]), 'Annonce');
-    expect(payload.components).toHaveLength(2);
+  test('un troisième bouton visible est refusé', () => {
+    expect(() => actionRows(['a', 'b', 'c'].map(button), [])).toThrow(RangeError);
+  });
+
+  test('le cadre porte le titre, le contenu, la ligne discrète puis les actions', () => {
+    const payload = actionCard({
+      color: 0, title: 'Titre', body: ['Corps', ''], meta: ['un', 'deux'], rows: actionRows([button('a')], [staff]), content: 'Annonce',
+    });
+    expect(nodesOf(payload).flatMap((node) => node.content ?? [])).toEqual(['Annonce', '### Titre', 'Corps', '-# un · deux']);
     expect(actionsOf({ components: [payload.components[1]] }).buttons).toEqual(['a']);
     expect(payload.allowedMentions).toEqual({ parse: [] });
   });

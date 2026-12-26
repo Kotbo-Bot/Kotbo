@@ -5,7 +5,7 @@ import { actionsOf } from '../helpers/actionNodes.js';
 
 const locale = 'fr' as const;
 const STAFF = m.action_menu_staff({}, { locale });
-const MEMBER = m.action_menu_participant({}, { locale });
+const MEMBER = m.action_menu_member({}, { locale });
 const player: MessageEntrant = { id: 'e1', userId: 'u1', name: 'Ana' };
 
 function actions(overrides: Partial<MessageTournament>, entrants = [player], betsAvailable = false) {
@@ -26,6 +26,12 @@ describe('actions d’un tournoi', () => {
 
   test('à l’inscription, se désinscrire est dans le menu', () => {
     expect(actions({ status: 'REGISTRATION' })).toMatchObject({ buttons: ['join'], menu: [{ label: MEMBER, actions: ['leave'] }] });
+  });
+
+  test('en équipes, créer et rejoindre restent visibles', () => {
+    expect(actions({ status: 'REGISTRATION', teamSize: 3 })).toMatchObject({
+      buttons: ['teamnew', 'teamjoin'], menu: [{ label: MEMBER, actions: ['teammine', 'leave'] }],
+    });
   });
 
   test('terminé, il ne reste que le lien', () => {
