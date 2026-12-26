@@ -9,6 +9,7 @@ import path from 'path';
 dotenv.config({ path: path.resolve(process.cwd(), '../../.env') });
 
 import './utils/patchV2.js';
+import './utils/branding.js';
 import { getEffectiveLocale, resolveGuildLocale } from './utils/i18n.js';
 import * as m from './lib/paraglide/messages.js';
 

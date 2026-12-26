@@ -72,7 +72,7 @@ export async function generateMemberStatsImage(
   drawAreaChart(ctx, [{ label: l.messages, color: OG_ACCENT, values: dailyData.map((d) => d.messages) }], dates, STAT_PAD, 228, chartW, 280, l.empty);
   drawAreaChart(ctx, [{ label: `${l.voice} (min)`, color: VOICE_COLOR, values: dailyData.map((d) => d.voice) }], dates, STAT_PAD + chartW + 12, 228, chartW, 280, l.empty);
 
-  drawStatFooter(ctx, W, H, l.lastDays(periodDays));
+  await drawStatFooter(ctx, W, H, l.lastDays(periodDays));
   return encodeCanvas(canvas, 'png');
 }
 
@@ -123,7 +123,7 @@ export async function generateLeaderboardImage(
     await drawStatRow(ctx, row, i + 4, STAT_PAD, 384 + i * (ROW_H + ROW_GAP), W - STAT_PAD * 2);
   }
 
-  drawStatFooter(ctx, W, H, l.ranked(topMembers.length));
+  await drawStatFooter(ctx, W, H, l.ranked(topMembers.length));
   return encodeCanvas(canvas, 'png');
 }
 
@@ -301,7 +301,7 @@ export async function generateServerStatsImage(
     }
   }
 
-  drawStatFooter(ctx, W, H, 'UTC');
+  await drawStatFooter(ctx, W, H, 'UTC');
   return encodeCanvas(canvas, 'png');
 }
 
@@ -411,6 +411,6 @@ export async function generateProfileCard(options: {
     }
   }
 
-  drawStatFooter(ctx, W, H, options.joinedAt ? l.joined(options.joinedAt) : '');
+  await drawStatFooter(ctx, W, H, options.joinedAt ? l.joined(options.joinedAt) : '');
   return encodeCanvas(canvas, 'png');
 }

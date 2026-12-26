@@ -4,6 +4,8 @@
  */
 import { createCanvas, loadImage, type SKRSContext2D } from '@napi-rs/canvas';
 import { OG_ACCENT, UI, drawGuildAvatar, drawLogo, ensureFonts, fitText, font, hexToRgba, roundRect } from '../system/ogImageService.js';
+import { isBrandingHidden } from '../../utils/branding.js';
+import { getGuildContext } from '../../utils/guildContext.js';
 
 export { OG_ACCENT, UI, fitText, font, hexToRgba, roundRect };
 
@@ -134,10 +136,11 @@ export function drawStatTile(ctx: SKRSContext2D, label: string, value: string, x
   ctx.fillText(fitText(ctx, value, w - 32), x + 16, y + h - 22);
 }
 
-export function drawStatFooter(ctx: SKRSContext2D, width: number, height: number, left: string) {
+export async function drawStatFooter(ctx: SKRSContext2D, width: number, height: number, left: string) {
   ctx.fillStyle = UI.textFaint;
   ctx.font = font(13, 'medium');
   ctx.fillText(fitText(ctx, left, width - STAT_PAD * 2 - 110), STAT_PAD, height - 20);
+  if (await isBrandingHidden(getGuildContext()?.guildId)) return;
   drawLogo(ctx, width - STAT_PAD - 66, height - 33, 18);
   ctx.fillStyle = UI.textMuted;
   ctx.font = font(13, 'semibold');
