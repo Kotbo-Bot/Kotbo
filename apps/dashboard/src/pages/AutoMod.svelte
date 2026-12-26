@@ -43,6 +43,12 @@
     activeTab = resolveTabFromUrl('/security/filters', FILTER_TABS, 'bot');
   });
 
+  // Arrivée depuis la recherche rapide (#admin-lock) : on amène la section à l'écran.
+  let adminLockSection = $state<HTMLElement>();
+  $effect(() => {
+    if ($router.hash === 'admin-lock') adminLockSection?.scrollIntoView({ block: 'start' });
+  });
+
   const canManageSettings = $derived(
     !!dashboardStore.state.featureAccess?.automod?.canConfigure
       || !!dashboardStore.state.access?.canManageSettings
@@ -1285,7 +1291,7 @@
         </section>
 
         <!-- Admin Permission Lock -->
-        <section class="bg-surface-container-low/30 border border-outline-variant/10 p-8 rounded-xl space-y-6">
+        <section bind:this={adminLockSection} class="bg-surface-container-low/30 border border-outline-variant/10 p-8 rounded-xl space-y-6">
           <div class="flex items-center justify-between border-b border-outline-variant/15 pb-4">
             <h3 class="text-lg font-semibold flex items-center gap-3">
               <Papicon icon="lock" size={20} class="text-error" />

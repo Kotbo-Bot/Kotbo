@@ -115,6 +115,19 @@ import { getLocale } from '../i18n';
       }
     }
 
+    // Réglage qu'on cherche par son nom : il vit au milieu d'un onglet des filtres.
+    const filtersGroup = navGroups.find((group) => group.items.some((item) => item.href === '/security/filters'));
+    if (filtersGroup) {
+      items.push({
+        id: 'setting-admin-lock',
+        label: m.am_adminlock_title(),
+        sublabel: m.am_admin_lock(),
+        icon: 'lock',
+        group: filtersGroup.label,
+        action: () => guardedNavigate('/security/filters/security#admin-lock')
+      });
+    }
+
     // Admin Items (only if isBotAdmin is true)
     if (authStore.isBotAdmin) {
       items.push({ id: 'admin-overview', label: m.cp_adm_overview(), sublabel: m.cp_adm_overview_sub(), icon: 'activity', group: GROUP_ADMIN, action: () => guardedNavigate('/admin') });
