@@ -8,6 +8,7 @@
   import {
     fetchCustomBotConfig,
     updateCustomBotConfig,
+    updateHideBranding,
     validateCustomBotToken,
     startCustomBot,
     stopCustomBot,
@@ -122,12 +123,15 @@
     draft = draftFrom(next);
   }
 
+  let hideBranding = $state(false);
+
   async function loadConfig() {
     try {
       const data = await fetchCustomBotConfig();
       allowed = data?.allowed !== false;
       runningWithoutPlan = !allowed && data?.isRunning === true;
       ownBot = data?.ownBot ?? null;
+      hideBranding = data?.hideBranding === true;
       applyConfig(data?.config ?? null);
     } catch (err) {
       toast.error(errorMessage(err));
@@ -227,6 +231,16 @@
 
   function reportProfile(errors: string[] | undefined) {
     if (errors?.length) toast.error(m.cbd_profile_partial({ details: errors.join(' · ') }));
+  }
+
+  async function toggleHideBranding(next: boolean) {
+    try {
+      await updateHideBranding(next);
+      hideBranding = next;
+      toast.success(m.cb_config_saved());
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
   }
 
   async function toggleDomainOnly(customDomainOnly: boolean) {
@@ -596,6 +610,14 @@
             </div>
           </div>
         </div>
+      </section>
+
+      <section class="section-card p-5 flex items-start justify-between gap-4" aria-labelledby="cb-branding-title">
+        <div>
+          <h2 id="cb-branding-title" class="text-sm font-semibold text-on-surface">{m.cbd_branding_title()}</h2>
+          <p class="text-xs text-on-surface-variant mt-1 max-w-prose">{m.cbd_branding_desc()}</p>
+        </div>
+        <ToggleSwitch size="lg" checked={hideBranding} ariaLabel={m.cbd_branding_title()} onToggle={toggleHideBranding} />
       </section>
 
       <!-- 2. Ton propre bot : option, puis parcours guide -->

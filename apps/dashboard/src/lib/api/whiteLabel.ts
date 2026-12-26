@@ -94,6 +94,10 @@ export async function updateCustomBotConfig(data: Record<string, unknown>, guild
   return dashboardRequest('/custom-bot', { method: 'PATCH', payload: data, guildId, errorContext: 'API Error (Custom Bot Update):' });
 }
 
+export async function updateHideBranding(hideBranding: boolean, guildId = authStore.selectedGuildId) {
+  return dashboardRequest('/custom-bot/branding', { method: 'POST', payload: { hideBranding }, guildId, errorContext: 'API Error (Branding):' });
+}
+
 export async function validateCustomBotToken(botToken: string, guildId = authStore.selectedGuildId) {
   return dashboardRequest('/custom-bot/validate', { method: 'POST', payload: { botToken }, guildId, errorContext: 'API Error (Token Validation):' });
 }

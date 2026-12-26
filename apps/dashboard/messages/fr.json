@@ -20010,6 +20010,8 @@
   "cbd_profile_desc_own": "Appliqué à ton bot dès l'enregistrement. Discord limite les changements de nom à deux par heure.",
   "cbd_name_hint_kotbo": "Devient le pseudo de Kotbo sur ce serveur.",
   "cbd_profile_partial": "Enregistré, mais Discord a refusé une partie du profil : {details}",
+  "cbd_branding_title": "Retirer le nom Kotbo",
+  "cbd_branding_desc": "Le nom « Kotbo » disparaît des embeds, messages, boutons et formulaires envoyés sur ton serveur. Les noms de commandes et les fichiers de transcription ne changent pas.",
   "cbd_own_title": "Ton propre bot",
   "cbd_own_desc": "Optionnel. Ton bot, avec ton token, fait tout ce que fait Kotbo sous son propre nom, puis Kotbo quitte le serveur. Tu peux revenir à Kotbo à tout moment.",
   "cbd_own_off_confirm": "Désactiver ton bot ?",
