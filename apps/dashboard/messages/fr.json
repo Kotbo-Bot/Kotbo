@@ -22967,6 +22967,8 @@
   "lot_image_url_hint": "Adresse https:// d'une image (le lot, par exemple), affichée en grand dans l'annonce.",
   "lot_mine_button_heading": "Bouton « Mes tickets »",
   "lot_mine_button_default": "Mes tickets",
+  "lot_pick_button_default": "Prendre des tickets",
+  "lot_pick_offer_preview": "Choisis ton offre :",
   "lot_preview_heading": "Aperçu sur Discord",
   "lot_wheel_hint": "Le bot joint aux résultats un court GIF : une roue où chaque participant a une part à la mesure de ses tickets, qui s'arrête sur le premier gagnant.",
   "tkb2_title": "Liste noire des tickets",

@@ -11,19 +11,12 @@
 // ============================================================================
 
 import {
-  ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle,
-  EmbedBuilder,
   MessageFlags,
   ModalBuilder,
   LabelBuilder,
   PermissionFlagsBits,
-  StringSelectMenuBuilder,
-  StringSelectMenuOptionBuilder,
   TextInputBuilder,
   TextInputStyle,
-  type ButtonInteraction,
   type Client,
   type Guild,
   type ModalSubmitInteraction,
@@ -33,6 +26,7 @@ import { kotboEventBus } from '@kotbo/core';
 import * as m from '../../lib/paraglide/messages.js';
 import { getEffectiveLocale, resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import prisma from '../../utils/db.js';
+import type { ActionInteraction } from '../../utils/actionMenu.js';
 import { notify } from '../notifications/notifyService.js';
 import { Prisma, AppealItemOutcome, BanAppealStatus, SanctionType } from '@prisma/client';
 import { logger } from '../../utils/logger.js';
@@ -42,8 +36,10 @@ import {
   deleteSanctions,
   setSanctionAppealLock,
 } from './sanctionArchiveService.js';
+import { OUTCOME_META, appealCard, sanctionTypeLabel, type AppealItemRecord, type AppealRecord } from './banAppealCard.js';
 
 const DASHBOARD_URL = (process.env.DASHBOARD_URL || 'http://localhost:5173').replace(/\/+$/, '');
+const APPEALS_URL = `${DASHBOARD_URL}/security/sanctions/appeals`;
 
 export type AppealDecision = 'ACCEPTED' | 'DENIED' | 'DENIED_PERMANENT';
 
@@ -83,28 +79,6 @@ export const APPEALABLE_SANCTION_TYPES: SanctionType[] = [
   SanctionType.TEMP_BAN,
   SanctionType.BAN,
 ];
-
-const SANCTION_TYPE_LABELS: Record<SanctionType, (locale: BotLocale) => string> = {
-  WARN: (locale) => m.y6_appeal_type_warn({}, { locale }),
-  KICK: (locale) => m.y6_appeal_type_kick({}, { locale }),
-  TIMEOUT: (locale) => m.y6_appeal_type_timeout({}, { locale }),
-  TEMP_BAN: (locale) => m.y6_appeal_type_temp_ban({}, { locale }),
-  BAN: (locale) => m.y6_appeal_type_ban({}, { locale }),
-  SOFTBAN: () => 'Softban',
-  JAIL: (locale) => m.y6_appeal_type_jail({}, { locale }),
-};
-
-export function sanctionTypeLabel(type: SanctionType, locale: BotLocale = 'fr'): string {
-  return SANCTION_TYPE_LABELS[type]?.(locale) ?? type;
-}
-
-const OUTCOME_META: Record<AppealItemOutcome, { label: (locale: BotLocale) => string; emoji: string }> = {
-  PENDING: { label: (locale) => m.y6_appeal_outcome_pending({}, { locale }), emoji: '⏳' },
-  UPHELD: { label: (locale) => m.y6_appeal_outcome_upheld({}, { locale }), emoji: '⚖️' },
-  ARCHIVED: { label: (locale) => m.y6_appeal_outcome_archived({}, { locale }), emoji: '📦' },
-  DELETED: { label: (locale) => m.y6_appeal_outcome_deleted({}, { locale }), emoji: '🗑️' },
-  LOCKED: { label: (locale) => m.y6_appeal_outcome_locked({}, { locale }), emoji: '🔒' },
-};
 
 export function outcomeLabel(outcome: AppealItemOutcome, locale: BotLocale = 'fr'): string {
   return OUTCOME_META[outcome]?.label(locale) ?? outcome;
@@ -497,7 +471,7 @@ export async function submitAppeal(
     timestamp: Date.now(),
   });
 
-  await postStaffEmbed(client, appeal, config).catch(err =>
+  await postStaffCard(client, appeal, config).catch(err =>
     logger.error('BanAppeal', `Failed to post staff embed for appeal ${appeal.id}:`, err)
   );
 
@@ -568,7 +542,7 @@ async function notifyIssuingModerators(
         m.y6_appeal_mod_member({ member: appeal?.userTag || appeal?.userId || m.y6_appeal_unknown({}, { locale }) }, { locale }),
         ...lines,
         '',
-        m.y6_appeal_mod_context({ url: `${DASHBOARD_URL}/security/sanctions/appeals` }, { locale }),
+        m.y6_appeal_mod_context({ url: APPEALS_URL }, { locale }),
       ].join('\n'),
       guildId,
       'moderation.sanction_contested',
@@ -577,49 +551,8 @@ async function notifyIssuingModerators(
 }
 
 // ============================================================================
-// EMBED STAFF + BOUTONS
+// CARTE STAFF + ACTIONS
 // ============================================================================
-
-const STATUS_META: Record<string, { label: (locale: BotLocale) => string; color: number; emoji: string }> = {
-  PENDING: { label: (locale) => m.y6_appeal_status_pending({}, { locale }), color: 0xf59e0b, emoji: '⏳' },
-  NEEDS_INFO: { label: (locale) => m.y6_appeal_status_needs_info({}, { locale }), color: 0x3b82f6, emoji: '💬' },
-  ACCEPTED: { label: (locale) => m.y6_appeal_status_accepted({}, { locale }), color: 0x22c55e, emoji: '✅' },
-  DENIED: { label: (locale) => m.y6_appeal_status_denied({}, { locale }), color: 0xef4444, emoji: '❌' },
-  DENIED_PERMANENT: { label: (locale) => m.y6_appeal_status_denied_permanent({}, { locale }), color: 0x7f1d1d, emoji: '⛔' },
-};
-
-/** Ligne « sanction contestee » telle qu'affichee dans l'embed staff. */
-export type AppealItemRecord = {
-  id: string;
-  sanctionId: string | null;
-  sanctionType: SanctionType;
-  sanctionReason: string;
-  sanctionCreatedAt: Date;
-  moderatorTag: string | null;
-  moderatorUserId: string | null;
-  memberStatement: string | null;
-  outcome: AppealItemOutcome;
-  outcomeNote: string | null;
-};
-
-type AppealRecord = {
-  id: string;
-  guildId: string;
-  userId: string;
-  userTag: string | null;
-  data: unknown;
-  status: string;
-  banReason: string | null;
-  infoRequest: string | null;
-  infoResponse: string | null;
-  decidedByTag: string | null;
-  decisionReason: string | null;
-  staffChannelId: string | null;
-  staffMessageId: string | null;
-  createdAt: Date;
-  messages?: unknown;
-  sanctions?: AppealItemRecord[];
-};
 
 /** Recharge les sanctions contestees d'un appel (ordre de soumission). */
 async function loadAppealItems(appealId: string): Promise<AppealItemRecord[]> {
@@ -641,131 +574,6 @@ async function loadAppealItems(appealId: string): Promise<AppealItemRecord[]> {
   });
 }
 
-function buildAppealEmbed(appeal: AppealRecord, locale: BotLocale): EmbedBuilder {
-  const meta = STATUS_META[appeal.status] ?? STATUS_META.PENDING;
-  const answers = (appeal.data ?? {}) as Record<string, unknown>;
-
-  const isBanAppeal = (appeal.sanctions ?? []).length === 0;
-  const embed = new EmbedBuilder()
-    .setTitle(`${meta.emoji} ${isBanAppeal ? m.y6_appeal_embed_ban({}, { locale }) : m.y6_appeal_embed_sanction({}, { locale })} - ${appeal.userTag || appeal.userId}`)
-    .setColor(meta.color)
-    .setDescription(
-      [
-        m.y6_appeal_mod_member({ member: `<@${appeal.userId}> (\`${appeal.userId}\`)` }, { locale }),
-        m.y6_appeal_embed_ban_reason({ reason: appeal.banReason || m.y6_appeal_embed_no_reason({}, { locale }) }, { locale }),
-        m.y6_appeal_embed_status({ status: meta.label(locale) }, { locale }),
-      ].join('\n')
-    )
-    .setTimestamp(appeal.createdAt)
-    .setFooter({ text: m.y6_appeal_embed_footer({ id: appeal.id }, { locale }) });
-
-  let fieldCount = 0;
-  for (const [key, value] of Object.entries(answers)) {
-    if (fieldCount >= 20) break;
-    const text = Array.isArray(value) ? value.join(', ') : String(value ?? '');
-    if (!text.trim()) continue;
-    embed.addFields({
-      name: key.replace(/^appeal_/, '').replace(/_/g, ' ').slice(0, 250) || m.y6_appeal_embed_answer({}, { locale }),
-      value: text.slice(0, 1000),
-    });
-    fieldCount++;
-  }
-
-  const items = appeal.sanctions ?? [];
-  if (items.length > 0) {
-    const lines = items.map((item, index) => {
-      const outcomeMeta = OUTCOME_META[item.outcome] ?? OUTCOME_META.PENDING;
-      const date = `<t:${Math.floor(item.sanctionCreatedAt.getTime() / 1000)}:d>`;
-      const statement = item.memberStatement ? `\n   ↳ _${item.memberStatement.slice(0, 200)}_` : '';
-      const gone = item.sanctionId ? '' : ` ${m.y6_appeal_embed_gone({}, { locale })}`;
-      return `**${index + 1}.** ${sanctionTypeLabel(item.sanctionType, locale)} · ${date} · ${outcomeMeta.emoji} ${outcomeMeta.label(locale)}${gone}\n   ${item.sanctionReason.slice(0, 180)}${statement}`;
-    });
-    embed.addFields({
-      name: m.y6_appeal_embed_contested({ count: items.length }, { locale }),
-      value: lines.join('\n').slice(0, 1024),
-    });
-  }
-
-  if (appeal.infoRequest) {
-    embed.addFields({ name: m.y6_appeal_embed_info_requested({}, { locale }), value: appeal.infoRequest.slice(0, 1000) });
-  }
-  if (appeal.infoResponse) {
-    embed.addFields({ name: m.y6_appeal_embed_info_response({}, { locale }), value: appeal.infoResponse.slice(0, 1000) });
-  }
-  if (appeal.decisionReason) {
-    embed.addFields({ name: m.y6_appeal_embed_decision({}, { locale }), value: `${appeal.decisionReason.slice(0, 900)}\n- ${appeal.decidedByTag || 'staff'}` });
-  }
-
-  return embed;
-}
-
-// Discord plafonne un message a 5 rangees de composants : une pour les boutons
-// de decision, donc au plus 4 menus de verdict. Au-dela, le staff tranche depuis
-// le dashboard, ou tout tient.
-const MAX_ITEM_SELECTS = 4;
-
-type AppealComponentRow =
-  | ActionRowBuilder<ButtonBuilder>
-  | ActionRowBuilder<StringSelectMenuBuilder>;
-
-function buildItemSelect(
-  appealId: string,
-  item: AppealItemRecord,
-  index: number,
-  decided: boolean,
-  locale: BotLocale
-): ActionRowBuilder<StringSelectMenuBuilder> {
-  const options = (
-    [
-      ['UPHELD', m.y6_appeal_select_uphold({}, { locale })],
-      ['ARCHIVED', m.y6_appeal_select_archive({}, { locale })],
-      ['DELETED', m.y6_appeal_select_delete({}, { locale })],
-      ['LOCKED', m.y6_appeal_select_lock({}, { locale })],
-    ] as const
-  ).map(([value, label]) =>
-    new StringSelectMenuOptionBuilder()
-      .setValue(value)
-      .setLabel(label)
-      .setEmoji(OUTCOME_META[value as AppealItemOutcome].emoji)
-      .setDefault(item.outcome === value)
-  );
-
-  const current = OUTCOME_META[item.outcome] ?? OUTCOME_META.PENDING;
-  const menu = new StringSelectMenuBuilder()
-    .setCustomId(`appeal_item:${appealId}:${item.id}`)
-    .setPlaceholder(
-      `${index + 1}. ${sanctionTypeLabel(item.sanctionType, locale)} - ${current.label(locale)}`.slice(0, 100)
-    )
-    .setMinValues(1)
-    .setMaxValues(1)
-    .addOptions(options)
-    .setDisabled(decided || !item.sanctionId);
-
-  return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu);
-}
-
-function buildAppealButtons(
-  appealId: string,
-  status: string,
-  items: AppealItemRecord[],
-  locale: BotLocale
-): AppealComponentRow[] {
-  const decided = status === 'ACCEPTED' || status === 'DENIED' || status === 'DENIED_PERMANENT';
-  const buttons = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId(`appeal:accept:${appealId}`).setLabel(m.y6_appeal_button_accept({}, { locale })).setEmoji('✅').setStyle(ButtonStyle.Success).setDisabled(decided),
-    new ButtonBuilder().setCustomId(`appeal:deny:${appealId}`).setLabel(m.y6_appeal_button_deny({}, { locale })).setEmoji('❌').setStyle(ButtonStyle.Danger).setDisabled(decided),
-    new ButtonBuilder().setCustomId(`appeal:permdeny:${appealId}`).setLabel(m.y6_appeal_button_permdeny({}, { locale })).setEmoji('⛔').setStyle(ButtonStyle.Danger).setDisabled(decided),
-    new ButtonBuilder().setCustomId(`appeal:info:${appealId}`).setLabel(m.y6_appeal_button_info({}, { locale })).setEmoji('💬').setStyle(ButtonStyle.Secondary).setDisabled(decided),
-    new ButtonBuilder().setLabel('Dashboard').setStyle(ButtonStyle.Link).setURL(`${DASHBOARD_URL}/security/sanctions/appeals`)
-  );
-
-  const selects = items
-    .slice(0, MAX_ITEM_SELECTS)
-    .map((item, index) => buildItemSelect(appealId, item, index, decided, locale));
-
-  return [...selects, buttons];
-}
-
 // Le salon staff peut vivre sur un serveur staff dédié lié (StaffServerLink),
 // pas seulement sur le serveur principal : on résout via le cache global des
 // salons du client plutôt que via guild.channels (limité à un seul serveur).
@@ -773,17 +581,14 @@ async function fetchStaffChannel(client: Client, channelId: string) {
   return client.channels.cache.get(channelId) ?? (await client.channels.fetch(channelId).catch(() => null));
 }
 
-async function postStaffEmbed(client: Client, appeal: AppealRecord, config: { staffChannelId?: string | null } | null) {
+async function postStaffCard(client: Client, appeal: AppealRecord, config: { staffChannelId?: string | null } | null) {
   if (!config?.staffChannelId) return;
   const channel = await fetchStaffChannel(client, config.staffChannelId);
   if (!channel?.isSendable()) return;
 
   const items = appeal.sanctions ?? (await loadAppealItems(appeal.id));
   const locale = await resolveGuildLocale(appeal.guildId, client.guilds.cache.get(appeal.guildId)?.preferredLocale);
-  const message = await channel.send({
-    embeds: [buildAppealEmbed({ ...appeal, sanctions: items }, locale)],
-    components: buildAppealButtons(appeal.id, appeal.status, items, locale),
-  });
+  const message = await channel.send(appealCard(appeal, items, locale, APPEALS_URL));
 
   await prisma.banAppeal.update({
     where: { id: appeal.id },
@@ -802,10 +607,7 @@ export async function refreshStaffEmbed(client: Client, appeal: AppealRecord) {
     // on relit systematiquement plutot que de faire confiance a l'objet recu.
     const items = await loadAppealItems(appeal.id);
     const locale = await resolveGuildLocale(appeal.guildId, client.guilds.cache.get(appeal.guildId)?.preferredLocale);
-    await message.edit({
-      embeds: [buildAppealEmbed({ ...appeal, sanctions: items }, locale)],
-      components: buildAppealButtons(appeal.id, appeal.status, items, locale),
-    });
+    await message.edit(appealCard(appeal, items, locale, APPEALS_URL));
   } catch (err) {
     logger.warn('BanAppeal', `Could not refresh staff embed for appeal ${appeal.id}: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -1513,7 +1315,7 @@ export async function getModeratorAppealStats(guildId: string) {
 // ============================================================================
 
 function hasDecisionPermission(
-  interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction
+  interaction: ActionInteraction | ModalSubmitInteraction | StringSelectMenuInteraction
 ): boolean {
   return interaction.memberPermissions?.has(PermissionFlagsBits.BanMembers) ?? false;
 }
@@ -1572,7 +1374,7 @@ export async function handleAppealItemSelect(
   });
 }
 
-export async function handleAppealButton(client: Client, customId: string, interaction: ButtonInteraction) {
+export async function handleAppealButton(client: Client, customId: string, interaction: ActionInteraction) {
   const [, action, appealId] = customId.split(':');
   if (!appealId) return;
 

@@ -22967,6 +22967,8 @@
   "lot_image_url_hint": "https:// address of an image (the prize, for example), shown large in the announcement.",
   "lot_mine_button_heading": "\"My tickets\" button",
   "lot_mine_button_default": "My tickets",
+  "lot_pick_button_default": "Get tickets",
+  "lot_pick_offer_preview": "Pick your offer:",
   "lot_preview_heading": "Preview on Discord",
   "lot_wheel_hint": "The bot attaches a short GIF to the results: a wheel where each participant gets a slice sized by their tickets, stopping on the first winner.",
   "tkb2_title": "Ticket blacklist",

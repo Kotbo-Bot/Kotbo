@@ -1,21 +1,24 @@
 /**
  * Cartes envoyées au staff par le module : message à vérifier, action
  * automatique, harcèlement, escalade, détresse. Chaque carte porte les
- * boutons qui tranchent (`aegis:<geste>:<id de détection>`).
+ * boutons qui tranchent (`aegis:<geste>:<id de détection>`) ; les liens vers
+ * le message et sa transcription sont dans le menu « ... ».
  */
 import {
-  ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-  EmbedBuilder,
-  type ColorResolvable,
+  ComponentType,
+  ContainerBuilder,
+  type APIContainerComponent,
+  type APIMessageTopLevelComponent,
   type Guild,
   type SendableChannels,
 } from 'discord.js';
 import type { AegisDetection } from '@prisma/client';
 import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
-import { COLORS, truncate } from '../../../utils/embeds.js';
+import { actionCard, actionRows, staffGroup, type ActionCard, type StaffEntry } from '../../../utils/actionMenu.js';
+import { COLORS_RAW, truncate, v2 } from '../../../utils/embeds.js';
 import type { AegisEmotion } from './aegisClient.js';
 import { isLogEventEnabled, resolveEventLogChannel } from '../../../utils/logDispatch.js';
 import { type BotLocale, resolveGuildLocale } from '../../../utils/i18n.js';
@@ -51,7 +54,6 @@ const FOOTER = 'Kotbo × AegisAI';
 const SOURCE_LABELS: Record<string, (locale: BotLocale) => string> = {
   MESSAGE: () => 'Message',
   EDIT: (locale) => m.y3_aegis_src_edit({}, { locale }),
-  NICKNAME: (locale) => m.y3_aegis_src_nickname({}, { locale }),
   TICKET: () => 'Ticket',
 };
 
@@ -73,72 +75,70 @@ type CardDetection = Pick<
   'id' | 'guildId' | 'channelId' | 'messageId' | 'authorId' | 'targetUserId' | 'kind' | 'source' | 'toxicity' | 'emotion' | 'emotionScore' | 'excerpt' | 'action' | 'status' | 'late'
 >;
 
-function scoreFields(detection: CardDetection, locale: BotLocale): Array<{ name: string; value: string; inline: boolean }> {
-  const fields: Array<{ name: string; value: string; inline: boolean }> = [];
-  fields.push({
-    name: m.y3_aegis_toxicity({}, { locale }),
-    value: detection.toxicity === null ? m.y3_aegis_unavailable({}, { locale }) : pct(detection.toxicity),
-    inline: true,
-  });
+type AlertRows = ActionCard['rows'];
+type AlertCard = Omit<ActionCard, 'rows' | 'meta'>;
+
+const fact = (name: string, value: string): string => `**${name}** ${value}`;
+const block = (name: string, value: string): string => `**${name}**\n${value}`;
+
+const actionFact = (detection: CardDetection, locale: BotLocale): string =>
+  fact('Action', ACTION_LABELS[detection.action]?.(locale) ?? detection.action);
+
+function scoreFacts(detection: CardDetection, locale: BotLocale): string[] {
+  const facts = [fact(m.y3_aegis_toxicity({}, { locale }), detection.toxicity === null ? m.y3_aegis_unavailable({}, { locale }) : pct(detection.toxicity))];
   if (detection.emotion) {
     const label = EMOTION_LABELS[detection.emotion as AegisEmotion]?.(locale) ?? detection.emotion;
-    fields.push({ name: m.y3_aegis_emotion({}, { locale }), value: detection.emotionScore !== null ? `${label} (${pct(detection.emotionScore)})` : label, inline: true });
+    facts.push(fact(m.y3_aegis_emotion({}, { locale }), detection.emotionScore !== null ? `${label} (${pct(detection.emotionScore)})` : label));
   }
-  return fields;
+  return facts;
 }
 
-function excerptField(excerpt: string | null, locale: BotLocale): { name: string; value: string; inline: boolean } | null {
-  if (!excerpt) return null;
+function excerptBlock(excerpt: string | null, locale: BotLocale): string {
+  if (!excerpt) return '';
   // Bloc de code : une insulte reste lisible sans être rendue en mentions ou en liens.
-  return { name: m.y3_aegis_excerpt({}, { locale }), value: `\`\`\`\n${truncate(excerpt.replace(/`/g, 'ˋ'), 900)}\n\`\`\``, inline: false };
+  return block(m.y3_aegis_excerpt({}, { locale }), `\`\`\`\n${truncate(excerpt.replace(/`/g, 'ˋ'), 900)}\n\`\`\``);
 }
+
+const lastMessages = (excerpts: string[], locale: BotLocale): string => (excerpts.length
+  ? block(m.y3_aegis_last_messages({}, { locale }), truncate(excerpts.map((e) => `• ${e.replace(/`/g, 'ˋ')}`).join('\n'), 1000))
+  : '');
 
 /** Carte d'une détection de message ou de pseudo toxique. */
-export function buildToxicEmbed(detection: CardDetection, note?: string, locale: BotLocale = 'fr'): EmbedBuilder {
+export function toxicCard(detection: CardDetection, note?: string, locale: BotLocale = 'fr'): AlertCard {
   const auto = detection.status === 'AUTO';
-  const embed = new EmbedBuilder()
-    .setColor((auto ? COLORS.danger : COLORS.warning) as ColorResolvable)
-    .setTitle(
-      detection.source === 'NICKNAME'
-        ? (auto ? m.y3_aegis_t_nick_auto({}, { locale }) : m.y3_aegis_t_nick_review({}, { locale }))
-        : (auto ? m.y3_aegis_t_msg_auto({}, { locale }) : m.y3_aegis_t_msg_review({}, { locale })),
-    )
-    .setFooter({ text: FOOTER })
-    .setTimestamp()
-    .addFields(
-      { name: m.y3_aegis_member({}, { locale }), value: `<@${detection.authorId}> (\`${detection.authorId}\`)`, inline: true },
-      { name: SOURCE_LABELS[detection.source]?.(locale) ?? 'Source', value: detection.source === 'NICKNAME' ? '—' : `<#${detection.channelId}>`, inline: true },
-      { name: 'Action', value: ACTION_LABELS[detection.action]?.(locale) ?? detection.action, inline: true },
-      ...scoreFields(detection, locale),
-    );
-  if (detection.targetUserId) embed.addFields({ name: m.y3_aegis_target({}, { locale }), value: `<@${detection.targetUserId}>`, inline: true });
-  const excerpt = excerptField(detection.excerpt, locale);
-  if (excerpt) embed.addFields(excerpt);
-  const notes = [
-    detection.late ? m.y3_aegis_late({}, { locale }) : null,
-    note ?? null,
-  ].filter(Boolean);
-  if (notes.length) embed.setDescription(notes.join('\n'));
-  return embed;
+  const nickname = detection.source === 'NICKNAME';
+  return {
+    color: auto ? COLORS_RAW.danger : COLORS_RAW.warning,
+    title: nickname
+      ? (auto ? m.y3_aegis_t_nick_auto({}, { locale }) : m.y3_aegis_t_nick_review({}, { locale }))
+      : (auto ? m.y3_aegis_t_msg_auto({}, { locale }) : m.y3_aegis_t_msg_review({}, { locale })),
+    body: [
+      [detection.late ? m.y3_aegis_late({}, { locale }) : '', note ?? ''].filter(Boolean).join('\n'),
+      [
+        fact(m.y3_aegis_member({}, { locale }), `<@${detection.authorId}> (\`${detection.authorId}\`)`),
+        ...(detection.targetUserId ? [fact(m.y3_aegis_target({}, { locale }), `<@${detection.targetUserId}>`)] : []),
+        ...(nickname ? [] : [fact(SOURCE_LABELS[detection.source]?.(locale) ?? 'Source', `<#${detection.channelId}>`)]),
+        actionFact(detection, locale),
+        ...scoreFacts(detection, locale),
+      ].join('\n'),
+      excerptBlock(detection.excerpt, locale),
+    ],
+  };
 }
 
-export function buildHarassmentEmbed(detection: CardDetection, count: number, excerpts: string[], locale: BotLocale = 'fr'): EmbedBuilder {
-  return new EmbedBuilder()
-    .setColor(COLORS.danger)
-    .setTitle(m.y3_aegis_harass_title({}, { locale }))
-    .setDescription(m.y3_aegis_harass_desc({ author: detection.authorId, target: detection.targetUserId ?? '', count }, { locale }))
-    .addFields(
-      { name: m.y3_aegis_channel({}, { locale }), value: `<#${detection.channelId}>`, inline: true },
-      { name: 'Action', value: ACTION_LABELS[detection.action]?.(locale) ?? detection.action, inline: true },
-      ...(excerpts.length
-        ? [{ name: m.y3_aegis_last_messages({}, { locale }), value: truncate(excerpts.map((e) => `• ${e.replace(/`/g, 'ˋ')}`).join('\n'), 1000), inline: false }]
-        : []),
-    )
-    .setFooter({ text: FOOTER })
-    .setTimestamp();
+export function harassmentCard(detection: CardDetection, count: number, excerpts: string[], locale: BotLocale = 'fr'): AlertCard {
+  return {
+    color: COLORS_RAW.danger,
+    title: m.y3_aegis_harass_title({}, { locale }),
+    body: [
+      m.y3_aegis_harass_desc({ author: detection.authorId, target: detection.targetUserId ?? '', count }, { locale }),
+      [fact(m.y3_aegis_channel({}, { locale }), `<#${detection.channelId}>`), actionFact(detection, locale)].join('\n'),
+      lastMessages(excerpts, locale),
+    ],
+  };
 }
 
-export function buildLongHarassmentEmbed(
+export function longHarassmentCard(
   detection: CardDetection,
   count: number,
   authors: { id: string; count: number }[],
@@ -146,92 +146,84 @@ export function buildLongHarassmentEmbed(
   excerpts: string[],
   proofs: string[],
   locale: BotLocale = 'fr',
-): EmbedBuilder {
+): AlertCard {
   const group = authors.length > 1;
-  return new EmbedBuilder()
-    .setColor(COLORS.danger)
-    .setTitle(group ? m.y3_aegis_group_title({}, { locale }) : m.y3_aegis_repeat_title({}, { locale }))
-    .setDescription(group
-      ? m.y3_aegis_long_desc_group({ target: detection.targetUserId ?? '', count, authors: authors.length, ts: Math.floor(since.getTime() / 1000) }, { locale })
-      : m.y3_aegis_long_desc({ target: detection.targetUserId ?? '', count, ts: Math.floor(since.getTime() / 1000) }, { locale }))
-    .addFields(
-      { name: group ? m.y3_aegis_authors({}, { locale }) : m.y3_aegis_author({}, { locale }), value: truncate(authors.map((a) => `<@${a.id}> ×${a.count}`).join('\n'), 1000), inline: true },
-      { name: 'Action', value: ACTION_LABELS[detection.action]?.(locale) ?? detection.action, inline: true },
-      ...(excerpts.length
-        ? [{ name: m.y3_aegis_last_messages({}, { locale }), value: truncate(excerpts.map((e) => `• ${e.replace(/`/g, 'ˋ')}`).join('\n'), 1000), inline: false }]
-        : []),
-      ...(proofs.length
-        ? [{ name: m.y3_aegis_proofs({}, { locale }), value: truncate(proofs.map((url, i) => `[${i + 1}](${url})`).join(' · '), 1000), inline: false }]
-        : []),
-    )
-    .setFooter({ text: FOOTER })
-    .setTimestamp();
+  const target = detection.targetUserId ?? '';
+  const ts = Math.floor(since.getTime() / 1000);
+  return {
+    color: COLORS_RAW.danger,
+    title: group ? m.y3_aegis_group_title({}, { locale }) : m.y3_aegis_repeat_title({}, { locale }),
+    body: [
+      group
+        ? m.y3_aegis_long_desc_group({ target, count, authors: authors.length, ts }, { locale })
+        : m.y3_aegis_long_desc({ target, count, ts }, { locale }),
+      block(
+        group ? m.y3_aegis_authors({}, { locale }) : m.y3_aegis_author({}, { locale }),
+        truncate(authors.map((a) => `<@${a.id}> ×${a.count}`).join('\n'), 800),
+      ),
+      actionFact(detection, locale),
+      lastMessages(excerpts, locale),
+      proofs.length ? block(m.y3_aegis_proofs({}, { locale }), truncate(proofs.map((url, i) => `[${i + 1}](${url})`).join(' · '), 1000)) : '',
+    ],
+  };
 }
 
-export function buildConflictEmbed(detection: CardDetection, authors: string[], count: number, slowmodeSec: number | null, durationMin: number, locale: BotLocale = 'fr'): EmbedBuilder {
-  return new EmbedBuilder()
-    .setColor(COLORS.warning)
-    .setTitle(m.y3_aegis_conflict_title({}, { locale }))
-    .setDescription(
+export function conflictCard(detection: CardDetection, authors: string[], count: number, slowmodeSec: number | null, durationMin: number, locale: BotLocale = 'fr'): AlertCard {
+  return {
+    color: COLORS_RAW.warning,
+    title: m.y3_aegis_conflict_title({}, { locale }),
+    body: [
       `${m.y3_aegis_conflict_desc({ count, channel: detection.channelId }, { locale })}\n${slowmodeSec
         ? m.y3_aegis_slowmode_set({ sec: slowmodeSec, min: durationMin }, { locale })
         : m.y3_aegis_slowmode_failed({}, { locale })}`,
-    )
-    .addFields({ name: m.y3_aegis_involved({}, { locale }), value: truncate(authors.map((id) => `<@${id}>`).join(' '), 1000), inline: false })
-    .setFooter({ text: FOOTER })
-    .setTimestamp();
+      block(m.y3_aegis_involved({}, { locale }), truncate(authors.map((id) => `<@${id}>`).join(' '), 1000)),
+    ],
+  };
 }
 
-export function buildDistressEmbed(detection: CardDetection, locale: BotLocale = 'fr'): EmbedBuilder {
-  const embed = new EmbedBuilder()
-    .setColor(COLORS.info)
-    .setTitle(m.y3_aegis_distress_title({}, { locale }))
-    .setDescription(
-      `${m.y3_aegis_distress_desc({ author: detection.authorId, channel: detection.channelId, emotion: detection.emotion === 'fear' ? m.y3_aegis_fear_word({}, { locale }) : m.y3_aegis_sad_word({}, { locale }) }, { locale })}\n`
-      + m.y3_aegis_distress_hint({}, { locale }),
-    )
-    .setFooter({ text: FOOTER })
-    .setTimestamp();
-  const excerpt = excerptField(detection.excerpt, locale);
-  if (excerpt) embed.addFields(excerpt);
-  return embed;
+export function distressCard(detection: CardDetection, locale: BotLocale = 'fr'): AlertCard {
+  const emotion = detection.emotion === 'fear' ? m.y3_aegis_fear_word({}, { locale }) : m.y3_aegis_sad_word({}, { locale });
+  return {
+    color: COLORS_RAW.info,
+    title: m.y3_aegis_distress_title({}, { locale }),
+    body: [
+      `${m.y3_aegis_distress_desc({ author: detection.authorId, channel: detection.channelId, emotion }, { locale })}\n${m.y3_aegis_distress_hint({}, { locale })}`,
+      excerptBlock(detection.excerpt, locale),
+    ],
+  };
 }
 
-/** Boutons d'une carte selon ce qu'il reste à trancher. */
-export function buildButtons(
+/** Actions d'une carte selon ce qu'il reste à trancher : les décisions en boutons, les liens dans le menu. */
+export function alertRows(
   detection: Pick<CardDetection, 'id' | 'kind' | 'status' | 'guildId' | 'channelId' | 'messageId' | 'source'> & { evidenceUrl?: string | null },
   opts: { canUnslow?: boolean } = {},
   locale: BotLocale = 'fr',
-): ActionRowBuilder<ButtonBuilder>[] {
-  const row = new ActionRowBuilder<ButtonBuilder>();
+): AlertRows {
+  const button = (action: AegisButtonAction, label: string, style: ButtonStyle) =>
+    new ButtonBuilder().setCustomId(`${AEGIS_BUTTON_PREFIX}${action}:${detection.id}`).setLabel(label).setStyle(style);
+  const toxic = detection.kind === 'TOXIC';
+  const buttons: ButtonBuilder[] = [];
   if (detection.status === 'PENDING') {
-    const confirmLabel = detection.kind === 'TOXIC' ? m.y3_aegis_btn_confirm({}, { locale }) : m.y3_aegis_btn_handled({}, { locale });
-    row.addComponents(
-      new ButtonBuilder().setCustomId(`aegis:confirm:${detection.id}`).setLabel(confirmLabel).setStyle(detection.kind === 'TOXIC' ? ButtonStyle.Danger : ButtonStyle.Primary),
-    );
-  }
-  if (opts.canUnslow) {
-    row.addComponents(new ButtonBuilder().setCustomId(`aegis:unslow:${detection.id}`).setLabel(m.y3_aegis_btn_unslow({}, { locale })).setStyle(ButtonStyle.Secondary));
+    buttons.push(button('confirm', toxic ? m.y3_aegis_btn_confirm({}, { locale }) : m.y3_aegis_btn_handled({}, { locale }), toxic ? ButtonStyle.Danger : ButtonStyle.Primary));
+  } else if (opts.canUnslow) {
+    // Un mode lent posé vaut action automatique : jamais à confirmer en plus.
+    buttons.push(button('unslow', m.y3_aegis_btn_unslow({}, { locale }), ButtonStyle.Secondary));
   }
   if (detection.status === 'PENDING' || detection.status === 'AUTO') {
-    row.addComponents(
-      new ButtonBuilder()
-        .setCustomId(`aegis:dismiss:${detection.id}`)
-        .setLabel(detection.kind === 'DISTRESS' ? m.y3_aegis_btn_false_alarm({}, { locale }) : m.y3_aegis_btn_false_positive({}, { locale }))
-        .setStyle(ButtonStyle.Secondary),
-    );
+    buttons.push(button('dismiss', detection.kind === 'DISTRESS' ? m.y3_aegis_btn_false_alarm({}, { locale }) : m.y3_aegis_btn_false_positive({}, { locale }), ButtonStyle.Secondary));
   }
+
+  const description = m.action_access_moderator({}, { locale });
+  const links: StaffEntry[] = [];
   // Le message n'existe plus quand le bot l'a retiré : pas de lien mort.
   if (detection.messageId && detection.status !== 'AUTO' && detection.source !== 'NICKNAME') {
-    row.addComponents(
-      new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(m.y3_aegis_btn_view({}, { locale })).setURL(messageUrl(detection.guildId, detection.channelId, detection.messageId)),
-    );
+    links.push({ url: messageUrl(detection.guildId, detection.channelId, detection.messageId), label: m.y3_aegis_btn_view({}, { locale }), description });
   }
   // La transcription survit au retrait du message : c'est elle qui fait foi.
   if (detection.evidenceUrl && /^https?:\/\//.test(detection.evidenceUrl)) {
-    row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(m.y3_aegis_btn_proof({}, { locale })).setURL(detection.evidenceUrl));
+    links.push({ url: detection.evidenceUrl, label: m.y3_aegis_btn_proof({}, { locale }), description });
   }
-  return row.components.length ? [row] : [];
+  return actionRows(buttons, [staffGroup(locale, links)]);
 }
 
 /** Salon des cartes : celui demandé, sinon le salon de logs du serveur. */
@@ -244,7 +236,8 @@ export async function postAlert(
   guild: Guild,
   channelId: string | null,
   detectionId: string,
-  payload: { embeds: EmbedBuilder[]; components: ActionRowBuilder<ButtonBuilder>[] },
+  card: AlertCard,
+  rows: AlertRows,
 ): Promise<void> {
   // Type coupé depuis la page Journaux : un choix, pas une panne. Pas
   // d'avertissement, sinon chaque détection en écrirait un.
@@ -254,7 +247,8 @@ export async function postAlert(
     logger.warn('AegisAI', `Aucun salon pour la carte ${detectionId} sur ${guild.id}`);
     return;
   }
-  const sent = await channel.send({ ...payload, allowedMentions: { parse: [] } }).catch((err) => {
+  const meta = [FOOTER, `<t:${Math.floor(Date.now() / 1000)}:R>`];
+  const sent = await channel.send(actionCard({ ...card, meta, rows })).catch((err) => {
     logger.warn('AegisAI', `Carte ${detectionId} non envoyée :`, err);
     return null;
   });
@@ -266,21 +260,37 @@ export async function postAlert(
   }
 }
 
-/** Ajoute la décision à la carte et retire les boutons devenus sans objet. */
+/**
+ * Carte déjà publiée, complétée de la décision au-dessus de sa ligne discrète. Le contenu
+ * vient du cadre lui-même : un message en Components V2 n'a plus d'embed à relire.
+ */
+export function decidedCard(container: APIContainerComponent, decision: string, rows: AlertRows = []) {
+  const content = container.components.filter((component) => component.type !== ComponentType.ActionRow);
+  const card = new ContainerBuilder({
+    ...container,
+    components: [...content.slice(0, -1), { type: ComponentType.TextDisplay, content: decision }, ...content.slice(-1)],
+  });
+  if (rows.length > 0) card.addActionRowComponents(...rows);
+  return { ...v2(card), allowedMentions: { parse: [] } };
+}
+
+/** Ajoute la décision à la carte et retire les actions devenues sans objet. */
 export async function closeAlert(
   guild: Guild,
   detection: Pick<AegisDetection, 'alertChannelId' | 'alertMessageId'>,
   decision: string,
-  keepComponents: ActionRowBuilder<ButtonBuilder>[] = [],
+  rows: AlertRows = [],
 ): Promise<void> {
   if (!detection.alertChannelId || !detection.alertMessageId) return;
   const channel = await guild.channels.fetch(detection.alertChannelId).catch(() => null);
   if (!channel?.isTextBased()) return;
   const message = await channel.messages.fetch(detection.alertMessageId).catch(() => null);
-  if (!message) return;
-  const [first] = message.embeds;
-  const embed = first ? EmbedBuilder.from(first) : new EmbedBuilder();
+  const container = message?.components
+    .map((component) => component.toJSON() as APIMessageTopLevelComponent)
+    .find((component) => component.type === ComponentType.Container);
+  if (!message || !container) return;
   const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
-  embed.addFields({ name: m.y3_aegis_decision({}, { locale }), value: decision, inline: false });
-  await message.edit({ embeds: [embed], components: keepComponents }).catch(() => null);
+  await message.edit(decidedCard(container, block(m.y3_aegis_decision({}, { locale }), decision), rows)).catch((err) => {
+    logger.warn('AegisAI', `Carte ${message.id} non mise à jour :`, err);
+  });
 }

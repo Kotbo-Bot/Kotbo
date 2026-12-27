@@ -1,6 +1,7 @@
 export interface ActionNode {
   type?: number;
   custom_id?: string;
+  url?: string;
   label?: string;
   description?: string;
   content?: string;

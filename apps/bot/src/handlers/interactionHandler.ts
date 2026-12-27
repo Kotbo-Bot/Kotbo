@@ -19,7 +19,8 @@ import { getEffectiveLocale, getLocale, resolveGuildLocale, type BotLocale } fro
 import * as gvwMessages from '../lib/paraglide/messages.js';
 import { handleRpgButton, handleRpgModalSubmit, handleRpgSelectMenu } from '../services/features/rpgPanelService.js';
 import { DROP_CLAIM_PREFIX, handleDropClaim } from '../services/features/dropService.js';
-import { LOTTERY_PREFIX, handleLotteryInteraction } from '../services/features/lotteryService.js';
+import { handleLotteryInteraction } from '../services/features/lotteryService.js';
+import { LOTTERY_PREFIX } from '../services/features/lotteryActions.js';
 import type { ActionInteraction } from '../utils/actionMenu.js';
 import { TOURNEY_PREFIX, handleTourneyInteraction } from '../services/features/tournaments/tournamentsService.js';
 import { handleTourneyReport, isTourneyReportId } from '../services/features/tournaments/tournamentReport.js';
@@ -129,6 +130,25 @@ async function routeSharedAction(interaction: ActionInteraction): Promise<boolea
   }
   if (customId.startsWith(TOURNEY_PREFIX)) {
     await handleTourneyInteraction(interaction);
+    return true;
+  }
+  if (customId.startsWith(LOTTERY_PREFIX)) {
+    await handleLotteryInteraction(interaction);
+    return true;
+  }
+  if (customId.startsWith('appeal:')) {
+    const { handleAppealButton } = await import('../services/moderation/banAppealService.js');
+    await handleAppealButton(interaction.client, customId, interaction);
+    return true;
+  }
+  if (customId.startsWith('aegis:')) {
+    const member = await resolveGuildMemberByUserId(interaction, interaction.user.id);
+    if (!interaction.guildId || !(await canModerate(member, interaction.guildId))) {
+      await interaction.reply({ content: gvwMessages.x2_ih_no_permission({}, { locale: await getEffectiveLocale(interaction) }), flags: [MessageFlags.Ephemeral] });
+      return true;
+    }
+    const { handleAegisButton } = await import('../services/moderation/aegis/aegisButtons.js');
+    await handleAegisButton(interaction);
     return true;
   }
   return false;
@@ -400,13 +420,7 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     return;
   }
 
-  // ── Loterie : achat de tickets, tickets détenus ─────────────────────
-  if (customId.startsWith(LOTTERY_PREFIX)) {
-    await handleLotteryInteraction(interaction);
-    return;
-  }
-
-  // ── Confessions, paris, tournois ──
+  // ── Confessions, paris, tournois, loteries, appels, AegisAI ──
   if (await routeSharedAction(interaction)) return;
 
   // ── Événements saisonniers : case de l'avent, œuf à ramasser ────────
@@ -875,13 +889,6 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     return;
   }
 
-  // Ban appeal decision buttons (staff channel)
-  if (customId.startsWith('appeal:')) {
-    const { handleAppealButton } = await import('../services/moderation/banAppealService.js');
-    await handleAppealButton(client, customId, interaction);
-    return;
-  }
-
   // Admin Permission Lock - approve/reject buttons (DM or staff channel, DM has no guildId)
   if (customId.startsWith('adminlock:')) {
     const { handleAdminLockButton } = await import('../services/moderation/adminLockService.js');
@@ -1197,18 +1204,6 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     }
     const { handleBanHygieneButton } = await import('../services/moderation/banHygieneService.js');
     await handleBanHygieneButton(interaction);
-    return;
-  }
-
-  // ── Kotbo × AegisAI (cartes du staff) ───────────────────────────────
-  if (customId.startsWith('aegis:')) {
-    const member = await resolveGuildMemberByUserId(interaction, user.id);
-    if (!(await canModerate(member, guildId!))) {
-      await interaction.reply({ content: gvwMessages.x2_ih_no_permission({}, { locale: await getEffectiveLocale(interaction) }), flags: [MessageFlags.Ephemeral] });
-      return;
-    }
-    const { handleAegisButton } = await import('../services/moderation/aegis/aegisButtons.js');
-    await handleAegisButton(interaction);
     return;
   }
 

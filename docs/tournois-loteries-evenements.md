@@ -142,7 +142,9 @@ défaut. Une loterie se duplique.
 
 ### Offres et lots
 
-Jusqu'à 5 offres, une par bouton :
+Jusqu'à 5 offres. Une ou deux ont chacune leur bouton sous le message ; au-delà,
+**Prendre des tickets** les propose en réponse privée. **Mes tickets** passe dans le
+menu « ... » quand deux offres occupent déjà les boutons. Offres possibles :
 
 - `COINS` : des pièces contre des tickets ;
 - `ITEM` : un objet contre des tickets ;

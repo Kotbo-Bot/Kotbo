@@ -68,6 +68,7 @@ const { handleButton } = await import('../../handlers/interactionHandler.js');
 function click(userId: string) {
   return {
     isButton: () => true,
+    isMenuActionItem: () => false,
     customId: `rpg_drop_claim:${DROP_ID}`,
     guildId: GUILD_ID,
     guildLocale: 'fr',
