@@ -61,7 +61,11 @@ Discord n'a pas d'emoji large : create_studio_emojis découpe un badge ou un mot
 2. create_studio_emojis (preview=true), montre l'image, ajuste : style, couleurs (color2 / background2 = dégradé), police, forme, icône Lucide.
 3. Après accord, preview=false : poste le bloc rendu tel quel, sans espace entre les emojis.
 
-Bonnes pratiques : un badge court (2 à 8 lettres) prend moins d'emplacements, le serveur en a peu. Pas d'emoji dans le texte, il ne serait pas dessiné. Contraste fort, lisible à 48 px. Retirer : delete_emoji.`,
+Bonnes pratiques : un badge court (2 à 8 lettres) prend moins d'emplacements, le serveur en a peu. Pas d'emoji dans le texte, il ne serait pas dessiné. Contraste fort, lisible à 48 px. Retirer : delete_emoji.
+
+Icône de rôle : create_studio_role_icon (preview=true), montre l'image, puis role + preview=false après accord. Serveur boosté niveau 2 seulement. Lisible à 20 px : une forme simple, un seul motif.
+
+Reste du Studio, toujours preview=true d'abord puis accord : create_studio_gif (emoji animé défilant), create_studio_sticker, create_studio_banner, create_studio_poster (mois AAAA-MM), style_channel_names (lis list_channels avant). Couleur d'un rôle : update_role. Emojis existants : get_emojis, delete_emoji.`,
 } as const;
 
 export type GuideTopic = keyof typeof GUIDES;
