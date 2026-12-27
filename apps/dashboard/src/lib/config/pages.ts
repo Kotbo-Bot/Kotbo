@@ -189,6 +189,7 @@ export const communityItems: PageConfig[] = [
   { get name() { return m.nav_lottery(); },             icon: "ticket",        href: "/lotteries",        featureKey: "lottery", beta: false, wip: false },
   { get name() { return m.nav_tournaments(); },         icon: "trophy",        href: "/tournaments",      featureKey: "tournaments", beta: true, wip: false },
   { get name() { return m.nav_birthdays(); },           icon: "gift",          href: "/birthdays",        featureKey: "birthdays", beta: true, wip: false },
+  { get name() { return m.nav_daily_questions(); },     icon: "HelpCircle",  href: "/daily-questions",  featureKey: "events", beta: true, wip: false },
   { get name() { return m.nav_suggestions(); },         icon: "thumbs-up",     href: "/suggestions",      featureKey: "suggestions", beta: false, wip: false },
   { get name() { return m.nav_reaction_roles(); },      icon: "mouse-pointer", href: "/reaction-roles",   featureKey: "reaction_roles", beta: false, wip: false },
   { get name() { return m.nav_starboard(); },           icon: "bookmark",      href: "/starboard",        featureKey: "starboard", beta: true, wip: false },

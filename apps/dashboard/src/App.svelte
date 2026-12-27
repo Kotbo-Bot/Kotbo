@@ -237,6 +237,7 @@
     if (path.startsWith("/welcome") || path.startsWith("/announcement")) return "welcome_goodbye";
     if (path.startsWith("/reaction-roles")) return "reaction_roles";
     if (path.startsWith("/triggers") || path.startsWith("/workflows")) return "workflows";
+    if (path.startsWith("/daily-questions")) return "events";
     if (path.startsWith("/suggestions")) return "suggestions";
     if (path.startsWith("/starboard")) return "starboard";
     if (path.startsWith("/embed-builder") || path.startsWith("/banners")) return "embed_builder";
@@ -1371,6 +1372,10 @@
                 <div use:redirectTo={resolveSecurityRedirect(legacyPath) ?? "/security"}></div>
               </Route>
             {/each}
+            <LazyRoute
+              path="/daily-questions"
+              load={() => import("./pages/DailyQuestions.svelte")}
+            />
             <LazyRoute
               path="/suggestions"
               load={() => import("./pages/Suggestions.svelte")}
