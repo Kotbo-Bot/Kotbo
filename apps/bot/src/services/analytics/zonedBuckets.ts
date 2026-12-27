@@ -95,7 +95,7 @@ export class BucketZoner {
   }
 
   /** Avance de l'heure murale sur UTC, en ms, a l'instant `ts`. */
-  private offsetAt(ts: number): number {
+  offsetAt(ts: number): number {
     const parts = this.wallClock.formatToParts(new Date(ts));
     const read = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((part) => part.type === type)?.value ?? 0);
     const wall = Date.UTC(read('year'), read('month') - 1, read('day'), read('hour') % 24, read('minute'), read('second'));

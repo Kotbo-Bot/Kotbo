@@ -40,6 +40,37 @@ export function sanitizeSupportHours(input: unknown): SupportSlot[] | null {
   return byKey.size > 0 ? [...byKey.values()].sort((a, b) => a.day - b.day || a.from.localeCompare(b.from)) : null;
 }
 
+/**
+ * Horaires « auto » : ouvert dès qu'au moins un membre du staff est libre.
+ * `cellLists` suit `StaffAvailability.cells` (jour*24+heure en UTC, lundi = 0).
+ */
+export function slotsFromAvailability(cellLists: number[][], timezone: string, now = new Date()): SupportSlot[] {
+  const WEEK = 7 * 1440;
+  const monday = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - ((now.getUTCDay() + 6) % 7));
+  // shortcut: décalage d'heure d'été de la semaine en cours, comme la grille des disponibilités.
+  const wall = new BucketZoner(timezone);
+  const starts = [...new Set(cellLists.flat())]
+    .map((cell) => {
+      const instant = monday + cell * 3_600_000;
+      const local = new Date(instant + wall.offsetAt(instant));
+      return (local.getUTCDay() * 1440 + local.getUTCHours() * 60 + local.getUTCMinutes()) % WEEK;
+    })
+    .sort((a, b) => a - b);
+
+  const ranges: Array<{ day: number; from: number; to: number }> = [];
+  for (const start of starts) {
+    const day = Math.floor(start / 1440);
+    const from = start % 1440;
+    const last = ranges[ranges.length - 1];
+    if (last && last.day === day && last.to >= from) last.to = Math.min(from + 60, 1440);
+    else ranges.push({ day, from, to: Math.min(from + 60, 1440) });
+    // Fuseaux à la demi-heure : la tranche de 23h30 finit le lendemain.
+    if (from + 60 > 1440) ranges.push({ day: (day + 1) % 7, from: 0, to: from + 60 - 1440 });
+  }
+  const hhmm = (min: number) => `${String(Math.floor(min / 60) % 24).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+  return sanitizeSupportHours(ranges.map((r) => ({ day: r.day, from: hhmm(r.from), to: hhmm(r.to) }))) ?? [];
+}
+
 /** Créneaux réels de la veille (il peut courir encore) aux sept jours suivants. */
 function windows(slots: SupportSlot[], timezone: string, now: Date): Array<{ day: number; start: Date; end: Date }> {
   const today = new BucketZoner(timezone).fromDate(now).dateKey;

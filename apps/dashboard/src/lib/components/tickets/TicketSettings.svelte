@@ -23,6 +23,7 @@
   import { createAsyncActionState } from '../../asyncAction.svelte';
   import { useUnsavedChanges } from '../../useUnsavedChanges.svelte';
   import { fetchStaffServerChannels, dashboardFetch } from '../../api';
+  import { fetchAutoSupportHours } from '../../api/tickets';
   import { API_BASE_URL } from '../../api/client';
   import { authStore } from '../../stores/auth.svelte';
   import { errorMessage } from '@kotbo/shared';
@@ -115,6 +116,23 @@
   }
   function setSlot(slot: SupportSlot, key: 'from' | 'to', value: string) {
     if (value) ticketSupportHours = ticketSupportHours.map((s) => (s === slot ? { ...s, [key]: value } : s));
+  }
+
+  let autoHoursLoading = $state(false);
+  async function fillHoursFromStaff() {
+    autoHoursLoading = true;
+    try {
+      const { slots } = await fetchAutoSupportHours();
+      if (slots.length === 0) toast.error(m.tkh_auto_empty());
+      else {
+        ticketSupportHours = slots;
+        toast.success(m.tkh_auto_done());
+      }
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      autoHoursLoading = false;
+    }
   }
 
   const panelTemplates = [
@@ -1378,6 +1396,10 @@
             </ListGroup>
           {:else if activeSection === 'hours'}
             {@render head(m.tkh_section_title(), m.tkh_section_desc(), ticketSupportHours.length > 0 ? m.e1_tickets_active_badge() : '')}
+            <div class="mb-4 flex flex-wrap items-center gap-2">
+              <button type="button" class="btn btn-secondary btn-sm" disabled={autoHoursLoading} onclick={fillHoursFromStaff}>{m.tkh_auto()}</button>
+              <span class="text-xs text-on-surface-variant">{m.tkh_auto_desc()}</span>
+            </div>
             <ListGroup title={m.tkh_group_days()}>
               {#each weekDays as day (day)}
                 {@const slots = slotsOf(day)}

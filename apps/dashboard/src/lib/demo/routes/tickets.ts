@@ -310,6 +310,10 @@ export function registerTicketsRoutes(): void {
     };
   });
 
+  route('GET', '/api/dashboard/guilds/:id/tickets/support-hours-auto', () => ({
+    slots: [1, 2, 3, 4, 5].flatMap((day) => [{ day, from: '09:00', to: '12:00' }, { day, from: '14:00', to: '18:00' }]),
+  }));
+
   // GET /api/dashboard/guilds/:id/tickets/config
   route('GET', '/api/dashboard/guilds/:id/tickets/config', () => {
     return demoDb.get('tickets-config', () => ({

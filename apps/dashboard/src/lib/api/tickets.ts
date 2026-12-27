@@ -30,6 +30,12 @@ export async function fetchTicketsConfig(
   });
 }
 
+export async function fetchAutoSupportHours(
+  guildId = authStore.selectedGuildId,
+): Promise<{ slots: { day: number; from: string; to: string }[] }> {
+  return dashboardRequest('/tickets/support-hours-auto', { method: 'GET', guildId, silent: true });
+}
+
 export async function updateTicketsConfig(
   config: Record<string, unknown>,
   guildId = authStore.selectedGuildId,

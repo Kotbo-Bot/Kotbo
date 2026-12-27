@@ -3,7 +3,7 @@ import { registerGithubRoutes } from './ticketGithubRoutes.js';
 import { registerAiKeyRoutes } from './ticketAiKeyRoutes.js';
 import { registerTranscriptStorageRoutes } from './ticketTranscriptStorageRoutes.js';
 import { parseKbArticleInput } from '../../../../services/features/ticketKbService.js';
-import { sanitizeSupportHours } from '../../../../services/features/ticketSupportHours.js';
+import { sanitizeSupportHours, slotsFromAvailability } from '../../../../services/features/ticketSupportHours.js';
 import { UserFacingError } from '../../../../utils/userFacingError.js';
 import { normalizeApprovalsRequired } from '../../../../services/features/ticketHelpdesk.js';
 import { listTicketPanelTypes, publishTicketLifecycle } from '../../../../services/features/ticketService.js';
@@ -240,6 +240,28 @@ export function createTicketsRouter(client: Client) {
       return send(c, visibleTicketConfig(guildConfig, c.var.effectiveAccess.level));
     } catch (err) {
       logger.error('TicketsAPI', 'Error getting ticket config:', err);
+      return fail(c, err, 'Erreur configuration', 'TicketsAPI');
+    }
+  });
+
+  // Proposition seulement : rien n'est enregistré avant que l'administrateur ne sauvegarde.
+  router.get(`${base}/tickets/support-hours-auto`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    if (c.var.effectiveAccess.level !== 'admin') {
+      return send(c, { error: 'Seuls les administrateurs peuvent modifier la configuration.' }, 403);
+    }
+    try {
+      const [guild, staff, availabilities] = await Promise.all([
+        prisma.guild.findUnique({ where: { id: guildId }, select: { timezone: true } }),
+        prisma.staffMember.findMany({ where: { guildId }, select: { userId: true } }),
+        prisma.staffAvailability.findMany({ where: { guildId }, select: { userId: true, cells: true } }),
+      ]);
+      // Un ancien membre du staff garde sa ligne de disponibilités : elle ne compte plus.
+      const current = new Set(staff.map((s) => s.userId));
+      const cells = availabilities.filter((a) => current.has(a.userId)).map((a) => a.cells);
+      return send(c, { slots: slotsFromAvailability(cells, String(guild?.timezone ?? '')) });
+    } catch (err) {
+      logger.error('TicketsAPI', 'Error computing support hours:', err);
       return fail(c, err, 'Erreur configuration', 'TicketsAPI');
     }
   });
