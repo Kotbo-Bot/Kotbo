@@ -14,7 +14,7 @@
     },
     "apps/bot": {
       "name": "@kotbo/bot",
-      "version": "10.2.0",
+      "version": "10.3.0",
       "dependencies": {
         "@anthropic-ai/sdk": "^1.12.0",
         "@arcscord/components": "^1.0.2",
