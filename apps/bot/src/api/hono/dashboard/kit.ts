@@ -74,6 +74,10 @@ export async function readLenientBody<T = Record<string, unknown>>(c: Context): 
   }
 }
 
+/** Refus ou indisponibilité passagère (503) : pas une ligne du journal d'erreurs. */
+export const failureLevel = (err: unknown): 'warn' | 'error' =>
+  err instanceof HttpError && (err.statusCode < 500 || err.statusCode === 503) ? 'warn' : 'error';
+
 /** Échec d'une route, comme `jsonFailure`. */
 export function fail(c: Context, err: unknown, fallbackMessage: string, scope = 'API'): Response {
   if (err instanceof HttpError) {

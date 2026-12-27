@@ -5,7 +5,7 @@ import { TutoringItemState } from '@prisma/client';
 import prisma from '../../../../utils/db.js';
 import { logger } from '../../../../utils/logger.js';
 import { getGuildName, pushAudit } from '../../../shared.js';
-import { auditUserOf, fail, guildRoute, readBody, send } from '../../../hono/dashboard/kit.js';
+import { auditUserOf, fail, failureLevel, guildRoute, readBody, send } from '../../../hono/dashboard/kit.js';
 import {
   addMentorReport,
   createTestingPeriod,
@@ -136,7 +136,7 @@ export function createTutoringRouter(client: Client) {
   };
 
   router.onError((err, c) => {
-    logger.error(LOG, 'Erreur tutorat :', err);
+    logger[failureLevel(err)](LOG, 'Erreur tutorat :', err);
     return fail(c, err, 'Erreur sur le tutorat', LOG);
   });
 

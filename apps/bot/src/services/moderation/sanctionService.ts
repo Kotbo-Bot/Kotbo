@@ -1367,7 +1367,8 @@ async function processTimeoutRenewals(client: Client): Promise<void> {
         }
       });
     } catch (error) {
-      logger.error('Sanctions', `Erreur renouvellement timeout ${sanction.id}:`, error);
+      const refused = (error as { code?: number }).code === RESTJSONErrorCodes.MissingPermissions;
+      logger[refused ? 'warn' : 'error']('Sanctions', `Erreur renouvellement timeout ${sanction.id}:`, error);
       await prisma.sanction.update({
         where: { id: sanction.id },
         data: {

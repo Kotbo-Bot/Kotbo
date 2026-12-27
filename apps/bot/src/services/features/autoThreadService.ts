@@ -293,7 +293,9 @@ export async function handleAutoThreadMessage(client: Client, message: Message<t
     autoArchiveDuration: match.archiveMinutes,
     reason: `Fil automatique (${match.name})`,
   }).catch((err: unknown) => {
-    logger.error('AutoThread', `Création du fil impossible pour le message ${message.id}`, err);
+    // 50068 : message système sur lequel Discord n'ouvre pas de fil.
+    const level = (err as { code?: number }).code === 50068 ? 'warn' : 'error';
+    logger[level]('AutoThread', `Création du fil impossible pour le message ${message.id}`, err);
     return null;
   });
   if (!thread) return null;

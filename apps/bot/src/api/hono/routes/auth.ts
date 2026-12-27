@@ -291,7 +291,9 @@ authRouter.get('/api/auth/discord/callback', async (c) => {
     const landing = target.guildId && returnTo === '/' ? `/?guild=${target.guildId}` : returnTo;
     return c.redirect(`${dashboardUrl}${landing}`, 302);
   } catch (error) {
-    logger.error('Auth', 'OAuth authorization-code callback error:', error);
+    // invalid_grant : code OAuth déjà utilisé ou expiré (page de retour rechargée).
+    const level = String(error).includes('invalid_grant') ? 'warn' : 'error';
+    logger[level]('Auth', 'OAuth authorization-code callback error:', error);
     appendCookies(c.res.headers, clearOAuthCookies());
     return c.redirect(`${dashboardUrl}/login?error=auth_failed`, 302);
   }

@@ -46,7 +46,7 @@ import { createPublicCommunityRouter } from './routes/public/publicCommunity.js'
 import { createPublicRpgClansRouter } from './routes/public/publicRpgClans.js';
 import { createPublicFilesRouter } from './routes/public/publicFiles.js';
 import { createPublicFormsRouter } from './routes/public/publicForms.js';
-import { fail } from './dashboard/kit.js';
+import { fail, failureLevel } from './dashboard/kit.js';
 import { INSTANCE_BLOCKED_MESSAGE, instanceBlockReason, isInstanceBlocked, isPathAllowedWhileBlocked } from '../../services/system/instanceBlock.js';
 
 /**
@@ -161,7 +161,7 @@ export function createHonoApp(client: Client): OpenAPIHono {
       return err.res ?? c.json({ error: err.message }, err.status);
     }
 
-    logger.error('HonoAPI', 'Erreur non gérée:', err);
+    logger[failureLevel(err)]('HonoAPI', 'Erreur non gérée:', err);
     // Même réponse que l'ancien routeur : statut et texte selon la panne.
     return fail(c, err, 'Erreur interne du serveur', 'HonoAPI');
   });

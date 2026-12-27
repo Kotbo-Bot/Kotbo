@@ -6,7 +6,7 @@ import type { McpKeyPermission } from '@prisma/client';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
-import { JWT_SECRET, splitPath } from '../shared.js';
+import { HttpError, JWT_SECRET, splitPath } from '../shared.js';
 import { findActiveMcpKeyById, getActiveMcpKeyById, verifyMcpKey, verifyMcpKeyByClientCredentials } from './mcpKeyService.js';
 import { registerMcpTools } from './mcpTools.js';
 import prisma from '../../utils/db.js';
@@ -1412,9 +1412,11 @@ export function createMcpServerRouter(client: Client): Hono {
       if (csp) c.header('Content-Security-Policy', csp);
       return response;
     } catch (err) {
-      logger.error('MCP', err);
+      // Serveur Discord injoignable : on le dit au client, sans compter un bug.
+      const unavailable = err instanceof HttpError && err.statusCode === 503;
+      logger[unavailable ? 'warn' : 'error']('MCP', err);
       const failed = new McpResponse();
-      json(failed, 500, { error: 'Erreur interne MCP' });
+      json(failed, unavailable ? 503 : 500, { error: unavailable ? err.message : 'Erreur interne MCP' });
       return failed.toResponse();
     }
   };
