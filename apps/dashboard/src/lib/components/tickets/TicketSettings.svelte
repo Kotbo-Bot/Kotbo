@@ -8,7 +8,7 @@
   l'enregistre, et prévient la page pour qu'elle relise la liste.
 -->
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { untrack } from 'svelte';
   import { router } from 'tinro';
   import { TICKET_SETTING_SECTIONS, type TicketSettingSection } from '../../ticketSections';
   import { m, getLocale } from '../../i18n';
@@ -1045,13 +1045,14 @@
     }
   }
 
+  // Au rechargement de la page, le serveur n'est sélectionné qu'après le montage.
   $effect(() => {
     void refreshToken;
-    untrack(() => void loadConfig());
-  });
-
-  onMount(() => {
-    void loadStaffServerInfo();
+    if (!authStore.selectedGuildId) return;
+    untrack(() => {
+      void loadConfig();
+      void loadStaffServerInfo();
+    });
   });
 
   // ─── Données de la mise en page ────────────────────────────────────────────
