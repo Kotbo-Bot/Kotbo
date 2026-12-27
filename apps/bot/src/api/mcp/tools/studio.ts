@@ -24,7 +24,7 @@ const degrees = z.number().min(-360).max(360);
 
 const ROLE_LAYER = z.object({
   type: z.enum(['icon', 'text', 'image']),
-  icon: z.string().max(40).optional().describe('Lucide ou disco-* ("crown" par défaut)'),
+  icon: z.string().max(40).optional().describe('Lucide, disco-* ou pap-* ("crown" par défaut)'),
   text: z.string().max(12).optional(),
   image_url: z.string().max(2000).optional().describe('Image https, pour type=image'),
   font: z.enum(STUDIO_FONTS).optional(),

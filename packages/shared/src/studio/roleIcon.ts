@@ -194,9 +194,11 @@ export function shapeMarkup(shape: ShapeSpec, fillRef: string): string {
 /** Icônes Lucide chargées à la demande : nom -> balisage interne. */
 export type IconSet = Record<string, string>;
 
-/** Les icônes `disco-*` sont des aplats, les Lucide des traits. */
+/** Les icônes `disco-*` et `pap-*` (Papicons) sont des aplats, les Lucide des traits. */
+export const isFlatIcon = (name: string): boolean => name.startsWith('disco-') || name.startsWith('pap-');
+
 export function iconPaint(name: string, color: string, filled: boolean, strokeWidth: number): string {
-  if (name.startsWith('disco-')) return `fill="${color}" stroke="none"`;
+  if (isFlatIcon(name)) return `fill="${color}" stroke="none"`;
   return `fill="${filled ? color : 'none'}" stroke="${color}" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round"`;
 }
 
@@ -254,6 +256,7 @@ export function buildRoleIconSvg(shape: ShapeSpec, layers: Layer[], icons: IconS
 
 /** Catégories de recherche : mots-clés sur les noms Lucide (le paquet n'en fournit pas). */
 export const ICON_CATEGORIES: Record<string, string[]> = {
+  papicons: ['pap-'],
   illustrated: ['disco-'],
   gaming: ['sword', 'shield', 'gamepad', 'trophy', 'crown', 'skull', 'ghost', 'dice', 'puzzle', 'target', 'axe', 'bomb', 'wand', 'castle', 'medal', 'flame'],
   discord: ['hash', 'message', 'mic', 'headphones', 'volume', 'bot', 'at-sign', 'users', 'user', 'bell', 'megaphone', 'video'],
