@@ -182,6 +182,12 @@ function buildNativeActions(action: string, timeoutSec: number, logChannelId: st
   return actions;
 }
 
+/** « 404: Not Found » ne dit rien sans la requête refusée. */
+const requestOf = (err: unknown): string => {
+  const { method, url } = err as { method?: string; url?: string };
+  return method && url ? ` (${method} ${url})` : '';
+};
+
 /**
  * Règle à mettre à jour : la nôtre, sinon, pour les types que Discord limite à
  * une règle par serveur, celle déjà en place (on la reprend sous notre nom).
@@ -333,7 +339,7 @@ export async function syncDiscordAutoModRules(client: Client, guildId: string, c
           await guild.autoModerationRules.create(ruleData);
         }
       } catch (err) {
-        logger.error('AutoModService', `Erreur lors de la création/modification de la règle "${ruleNames.spam}" :`, err);
+        logger.error('AutoModService', `Erreur lors de la création/modification de la règle "${ruleNames.spam}"${requestOf(err)} :`, err);
       }
     } else {
       await deleteRuleIfExists(ruleNames.spam);
@@ -384,7 +390,7 @@ export async function syncDiscordAutoModRules(client: Client, guildId: string, c
           await guild.autoModerationRules.create(ruleData);
         }
       } catch (err) {
-        logger.error('AutoModService', `Erreur lors de la création/modification de la règle "${ruleNames.mentions}" :`, err);
+        logger.error('AutoModService', `Erreur lors de la création/modification de la règle "${ruleNames.mentions}"${requestOf(err)} :`, err);
       }
     } else {
       await deleteRuleIfExists(ruleNames.mentions);
@@ -441,7 +447,7 @@ export async function syncDiscordAutoModRules(client: Client, guildId: string, c
           await guild.autoModerationRules.create(ruleData);
         }
       } catch (err) {
-        logger.error('AutoModService', `Erreur lors de la création/modification de la règle "${ruleNames.links}" :`, err);
+        logger.error('AutoModService', `Erreur lors de la création/modification de la règle "${ruleNames.links}"${requestOf(err)} :`, err);
       }
     } else {
       await deleteRuleIfExists(ruleNames.links);
@@ -486,7 +492,7 @@ export async function syncDiscordAutoModRules(client: Client, guildId: string, c
             await guild.autoModerationRules.create(ruleData);
           }
         } catch (err) {
-          logger.error('AutoModService', `Erreur lors de la création/modification de la règle "${ruleNames.customWords}" :`, err);
+          logger.error('AutoModService', `Erreur lors de la création/modification de la règle "${ruleNames.customWords}"${requestOf(err)} :`, err);
         }
       } else {
         await deleteRuleIfExists(ruleNames.customWords);
@@ -534,7 +540,7 @@ export async function syncDiscordAutoModRules(client: Client, guildId: string, c
             await guild.autoModerationRules.create(ruleData);
           }
         } catch (err) {
-          logger.error('AutoModService', `Erreur lors de la création/modification de la règle "${ruleNames.profanity}" :`, err);
+          logger.error('AutoModService', `Erreur lors de la création/modification de la règle "${ruleNames.profanity}"${requestOf(err)} :`, err);
         }
       } else {
         await deleteRuleIfExists(ruleNames.profanity);
@@ -574,7 +580,7 @@ export async function syncDiscordAutoModRules(client: Client, guildId: string, c
           await guild.autoModerationRules.create(ruleData);
         }
       } catch (err) {
-        logger.error('AutoModService', `Erreur lors de la création/modification de la règle "${ruleNames.invites}" :`, err);
+        logger.error('AutoModService', `Erreur lors de la création/modification de la règle "${ruleNames.invites}"${requestOf(err)} :`, err);
       }
     } else {
       await deleteRuleIfExists(ruleNames.invites);
