@@ -60,3 +60,19 @@ L'état du raid mode (actif ou non) se lit mais ne se modifie pas par ces outils
 
 `create_giveaway` et `update_giveaway` acceptent les conditions de participation
 et l'événement Discord (voir [`giveaways-conditions.md`](./giveaways-conditions.md)).
+
+## Mode compact
+
+Ajouter `?mode=compact` à l'URL du serveur MCP (URL standard ou directe) :
+`https://…/api/mcp/<guildId>?mode=compact`.
+
+`tools/list` ne renvoie alors que trois outils au lieu de la liste complète :
+
+- `search_tools` : cherche un outil par mots-clés et donne ses arguments.
+- `call_tool` : lance un outil trouvé.
+- `batch_call` : en lance jusqu'à 20 à la suite, arrêt au premier échec.
+
+Permissions, modules et droits de la clé s'appliquent comme en appel direct, et
+chaque appel d'un lot compte dans le plafond de 100 par minute. En contrepartie,
+le client voit `call_tool` et non le nom de l'outil visé : ses confirmations
+avant une action destructrice sont moins précises.

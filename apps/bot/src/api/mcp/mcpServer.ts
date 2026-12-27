@@ -3,12 +3,12 @@ import jwt from 'jsonwebtoken';
 import { Client } from 'discord.js';
 import { Hono, type Context } from 'hono';
 import type { McpKeyPermission } from '@prisma/client';
-import { zodToJsonSchema } from 'zod-to-json-schema';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { HttpError, JWT_SECRET, splitPath } from '../shared.js';
 import { findActiveMcpKeyById, getActiveMcpKeyById, verifyMcpKey, verifyMcpKeyByClientCredentials } from './mcpKeyService.js';
 import { registerMcpTools } from './mcpTools.js';
+import { COMPACT_INSTRUCTIONS, COMPACT_TOOL_NAMES, registerCompactTools, zodSchemaToToolInputSchema } from './compact.js';
 import prisma from '../../utils/db.js';
 import { BASE_INSTRUCTIONS, withServerTone } from './guides.js';
 import { getGuildPlan } from '../../services/system/planService.js';
@@ -390,23 +390,10 @@ function looksLikeClaude(req: McpReq): boolean {
   return /claude|anthropic/i.test(ua);
 }
 
-function zodSchemaToToolInputSchema(schema: unknown): Record<string, unknown> {
-  if (!schema) return { type: 'object', properties: {} };
-
-  try {
-    const converted = zodToJsonSchema(schema as never) as Record<string, unknown>;
-    if (converted && converted.type === 'object') return converted;
-  } catch {
-    // fall through
-  }
-
-  return { type: 'object', properties: {} };
-}
-
-function sendToolsListCompat(server: McpServer, parsedBody: unknown, res: McpRes) {
+function sendToolsListCompat(server: McpServer, parsedBody: unknown, res: McpRes, compact: boolean) {
   const registeredTools = ((server as unknown as { _registeredTools?: Record<string, Record<string, unknown>> })._registeredTools) ?? {};
   const tools = Object.entries(registeredTools)
-    .filter(([, tool]) => tool.enabled !== false)
+    .filter(([name, tool]) => tool.enabled !== false && (!compact || COMPACT_TOOL_NAMES.has(name)))
     .map(([name, tool]) => {
       const meta = (tool._meta as { securitySchemes?: unknown } | undefined) ?? {};
       const securitySchemes = meta.securitySchemes ?? [{ type: 'noauth' }, { type: 'oauth2', scopes: ['mcp'] }];
@@ -498,12 +485,13 @@ async function handleTransportRequestWithCompat(
   server: McpServer,
   req: McpReq,
   res: McpRes,
-  parsedBody: unknown
+  parsedBody: unknown,
+  compact: boolean
 ) {
   const method = jsonRpcMethod(parsedBody);
 
   if (method === 'tools/list') {
-    sendToolsListCompat(server, parsedBody, res);
+    sendToolsListCompat(server, parsedBody, res, compact);
     return;
   }
 
@@ -1326,6 +1314,8 @@ export async function handleMCPRoutes(
       wwwAuthenticate: directToken ? undefined : authChallenge(req, url, guildId, 'insufficient_scope', 'Autorisation MCP Kotbo requise'),
       securitySchemes: directToken ? [{ type: 'noauth' }] : undefined,
     });
+    const compact = url.searchParams.get('mode') === 'compact';
+    if (compact) registerCompactTools(server, () => !keyId || checkRateLimit(keyId));
 
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
@@ -1362,7 +1352,8 @@ export async function handleMCPRoutes(
       });
       // Le ton n'est lu qu'avec une clé valide : une sonde anonyme n'apprend rien du serveur.
       const tone = keyId ? (await prisma.guild.findUnique({ where: { id: guildId }, select: { mcpTone: true } }))?.mcpTone : null;
-      sendInitializeCompat(parsedBody, res, withServerTone(BASE_INSTRUCTIONS, tone));
+      const instructions = withServerTone(BASE_INSTRUCTIONS, tone);
+      sendInitializeCompat(parsedBody, res, compact ? `${instructions}\n\n${COMPACT_INSTRUCTIONS}` : instructions);
       mcpLog(req, 'mcp_jsonrpc_response', { guildId, keyId, method: jsonRpcMethod(parsedBody), statusCode: res.statusCode });
       return true;
     }
@@ -1370,7 +1361,7 @@ export async function handleMCPRoutes(
     try {
       await server.connect(transport);
       mcpLog(req, 'mcp_jsonrpc_request', { guildId, keyId, method: jsonRpcMethod(parsedBody) });
-      await handleTransportRequestWithCompat(transport, server, req, res, parsedBody);
+      await handleTransportRequestWithCompat(transport, server, req, res, parsedBody, compact);
       mcpLog(req, 'mcp_jsonrpc_response', { guildId, keyId, method: jsonRpcMethod(parsedBody), statusCode: res.statusCode });
     } catch (error) {
       mcpLog(req, 'mcp_jsonrpc_error', {
