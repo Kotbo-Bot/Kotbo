@@ -314,6 +314,9 @@
     ticketWelcomeFooter
   });
 
+  // La route n'accepte que les administrateurs : le dire avant qu'un modérateur remplisse la page.
+  const readOnly = $derived(dashboardStore.state.access?.canManageSettings === false);
+
   useUnsavedChanges({
     id: 'tickets',
     get label() { return m.e1_tickets_config_label(); },
@@ -321,7 +324,7 @@
     getSaved: () => savedSettingsConfig,
     onSave: () => saveSettings(),
     onReset: () => restoreSettingsConfig(),
-    canEdit: () => savedSettingsConfig !== null
+    canEdit: () => savedSettingsConfig !== null && !readOnly
   });
 
   function restoreSettingsConfig() {
@@ -1114,6 +1117,9 @@
 {/if}
 
 <div class="space-y-4">
+  {#if readOnly}
+    <Callout variant="info">{m.nset_admin_only_error()}</Callout>
+  {/if}
   <SettingsStatusBar
     {essentials}
     setupLoading={setupAction.state.loading}
