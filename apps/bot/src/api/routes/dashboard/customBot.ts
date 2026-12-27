@@ -503,7 +503,7 @@ export function createCustomBotRouter(client: Client) {
   router.post(`${base}/custom-bot/branding`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
     try {
-      const { hideBranding } = await readBody(c);
+      const hideBranding = (await readBody(c))?.hideBranding;
       if (typeof hideBranding !== 'boolean') return send(c, { error: 'Valeur invalide' }, 400);
       await prisma.guild.update({ where: { id: guildId }, data: { hideBranding } });
       await forgetBranding(guildId);
