@@ -1,0 +1,70 @@
+/// Question du jour : une série publie une question à intervalle fixe dans un
+/// salon, les réponses restent privées jusqu'à la révélation programmée.
+model DailyQuestionSeries {
+  id                     String   @id @default(cuid())
+  guildId                String
+  name                   String
+  channelId              String
+  enabled                Boolean  @default(true)
+  intervalHours          Int      @default(24)
+  revealAfterHours       Int      @default(23)
+  rewardCoins            Int      @default(0)
+  rewardXp               Int      @default(0)
+  rewardClanPoints       Int      @default(0)
+  allowMemberSubmissions Boolean  @default(false)
+  nextRunAt              DateTime
+  createdAt              DateTime @default(now())
+
+  guild     Guild           @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  questions DailyQuestion[]
+
+  @@index([guildId])
+  @@index([enabled, nextRunAt])
+  @@map("daily_question_series")
+}
+
+enum DailyQuestionStatus {
+  PENDING
+  QUEUED
+  OPEN
+  REVEALED
+}
+
+model DailyQuestion {
+  id          String              @id @default(cuid())
+  seriesId    String
+  authorId    String
+  prompt      String
+  /// Vide : réponse libre.
+  choices     String[]
+  /// Réponses acceptées. Vide : pas de bonne réponse, participer suffit.
+  answers     String[]
+  status      DailyQuestionStatus @default(QUEUED)
+  messageId   String?
+  channelId   String?
+  publishedAt DateTime?
+  revealAt    DateTime?
+  createdAt   DateTime            @default(now())
+
+  series    DailyQuestionSeries   @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  responses DailyQuestionResponse[]
+
+  @@index([seriesId, status, createdAt])
+  @@index([status, revealAt])
+  @@index([authorId])
+  @@map("daily_questions")
+}
+
+model DailyQuestionResponse {
+  id         String   @id @default(cuid())
+  questionId String
+  userId     String
+  answer     String
+  createdAt  DateTime @default(now())
+
+  question DailyQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([questionId, userId])
+  @@index([userId])
+  @@map("daily_question_responses")
+}
