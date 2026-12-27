@@ -101,12 +101,6 @@ export function centerText(svg: string): string {
   );
 }
 
-async function draw(svg: string, width: number): Promise<Canvas> {
-  const canvas = createCanvas(width, TILE);
-  canvas.getContext('2d').drawImage(await loadImage(Buffer.from(centerText(svg))), 0, 0, width, TILE);
-  return canvas;
-}
-
 function fakeStyles(svg: string, o: StudioOptions): string {
   return svg.replace(/<text x="([\d.]+)" y="([\d.]+)"([^>]*?) fill="([^"]*)"/g, (_, x, y, middle, paint) => {
     // Penché autour de la ligne du texte, pour qu'il reste centré.
