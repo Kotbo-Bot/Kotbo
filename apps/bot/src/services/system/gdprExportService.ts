@@ -189,6 +189,8 @@ const STATIC_SOURCES: GdprSource[] = [
 
   // ── Contributions & contenus ───────────────────────────────────
   { category: 'content', key: 'suggestion', label: 'Suggestions écrites ou votées', model: 'suggestion', where: ({ discordId }) => ({ OR: [{ userId: discordId }, { upvoters: { has: discordId } }, { downvoters: { has: discordId } }] }), project: projectListMembership({ upvoters: 'votedUp', downvoters: 'votedDown' }) },
+  { category: 'content', key: 'dailyQuestion', label: 'Questions du jour proposées', model: 'dailyQuestion', where: ({ discordId }) => ({ authorId: discordId }) },
+  { category: 'content', key: 'dailyQuestionResponse', label: 'Réponses aux questions du jour', model: 'dailyQuestionResponse', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'content', key: 'reputationVote', label: 'Votes de réputation', model: 'reputationVote', where: ({ discordId }) => ({ OR: [{ giverId: discordId }, { receiverId: discordId }] }) },
   { category: 'content', key: 'customFormSubmission', label: 'Soumissions de formulaires', model: 'customFormSubmission', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'content', key: 'recruitmentCandidature', label: 'Candidatures de recrutement', model: 'recruitmentCandidature', where: ({ discordId }) => ({ discordId }) },
