@@ -66,6 +66,12 @@
       isPrivate: boolean;
       roleOverwrites: Array<{ name: string; color: string | null; allow: number; deny: number; isEveryone: boolean }>;
     } | null;
+    gone?: {
+      name: string | null;
+      categoryName: string | null;
+      createdAt: string;
+      transcripts: Array<{ id: string; createdAt: string; messageCount: number | null }>;
+    } | null;
     activity: {
       daily: DayRow[];
       previousDaily: DayRow[];
@@ -116,7 +122,7 @@
   const canManageSettings = $derived(!!dashboardStore.state.access?.canManageSettings);
   const isOpen = $derived(channelDetailsModal.open);
   const channelId = $derived(channelDetailsModal.channelId);
-  const displayName = $derived(details?.channel?.name ?? channelDetailsModal.channelName ?? channelId ?? '');
+  const displayName = $derived(details?.channel?.name ?? details?.gone?.name ?? channelDetailsModal.channelName ?? channelId ?? '');
 
   const typeIcon = $derived.by(() => {
     switch (details?.channel?.type) {
@@ -285,8 +291,8 @@
     const channel = details.channel;
     const share = details.activity.share;
     return [
-      { label: m.chd_meta_category(), value: channel?.categoryName ?? '–' },
-      { label: m.chd_meta_created(), value: formatDate(channel?.createdAt) },
+      { label: m.chd_meta_category(), value: channel?.categoryName ?? details.gone?.categoryName ?? '–' },
+      { label: m.chd_meta_created(), value: formatDate(channel?.createdAt ?? details.gone?.createdAt) },
       { label: m.chd_meta_slowmode(), value: channel?.rateLimitPerUser ? m.chd_seconds({ value: channel.rateLimitPerUser }) : m.chd_none() },
       { label: m.chd_meta_visibility(), value: channel?.isPrivate ? m.chd_private() : m.chd_public(), tone: channel?.isPrivate ? 'text-warning' : '' },
       { label: m.chd_kpi_share(), value: share.rank ? `${share.messagesPct} % · ${m.chd_kpi_rank({ rank: share.rank, total: share.channelCount })}` : `${share.messagesPct} %` },
@@ -342,7 +348,7 @@
 {/snippet}
 
 {#snippet badges()}
-  {#if details}
+  {#if details?.channel}
     <span class="badge {healthStyle.badge}">{healthStyle.label()}</span>
     {#if details.channel?.isPrivate}<span class="badge badge-warning"><Papicon icon="lock" size={11} />{m.chd_private()}</span>{/if}
   {/if}
@@ -376,7 +382,18 @@
   {:else if details}
     <div class="space-y-4" class:opacity-60={loading}>
       {#if !details.channel}
-        <Callout variant="warning">{m.chd_channel_gone()}</Callout>
+        <Callout variant="warning">
+          {m.chd_channel_gone()}
+          {#if details.gone?.transcripts.length}
+            <div class="mt-2 flex flex-wrap gap-2">
+              {#each details.gone.transcripts as transcript (transcript.id)}
+                <Button size="sm" icon="external-link" href={`/transcripts/${transcript.id}`} target="_blank">
+                  {m.tkt2_transcript()} · {formatDate(transcript.createdAt)}
+                </Button>
+              {/each}
+            </div>
+          {/if}
+        </Callout>
       {/if}
 
       <!-- ══════════════ RÉSUMÉ ══════════════ -->

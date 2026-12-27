@@ -88,6 +88,26 @@ export async function getChannelIdentities(guildId: string, channelIds: string[]
       deleted: r.deletedAt !== null,
     });
   }
+  // Salons supprimés avant le registre : leur transcription en a gardé le nom.
+  const unknown = channelIds.filter((id) => !out.has(id));
+  if (unknown.length > 0) {
+    const saved = await prismaRead.transcript.findMany({
+      where: { guildId, channelId: { in: unknown }, kind: { in: ['ticket', 'messages'] } },
+      distinct: ['channelId'],
+      select: { channelId: true, channelName: true },
+    });
+    for (const t of saved) {
+      out.set(t.channelId, {
+        name: t.channelName,
+        parentId: null,
+        parentName: null,
+        isTempVoice: false,
+        ownerId: null,
+        ownerName: null,
+        deleted: true,
+      });
+    }
+  }
   return out;
 }
 

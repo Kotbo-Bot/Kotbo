@@ -15,10 +15,11 @@
  * salon sans activité.
  */
 
-import { ChannelType, type Client, type GuildBasedChannel } from 'discord.js';
+import { ChannelType, SnowflakeUtil, type Client, type GuildBasedChannel } from 'discord.js';
 import { normalizeTimezone } from '@kotbo/contracts';
 import { prismaRead } from '../../utils/db.js';
 import { getDateKey } from './analyticsService.js';
+import { getChannelIdentities } from './channelRegistryService.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -497,6 +498,26 @@ async function buildAuditTrail(guildId: string, channelId: string) {
   return events;
 }
 
+/** Ce qu'il reste d'un salon que Discord a oublié. */
+async function buildGone(guildId: string, channelId: string) {
+  const [identities, transcripts] = await Promise.all([
+    getChannelIdentities(guildId, [channelId]),
+    prismaRead.transcript.findMany({
+      where: { guildId, channelId, kind: { in: ['ticket', 'messages'] }, sourceId: null },
+      orderBy: { createdAt: 'desc' },
+      take: 10,
+      select: { id: true, createdAt: true, messageCount: true },
+    }),
+  ]);
+  const known = identities.get(channelId);
+  return {
+    name: known?.name ?? null,
+    categoryName: known?.parentName ?? null,
+    createdAt: new Date(SnowflakeUtil.timestampFrom(channelId)),
+    transcripts,
+  };
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // ENTRÉE PUBLIQUE
 // ─────────────────────────────────────────────────────────────────────────────
@@ -536,6 +557,7 @@ export async function getChannelDetail(
     // `channel` est nul quand le salon a été supprimé côté Discord : le
     // dashboard affiche alors l'historique statistique sans les métadonnées.
     channel,
+    gone: channel ? null : await buildGone(guildId, channelId),
     activity,
     contributors: people.contributors,
     heatmap: people.heatmap,
