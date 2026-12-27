@@ -133,6 +133,18 @@ export function registerRaidRoutes(): void {
     };
   });
   route('PATCH', base, ({ body }) => ({ config: patchConfig(body ?? {}) }));
+  route('GET', `${base}/hierarchy`, () => {
+    const bot = ROLES.find((r) => r.name === 'Kotbo')!;
+    return {
+      hierarchy: {
+        bot: { roleId: bot.id, roleName: bot.name, position: bot.position },
+        missing: { manageRoles: false, ban: false, kick: false, timeout: false },
+        blocked: [],
+        unsanctionableMembers: 0,
+        membersComplete: true,
+      },
+    };
+  });
   route('POST', `${base}/raidmode`, ({ body }) => ({ config: patchConfig({ raidModeActive: body?.active ?? body?.enabled ?? !config().raidModeActive }) }));
   route('POST', `${base}/joinlock`, ({ body }) => ({ config: patchConfig({ joinLockEnabled: body?.enabled ?? !config().joinLockEnabled }) }));
   route('POST', `${base}/dmlock`, ({ body }) => ({ config: patchConfig({ dmLockEnabled: body?.enabled ?? !config().dmLockEnabled }) }));

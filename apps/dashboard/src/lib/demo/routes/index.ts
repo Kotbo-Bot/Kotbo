@@ -50,6 +50,7 @@ import { registerClanRoutes } from './clans';
 import { registerRpgRoutes } from './rpg';
 import { registerOnboardingRoutes } from './onboarding';
 import { registerWrappedRoutes } from './wrapped';
+import { registerBillingRoutes } from './billing';
 
 export function registerDemoRoutes(): void {
   // Avant les routes Analytics historiques : la première route qui correspond gagne.
@@ -66,6 +67,7 @@ export function registerDemoRoutes(): void {
   registerShopRoutes();
   registerTagAutomodRoutes();
   registerRaidRoutes();
+  registerBillingRoutes();
   registerSecurityRoutes();
   registerFilterRoutes();
   registerWelcomeRoutes();
