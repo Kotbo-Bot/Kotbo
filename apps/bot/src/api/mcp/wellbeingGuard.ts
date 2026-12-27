@@ -14,8 +14,8 @@ export interface ChannelRef {
   name: string | null;
 }
 
-/** `channel`, `channel_id`, `log_channel_id`, `allowed_channels`, `thread`... mais pas `channel_type`. */
-const CHANNEL_ARG = /(channel|thread)s?(_id)?$/;
+/** `channel`, `channel_id`, `channel_ids`, `log_channel_id`, `allowed_channels`, `thread`... mais pas `channel_type`. */
+const CHANNEL_ARG = /(channel|thread)s?(_ids?)?$/;
 
 export function channelArgValues(args: Record<string, unknown>): string[] {
   return Object.entries(args ?? {}).flatMap(([key, value]) =>

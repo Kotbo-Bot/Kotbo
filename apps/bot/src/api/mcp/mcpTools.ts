@@ -9,7 +9,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { Client } from 'discord.js';
 import prisma from '../../utils/db.js';
 import type { McpKeyPermission } from '@prisma/client';
-import { oauthSecuritySchemes, type McpToolConfig, type McpToolHandler, type McpToolContext, type ToolSecurityScheme, err } from './toolkit.js';
+import { oauthSecuritySchemes, type McpToolConfig, type McpToolHandler, type McpToolContext, type ToolSecurityScheme, err, ok } from './toolkit.js';
 import { registerReadStatsTools } from './tools/read-stats.js';
 import { registerReadMembersTools } from './tools/read-members.js';
 import { registerReadSanctionsTools } from './tools/read-sanctions.js';
@@ -170,7 +170,16 @@ export function registerMcpTools(
       })
       .catch(() => undefined);
 
-  const ctx: McpToolContext = { server, guildId, client, permissions, has, shouldRegister, guard, audit, toolMeta, ownerId: options.ownerId ?? null };
+  const ctx: McpToolContext = { server, guildId, client, permissions, has, shouldRegister, guard, audit, toolMeta, ownerId: options.ownerId ?? null,
+    // Pour un outil qui lit les données d'un autre : le refus que cet autre opposerait.
+    refusal: async (toolName) => {
+      let allowed = false;
+      const pass: McpToolHandler = async () => { allowed = true; return ok({}); };
+      const keyed = options.keyId ? withKeyAccessGate(toolName, pass, loadKeyRules) : pass;
+      const result = await withModuleGate(toolName, keyed, (moduleKey) => isModuleEnabled(guildId, moduleKey))({});
+      return allowed ? null : result;
+    },
+  };
 
   registerReadStatsTools(ctx);
   registerReadMembersTools(ctx);
