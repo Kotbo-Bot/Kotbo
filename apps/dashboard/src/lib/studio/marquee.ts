@@ -1,12 +1,9 @@
 /** Texte défilant en GIF, à la taille d'un emoji. */
 import { GIFEncoder, applyPalette, quantize } from 'gifenc';
+import { GIF_SIZE, marqueeFrames, marqueeX } from '@kotbo/shared/studio';
 
-export const GIF_SIZE = 128;
+export { GIF_SIZE, marqueeFrames, marqueeX };
 export type MarqueeStyle = { text: string; color: string; background: string; speed: number };
-
-/** Décalage de l'image `i` sur `frames` : entre par la droite, sort par la gauche, et boucle. */
-export const marqueeX = (i: number, frames: number, textWidth: number): number =>
-  GIF_SIZE - ((GIF_SIZE + textWidth) * i) / frames;
 
 export function renderMarquee(style: MarqueeStyle): Uint8Array {
   const canvas = document.createElement('canvas');
@@ -15,8 +12,7 @@ export function renderMarquee(style: MarqueeStyle): Uint8Array {
   const font = "800 84px 'Trebuchet MS', Arial, sans-serif";
   ctx.font = font;
   const textWidth = ctx.measureText(style.text).width;
-  // Plafonné pour rester sous les 256 Ko de Discord.
-  const frames = Math.min(60, Math.max(12, Math.round((GIF_SIZE + textWidth) / style.speed)));
+  const frames = marqueeFrames(textWidth, style.speed);
   const gif = GIFEncoder();
   for (let i = 0; i < frames; i++) {
     ctx.fillStyle = style.background;
