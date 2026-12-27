@@ -609,7 +609,7 @@
             { id: 'messages', label: m.mcp_widget_messages() },
             { id: 'leaderboard', label: m.home_leaderboard() },
           ] as opt (opt.id)}
-            <button
+            <button aria-pressed={widgetType === opt.id}
               type="button"
               onclick={() => (widgetType = opt.id as typeof widgetType)}
               class="px-2.5 py-1 rounded-md text-xs font-medium border transition-colors {widgetType === opt.id ? 'bg-primary/15 text-primary border-primary/40' : 'bg-surface-container-low text-on-surface-variant border-outline-variant hover:text-on-surface'}"

@@ -269,7 +269,7 @@
       <h1 class="mb-2 text-center text-2xl font-semibold tracking-tight text-on-surface font-headline">
         {m.obx_st_building()}
       </h1>
-      <p class="mb-7 text-center text-sm text-on-surface-variant/65 leading-relaxed">
+      <p class="mb-7 text-center text-sm text-on-surface-variant leading-relaxed">
         {m.obx_st_building_desc()}
       </p>
 
@@ -406,7 +406,7 @@
 
       <div class="max-h-[420px] overflow-y-auto p-3 space-y-1">
         {#each toCreate as name, index (index)}
-          <p class="flex items-center gap-2 text-body-sm text-on-surface-variant/80">
+          <p class="flex items-center gap-2 text-body-sm text-on-surface-variant">
             <Papicon icon="plus" size={11} class="shrink-0 text-success" />
             <span class="truncate">{name}</span>
           </p>
@@ -416,13 +416,13 @@
           <!-- Ce qui est deja la, grise. Une reprise qui ne cree que trois
                salons sur quinze donne l'impression de n'avoir rien fait ; avec
                cette liste, on lit que douze etaient deja bons. -->
-          <p class="pt-3 pb-1 text-xs font-semibold text-on-surface-variant/35">
+          <p class="pt-3 pb-1 text-xs font-semibold text-on-surface-variant">
             {mapped ? m.obx_st_linked() : m.obx_st_present()}
           </p>
           {#each present as item (item.key)}
             <p class="flex items-center gap-2 text-body-sm {mapped
               ? 'text-on-surface-variant'
-              : 'text-on-surface-variant/40 line-through decoration-on-surface-variant/25'}">
+              : 'text-on-surface-variant line-through decoration-on-surface-variant/25'}">
               <Papicon icon={mapped ? 'link' : 'check'} size={11} class="shrink-0" />
               <span class="truncate">{item.name}</span>
             </p>

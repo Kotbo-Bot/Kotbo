@@ -219,7 +219,7 @@
                 <option value="day">jours</option>
               </select>
               {#each presets as preset (preset)}
-                <Button size="sm" variant={grantAmount === preset ? 'primary' : 'secondary'} onclick={() => (grantAmount = preset)}>
+                <Button aria-pressed={grantAmount === preset} size="sm" variant={grantAmount === preset ? 'primary' : 'secondary'} onclick={() => (grantAmount = preset)}>
                   {preset}
                 </Button>
               {/each}
@@ -263,7 +263,7 @@
     resultLabel="code"
   />
 
-  <AdminTable
+  <AdminTable label="Codes d’activation"
     {columns}
     rows={filtered}
     {loading}

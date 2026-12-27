@@ -7,7 +7,7 @@
  */
 import { route } from '../backend';
 import { demoDb } from '../db';
-import { DEFAULT_ARCHIPELAGO_SETTINGS, DEFAULT_BIRTHDAY_SETTINGS, STARBOARD_STATS_DAYS, defaultStarboardSettings, isStarboardPeriod, starboardPeriodStart, type ArchipelagoSettings, type BirthdaySettings } from '@kotbo/shared';
+import { DEFAULT_ARCHIPELAGO_SETTINGS, DEFAULT_BIRTHDAY_SETTINGS, DEFAULT_MARKET_SETTINGS, STARBOARD_STATS_DAYS, defaultStarboardSettings, isStarboardPeriod, starboardPeriodStart, type ArchipelagoSettings, type BirthdaySettings, type MarketSettings } from '@kotbo/shared';
 import archipelagoFogUrl from '../assets/archipel-brouillard.webp';
 import archipelagoClearUrl from '../assets/archipel-complete.webp';
 import archipelagoLife from '../assets/archipel-vie.json';
@@ -408,36 +408,107 @@ export function registerCommunityRoutes(): void {
     total: suggestions.length,
   }));
 
-  route('GET', '/api/dashboard/guilds/:guildId/marketplace', () => {
-    const sellers = members().slice(0, 5);
-    const memberMap = Object.fromEntries(sellers.map((p) => [p.id, { displayName: p.displayName, avatarUrl: null }]));
-    const listings = ITEMS.map((it, i) => ({
-      id: `listing-${i}`,
-      ...it,
-      type: i % 3 === 2 ? 'AUCTION' : 'BUY_NOW',
-      status: 'ACTIVE',
-      price: [1_200, 350, 800, 2_500][i],
-      currentBid: i % 3 === 2 ? 900 : null,
-      quantity: i === 1 ? 5 : 1,
-      sellerId: sellers[i % sellers.length].id,
-      expiresAt: ago(-(3 + i * 5) * 60),
-    }));
-    const transactions = ITEMS.slice(0, 3).map((it, i) => ({
-      id: `tx-${i}`,
-      ...it,
-      price: [980, 300, 760][i],
-      quantity: i === 1 ? 3 : 1,
-      sellerId: sellers[i].id,
-      buyerId: sellers[(i + 2) % sellers.length].id,
-      createdAt: ago((i + 1) * DAY),
-    }));
+  const marketBase = '/api/dashboard/guilds/:guildId/marketplace';
+  const MARKET_PAGE_SIZE = 20;
+  const marketSellers = members().slice(0, 5);
+  const marketMembers = Object.fromEntries(marketSellers.map((p) => [p.id, { displayName: p.displayName, avatarUrl: null }]));
+  let marketConfig: MarketSettings = { ...DEFAULT_MARKET_SETTINGS };
+  let marketListings = ITEMS.map((it, i) => ({
+    id: `listing-${i}`,
+    ...it,
+    type: i % 3 === 2 ? 'AUCTION' : 'FIXED_PRICE',
+    price: [1_200, 350, 800, 2_500][i],
+    currentBid: i % 3 === 2 ? 900 : null,
+    bidderId: i % 3 === 2 ? marketSellers[4].id : null,
+    buyoutPrice: i % 3 === 2 ? 1_500 : null,
+    quantity: i === 1 ? 5 : 1,
+    sellerId: marketSellers[i % marketSellers.length].id,
+    expiresAt: ago(-(3 + i * 5) * 60),
+  }));
+  const marketSales = Array.from({ length: 9 }, (_, i) => {
+    const price = [980, 300, 760, 2_300, 1_050, 280, 810, 2_450, 940][i];
     return {
-      activeListings: listings,
-      recentTransactions: transactions,
-      totalTransactions: 187,
-      totalVolume: 94_350,
-      members: memberMap,
+      id: `tx-${i}`,
+      ...ITEMS[i % ITEMS.length],
+      price,
+      tax: Math.floor(price * 0.05),
+      quantity: 1,
+      sellerId: marketSellers[i % marketSellers.length].id,
+      buyerId: marketSellers[(i + 2) % marketSellers.length].id,
+      createdAt: ago(i * 0.7 * DAY + 60),
     };
+  });
+  const sumOf = (values: number[]) => values.reduce((total, value) => total + value, 0);
+
+  /** Recherche et découpage comme le bot : par nom d'objet ou de membre. */
+  function marketPage<T extends { item: { name: string }; sellerId: string }>(rows: T[], query: URLSearchParams) {
+    const search = (query.get('search') ?? '').trim().toLowerCase();
+    const found = rows.filter((row) => [row.item.name, marketMembers[row.sellerId]?.displayName ?? ''].some((text) => text.toLowerCase().includes(search)));
+    const start = (Number(query.get('page')) || 0) * MARKET_PAGE_SIZE;
+    return { rows: found.slice(start, start + MARKET_PAGE_SIZE), total: found.length, pageSize: MARKET_PAGE_SIZE, members: marketMembers };
+  }
+
+  route('GET', marketBase, () => ({
+    activeListings: marketListings.length,
+    totalTransactions: marketSales.length,
+    totalVolume: sumOf(marketSales.map((sale) => sale.price)),
+    totalTax: sumOf(marketSales.map((sale) => sale.tax)),
+  }));
+
+  route('GET', `${marketBase}/listings`, ({ query }) => {
+    const type = query.get('type');
+    const sort = query.get('sort');
+    const rows = marketListings.filter((listing) => !type || listing.type === type);
+    if (sort === 'ending') rows.sort((a, b) => a.expiresAt.localeCompare(b.expiresAt));
+    if (sort === 'price_asc') rows.sort((a, b) => a.price - b.price);
+    if (sort === 'price_desc') rows.sort((a, b) => b.price - a.price);
+    return marketPage(rows, query);
+  });
+
+  route('GET', `${marketBase}/history`, ({ query }) => marketPage(marketSales, query));
+
+  route('GET', `${marketBase}/stats`, ({ query }) => {
+    const days = query.get('days') === '30' ? 30 : 7;
+    const dates = Array.from({ length: days }, (_, i) => ago((days - 1 - i) * DAY).slice(0, 10));
+    const sales = marketSales.filter((sale) => sale.createdAt.slice(0, 10) >= dates[0]);
+    const volumeOf = (rows: typeof sales) => sumOf(rows.map((sale) => sale.price));
+    return {
+      days,
+      truncated: false,
+      sales: sales.length,
+      volume: volumeOf(sales),
+      tax: sumOf(sales.map((sale) => sale.tax)),
+      daily: dates.map((date) => {
+        const rows = sales.filter((sale) => sale.createdAt.startsWith(date));
+        return { date, sales: rows.length, volume: volumeOf(rows) };
+      }),
+      topItems: ITEMS.map((it, i) => {
+        const rows = sales.filter((sale) => sale.itemId === it.itemId);
+        return { ...it, quantity: rows.length, volume: volumeOf(rows), unitPrice: Math.round(volumeOf(rows) / Math.max(1, rows.length)), trendPercent: [6, -4, null, 11][i] };
+      }).filter((entry) => entry.quantity > 0).sort((a, b) => b.volume - a.volume),
+      topSellers: marketSellers.map((seller) => {
+        const rows = sales.filter((sale) => sale.sellerId === seller.id);
+        return { userId: seller.id, sales: rows.length, volume: volumeOf(rows) };
+      }).filter((seller) => seller.sales > 0).sort((a, b) => b.volume - a.volume),
+      suspiciousPrices: [],
+      suspiciousPairs: [],
+      members: marketMembers,
+    };
+  });
+
+  route('GET', `${marketBase}/settings`, () => ({
+    config: { ...marketConfig },
+    items: ITEMS.map(({ itemId, item }) => ({ id: itemId, ...item })),
+  }));
+
+  route('PATCH', `${marketBase}/settings`, ({ body }) => {
+    marketConfig = { ...marketConfig, ...body };
+    return { config: { ...marketConfig } };
+  });
+
+  route('POST', `${marketBase}/listings/:listingId/withdraw`, ({ params }) => {
+    marketListings = marketListings.filter((listing) => listing.id !== params.listingId);
+    return { ok: true };
   });
 
   route('GET', '/api/dashboard/guilds/:guildId/quests', () => {

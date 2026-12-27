@@ -97,11 +97,3 @@ export async function generateEvaluation(staffUserId?: string, periodDays = 30, 
 export async function updateEvaluationNote(evaluationId: string, managerNote: string, guildId = authStore.selectedGuildId) {
   return dashboardRequest(`/evaluations/${evaluationId}`, { method: 'PATCH', successMessage: m.api_ok_update_evaluation_note(), payload: { managerNote }, guildId, errorContext: 'API Error (Update Evaluation):' });
 }
-
-// ============================================================================
-// MARKETPLACE
-// ============================================================================
-
-export async function fetchMarketplaceData(guildId = authStore.selectedGuildId) {
-  return dashboardRequest('/marketplace', { method: 'GET', guildId, errorContext: 'API Error (Marketplace):' });
-}

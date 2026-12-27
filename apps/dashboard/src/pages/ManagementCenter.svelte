@@ -490,7 +490,7 @@
     font-weight: 700;
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    color: color-mix(in srgb, var(--on-surface-variant) 75%, transparent);
+    color: var(--on-surface-variant);
   }
 
   .mgmt__nav-item {
@@ -503,7 +503,7 @@
     border: none;
     border-radius: 0.5rem;
     background: transparent;
-    color: color-mix(in srgb, var(--on-surface-variant) 85%, transparent);
+    color: var(--on-surface-variant);
     font-size: 0.875rem;
     font-weight: 500;
     text-align: left;

@@ -1,18 +1,20 @@
 <script lang="ts">
+  import { brandingStore } from '../lib/stores/branding.svelte';
+  import { pageTitle } from '../lib/pageFocus';
   /**
    * Accueil du Wrapped, façon Spotify : la carte du membre lance son Wrapped au toucher, les autres sont des
    * pochettes. Rien d'autre à lire ; la carte du membre se partage d'ici. Les stories s'ouvrent par-dessus.
    * Sans la coquille du dashboard : les membres sans accès au dashboard y ont droit aussi.
    * Rien de la console admin (verrou, génération) ici.
    */
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { router } from 'tinro';
-  import type { WrappedGlobalSnapshot, WrappedServerReadResponse, WrappedShareState, WrappedStaffReadResponse, WrappedStaffSnapshot } from '@kotbo/contracts';
+  import type { SessionGuild, WrappedGlobalSnapshot, WrappedServerReadResponse, WrappedShareState, WrappedStaffReadResponse, WrappedStaffSnapshot } from '@kotbo/contracts';
   import { WRAPPED_YEAR } from '@kotbo/contracts';
   import { m, dateLocale } from '../lib/i18n';
   import { authStore } from '../lib/stores/auth.svelte';
   import { markWrappedSeen, wrappedStore } from '../lib/stores/wrapped.svelte';
-  import { fetchGlobalWrapped, fetchServerWrapped, fetchStaffWrapped, wrappedFailure } from '../lib/api/wrapped';
+  import { fetchGlobalWrapped, fetchMemberGuilds, fetchServerWrapped, fetchStaffWrapped, wrappedFailure } from '../lib/api/wrapped';
   import { toast } from '../lib/stores/toast.svelte';
   import { get } from 'svelte/store';
   import { throughPortal, wrappedPortal } from '../lib/stores/wrappedPortal';
@@ -39,7 +41,36 @@
   import { loadPage } from '../lib/lazyRoutes';
   import { resolveGuildIconSrc, resolveUserAvatarSrc } from '../lib/discordMedia';
 
-  const guildId = $derived(authStore.selectedGuildId);
+  // Un simple membre n'a aucun serveur dans `authStore` : la page lit la sienne et garde sa propre sélection,
+  // sans toucher à celle du dashboard.
+  type PickableGuild = Pick<SessionGuild, 'id' | 'name' | 'icon'> & Partial<SessionGuild>;
+  let memberGuilds = $state<PickableGuild[] | null>(null);
+  let memberGuildsFailed = $state(false);
+  let pickedId = $state<string | null>(null);
+  const guilds = $derived<PickableGuild[]>([
+    ...authStore.guilds,
+    ...(memberGuilds ?? []).filter((g) => !authStore.guilds.some((a) => a.id === g.id)),
+  ]);
+  const guildId = $derived(pickedId ?? authStore.selectedGuildId ?? guilds[0]?.id ?? null);
+  const currentGuild = $derived(guilds.find((g) => g.id === guildId) ?? null);
+
+  async function loadMemberGuilds() {
+    memberGuildsFailed = false;
+    memberGuilds = null;
+    try {
+      memberGuilds = (await fetchMemberGuilds()).guilds;
+    } catch {
+      memberGuilds = [];
+      memberGuildsFailed = true;
+    }
+  }
+
+  function selectGuild(id: string) {
+    const mine = authStore.guilds.some((g) => g.id === id);
+    pickedId = mine ? null : id;
+    if (mine) authStore.setGuild(id);
+  }
+
   const avail = $derived(wrappedStore.stateOf(guildId));
   const status = $derived(wrappedStore.statusOf(guildId));
   const member = $derived(wrappedStore.memberOf(guildId));
@@ -58,14 +89,14 @@
 
   // Le bouton de l'annonce du bot ouvre `/wrapped?guild=<id>` : on sélectionne ce serveur une fois la session lue.
   $effect(() => {
-    if (!authStore.initialized) return;
+    if (!authStore.initialized || memberGuilds === null) return;
     const params = new URLSearchParams(window.location.search);
     const wanted = params.get('guild');
     if (!wanted) return;
     // Consommé : sinon il annulerait le prochain changement de serveur.
     params.delete('guild');
     history.replaceState(null, '', `${window.location.pathname}${params.size ? `?${params}` : ''}`);
-    if (authStore.guilds.some((g) => g.id === wanted)) authStore.setGuild(wanted);
+    if (guilds.some((g) => g.id === wanted)) selectGuild(wanted);
   });
   // Les entrées de l'accueil attendent que le portail s'ouvre.
   const covered = $derived($wrappedPortal !== null && !$wrappedPortal.leaving);
@@ -81,13 +112,15 @@
       params.delete('sent'); params.delete('reason');
       history.replaceState(null, '', `${window.location.pathname}${params.size ? `?${params}` : ''}`);
     }
-    if (authStore.selectedGuildId) markWrappedSeen(authStore.selectedGuildId);
+    void loadMemberGuilds();
     const tick = setInterval(() => (now = Date.now()), 30_000);
     return () => clearInterval(tick);
   });
 
   $effect(() => {
-    if (guildId) void wrappedStore.load(guildId);
+    if (!guildId) return;
+    void wrappedStore.load(guildId);
+    untrack(() => markWrappedSeen(guildId));
   });
 
   // Une fois ouvert, on lit le Wrapped membre pour la carte, et celui du staff pour sa pochette.
@@ -142,14 +175,14 @@
     const faces = new Map(people.flatMap((p) => (p.avatarUrl ? [[p.userId, p.avatarUrl] as const] : [])));
     return [...faces].sort(([a], [b]) => a.localeCompare(b)).slice(0, 3).map(([, url]) => url);
   });
-  const otherGuilds = $derived(authStore.guilds.slice(0, 3));
+  const otherGuilds = $derived(guilds.slice(0, 3));
 
   const avatar = $derived(memberSnap?.subject.avatarUrl ?? (DEMO_MODE ? demoAvatar(authStore.user?.username ?? 'toi') : resolveUserAvatarSrc(authStore.user?.id, authStore.user?.avatar)));
-  const guildName = $derived(authStore.currentGuild?.name ?? '');
+  const guildName = $derived(currentGuild?.name ?? '');
   const locked = $derived(avail === 'locked');
   const heroState = $derived(stateOf('member', hubAvail, route));
   const memberName = $derived(memberSnap?.subject.displayName ?? authStore.user?.username ?? '');
-  const guildIcon = $derived(resolveGuildIconSrc(guildId, authStore.currentGuild?.icon));
+  const guildIcon = $derived(resolveGuildIconSrc(guildId, currentGuild?.icon));
   const closed = (state: string) => state === 'locked' || state === 'unavailable';
 
   // Un serveur trop petit n'a pas de carte à montrer.
@@ -213,6 +246,8 @@
   const when = (c: NonNullable<typeof opensIn>) => (c.days > 0 ? m.wr_hub_in_days({ d: c.days, h: c.hours }) : m.wr_hub_in_hours({ h: c.hours, min: c.minutes }));
 </script>
 
+<svelte:head><title>{pageTitle(m.wr_hub_title(), brandingStore.brandName)}</title></svelte:head>
+
 {#snippet guildTile(id: string | null, name: string, hash: string | null | undefined)}
   {@const icon = resolveGuildIconSrc(id, hash)}
   {#if icon}<img class="tile" src={icon} alt="" />{:else}<span class="tile">{name.slice(0, 1)}</span>{/if}
@@ -224,7 +259,7 @@
       <Button variant="secondary" icon="arrow-left" onclick={toDashboard}>{authStore.hasGuildAccess ? m.me_back_dashboard() : m.me_title()}</Button>
       <span class="max-sm:hidden"><WrappedLogo size={48} /></span>
     </div>
-    {#if !playing && authStore.guilds.length > 1}
+    {#if !playing && guilds.length > 1}
       <button type="button" class="flex min-h-11 min-w-0 cursor-pointer items-center gap-2.5 rounded-full border border-outline-variant bg-surface-container-low py-1 pl-1.5 pr-3 transition-colors hover:bg-surface-container-high" aria-haspopup="dialog" onclick={serverSwitcherStore.show}>
         {#if guildIcon}
           <img src={guildIcon} alt="" width="32" height="32" class="h-8 w-8 shrink-0 rounded-full object-cover" />
@@ -238,103 +273,111 @@
     {/if}
   </header>
 
-  {#if playing}
-    <div class="px-[max(4vw,16px)] py-8">
-      <WrappedExperience
-        kind={playing.kind}
-        snapshot={playing.snapshot}
-        {guildId}
-        viewerId={authStore.user?.id ?? null}
-        bind:share
-        bind:visibility
-        canManageVisibility={serverRead?.canManageVisibility ?? false}
-        {loadGlobal}
-        onexit={leave}
-      />
-    </div>
-  {:else}
-    <div class="mx-auto grid w-full max-w-[1040px] gap-6 px-[max(4vw,16px)] pb-10 pt-2" class:wr-held={covered}>
-      <h1 class="sr-only">{m.wr_hub_title()}</h1>
-      {#if launching}<p class="text-center text-sm text-on-surface-variant" role="status">{m.wr_wait()}</p>{/if}
-      {#if !guildId}
-        <p class="text-on-surface-variant">{m.wr_no_guild()}</p>
-      {:else if avail === 'unknown' || avail === 'loading'}
-        <div class="wr-hub-grid" aria-busy="true" aria-label={m.wr_loading()}>
-          <Skeleton height="h-[520px]" rounded="rounded-3xl" />
-          <Skeleton height="h-[520px]" rounded="rounded-3xl" />
-        </div>
-      {:else if avail === 'none'}
-        <section class="grid justify-items-start gap-3" aria-live="polite">
-          <h2 class="text-2xl font-extrabold">{m.wr_error_title()}</h2>
-          <p class="text-on-surface-variant">{m.wr_error_desc()}</p>
-          <Button variant="primary" onclick={retry}>{m.wr_retry()}</Button>
-        </section>
-      {:else}
-        {#if locked}
-          <Callout variant="info" title={m.wr_hub_locked_title()}>
-            {opensIn ? m.wr_hub_locked_desc({ when: when(opensIn) }) : m.wr_locked_desc_nodate()}
-          </Callout>
-        {:else if avail === 'unavailable'}
-          <Callout variant="warning" title={m.wr_unavailable_title()}>{m.wr_unavailable_desc()}</Callout>
-        {/if}
-
-        {#key guildId}
-        <div class="wr-hub-grid wr-deal">
-          <section class="grid content-start gap-3" aria-label={m.wr_pick_member()}>
-            <article class="wr-pass holo-sticker" class:closed={closed(heroState)}>
-              <header class="wr-pass-head">
-                <span class="wr-pass-guild">
-                  {#if guildIcon}<img src={guildIcon} alt="" width="22" height="22" />{/if}
-                  <span>{guildName}</span>
-                </span>
-              </header>
-              <div class="wr-pass-seal"><WrappedSticker size={232} /></div>
-              <div class="wr-pass-who">
-                {#if avatar}<img src={avatar} alt="" width="52" height="52" />{/if}
-                <div class="min-w-0">
-                  <p class="wr-pass-name">{memberName}</p>
-                  {#if archetype}<p class="wr-pass-type">{archetypeLabel(archetype.id)}</p>{/if}
-                </div>
-              </div>
-              {#if messages || voice || streak}
-                <dl class="wr-pass-figs">
-                  {#if messages}<div><dt>{m.wr_hub_fig_messages()}</dt><dd>{fmt(messages.total)}</dd></div>{/if}
-                  {#if voice}<div><dt>{m.wr_hub_fig_voice()}</dt><dd>{fmt(Math.round(voice.hours))} h</dd></div>{/if}
-                  {#if streak}<div><dt>{m.wr_hub_fig_streak()}</dt><dd>{streak.longestDays} {m.wr_hub_fig_days()}</dd></div>{/if}
-                </dl>
-              {/if}
-              <span class="wr-pass-go" aria-hidden="true">{locked ? m.wr_hub_soon() : m.wr_launch()}</span>
-              <button type="button" class="wr-pass-hit" aria-label={locked ? m.wr_hub_soon() : m.wr_launch()} aria-busy={launching === 'member'} disabled={closed(heroState)} onclick={(e) => launch('member', e.currentTarget.parentElement)}></button>
-            </article>
-            {#if canShareCard}
-              <div class="mx-auto w-full max-w-[380px]"><Button icon="share" fullWidth onclick={() => (shareOpen = true)}>{m.wr_share()}</Button></div>
-            {/if}
+  <main class="flex flex-1 flex-col">
+    {#if playing}
+      <div class="px-[max(4vw,16px)] py-8">
+        <WrappedExperience
+          kind={playing.kind}
+          snapshot={playing.snapshot}
+          {guildId}
+          viewerId={authStore.user?.id ?? null}
+          bind:share
+          bind:visibility
+          canManageVisibility={serverRead?.canManageVisibility ?? false}
+          {loadGlobal}
+          onexit={leave}
+        />
+      </div>
+    {:else}
+      <div class="mx-auto grid w-full max-w-[1040px] gap-6 px-[max(4vw,16px)] pb-10 pt-2" class:wr-held={covered}>
+        <h1 class="sr-only">{m.wr_hub_title()}</h1>
+        {#if launching}<p class="text-center text-sm text-on-surface-variant" role="status">{m.wr_wait()}</p>{/if}
+        {#if !guildId && memberGuildsFailed}
+          <section class="grid justify-items-start gap-3" aria-live="polite">
+            <h2 class="text-2xl font-extrabold">{m.wr_error_title()}</h2>
+            <p class="text-on-surface-variant">{m.wr_error_desc()}</p>
+            <Button variant="primary" onclick={loadMemberGuilds}>{m.wr_retry()}</Button>
           </section>
-
-          <div class="wr-covers">
-            {#each covers as cover, i (cover.id)}
-              <button type="button" class="wr-cover a-{cover.accent}" style="--i:{i}" aria-busy={launching === cover.id} disabled={cover.state === 'locked'} onclick={(e) => launch(cover.id, e.currentTarget)}>
-                {#if cover.state === 'locked'}<span class="wr-cover-soon">{m.wr_hub_soon()}</span>{/if}
-                <span class="wr-cover-art" aria-hidden="true">
-                  {#if cover.id === 'server'}
-                    {@render guildTile(guildId, guildName, authStore.currentGuild?.icon)}
-                  {:else if cover.id === 'global'}
-                    {#each otherGuilds as g (g.id)}{@render guildTile(g.id, g.name, g.icon)}{/each}
-                  {:else if cover.id === 'staff'}
-                    {#each staffFaces as face (face)}<img class="face" src={face} alt="" />{:else}<span class="tile"><Papicon icon="shield" size={40} /></span>{/each}
-                  {:else}
-                    <img class="logo" src="{import.meta.env.BASE_URL}favicon.svg" alt="" />
-                  {/if}
-                </span>
-                <span class="wr-cover-title">{cover.title}</span>
-              </button>
-            {/each}
+        {:else if !guildId && memberGuilds !== null}
+          <p class="text-on-surface-variant">{m.wr_no_guild()}</p>
+        {:else if !guildId || avail === 'unknown' || avail === 'loading'}
+          <div class="wr-hub-grid" role="status" aria-busy="true" aria-label={m.wr_loading()}>
+            <Skeleton height="h-[520px]" rounded="rounded-3xl" />
+            <Skeleton height="h-[520px]" rounded="rounded-3xl" />
           </div>
-        </div>
-        {/key}
-      {/if}
-    </div>
-  {/if}
+        {:else if avail === 'none'}
+          <section class="grid justify-items-start gap-3" aria-live="polite">
+            <h2 class="text-2xl font-extrabold">{m.wr_error_title()}</h2>
+            <p class="text-on-surface-variant">{m.wr_error_desc()}</p>
+            <Button variant="primary" onclick={retry}>{m.wr_retry()}</Button>
+          </section>
+        {:else}
+          {#if locked}
+            <Callout variant="info" title={m.wr_hub_locked_title()}>
+              {opensIn ? m.wr_hub_locked_desc({ when: when(opensIn) }) : m.wr_locked_desc_nodate()}
+            </Callout>
+          {:else if avail === 'unavailable'}
+            <Callout variant="warning" title={m.wr_unavailable_title()}>{m.wr_unavailable_desc()}</Callout>
+          {/if}
+
+          {#key guildId}
+          <div class="wr-hub-grid wr-deal">
+            <section class="grid content-start gap-3" aria-label={m.wr_pick_member()}>
+              <article class="wr-pass holo-sticker" class:closed={closed(heroState)}>
+                <header class="wr-pass-head">
+                  <span class="wr-pass-guild">
+                    {#if guildIcon}<img src={guildIcon} alt="" width="22" height="22" />{/if}
+                    <span>{guildName}</span>
+                  </span>
+                </header>
+                <div class="wr-pass-seal"><WrappedSticker size={232} /></div>
+                <div class="wr-pass-who">
+                  {#if avatar}<img src={avatar} alt="" width="52" height="52" />{/if}
+                  <div class="min-w-0">
+                    <p class="wr-pass-name">{memberName}</p>
+                    {#if archetype}<p class="wr-pass-type">{archetypeLabel(archetype.id)}</p>{/if}
+                  </div>
+                </div>
+                {#if messages || voice || streak}
+                  <dl class="wr-pass-figs">
+                    {#if messages}<div><dt>{m.wr_hub_fig_messages()}</dt><dd>{fmt(messages.total)}</dd></div>{/if}
+                    {#if voice}<div><dt>{m.wr_hub_fig_voice()}</dt><dd>{fmt(Math.round(voice.hours))} h</dd></div>{/if}
+                    {#if streak}<div><dt>{m.wr_hub_fig_streak()}</dt><dd>{streak.longestDays} {m.wr_hub_fig_days()}</dd></div>{/if}
+                  </dl>
+                {/if}
+                <span class="wr-pass-go" aria-hidden="true">{locked ? m.wr_hub_soon() : m.wr_launch()}</span>
+                <button type="button" class="wr-pass-hit" aria-label={locked ? m.wr_hub_soon() : m.wr_launch()} aria-busy={launching === 'member'} disabled={closed(heroState)} onclick={(e) => launch('member', e.currentTarget.parentElement)}></button>
+              </article>
+              {#if canShareCard}
+                <div class="mx-auto w-full max-w-[380px]"><Button icon="share" fullWidth onclick={() => (shareOpen = true)}>{m.wr_share()}</Button></div>
+              {/if}
+            </section>
+
+            <div class="wr-covers">
+              {#each covers as cover, i (cover.id)}
+                <button type="button" class="wr-cover a-{cover.accent}" style="--i:{i}" aria-busy={launching === cover.id} disabled={cover.state === 'locked'} onclick={(e) => launch(cover.id, e.currentTarget)}>
+                  {#if cover.state === 'locked'}<span class="wr-cover-soon">{m.wr_hub_soon()}</span>{/if}
+                  <span class="wr-cover-art" aria-hidden="true">
+                    {#if cover.id === 'server'}
+                      {@render guildTile(guildId, guildName, currentGuild?.icon)}
+                    {:else if cover.id === 'global'}
+                      {#each otherGuilds as g (g.id)}{@render guildTile(g.id, g.name, g.icon)}{/each}
+                    {:else if cover.id === 'staff'}
+                      {#each staffFaces as face (face)}<img class="face" src={face} alt="" />{:else}<span class="tile"><Papicon icon="shield" size={40} /></span>{/each}
+                    {:else}
+                      <img class="logo" src="{import.meta.env.BASE_URL}favicon.svg" alt="" />
+                    {/if}
+                  </span>
+                  <span class="wr-cover-title">{cover.title}</span>
+                </button>
+              {/each}
+            </div>
+          </div>
+          {/key}
+        {/if}
+      </div>
+    {/if}
+  </main>
 
   <!-- Les attributions CC BY de la musique doivent rester accessibles. -->
   <footer class="mt-auto flex justify-center px-4 py-3">
@@ -343,7 +386,7 @@
 </div>
 
 <!-- Sans rechargement : la page suit le serveur choisi et redistribue ses cartes. -->
-<ServerSwitcherModal reload={false} />
+<ServerSwitcherModal reload={false} {guilds} selectedId={guildId} onselect={selectGuild} />
 <CreditsModal bind:open={creditsOpen} route="member" />
 {#if canShareCard && !playing}
   <ShareSheet

@@ -51,6 +51,7 @@ const PAGES = [
 
 /** Pages qui ouvrent la fiche par le pseudo seul, via `MemberName`. */
 const MEMBER_NAME_PAGES = [
+  'pages/Confessions.svelte',
   'pages/security/AntiRaid.svelte',
   'lib/components/aegis/AegisReviewQueue.svelte',
   'lib/components/tickets/TicketBlacklist.svelte',

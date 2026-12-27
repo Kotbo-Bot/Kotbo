@@ -4,7 +4,7 @@
  */
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import path from 'node:path';
-import type { Client } from 'discord.js';
+import { DiscordAPIError, type Client } from 'discord.js';
 import { completeModuleMock } from '../helpers/moduleMock.js';
 
 const GUILD = '100000000000000001';
@@ -96,7 +96,12 @@ mockModule('../../services/moderation/jailService', {
 
 const service = await import('../../services/moderation/linkedSanctionService.js');
 
+const erreurDiscord = (code: number, status: number) => new DiscordAPIError(
+  { code, message: 'refus' }, code, status, 'GET', '/guilds/1/bans/2', { body: undefined, files: undefined },
+);
 const members = new Map<string, unknown>();
+let unbanFailure: { id: string; error: Error } | null = null;
+let banLookupFailure: Error | null = null;
 const bannedIds = new Set<string>();
 const guild = {
   id: GUILD,
@@ -104,9 +109,9 @@ const guild = {
   members: {
     fetch: async (id: string) => members.get(id) ?? null,
     ban: async (id: string) => { banCalls.push(id); bannedIds.add(id); },
-    unban: async (id: string) => { unbanCalls.push(id); bannedIds.delete(id); },
+    unban: async (id: string) => { if (unbanFailure?.id === id) throw unbanFailure.error; unbanCalls.push(id); bannedIds.delete(id); },
   },
-  bans: { fetch: async (id: string) => { if (!bannedIds.has(id)) throw new Error('not banned'); return {}; } },
+  bans: { fetch: async (id: string) => { if (banLookupFailure) throw banLookupFailure; if (!bannedIds.has(id)) throw erreurDiscord(10026, 404); return {}; } },
 };
 const client = {
   guilds: { cache: new Map([[GUILD, guild]]), fetch: async () => guild },
@@ -116,6 +121,8 @@ const client = {
 beforeEach(() => {
   rows = [];
   metadata = null;
+  unbanFailure = null;
+  banLookupFailure = null;
   linkedIds = [LEAD_USER, ALT_1, ALT_2];
   banCalls.length = 0;
   unbanCalls.length = 0;
@@ -204,6 +211,44 @@ describe('levée d\'un groupe', () => {
 
     expect(await service.liftSanctionGroup(client, GUILD, lead.id, 'levée')).toBe(0);
     expect(unbanCalls).toEqual([]);
+  });
+
+  test('un compte que Discord refuse de débannir garde sa sanction active, et se reprend', async () => {
+    const lead = makeRow({});
+    rows.push(lead);
+    await service.propagateToLinkedAccounts({ client, sanction: lead as never });
+    unbanFailure = { id: ALT_1, error: erreurDiscord(50013, 403) };
+
+    expect(await service.liftSanctionGroup(client, GUILD, lead.id, 'levée')).toBe(1);
+    expect(rows.find((r) => r.targetUserId === ALT_1)!.status).toBe('ACTIVE');
+    expect(rows.find((r) => r.targetUserId === ALT_2)!.status).toBe('RESOLVED');
+
+    unbanFailure = null;
+    expect(await service.liftSanctionGroup(client, GUILD, lead.id, 'levée')).toBe(1);
+    expect(rows.every((r) => r.status === 'RESOLVED')).toBe(true);
+  });
+
+  test('une panne pendant la lecture des bannissements ne clôt rien', async () => {
+    const lead = makeRow({ type: 'TEMP_BAN' });
+    rows.push(lead);
+    await service.propagateToLinkedAccounts({ client, sanction: lead as never });
+    banLookupFailure = erreurDiscord(0, 503);
+
+    expect(await service.liftSanctionGroup(client, GUILD, lead.id, 'levée')).toBe(0);
+    expect(rows.every((r) => r.status === 'ACTIVE')).toBe(true);
+  });
+
+  test('un timeout se clôt si le membre est parti, pas si Discord refuse', async () => {
+    const parti = makeRow({ type: 'TIMEOUT', targetUserId: ALT_1, groupId: 'g' });
+    const refuse = makeRow({ type: 'TIMEOUT', targetUserId: ALT_2, groupId: 'g' });
+    rows.push(parti, refuse);
+    members.delete(ALT_1);
+    members.set(ALT_2, { isCommunicationDisabled: () => true, timeout: async () => { throw erreurDiscord(50013, 403); } });
+
+    await service.liftSanctionGroup(client, GUILD, 'g', 'levée');
+
+    expect(parti.status).toBe('RESOLVED');
+    expect(refuse.status).toBe('ACTIVE');
   });
 
   test('deux levées simultanées du même groupe : la seconde ne fait rien (verrou)', async () => {

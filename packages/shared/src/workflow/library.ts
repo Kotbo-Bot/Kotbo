@@ -717,7 +717,7 @@ export const TRIGGER_LIBRARY: TriggerPresentation[] = [
     short: 'Confession',
     group: 'fun',
     icon: 'TextBubble',
-    example: "Ouvrir un fil sous chaque confession pour en discuter.",
+    example: "Prévenir un salon qu'une nouvelle confession attend des réponses.",
   },
   {
     type: 'OnMessageDelete',

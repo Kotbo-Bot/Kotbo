@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { brandingStore } from '../lib/stores/branding.svelte';
+  import { pageTitle } from '../lib/pageFocus';
   import { onMount } from 'svelte';
   import { ChannelHeader, MessageList } from '@arcscord/discord-ui-svelte';
   import { API_BASE_URL } from '../lib/api';
@@ -94,7 +96,10 @@
   });
 </script>
 
-<div class="fixed inset-0 w-full h-full overflow-hidden flex flex-col {themeStore.mode === 'light' ? 'bg-[#fbfbfb] text-black/70' : 'bg-[#313338] text-white/70'}">
+<svelte:head><title>{pageTitle(transcript?.channel.name ?? m.tl_pub_title(), brandingStore.brandName)}</title></svelte:head>
+
+<main class="fixed inset-0 w-full h-full overflow-hidden flex flex-col {themeStore.mode === 'light' ? 'bg-[#fbfbfb] text-black/70' : 'bg-[#313338] text-white/70'}">
+  <h1 class="sr-only">{transcript?.channel.name ?? m.tl_pub_title()}</h1>
   {#if needsLogin}
     <div class="flex flex-col items-center justify-center h-full gap-4 px-6 text-center">
       <p class="text-sm">
@@ -136,11 +141,11 @@
       class="w-full h-full border-none"
     ></iframe>
   {:else}
-    <div class="flex items-center justify-center h-full">
+    <div class="flex items-center justify-center h-full" role="status" aria-label={m.common_loading()}>
       <div class="w-8 h-8 rounded-full border-4 border-primary border-t-transparent animate-spin"></div>
     </div>
   {/if}
-</div>
+</main>
 
 <style>
   :global(.arcscord-discord-ui.transcript-view) {

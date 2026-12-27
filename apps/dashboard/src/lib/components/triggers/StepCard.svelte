@@ -165,7 +165,7 @@
           <Papicon icon={action.icon} size={14} class="text-primary shrink-0" />
           {#each parts(action.sentence) as piece}
             {#if piece.text}
-              <span class="text-on-surface-variant/90">{piece.text}</span>
+              <span class="text-on-surface-variant">{piece.text}</span>
             {:else}
               {@const field = action.fields.find((f) => f.key === piece.field)}
               {#if field}
@@ -220,7 +220,7 @@
       {:else if step.kind === 'wait'}
         <div class="flex flex-wrap items-center gap-2 text-sm text-on-surface">
           <Papicon icon="Clock" size={14} class="text-sky-700 dark:text-sky-300 shrink-0" />
-          <span class="text-on-surface-variant/90">{m.wf_wait_prefix()}</span>
+          <span class="text-on-surface-variant">{m.wf_wait_prefix()}</span>
           <input aria-label={m.wf_wait_seconds()}
             type="number"
             min="1"
@@ -228,13 +228,13 @@
             oninput={(event) => onChange({ ...(step as WaitStep), seconds: Math.max(1, Number(event.currentTarget.value)) })}
             class="w-24 px-2.5 py-1 rounded-lg text-xs bg-surface-container-highest border border-field-border text-on-surface focus:outline-none focus:border-primary/60"
           />
-          <span class="text-on-surface-variant/90">{m.wf_wait_suffix()}</span>
+          <span class="text-on-surface-variant">{m.wf_wait_suffix()}</span>
         </div>
 
       {:else if step.kind === 'cooldown' && cooldownDuration}
         <div class="flex flex-wrap items-center gap-2 text-sm text-on-surface">
           <Papicon icon="Timer" size={14} class="text-primary shrink-0" />
-          <span class="text-on-surface-variant/90">{m.wf_cooldown_prefix()}</span>
+          <span class="text-on-surface-variant">{m.wf_cooldown_prefix()}</span>
           <input
             type="number"
             min="1"
@@ -253,7 +253,7 @@
               <option value={entry.unit}>{UNIT_LABELS[entry.unit]()}</option>
             {/each}
           </select>
-          <span class="text-on-surface-variant/90">{m.wf_cooldown_for()}</span>
+          <span class="text-on-surface-variant">{m.wf_cooldown_for()}</span>
           <select
             value={(step as CooldownStep).scope}
             onchange={(event) => {
@@ -293,7 +293,7 @@
               <div class="flex flex-wrap items-center gap-x-1.5 gap-y-2 pl-5 text-sm">
                 {#each parts(test.negate ? def.negativeSentence : def.sentence) as piece}
                   {#if piece.text}
-                    <span class="text-on-surface-variant/90">{piece.text}</span>
+                    <span class="text-on-surface-variant">{piece.text}</span>
                   {:else if piece.field === 'operator' && def.operators}
                     <select aria-label={m.wf_operator()}
                       value={test.operator ?? def.defaultOperator}

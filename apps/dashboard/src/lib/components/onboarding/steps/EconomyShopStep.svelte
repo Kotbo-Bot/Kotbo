@@ -120,7 +120,7 @@
                Il n'apparait qu'une fois l'objet retenu - regler le prix de ce
                qu'on ne vend pas n'aurait pas de sens. -->
           <div class="editor mt-1.5 ml-9 flex items-center gap-2 rounded-xl border border-outline-variant/25 bg-surface-container-lowest/40 px-3 py-2">
-            <label for="price-{item.key}" class="text-xs text-on-surface-variant/55">
+            <label for="price-{item.key}" class="text-xs text-on-surface-variant">
               {m.onb_economy_shop_price()}
             </label>
             <input
@@ -134,14 +134,14 @@
                      text-xs tabular-nums text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
             />
             <span class="text-xs text-on-surface-variant truncate"><EmojiText value={emoji} /> {currency}</span>
-            <span class="ml-auto shrink-0 text-2xs text-on-surface-variant/40">{effectOf(item)}</span>
+            <span class="ml-auto shrink-0 text-2xs text-on-surface-variant">{effectOf(item)}</span>
           </div>
         {/if}
       </div>
     {/each}
   </div>
 
-  <p class="mt-3 text-xs text-on-surface-variant/45 tabular-nums">
+  <p class="mt-3 text-xs text-on-surface-variant tabular-nums">
     {chosen.length > 0
       ? m.onb_economy_shop_selected({ count: chosen.length })
       : m.onb_economy_shop_empty()}

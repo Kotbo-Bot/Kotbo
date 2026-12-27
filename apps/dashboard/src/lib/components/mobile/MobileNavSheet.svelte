@@ -277,7 +277,7 @@
       type="button"
       class="navsheet__row"
       class:navsheet__row--plain={!opts.icon}
-      class:opacity-50={off}
+      class:opacity-80={off}
       aria-current={active ? 'page' : undefined}
       onclick={() => go(item.href)}
     >
@@ -505,7 +505,7 @@
     flex: none;
     place-items: center;
     border-radius: 999px;
-    color: color-mix(in srgb, var(--on-surface-variant) 45%, transparent);
+    color: var(--on-surface-variant);
     -webkit-tap-highlight-color: transparent;
   }
 

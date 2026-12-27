@@ -113,7 +113,7 @@
         onblur={resyncUserLimit}
         class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary/30 transition-all"
       />
-      <p class="text-2xs text-on-surface-variant/40">{m.cm_tv_user_limit_hint()}</p>
+      <p class="text-2xs text-on-surface-variant">{m.cm_tv_user_limit_hint()}</p>
     </div>
 
     <!-- Créer verrouillé -->
@@ -135,7 +135,7 @@
   </div>
 
   <!-- Chat textuel du salon -->
-  <div class="space-y-2">
+  <div role="radiogroup" aria-label={m.cm_tv_chat_label()} class="space-y-2">
     <span class="text-xs font-bold text-on-surface/80 block">{m.cm_tv_chat_label()}</span>
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
       {#each TEXT_CHAT_MODES as mode (mode.key)}
@@ -166,7 +166,7 @@
     <label for="{idPrefix}-auto-allow" class="text-xs font-bold text-on-surface/80 block">
       {m.cm_tv_auto_allow_label()}
     </label>
-    <p class="text-2xs text-on-surface-variant/40">{m.cm_tv_auto_allow_hint()}</p>
+    <p class="text-2xs text-on-surface-variant">{m.cm_tv_auto_allow_hint()}</p>
 
     {#if policy.autoAllowRoleIds.length > 0}
       <div class="flex flex-wrap gap-2">
@@ -202,7 +202,7 @@
   <!-- Pouvoirs du propriétaire -->
   <div class="space-y-2">
     <span class="text-xs font-bold text-on-surface/80 block">{m.cm_tv_owner_powers_label()}</span>
-    <p class="text-2xs text-on-surface-variant/40">{m.cm_tv_owner_powers_hint()}</p>
+    <p class="text-2xs text-on-surface-variant">{m.cm_tv_owner_powers_hint()}</p>
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
       {#each OWNER_POWERS as power (power.key)}
         <label

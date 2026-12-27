@@ -3,7 +3,7 @@
  * a l'un des rôles choisis pour le tournoi, et ouverture des pronostics d'un match (module
  * Paris), pour qui peut gérer le serveur.
  *
- * Le bouton « Saisir un résultat » du message ouvre, pour le seul staff qui clique, la
+ * L'action « Saisir un résultat » du menu ouvre, pour le seul staff qui clique, la
  * liste des matchs à jouer. Un duel se règle d'un bouton par score possible ; une manche
  * à points se classe pas à pas (« qui finit 1er ? », puis 2e…), l'ordre déjà choisi
  * voyageant dans l'identifiant du menu. L'écriture passe par `setTournamentResult`, comme
@@ -17,7 +17,6 @@ import {
   MessageFlags,
   PermissionFlagsBits,
   StringSelectMenuBuilder,
-  type ButtonInteraction,
   type StringSelectMenuInteraction,
 } from 'discord.js';
 import {
@@ -33,6 +32,7 @@ import {
   type TournamentMatch,
   type TournamentMatchRef,
 } from '@kotbo/shared';
+import type { ActionInteraction } from '../../../utils/actionMenu.js';
 import { resolveGuildLocale, type BotLocale } from '../../../utils/i18n.js';
 import { memberRoleIds } from '../../../utils/memberRoleIds.js';
 import { isModuleEnabled } from '../../core/moduleGate.js';
@@ -63,7 +63,7 @@ export function isTourneyReportId(id: string): boolean {
   return id.startsWith(TOURNEY_PREFIX) && REPORT_ACTIONS.has(id.slice(TOURNEY_PREFIX.length).split(':')[0]);
 }
 
-type ReportInteraction = ButtonInteraction | StringSelectMenuInteraction;
+type ReportInteraction = ActionInteraction | StringSelectMenuInteraction;
 type View = { content: string; components: ActionRowBuilder<ButtonBuilder | StringSelectMenuBuilder>[] };
 
 const textView = (content: string): View => ({ content, components: [] });

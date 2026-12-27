@@ -25,7 +25,7 @@
 
 <div class="space-y-2">
   <label class="block space-y-1.5">
-    <span class="block text-2xs font-medium text-on-surface-variant/80">{m.wf_message_filter_label()}</span>
+    <span class="block text-2xs font-medium text-on-surface-variant">{m.wf_message_filter_label()}</span>
     <input
       type="text"
       value={messageText}
@@ -39,7 +39,7 @@
   </label>
 
   <label class="block space-y-1.5">
-    <span class="block text-2xs font-medium text-on-surface-variant/80">{m.wf_emoji_filter_label()}</span>
+    <span class="block text-2xs font-medium text-on-surface-variant">{m.wf_emoji_filter_label()}</span>
     <input
       type="text"
       value={emojiText}

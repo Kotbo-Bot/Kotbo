@@ -133,6 +133,7 @@ export const FREE_MODULES = [
   'suggestions',
   'starboard',
   'fun',
+  'confessions',
   // Intégrations.
   'analytics',
   'social_networks',

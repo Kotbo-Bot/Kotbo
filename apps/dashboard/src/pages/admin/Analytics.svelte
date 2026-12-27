@@ -722,7 +722,7 @@
         </AdminCard>
       </div>
 
-      <AdminTable
+      <AdminTable label="Factures"
         columns={invoiceColumns}
         rows={revenueData.recentInvoices ?? []}
         emptyIcon="CreditCard"
@@ -752,7 +752,7 @@
     {:else if activeTab === 'segments' && segmentsData}
       <FilterPills label="Regrouper les serveurs par" value={selectedDimension} onchange={(value) => (selectedDimension = value)} options={DIMENSIONS} />
 
-      <AdminTable columns={segmentColumns} rows={segmentsData.distribution ?? []} emptyTitle="Aucun serveur à regrouper" emptyHint="Change d’axe.">
+      <AdminTable label="Serveurs par segment" columns={segmentColumns} rows={segmentsData.distribution ?? []} emptyTitle="Aucun serveur à regrouper" emptyHint="Change d’axe.">
         {#snippet row(item, _index)}
           {@const segment = item as SegmentsStatsResult['distribution'][number]}
           <tr
@@ -782,7 +782,7 @@
       <div>
         <h2 class="font-headline text-xl font-bold tracking-tight">Serveurs trop grands pour leur offre</h2>
         <p class="text-body-sm text-on-surface-variant mt-1 mb-4">Leur nombre de membres dépasse le plafond de l’offre : autant d’occasions de proposer la suivante.</p>
-        <AdminTable
+        <AdminTable label="Serveurs trop grands pour leur offre"
           columns={tierColumns}
           rows={segmentsData.outOfTierMatrix ?? []}
           emptyIcon="Check"
@@ -815,7 +815,7 @@
           <EmptyState icon="Clock" title="Pas encore assez d’historique" description="Les cohortes apparaissent après le premier mois d’abonnements." reason="accumulating" />
         {:else}
           <div class="overflow-x-auto">
-            <table class="w-full min-w-max text-center text-xs border-separate border-spacing-1">
+            <table aria-label="Rétention des serveurs par mois d’arrivée" class="w-full min-w-max text-center text-xs border-separate border-spacing-1">
               <thead>
                 <tr class="text-on-surface-variant font-semibold">
                   <th scope="col" class="py-2 pr-3 text-left">Arrivés en</th>

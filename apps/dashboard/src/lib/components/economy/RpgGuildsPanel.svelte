@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialogFocus } from '../../actions/dialogFocus';
   /**
    * Administration des guildes RPG.
    *
@@ -246,8 +247,8 @@
 
 {#if editing}
   <div class="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-    <div class="bg-surface-container rounded-xl border border-outline-variant/30 p-8 w-full max-w-lg space-y-6 animate-in zoom-in-95 duration-200">
-      <h3 class="text-xl font-semibold">{m.eco_guilds_modal_edit()}</h3>
+    <div use:dialogFocus={{ onEscape: () => { editing = null; } }} role="dialog" aria-modal="true" aria-labelledby="rpg-guild-title" tabindex="-1" class="bg-surface-container rounded-xl border border-outline-variant/30 p-8 w-full max-w-lg space-y-6 animate-in zoom-in-95 duration-200">
+      <h3 id="rpg-guild-title" class="text-xl font-semibold">{m.eco_guilds_modal_edit()}</h3>
 
       <div class="grid grid-cols-3 gap-3">
         <div class="col-span-2 space-y-1">

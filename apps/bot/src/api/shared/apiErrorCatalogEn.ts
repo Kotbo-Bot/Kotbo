@@ -293,6 +293,8 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
   'Choisis au moins un événement': 'Pick at least one event',
   'Choisis la personne à tutorer parmi le staff': 'Pick the staff member to tutor',
   'Choisis le rôle à ajouter': 'Pick the role to add',
+  'Un panneau affiche 25 types de tickets au maximum': 'A panel shows 25 ticket types at most',
+  'Discord refuse une image du panneau : vérifie que son lien mène bien à une image publique': 'Discord refused a panel image: check that its link leads to a public image',
   'Choisis le salon du panneau de ce type et enregistre avant de l\'envoyer': 'Pick this type\'s panel channel and save before sending it',
   'Choisis le salon où poser le calendrier': 'Pick the channel where the calendar goes',
   'Choisis un emoji pour remercier par réaction': 'Pick an emoji for thanking by reaction',
@@ -632,7 +634,10 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
   'Le corps de la requête est vide': 'The request body is empty',
   'Le créateur doit être membre du staff': 'The creator must be a staff member',
   'Le créateur n\'est pas un membre du staff': 'The creator isn\'t a staff member',
-  'Le délai entre deux confessions doit être un nombre de secondes': 'The delay between two confessions must be a number of seconds',
+  'Le journal doit être un salon distinct, invisible pour @everyone': 'The log must be a separate channel, hidden from @everyone',
+  'Choisis un salon de journal pour utiliser cette option': 'Pick a log channel to use this option',
+  'Seul un administrateur du serveur peut afficher les auteurs': 'Only a server administrator can show authors',
+  'Réglages de confessions invalides': 'Invalid confession settings',
   'Le fichier JSON est invalide': 'The JSON file is invalid',
   'Le fichier doit être envoyé sous forme de texte JSON': 'The file must be sent as JSON text',
   'Le fichier importé n\'est pas une image valide': 'The imported file isn\'t a valid image',
@@ -938,6 +943,8 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
   'Salon de revue': 'Review channel',
   'Salon des alertes de détresse': 'Distress alerts channel',
   'Salon et données d\'envoi requis (content ou embed)': 'A channel and something to send (content or embed) are required',
+  'Le prix minimum dépasse le prix maximum': 'The minimum price is above the maximum price',
+  'Cette annonce n\'est plus en vente': 'This listing is no longer for sale',
   'Salon introuvable': 'Channel not found',
   'Salon introuvable dans ce pont': 'Channel not found in this bridge',
   'Salon introuvable ou fermé au bot': 'Channel not found or closed to the bot',
@@ -1528,6 +1535,8 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
 
 /** Textes à variables : `{0}` et suivants reprennent les valeurs dans l'ordre du français. */
 export const API_ERROR_PATTERNS_EN: Readonly<Record<string, string>> = {
+  'Un texte du panneau est vide ou trop long pour Discord ({0})': 'A panel text is empty or too long for Discord ({0})',
+  'Discord refuse un élément du panneau ({0}, {1})': 'Discord refused a panel item ({0}, {1})',
   'Action invalide "{0}" dans le tableau "{1}"': 'Invalid action "{0}" in the table "{1}"',
   'Article {0} introuvable': 'Article {0} not found',
   'Aucun prix Stripe configuré pour l\'offre {0}': 'No Stripe price is configured for the {0} plan',

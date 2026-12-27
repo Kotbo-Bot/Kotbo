@@ -164,11 +164,11 @@
                       class="w-full bg-surface rounded-xl px-4 py-3 text-sm outline-none border border-field-border focus:border-primary transition-colors resize-y"></textarea>
                     <div class="flex flex-wrap gap-2">
                       <button onclick={() => decide(request, 'APPROVED')} disabled={actionInProgress}
-                        class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors disabled:opacity-50 flex items-center gap-1.5">
+                        class="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors disabled:opacity-50 flex items-center gap-1.5">
                         <Papicon icon="check" size={14} /> {m.e7_alr_approve_btn()}
                       </button>
                       <button onclick={() => decide(request, 'REJECTED')} disabled={actionInProgress}
-                        class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors disabled:opacity-50 flex items-center gap-1.5">
+                        class="px-4 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold transition-colors disabled:opacity-50 flex items-center gap-1.5">
                         <Papicon icon="x" size={14} /> {m.e7_alr_reject_btn()}
                       </button>
                     </div>
@@ -184,7 +184,7 @@
                       {#if request.decidedAt}<span class="text-on-surface-variant font-normal"> {m.e7_alr_decision_on({ date: formatDate(request.decidedAt) })}</span>{/if}
                     </p>
                     {#if request.decisionReason}
-                      <p class="text-on-surface-variant/80 mt-1">{request.decisionReason}</p>
+                      <p class="text-on-surface-variant mt-1">{request.decisionReason}</p>
                     {/if}
                   </div>
                 {/if}

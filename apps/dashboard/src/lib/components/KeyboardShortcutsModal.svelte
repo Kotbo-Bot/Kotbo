@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { userPrefs } from '../stores/userPreferences.svelte';
   import { modKey } from '../platform';
   import { dialogFocus } from '../actions/dialogFocus';
   import { portal } from '../actions/portal';
@@ -111,6 +112,9 @@
 
       <!-- Footer -->
       <div class="px-6 py-3 border-t border-outline-variant bg-surface-container-low shrink-0">
+        {#if !userPrefs.prefs.singleKeyShortcuts}
+          <p class="mb-1 text-xs text-center text-on-surface">{m.a11y_single_keys_off()}</p>
+        {/if}
         <p class="text-xs text-center text-on-surface-variant flex items-center justify-center gap-1.5">
           <span>{m.ksm_footer_before()}</span>
           <kbd class="kbd-key">Esc</kbd>

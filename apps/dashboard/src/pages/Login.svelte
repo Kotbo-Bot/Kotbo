@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { pageTitle } from '../lib/pageFocus';
   import { onMount } from 'svelte';
   import { authStore } from '../lib/stores/auth.svelte';
   import { API_BASE_URL } from '../lib/api';
@@ -157,6 +158,8 @@
     { icon: 'shield', label: m.login_sketch_logs() }
   ]);
 </script>
+
+<svelte:head><title>{pageTitle(m.login_title(), brandingStore.brandName)}</title></svelte:head>
 
 <div class="admin-wash min-h-screen w-full bg-background text-on-surface font-body lg:grid lg:grid-cols-[1.05fr_1fr] lg:min-h-0 lg:h-screen lg:max-h-screen lg:overflow-hidden">
 

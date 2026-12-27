@@ -216,7 +216,7 @@
               <p class="text-xs text-on-surface-variant">
                 {m.obx_co_per_month({ price: formatPrice(Math.round(offer.priceCents.year / 12)) })}
                 {#if yearlySavedCents > 0}
-                  <span class="ml-1 line-through text-on-surface-variant/45">{formatPrice(offer.priceCents.month)}</span>
+                  <span class="ml-1 line-through text-on-surface-variant">{formatPrice(offer.priceCents.month)}</span>
                 {/if}
               </p>
               {#if yearlySavedCents > 0}
@@ -289,13 +289,13 @@
             {/each}
           </div>
           {#if trialDays > 0}
-            <p class="mt-1.5 text-2xs text-on-surface-variant/75">
+            <p class="mt-1.5 text-2xs text-on-surface-variant">
               {m.obx_co_pro_summary_desc({ days: trialDays })}
             </p>
           {/if}
         </div>
       {/if}
-      <p class="mt-3 flex items-start gap-2 text-xs text-on-surface-variant/55 leading-relaxed">
+      <p class="mt-3 flex items-start gap-2 text-xs text-on-surface-variant leading-relaxed">
         <Papicon icon="lock" size={12} class="mt-0.5 shrink-0" />
         <span>
           {m.obx_co_stripe()}
@@ -323,7 +323,7 @@
               disabled={codeBusy}
               placeholder={m.obx_co_code_ph()}
               onkeydown={(event) => event.key === 'Enter' && redeemCode()}
-              class="min-w-0 flex-1 rounded-lg border border-field-border bg-surface-container px-3 py-2 text-body-sm text-on-surface placeholder:text-on-surface-variant/40 focus:outline-none focus:ring-2 focus:ring-primary/40"
+              class="min-w-0 flex-1 rounded-lg border border-field-border bg-surface-container px-3 py-2 text-body-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:ring-2 focus:ring-primary/40"
             />
             <button
               type="button"

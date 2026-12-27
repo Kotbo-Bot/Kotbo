@@ -366,7 +366,7 @@
                     {#each step.items as objective (objective.id)}
                       <li class="tu-objective">
                         <div class="min-w-0 flex-1">
-                          <p class="text-body-sm text-on-surface {objective.state === 'ACQUIRED' ? 'line-through opacity-70' : ''}">{objective.title}</p>
+                          <p class="text-body-sm text-on-surface {objective.state === 'ACQUIRED' ? 'line-through' : ''}">{objective.title}</p>
                           {#if objective.description}<p class="text-2xs text-on-surface-variant">{objective.description}</p>{/if}
                         </div>
                         {#if canCoach && ongoing}

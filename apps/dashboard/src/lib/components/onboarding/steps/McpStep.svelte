@@ -126,7 +126,7 @@
             type="button"
             onclick={() => copy(created!.fullKey, 'key')}
             class="shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-outline-variant/40 px-3 py-2
-                   text-xs font-medium text-on-surface-variant/80 hover:border-primary/45 hover:text-on-surface transition-colors"
+                   text-xs font-medium text-on-surface-variant hover:border-primary/45 hover:text-on-surface transition-colors"
           >
             <Papicon icon={copied === 'key' ? 'check' : 'copy'} size={12} />
             {copied === 'key' ? m.onb_mcp_copied() : m.onb_mcp_copy()}
@@ -142,14 +142,14 @@
         <div>
           <p class="text-body-sm font-semibold text-on-surface mb-1.5">{m.onb_mcp_url_label()}</p>
           <div class="flex items-center gap-2">
-            <code class="flex-1 min-w-0 truncate rounded-lg border border-outline-variant/40 bg-surface-container-lowest/60 px-3 py-2 text-xs font-mono text-on-surface-variant/85">
+            <code class="flex-1 min-w-0 truncate rounded-lg border border-outline-variant/40 bg-surface-container-lowest/60 px-3 py-2 text-xs font-mono text-on-surface-variant">
               {directUrl}
             </code>
             <button
               type="button"
               onclick={() => copy(directUrl, 'url')}
               class="shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-outline-variant/40 px-3 py-2
-                     text-xs font-medium text-on-surface-variant/80 hover:border-primary/45 hover:text-on-surface transition-colors"
+                     text-xs font-medium text-on-surface-variant hover:border-primary/45 hover:text-on-surface transition-colors"
             >
               <Papicon icon={copied === 'url' ? 'check' : 'copy'} size={12} />
               {copied === 'url' ? m.onb_mcp_copied() : m.onb_mcp_copy()}
@@ -189,7 +189,7 @@
         </div>
 
         <div class="flex justify-start">
-          <p class="max-w-[92%] rounded-2xl rounded-bl-sm bg-surface-container/70 px-3.5 py-2 text-body-sm leading-relaxed text-on-surface-variant/85">
+          <p class="max-w-[92%] rounded-2xl rounded-bl-sm bg-surface-container/70 px-3.5 py-2 text-body-sm leading-relaxed text-on-surface-variant">
             {m.onb_mcp_preview_answer()}
           </p>
         </div>

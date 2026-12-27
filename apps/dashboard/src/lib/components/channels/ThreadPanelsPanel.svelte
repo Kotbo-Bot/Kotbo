@@ -450,12 +450,11 @@
           <h5 class="tp-step__title"><span class="tp-step__num">2</span>{m.tp_step_buttons()}</h5>
           <p class="tp-step__desc">{m.tp_step_buttons_desc()}</p>
 
-          <div class="tp-buttons" role="tablist" aria-label={m.tp_step_buttons()}>
+          <div class="tp-buttons" role="group" aria-label={m.tp_step_buttons()}>
             {#each draft.buttons as item, index (item.id)}
               <button
                 type="button"
-                role="tab"
-                aria-selected={index === buttonIndex}
+                aria-pressed={index === buttonIndex}
                 class="tp-chip"
                 class:tp-chip--active={index === buttonIndex}
                 onclick={() => (buttonIndex = index)}

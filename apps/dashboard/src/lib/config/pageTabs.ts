@@ -184,6 +184,8 @@ export const PAGE_TABS: Record<string, PageTabConfig[]> = {
   '/marketplace': [
     { id: 'listings', label: () => m.mar_tab_listings_label(), icon: 'grid' },
     { id: 'history', label: () => m.mar_tab_history_label(), icon: 'clock' },
+    { id: 'stats', label: () => m.mar_tab_stats(), icon: 'bar-chart' },
+    { id: 'settings', label: () => m.mar_tab_settings(), icon: 'settings' },
   ],
 
   // ── Communauté ────────────────────────────────────────────────────────────

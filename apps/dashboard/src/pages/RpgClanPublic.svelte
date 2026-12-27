@@ -306,7 +306,7 @@
           <article class="pub-card p-5 space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center gap-2 min-w-0">
-                <span class="text-2xs font-bold text-on-surface-variant/40 tabular-nums w-5 shrink-0">{index + 1}</span>
+                <span class="text-2xs font-bold text-on-surface-variant tabular-nums w-5 shrink-0">{index + 1}</span>
                 <span class="w-2.5 h-2.5 rounded-full shrink-0" style={`background:${clan.roleColor ?? 'var(--color-outline-variant)'}`}></span>
                 <h3 class="text-base font-semibold truncate">{clan.name}</h3>
               </div>
@@ -376,7 +376,7 @@
 
       {/if}
 
-      <footer class="flex items-center justify-center gap-1.5 text-2xs text-on-surface-variant/40 pt-4">
+      <footer class="flex items-center justify-center gap-1.5 text-2xs text-on-surface-variant pt-4">
         <Papicon icon="Clock" size={12} />
         {m.rpg_public_refresh()}
       </footer>

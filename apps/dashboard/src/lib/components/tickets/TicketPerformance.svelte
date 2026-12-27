@@ -239,7 +239,7 @@
           <p class="px-5 py-6 text-body-sm text-on-surface-variant">{m.th_agents_empty_desc()}</p>
         {:else}
           <div class="table-wrap perf-staff-wrap">
-            <table class="data-table perf-staff" data-mobile-table="own">
+            <table aria-label={m.th_agents_title()} class="data-table perf-staff" data-mobile-table="own">
               <thead>
                 <tr>
                   <th scope="col">{m.th_col_agent()}</th>

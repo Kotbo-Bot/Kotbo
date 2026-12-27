@@ -54,10 +54,6 @@ class BrandingStore {
             link.href = branding.faviconUrl;
             document.head.appendChild(link);
         }
-
-        if (branding.name && branding.name !== 'Kotbo') {
-            document.title = `${branding.name} Dashboard`;
-        }
     }
 
     get brandName(): string {

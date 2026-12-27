@@ -416,7 +416,8 @@
   }
 
   .editor__search input:focus {
-    border-color: color-mix(in srgb, var(--primary-color) 55%, transparent);
+    border-color: var(--primary-color);
+    box-shadow: 0 0 0 1px var(--primary-color);
     outline: none;
   }
 

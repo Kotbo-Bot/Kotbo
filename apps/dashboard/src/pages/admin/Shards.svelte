@@ -237,7 +237,7 @@
         </AdminCard>
       {/if}
 
-      <AdminTable
+      <AdminTable label="Shards"
         {columns}
         rows={shardRows}
         loading={initialLoading}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialogFocus } from '../lib/actions/dialogFocus';
   import { m, dateLocale } from '../lib/i18n';
   import { MemberCaseState } from '../lib/memberCase.svelte';
   import { onMount, onDestroy } from 'svelte';
@@ -688,16 +689,16 @@
 
   function getStatusColor(status: string) {
     switch (status) {
-      case 'PENDING': return 'bg-sky-500/10 text-sky-400 border-sky-500/20';
+      case 'PENDING': return 'bg-sky-500/10 text-on-info-container border-sky-500/20';
       // Même teinte que l'attente de validation : le ticket n'a pas encore de salon.
-      case 'QUEUED': return 'bg-sky-500/10 text-sky-400 border-sky-500/20';
+      case 'QUEUED': return 'bg-sky-500/10 text-on-info-container border-sky-500/20';
       case 'OPEN': return 'bg-success/10 text-on-success-container border-success/20';
       case 'CLAIMED': return 'bg-warning/10 text-on-warning-container border-warning/20';
       case 'CLOSED': return 'bg-error/10 text-on-error-container border-error/20';
       case 'ARCHIVED': return 'bg-slate-500/10 text-on-surface-variant border-slate-500/20';
       case 'REJECTED': return 'bg-error/10 text-on-error-container border-error/20';
       // Orange et non rouge : ce n'est pas une decision du staff, c'est un accident.
-      case 'ORPHANED': return 'bg-orange-500/10 text-orange-400 border-orange-500/20';
+      case 'ORPHANED': return 'bg-orange-500/10 text-on-warning-container border-orange-500/20';
       default: return 'bg-outline-variant/10 text-on-surface-variant border-outline-variant/20';
     }
   }
@@ -823,7 +824,7 @@
                         {getStatusLabel(selectedTicketDetail?.status)}
                       </span>
                       {#if selectedTicketDetail?.mode && selectedTicketDetail.mode !== 'CHANNEL'}
-                        <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">
+                        <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-500/10 text-on-info-container border border-blue-500/20">
                           {selectedTicketDetail.mode === 'DM' ? m.e1_tickets_mode_dm() : m.e1_tickets_mode_thread()}
                         </span>
                       {/if}
@@ -912,7 +913,7 @@
                       <div class="w-8 h-8 rounded-full border-4 border-primary border-t-transparent animate-spin"></div>
                     </div>
                   {:else if messages.length === 0}
-                    <div class="flex flex-col items-center justify-center h-full min-h-40 {themeStore.mode === 'light' ? 'text-black/50' : 'text-white/30'}">
+                    <div class="flex flex-col items-center justify-center h-full min-h-40 {themeStore.mode === 'light' ? 'text-black/70' : 'text-white/70'}">
                       <Papicon icon="forum" size={28} class="opacity-50 mb-2" />
                       <p class="text-xs">{m.e1_tickets_no_message()}</p>
                     </div>
@@ -1052,12 +1053,12 @@
 <!-- Ticket Close Modal -->
 {#if showCloseModal}
   <div class="fixed inset-0 z-100 flex items-center justify-center p-4 bg-black/60">
-    <div class="bg-surface border border-outline-variant/30 rounded-xl w-full max-w-lg shadow-sm p-10 animate-in zoom-in-95 duration-300">
+    <div use:dialogFocus={{ onEscape: () => { showCloseModal = false; } }} role="dialog" aria-modal="true" aria-labelledby="tk-close-title" tabindex="-1" class="bg-surface border border-outline-variant/30 rounded-xl w-full max-w-lg shadow-sm p-10 animate-in zoom-in-95 duration-300">
       <div class="flex items-center gap-4 mb-2 text-error">
         <Papicon icon="x-circle" size={36} />
-        <h3 class="text-2xl font-semibold">{m.e1_tickets_close_modal_title()}</h3>
+        <h3 id="tk-close-title" class="text-2xl font-semibold">{m.e1_tickets_close_modal_title()}</h3>
       </div>
-      <p class="text-sm text-on-surface-variant/80 mb-6">{m.e1_tickets_close_modal_desc()}</p>
+      <p class="text-sm text-on-surface-variant mb-6">{m.e1_tickets_close_modal_desc()}</p>
       
       <div>
         <label for="close-reason-input" class="field-label">{m.e1_tickets_close_reason_label()}</label>
@@ -1068,7 +1069,7 @@
         <button onclick={() => showCloseModal = false} class="flex-1 py-4 rounded-xl font-bold bg-surface-container hover:bg-surface-container-high transition-colors">{m.common_cancel()}</button>
         <button 
           onclick={closeTicket} 
-          class="flex-1 py-4 rounded-xl font-bold bg-rose-600 text-white active:scale-[0.98] transition-transform shadow-sm"
+          class="flex-1 py-4 rounded-xl font-bold bg-rose-700 text-white active:scale-[0.98] transition-transform shadow-sm"
         >
           {m.e1_tickets_close_confirm()}
         </button>
@@ -1080,18 +1081,18 @@
 <!-- Ticket Delete Confirm Modal -->
 {#if showDeleteConfirmModal}
   <div class="fixed inset-0 z-100 flex items-center justify-center p-4 bg-black/60">
-    <div class="bg-surface border border-outline-variant/30 rounded-xl w-full max-w-md shadow-sm p-10 animate-in zoom-in-95 duration-300">
+    <div use:dialogFocus={{ onEscape: () => { showDeleteConfirmModal = false; } }} role="dialog" aria-modal="true" aria-labelledby="tk-delete-title" tabindex="-1" class="bg-surface border border-outline-variant/30 rounded-xl w-full max-w-md shadow-sm p-10 animate-in zoom-in-95 duration-300">
       <div class="flex items-center gap-4 mb-2 text-error">
         <Papicon icon="delete" size={36} />
-        <h3 class="text-2xl font-semibold">{m.e1_tickets_delete_modal_title()}</h3>
+        <h3 id="tk-delete-title" class="text-2xl font-semibold">{m.e1_tickets_delete_modal_title()}</h3>
       </div>
-      <p class="text-sm text-on-surface-variant/80 mb-6">{selectedTicketDetail?.channelId ? m.e1_tickets_delete_modal_desc() : m.tickets_delete_web_desc()}</p>
+      <p class="text-sm text-on-surface-variant mb-6">{selectedTicketDetail?.channelId ? m.e1_tickets_delete_modal_desc() : m.tickets_delete_web_desc()}</p>
       
       <div class="flex gap-4 mt-8 pt-6 border-t border-outline-variant/20">
         <button onclick={() => showDeleteConfirmModal = false} class="flex-1 py-4 rounded-xl font-bold bg-surface-container hover:bg-surface-container-high transition-colors">{m.common_cancel()}</button>
         <button 
           onclick={deleteTicket} 
-          class="flex-1 py-4 rounded-xl font-bold bg-rose-600 text-white active:scale-[0.98] transition-transform shadow-sm"
+          class="flex-1 py-4 rounded-xl font-bold bg-rose-700 text-white active:scale-[0.98] transition-transform shadow-sm"
         >
           {m.e1_tickets_delete_confirm()}
         </button>
@@ -1103,12 +1104,12 @@
 <!-- Transfert vers une autre catégorie -->
 {#if showTransferModal}
   <div class="fixed inset-0 z-100 flex items-center justify-center p-4 bg-black/60">
-    <div class="bg-surface border border-outline-variant/30 rounded-xl w-full max-w-md shadow-sm p-10 animate-in zoom-in-95 duration-300">
-      <h3 class="text-2xl font-semibold mb-2">{m.tkx_modal_title()}</h3>
-      <p class="text-sm text-on-surface-variant/80 mb-6">{m.tkx_modal_intro()}</p>
+    <div use:dialogFocus={{ onEscape: () => { showTransferModal = false; } }} role="dialog" aria-modal="true" aria-labelledby="tk-transfer-title" tabindex="-1" class="bg-surface border border-outline-variant/30 rounded-xl w-full max-w-md shadow-sm p-10 animate-in zoom-in-95 duration-300">
+      <h3 id="tk-transfer-title" class="text-2xl font-semibold mb-2">{m.tkx_modal_title()}</h3>
+      <p class="text-sm text-on-surface-variant mb-6">{m.tkx_modal_intro()}</p>
 
       <label class="block mb-4">
-        <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.tkx_field_category()}</span>
+        <span class="text-xs font-bold text-on-surface-variant ml-1 mb-2 block">{m.tkx_field_category()}</span>
         <FormSelect ariaLabel={m.tkx_field_category()} bind:value={transferTypeId} className="w-full">
           {#each transferTargets as type (type.id)}
             <option value={type.id}>{type.label}</option>
@@ -1117,7 +1118,7 @@
       </label>
 
       <label class="block">
-        <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.tkx_field_reason()}</span>
+        <span class="text-xs font-bold text-on-surface-variant ml-1 mb-2 block">{m.tkx_field_reason()}</span>
         <FormTextarea bind:value={transferReason} placeholder={m.tkx_field_reason_ph()} rows={3} className="w-full" />
       </label>
 
@@ -1134,22 +1135,22 @@
 <!-- Ticket Deletion Lock Modal -->
 {#if showLockModal}
   <div class="fixed inset-0 z-100 flex items-center justify-center p-4 bg-black/60">
-    <div class="bg-surface border border-outline-variant/30 rounded-xl w-full max-w-md shadow-sm p-10 animate-in zoom-in-95 duration-300">
+    <div use:dialogFocus={{ onEscape: () => { showLockModal = false; } }} role="dialog" aria-modal="true" aria-labelledby="tk-lock-title" tabindex="-1" class="bg-surface border border-outline-variant/30 rounded-xl w-full max-w-md shadow-sm p-10 animate-in zoom-in-95 duration-300">
       <div class="flex items-center gap-4 mb-2 text-warning">
         <Papicon icon="lock" size={36} />
-        <h3 class="text-2xl font-semibold">{m.e1_tickets_lock_modal_title()}</h3>
+        <h3 id="tk-lock-title" class="text-2xl font-semibold">{m.e1_tickets_lock_modal_title()}</h3>
       </div>
-      <p class="text-sm text-on-surface-variant/80 mb-6">{m.e1_tickets_lock_modal_intro()}</p>
+      <p class="text-sm text-on-surface-variant mb-6">{m.e1_tickets_lock_modal_intro()}</p>
 
       <label class="block text-xs font-semibold text-on-surface-variant mb-2" for="ticket-lock-duration">
         {m.e1_tickets_lock_duration()}
       </label>
       <div id="ticket-lock-duration" class="grid grid-cols-2 gap-2 mb-6">
         {#each [['7d', m.e1_tickets_lock_duration_7d()], ['30d', m.e1_tickets_lock_duration_30d()], ['90d', m.e1_tickets_lock_duration_90d()], ['permanent', m.e1_tickets_lock_duration_permanent()]] as [value, label]}
-          <button
+          <button aria-pressed={lockDuration === value}
             type="button"
             onclick={() => lockDuration = value as typeof lockDuration}
-            class="py-2.5 rounded-lg text-xs font-semibold transition-all border {lockDuration === value ? 'bg-amber-500 text-white border-warning' : 'bg-surface-container border-outline-variant/20 text-on-surface-variant hover:bg-surface-container-high'}"
+            class="py-2.5 rounded-lg text-xs font-semibold transition-all border {lockDuration === value ? 'bg-amber-700 text-white border-warning' : 'bg-surface-container border-outline-variant/20 text-on-surface-variant hover:bg-surface-container-high'}"
           >
             {label}
           </button>
@@ -1157,7 +1158,7 @@
       </div>
 
       <label class="block">
-        <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.e1_tickets_lock_reason()}</span>
+        <span class="text-xs font-bold text-on-surface-variant ml-1 mb-2 block">{m.e1_tickets_lock_reason()}</span>
         <FormTextarea bind:value={lockReason} placeholder={m.e1_tickets_lock_reason_ph()} rows={3} className="w-full" />
       </label>
 
@@ -1166,7 +1167,7 @@
         <button
           onclick={lockTicket}
           disabled={lockBusy}
-          class="flex-1 py-4 rounded-xl font-bold bg-amber-500 text-white active:scale-[0.98] transition-transform shadow-sm disabled:opacity-50"
+          class="flex-1 py-4 rounded-xl font-bold bg-amber-700 text-white active:scale-[0.98] transition-transform shadow-sm disabled:opacity-50"
         >
           {lockBusy ? '…' : m.e1_tickets_lock_confirm()}
         </button>
@@ -1180,13 +1181,13 @@
   {@const rc = selectedTicketDetail?.restoreCount ?? 0}
   {@const maxRestores = selectedTicketDetail?.reopenMax === undefined ? 3 : selectedTicketDetail.reopenMax}
   <div class="fixed inset-0 z-100 flex items-center justify-center p-4 bg-black/60">
-    <div class="bg-surface border border-outline-variant/30 rounded-xl w-full max-w-lg shadow-sm p-10 animate-in zoom-in-95 duration-300">
-      <div class="flex items-center gap-4 mb-2 text-purple-400">
+    <div use:dialogFocus={{ onEscape: () => { if (!restoring) showRestoreModal = false; } }} role="dialog" aria-modal="true" aria-labelledby="tk-restore-title" tabindex="-1" class="bg-surface border border-outline-variant/30 rounded-xl w-full max-w-lg shadow-sm p-10 animate-in zoom-in-95 duration-300">
+      <div class="flex items-center gap-4 mb-2 text-purple-800 dark:text-purple-300">
         <Papicon icon="refresh-ccw" size={36} />
-        <h3 class="text-2xl font-semibold">{m.e1_tickets_restore_modal_title()}</h3>
+        <h3 id="tk-restore-title" class="text-2xl font-semibold">{m.e1_tickets_restore_modal_title()}</h3>
       </div>
-      <p class="text-sm text-on-surface-variant/80 mb-4">{m.e1_tickets_restore_modal_intro()}</p>
-      <ul class="text-sm text-on-surface-variant/80 mb-6 space-y-2 list-disc ml-5">
+      <p class="text-sm text-on-surface-variant mb-4">{m.e1_tickets_restore_modal_intro()}</p>
+      <ul class="text-sm text-on-surface-variant mb-6 space-y-2 list-disc ml-5">
         <li>{m.e1_tickets_restore_step1_pre()}<strong>{m.e1_tickets_restore_step1_strong()}</strong>{m.e1_tickets_restore_step1_post()}</li>
         <li>{m.e1_tickets_restore_step2_pre()}<strong>{m.e1_tickets_restore_step2_strong()}</strong>{m.e1_tickets_restore_step2_post()}</li>
         <li>{m.e1_tickets_restore_step3_pre()}<strong>{m.e1_tickets_restore_step3_strong()}</strong></li>
@@ -1194,7 +1195,7 @@
 
       <div class="flex items-start gap-2 p-3 rounded-lg bg-purple-500/5 border border-purple-500/15 mb-4">
         <Papicon icon="info" size={14} class="text-purple-400 mt-0.5 shrink-0" />
-        <div class="text-2xs text-purple-300/80 leading-relaxed">
+        <div class="text-2xs text-purple-800 dark:text-purple-300 leading-relaxed">
           {#if maxRestores !== null}<p class="font-semibold mb-1">{m.e1_tickets_restore_limits_title({ remaining: maxRestores - rc, max: maxRestores })}</p>{/if}
           <p>{m.e1_tickets_restore_limits_desc()}</p>
         </div>
@@ -1210,7 +1211,7 @@
         <button
           onclick={restoreTicket}
           disabled={restoring}
-          class="flex-1 py-4 rounded-xl font-bold bg-purple-600 text-white active:scale-[0.98] transition-transform shadow-sm disabled:opacity-50 flex items-center justify-center gap-2"
+          class="flex-1 py-4 rounded-xl font-bold bg-purple-700 text-white active:scale-[0.98] transition-transform shadow-sm disabled:opacity-50 flex items-center justify-center gap-2"
         >
           {#if restoring}
             <div class="w-4 h-4 rounded-full border-2 border-white border-t-transparent animate-spin"></div>

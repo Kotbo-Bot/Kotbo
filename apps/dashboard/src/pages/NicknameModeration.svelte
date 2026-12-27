@@ -60,9 +60,9 @@
   const CATEGORIES: Record<string, CategoryMeta> = $derived({
     custom:     { label: m.nm_cat_custom(),     color: 'text-primary',      bg: 'bg-primary/10 border-primary/20' },
     racism:     { label: m.nm_cat_racism(),     color: 'text-error',        bg: 'bg-error/10 border-error/20' },
-    threat:     { label: m.nm_cat_threat(),     color: 'text-orange-400',   bg: 'bg-orange-400/10 border-orange-400/20' },
-    sexual:     { label: m.nm_cat_sexual(),     color: 'text-pink-400',     bg: 'bg-pink-400/10 border-pink-400/20' },
-    lgbtphobia: { label: m.nm_cat_lgbtphobia(), color: 'text-purple-400',   bg: 'bg-purple-400/10 border-purple-400/20' },
+    threat:     { label: m.nm_cat_threat(),     color: 'text-on-warning-container',   bg: 'bg-orange-400/10 border-orange-400/20' },
+    sexual:     { label: m.nm_cat_sexual(),     color: 'text-pink-800 dark:text-pink-300',     bg: 'bg-pink-400/10 border-pink-400/20' },
+    lgbtphobia: { label: m.nm_cat_lgbtphobia(), color: 'text-purple-800 dark:text-purple-300',   bg: 'bg-purple-400/10 border-purple-400/20' },
     hate:       { label: m.nm_cat_hate(),       color: 'text-error',      bg: 'bg-error/10 border-error/20' },
     insult:     { label: m.nm_cat_insult(),     color: 'text-warning',   bg: 'bg-warning/10 border-warning/20' },
   });
@@ -493,11 +493,11 @@
         <div class="flex flex-col gap-2">
           <p class="text-body-sm font-medium text-on-surface-variant">{m.nm_group_when()}</p>
           <div class="flex items-center justify-between gap-4 py-1.5 px-2 rounded-xl hover:bg-surface-container-high/30 transition-colors">
-            <span class="text-sm text-on-surface-variant/80">{m.nm_watch_join()}</span>
+            <span class="text-sm text-on-surface-variant">{m.nm_watch_join()}</span>
             <ToggleSwitch checked={onJoin} onToggle={(value) => saveGranularToggle('onJoin', value)} disabled={saveToggleAction.state.loading} />
           </div>
           <div class="flex items-center justify-between gap-4 py-1.5 px-2 rounded-xl hover:bg-surface-container-high/30 transition-colors">
-            <span class="text-sm text-on-surface-variant/80">{m.nm_watch_update()}</span>
+            <span class="text-sm text-on-surface-variant">{m.nm_watch_update()}</span>
             <ToggleSwitch checked={onUpdate} onToggle={(value) => saveGranularToggle('onUpdate', value)} disabled={saveToggleAction.state.loading} />
           </div>
           {#if enabled && !onJoin && !onUpdate}
@@ -511,15 +511,15 @@
         <div class="flex flex-col gap-2">
           <p class="text-body-sm font-medium text-on-surface-variant">{m.nm_group_what()}</p>
           <div class="flex items-center justify-between gap-4 py-1.5 px-2 rounded-xl hover:bg-surface-container-high/30 transition-colors">
-            <span class="text-sm text-on-surface-variant/80">{m.nm_watch_invisible()}</span>
+            <span class="text-sm text-on-surface-variant">{m.nm_watch_invisible()}</span>
             <ToggleSwitch checked={checkInvisible} onToggle={(value) => saveGranularToggle('checkInvisible', value)} disabled={saveToggleAction.state.loading} />
           </div>
           <div class="flex items-center justify-between gap-4 py-1.5 px-2 rounded-xl hover:bg-surface-container-high/30 transition-colors">
-            <span class="text-sm text-on-surface-variant/80">{m.nm_watch_global()}</span>
+            <span class="text-sm text-on-surface-variant">{m.nm_watch_global()}</span>
             <ToggleSwitch checked={checkGlobal} onToggle={(value) => saveGranularToggle('checkGlobal', value)} disabled={saveToggleAction.state.loading} />
           </div>
           <div class="flex items-center justify-between gap-4 py-1.5 px-2 rounded-xl hover:bg-surface-container-high/30 transition-colors">
-            <span class="text-sm text-on-surface-variant/80">{m.nm_watch_custom()}</span>
+            <span class="text-sm text-on-surface-variant">{m.nm_watch_custom()}</span>
             <ToggleSwitch checked={checkCustom} onToggle={(value) => saveGranularToggle('checkCustom', value)} disabled={saveToggleAction.state.loading} />
           </div>
           {#if enabled && !checkInvisible && !checkGlobal && !checkCustom}
@@ -538,7 +538,7 @@
           <ToggleSwitch checked={discordAutoModSync} onToggle={(value) => saveGranularToggle('discordAutoModSync', value)} disabled={saveToggleAction.state.loading} />
         </div>
 
-        <p class="text-xs text-on-surface-variant/40 italic mt-1">
+        <p class="text-xs text-on-surface-variant italic mt-1">
           {m.nm_owner_limitation()}
         </p>
       </div>
@@ -598,7 +598,7 @@
               onkeydown={handleKeydown}
               maxlength={100}
               placeholder={m.nm_word_placeholder()}
-              class="w-full bg-surface-container/60 border border-field-border rounded-lg px-5 py-3.5 text-sm text-on-surface placeholder:text-on-surface-variant/30 focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/20 transition-all"
+              class="w-full bg-surface-container/60 border border-field-border rounded-lg px-5 py-3.5 text-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/20 transition-all"
             />
           </div>
           <select aria-label={m.nm_col_category()}
@@ -626,19 +626,19 @@
         {#if customWords.length > 0}
           <div class="section-card-flush">
             <div class="overflow-x-auto">
-            <table class="data-table">
+            <table aria-label={m.a11y_tbl_custom_words()} class="data-table">
               <thead>
                 <tr>
-                  <th>{m.nm_col_word()}</th>
-                  <th>{m.nm_col_category()}</th>
-                  <th class="text-center">{m.nm_col_active()}</th>
-                  <th></th>
+                  <th scope="col">{m.nm_col_word()}</th>
+                  <th scope="col">{m.nm_col_category()}</th>
+                  <th scope="col" class="text-center">{m.nm_col_active()}</th>
+                  <td></td>
                 </tr>
               </thead>
               <tbody>
                 {#each customWords as entry (entry.id)}
                   {@const cat = getCat(entry.category)}
-                  <tr class={entry.enabled ? '' : 'opacity-40'}>
+                  <tr class={entry.enabled ? '' : 'opacity-80'}>
                     <td class="font-mono font-semibold text-on-surface">{entry.word}</td>
                     <td>
                       <span class="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold border {cat.bg} {cat.color}">
@@ -653,7 +653,7 @@
                         onclick={() => handleDelete(entry)}
                         disabled={wordAction.state.loading}
                         aria-label={m.nm_delete_word({ word: entry.word })}
-                        class="p-2 rounded-xl text-on-surface-variant/40 hover:text-error hover:bg-error/10 transition-all disabled:opacity-30 cursor-pointer"
+                        class="p-2 rounded-xl text-on-surface-variant hover:text-error hover:bg-error/10 transition-all disabled:opacity-30 cursor-pointer"
                       >
                         <Papicon icon="trash" size={15} />
                       </button>
@@ -664,9 +664,9 @@
             </table>
             </div>
           </div>
-          <p class="text-xs text-on-surface-variant/40 text-right font-sans">{m.nm_custom_count({ count: customWords.length })}</p>
+          <p class="text-xs text-on-surface-variant text-right font-sans">{m.nm_custom_count({ count: customWords.length })}</p>
         {:else}
-          <div class="flex flex-col items-center gap-3 py-10 text-on-surface-variant/30">
+          <div class="flex flex-col items-center gap-3 py-10 text-on-surface-variant">
             <Papicon icon="filter" size={36} class="opacity-20" />
             <p class="text-sm font-semibold">{m.nm_no_custom_word()}</p>
             <p class="text-xs">{m.nm_global_still_active()}</p>
@@ -682,18 +682,18 @@
               <span>{m.nm_global_readonly()}</span>
             </div>
             <div class="overflow-x-auto">
-            <table class="data-table">
+            <table aria-label={m.a11y_tbl_global_words()} class="data-table">
               <thead>
                 <tr>
-                  <th>{m.nm_col_word()}</th>
-                  <th>{m.nm_col_category()}</th>
-                  <th class="text-center">{m.nm_col_active()}</th>
+                  <th scope="col">{m.nm_col_word()}</th>
+                  <th scope="col">{m.nm_col_category()}</th>
+                  <th scope="col" class="text-center">{m.nm_col_active()}</th>
                 </tr>
               </thead>
               <tbody>
                 {#each globalWords as entry (entry.id)}
                   {@const cat = getCat(entry.category)}
-                  <tr class={entry.enabled ? '' : 'opacity-40'}>
+                  <tr class={entry.enabled ? '' : 'opacity-80'}>
                     <td class="font-mono font-semibold text-on-surface">{entry.word}</td>
                     <td>
                       <span class="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold border {cat.bg} {cat.color}">
@@ -701,7 +701,7 @@
                       </span>
                     </td>
                     <td class="text-center">
-                      <span class="inline-flex items-center gap-1.5 text-xs font-bold {entry.enabled ? 'text-primary' : 'text-on-surface-variant/30'}">
+                      <span class="inline-flex items-center gap-1.5 text-xs font-bold {entry.enabled ? 'text-primary' : 'text-on-surface-variant'}">
                         <span class="w-2 h-2 rounded-full {entry.enabled ? 'bg-primary' : 'bg-on-surface-variant/20'}"></span>
                         {entry.enabled ? m.nm_active() : m.nm_inactive()}
                       </span>
@@ -712,9 +712,9 @@
             </table>
             </div>
           </div>
-          <p class="text-xs text-on-surface-variant/40 text-right font-sans">{m.nm_global_count({ count: globalWords.length })}</p>
+          <p class="text-xs text-on-surface-variant text-right font-sans">{m.nm_global_count({ count: globalWords.length })}</p>
         {:else}
-          <div class="flex flex-col items-center gap-3 py-10 text-on-surface-variant/30">
+          <div class="flex flex-col items-center gap-3 py-10 text-on-surface-variant">
             <Papicon icon="filter" size={36} class="opacity-20" />
             <p class="text-sm font-semibold">{m.nm_no_global_word()}</p>
           </div>
@@ -751,7 +751,7 @@
               bind:value={newWhitelistItem}
               onkeydown={handleWhitelistKeydown}
               placeholder={m.nm_nick_placeholder()}
-              class="flex-1 min-w-0 bg-surface-container/60 border border-field-border rounded-lg px-4 py-3 text-sm text-on-surface placeholder:text-on-surface-variant/30 focus:outline-none focus:border-primary/60 transition-all"
+              class="flex-1 min-w-0 bg-surface-container/60 border border-field-border rounded-lg px-4 py-3 text-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:border-primary/60 transition-all"
             />
             <button
               onclick={addWhitelistItem}
@@ -780,7 +780,7 @@
               {/each}
             </div>
           {:else}
-            <div class="p-6 rounded-lg bg-surface-container/10 border border-dashed border-outline-variant/20 text-center text-xs text-on-surface-variant/40">
+            <div class="p-6 rounded-lg bg-surface-container/10 border border-dashed border-outline-variant/20 text-center text-xs text-on-surface-variant">
               {m.nm_no_allowed_nick()}
             </div>
           {/if}
@@ -824,7 +824,7 @@
               {/each}
             </div>
           {:else}
-            <div class="p-6 rounded-lg bg-surface-container/10 border border-dashed border-outline-variant/20 text-center text-xs text-on-surface-variant/40">
+            <div class="p-6 rounded-lg bg-surface-container/10 border border-dashed border-outline-variant/20 text-center text-xs text-on-surface-variant">
               {m.nm_no_bypass()}
             </div>
           {/if}

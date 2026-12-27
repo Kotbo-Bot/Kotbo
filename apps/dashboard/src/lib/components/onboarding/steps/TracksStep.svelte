@@ -292,7 +292,7 @@
       <section>
         <div class="mb-3 flex items-baseline gap-2.5">
           <h2 class="text-body-sm font-semibold text-on-surface">{group.label()}</h2>
-          <p class="text-xs text-on-surface-variant/45 truncate">{group.hint()}</p>
+          <p class="text-xs text-on-surface-variant truncate">{group.hint()}</p>
         </div>
 
         <div class="grid gap-2.5 sm:grid-cols-2">

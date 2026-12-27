@@ -27,11 +27,11 @@
 
 <section class="bg-surface-container-low/30 border border-outline-variant/10 p-5 lg:p-6 rounded-xl space-y-6">
   {#if failed}
-    <p role="alert" class="text-sm text-on-surface/70">{m.cm_tv_stats_error()}</p>
+    <p role="alert" class="text-sm text-on-surface/80">{m.cm_tv_stats_error()}</p>
   {:else if !stats}
     <div class="h-40 animate-pulse rounded-lg bg-surface-container-low" aria-busy="true"></div>
   {:else}
-    <p class="text-sm text-on-surface/70">{m.cm_tv_stats_period({ days: stats.days })}</p>
+    <p class="text-sm text-on-surface/80">{m.cm_tv_stats_period({ days: stats.days })}</p>
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
       <KpiTile label={m.cm_tv_stats_created()} value={String(stats.created)} />
       <KpiTile label={m.cm_tv_stats_creators()} value={String(stats.creators)} />
@@ -40,7 +40,7 @@
     </div>
 
     {#if stats.created === 0}
-      <p class="text-sm text-on-surface/70">{m.cm_tv_stats_empty()}</p>
+      <p class="text-sm text-on-surface/80">{m.cm_tv_stats_empty()}</p>
     {:else}
       <div class="space-y-2">
         <h3 class="text-sm font-semibold">{m.cm_tv_stats_per_day()}</h3>

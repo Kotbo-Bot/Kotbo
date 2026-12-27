@@ -175,14 +175,14 @@
       <EmptyState icon="UserPlus" title={m.evc_no_registrations()} description={m.evc_no_registrations_desc()} reason="accumulating" />
     {:else}
       <div class="overflow-x-auto">
-        <table class="w-full text-left text-sm">
+        <table aria-label={m.evc_registrations_title({ count: registrations.length })} class="w-full text-left text-sm">
           <thead class="border-b border-outline-variant text-xs text-on-surface-variant">
             <tr>
-              {#if event.type === 'TOURNAMENT'}<th class="px-4 py-3 font-medium">{m.tn_col_seed()}</th>{/if}
-              <th class="px-4 py-3 font-medium">{m.evc_col_user()}</th>
-              <th class="px-4 py-3 font-medium">{m.evc_col_registered_at()}</th>
-              {#if event.formId}<th class="px-4 py-3 font-medium">{m.evc_col_form()}</th>{/if}
-              <th class="px-4 py-3"><span class="sr-only">{m.evc_col_actions()}</span></th>
+              {#if event.type === 'TOURNAMENT'}<th scope="col" class="px-4 py-3 font-medium">{m.tn_col_seed()}</th>{/if}
+              <th scope="col" class="px-4 py-3 font-medium">{m.evc_col_user()}</th>
+              <th scope="col" class="px-4 py-3 font-medium">{m.evc_col_registered_at()}</th>
+              {#if event.formId}<th scope="col" class="px-4 py-3 font-medium">{m.evc_col_form()}</th>{/if}
+              <th scope="col" class="px-4 py-3"><span class="sr-only">{m.evc_col_actions()}</span></th>
             </tr>
           </thead>
           <tbody class="divide-y divide-outline-variant">
@@ -373,12 +373,12 @@
           <SectionCard title={m.evc_tab_participants()} icon="Users" flush>
             {#if event.participants?.length}
               <div class="overflow-x-auto">
-                <table class="w-full text-left text-sm">
+                <table aria-label={m.evc_tab_participants()} class="w-full text-left text-sm">
                   <thead class="border-b border-outline-variant text-xs text-on-surface-variant">
                     <tr>
-                      <th class="px-4 py-3 font-medium">{m.evc_col_user()}</th>
-                      <th class="px-4 py-3 font-medium">{m.evc_col_score()}</th>
-                      <th class="px-4 py-3 font-medium">{event.type === 'CTF' ? m.evc_col_last_solve() : m.evc_col_last_activity()}</th>
+                      <th scope="col" class="px-4 py-3 font-medium">{m.evc_col_user()}</th>
+                      <th scope="col" class="px-4 py-3 font-medium">{m.evc_col_score()}</th>
+                      <th scope="col" class="px-4 py-3 font-medium">{event.type === 'CTF' ? m.evc_col_last_solve() : m.evc_col_last_activity()}</th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-outline-variant">

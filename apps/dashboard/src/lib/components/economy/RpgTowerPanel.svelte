@@ -803,21 +803,21 @@
   <div class="flex flex-col gap-1 min-w-0 rounded-xl border border-outline-variant bg-surface-container-low px-4 py-3.5" title={hint || undefined}>
     <span class="text-body-sm text-on-surface-variant flex items-center gap-1.5"><Papicon {icon} size={13} /> {label}</span>
     <span class="font-headline text-2xl font-semibold tabular-nums truncate">{value}</span>
-    {#if sub}<span class="text-2xs text-on-surface-variant/80 truncate">{sub}</span>{/if}
+    {#if sub}<span class="text-2xs text-on-surface-variant truncate">{sub}</span>{/if}
   </div>
 {/snippet}
 
 {#snippet cardTable(cards: CardStats[], withLeft: boolean)}
   <div class="overflow-x-auto">
-    <table class="w-full text-2xs">
+    <table aria-label={m.eco_tower_sim_card()} class="w-full text-2xs">
       <thead>
         <tr class="text-left text-on-surface-variant">
-          <th class="py-1 pr-3 font-semibold">{m.eco_tower_sim_card()}</th>
-          <th class="py-1 px-2 font-semibold text-right">{m.eco_tower_sim_card_arrivals()}</th>
-          <th class="py-1 px-2 font-semibold text-right">{m.eco_tower_sim_card_cleared()}</th>
-          <th class="py-1 px-2 font-semibold text-right">{m.eco_tower_sim_card_deaths()}</th>
-          {#if withLeft}<th class="py-1 px-2 font-semibold text-right">{m.eco_tower_card_left()}</th>{/if}
-          <th class="py-1 pl-2 font-semibold w-1/3">{m.eco_tower_sim_card_death_rate()}</th>
+          <th scope="col" class="py-1 pr-3 font-semibold">{m.eco_tower_sim_card()}</th>
+          <th scope="col" class="py-1 px-2 font-semibold text-right">{m.eco_tower_sim_card_arrivals()}</th>
+          <th scope="col" class="py-1 px-2 font-semibold text-right">{m.eco_tower_sim_card_cleared()}</th>
+          <th scope="col" class="py-1 px-2 font-semibold text-right">{m.eco_tower_sim_card_deaths()}</th>
+          {#if withLeft}<th scope="col" class="py-1 px-2 font-semibold text-right">{m.eco_tower_card_left()}</th>{/if}
+          <th scope="col" class="py-1 pl-2 font-semibold w-1/3">{m.eco_tower_sim_card_death_rate()}</th>
         </tr>
       </thead>
       <tbody>
@@ -870,7 +870,7 @@
 {#snippet rewardRow(reward: Reward)}
   {@const selected = editing?.id === reward.id}
   <button type="button" onclick={() => openEdit(reward)} aria-pressed={selected}
-    class="w-full text-left grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 border-t border-outline-variant first:border-t-0 transition-colors {selected ? 'bg-primary/10' : 'hover:bg-surface-container-low'} {reward.enabled ? '' : 'opacity-60'}">
+    class="w-full text-left grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 border-t border-outline-variant first:border-t-0 transition-colors {selected ? 'bg-primary/10' : 'hover:bg-surface-container-low'} {reward.enabled ? '' : 'opacity-80'}">
     <span class="w-8 h-8 rounded-lg bg-surface-container text-primary flex items-center justify-center">
       {#if reward.emoji}<EmojiText value={reward.emoji} />{:else}<Papicon icon={reward.kind === 'SHOP' ? 'card' : 'bookmark'} size={16} />{/if}
     </span>
@@ -1457,7 +1457,7 @@
                   {#each settings.upgrades as upgrade, index (upgrade.id)}
                     {@const selected = upgrade.id === selectedUpgradeId}
                     <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 border-t border-outline-variant first:border-t-0 transition-colors {selected ? 'bg-primary/10' : 'hover:bg-surface-container-low'}">
-                      <button type="button" class="grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-3 text-left min-w-0 {upgrade.enabled ? '' : 'opacity-60'}" aria-pressed={selected} onclick={() => { selectedUpgradeId = upgrade.id; }}>
+                      <button type="button" class="grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-3 text-left min-w-0 {upgrade.enabled ? '' : 'opacity-80'}" aria-pressed={selected} onclick={() => { selectedUpgradeId = upgrade.id; }}>
                         <span class="w-8 h-8 rounded-lg bg-surface-container text-primary flex items-center justify-center">
                           {#if upgrade.emoji}<EmojiText value={upgrade.emoji} />{:else}<Papicon icon={UPGRADE_ICON[upgrade.effect]} size={16} />{/if}
                         </span>
@@ -1589,7 +1589,7 @@
 
                 <div class="grid grid-cols-1 lg:grid-cols-3 gap-3">
                   {#each OFFERS as offer}
-                    <div class="rounded-xl border border-outline-variant bg-surface-container-low p-4 flex flex-col gap-3 {settings.merchant.offers.includes(offer) ? '' : 'opacity-60'}">
+                    <div class="rounded-xl border border-outline-variant bg-surface-container-low p-4 flex flex-col gap-3 {settings.merchant.offers.includes(offer) ? '' : 'opacity-80'}">
                       <p class="text-sm font-semibold flex items-center gap-2">
                         <span class="text-primary flex"><Papicon icon={OFFER_ICON[offer]} size={14} /></span>
                         {offerLabel(offer)} {@render hintIcon(offerTip(offer))}

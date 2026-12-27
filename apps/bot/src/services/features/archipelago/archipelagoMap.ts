@@ -279,11 +279,33 @@ function hideTreasure(sea: Sea): Riddle | null {
 /** Le village voisin du départ, que tout le serveur fait grandir. */
 export const townOf = (sea: Sea): Island => sea.islands[0];
 
+/** Chaque mer garde sa liste : la recalculer à chaque bouton coûterait plus que la garder. */
+const quietCache = new WeakMap<Sea, readonly string[]>();
+
+/** L'eau calme hors des krakens, où se posent la baleine et ce qui rôde. */
+export function quietWaters(sea: Sea): readonly string[] {
+  const known = quietCache.get(sea);
+  if (known) return known;
+  const waters = [...sea.cells.keys()].filter((key) => isQuietWater(sea, key));
+  quietCache.set(sea, waters);
+  return waters;
+}
+
+/** Un hasard propre à cette mer et à ce moment, `when` : le même pour tout le serveur. */
+export function momentRng(sea: Sea, salt: number, when: string): SeededRng {
+  let seed = sea.seed ^ salt;
+  for (const letter of when) seed = Math.imul(seed ^ letter.charCodeAt(0), 0x01000193);
+  return new SeededRng(seed);
+}
+
+/** Une case tirée parmi `cells` pour ce moment. */
+export function roamingCell(sea: Sea, salt: number, when: string, cells: readonly string[]): string {
+  return momentRng(sea, salt, when).pick(cells);
+}
+
 /** Où nage la baleine blanche ce jour-là : la même case pour tout le serveur. */
 export function whaleCell(sea: Sea, dayKey: string): string {
-  let seed = sea.seed ^ WHALE_SALT;
-  for (const letter of dayKey) seed = Math.imul(seed ^ letter.charCodeAt(0), 0x01000193);
-  return new SeededRng(seed).pick([...sea.cells.keys()].filter((key) => isQuietWater(sea, key)));
+  return roamingCell(sea, WHALE_SALT, dayKey, quietWaters(sea));
 }
 
 /** Ambiance de la mer suivante, jamais celle qu'on quitte. La toute première fait découvrir le jeu sans surprise. */

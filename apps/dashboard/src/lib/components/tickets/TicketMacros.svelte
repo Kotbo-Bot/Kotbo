@@ -82,8 +82,8 @@
   // ── Présentation ──────────────────────────────────────────────────────────
   const CATEGORY_TONES = [
     'bg-primary/10 text-primary',
-    'bg-sky-500/10 text-sky-400',
-    'bg-purple-500/10 text-purple-400',
+    'bg-sky-500/10 text-on-info-container',
+    'bg-purple-500/10 text-purple-800 dark:text-purple-300',
     'bg-warning/10 text-on-warning-container',
     'bg-success/10 text-on-success-container',
     'bg-error/10 text-on-error-container',
@@ -308,7 +308,7 @@
             <span class="rounded-full px-2 py-0.5 text-2xs font-semibold {categoryTone(macro.category)}">{macro.category}</span>
           {/if}
           {#if macro.autoSendOnOpen}
-            <span class="rounded-full bg-sky-500/10 px-2 py-0.5 text-2xs font-semibold text-sky-400">{m.tmac_auto()}</span>
+            <span class="rounded-full bg-sky-500/10 px-2 py-0.5 text-2xs font-semibold text-on-info-container">{m.tmac_auto()}</span>
           {/if}
         {/snippet}
       </LibraryCard>

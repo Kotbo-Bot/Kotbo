@@ -73,7 +73,7 @@
 {:else}
   <ol class="divide-y divide-outline-variant rounded-xl border border-outline-variant">
     {#each rows as change (change.id)}
-      <li class="flex flex-wrap items-center gap-3 px-3 py-2 text-sm {change.undone ? 'opacity-60' : ''}">
+      <li class="flex flex-wrap items-center gap-3 px-3 py-2 text-sm {change.undone ? 'opacity-80' : ''}">
         <span class="min-w-0 flex-1">
           <span class="block {change.undone ? 'line-through' : ''}">
             <span class="font-medium">{m.trn_match_number({ number: change.matchNumber })}</span>

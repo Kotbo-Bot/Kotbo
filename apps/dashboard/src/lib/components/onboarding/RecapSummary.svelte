@@ -161,7 +161,7 @@
     </div>
   {/if}
 
-  <p class="mt-5 text-center text-body-sm text-on-surface-variant/55">
+  <p class="mt-5 text-center text-body-sm text-on-surface-variant">
     {m.onb_recap_settings({ count: settingsCount, minutes: wizard.elapsedMinutes })}
   </p>
 
@@ -179,7 +179,7 @@
               <Papicon icon="power" size={15} />
             </span>
             <div class="min-w-0 flex-1">
-              <p class="text-body-sm font-semibold text-on-surface-variant/75">{entry.name}</p>
+              <p class="text-body-sm font-semibold text-on-surface-variant">{entry.name}</p>
               <p class="mt-0.5 text-xs text-on-surface-variant leading-relaxed">
                 {m.obx_rc_because({ name: entry.because })}
               </p>

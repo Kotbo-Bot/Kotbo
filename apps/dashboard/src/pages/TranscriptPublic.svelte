@@ -64,7 +64,7 @@
       <header class="flex flex-col gap-1">
         <h1 class="text-xl font-semibold">{meta.title || m.tl_pub_title()}</h1>
         {#if meta.startTime && meta.endTime}
-          <p class="text-xs opacity-70">{m.tl_viewer_sub({ from: new Date(meta.startTime).toLocaleString(dateLocale()), to: new Date(meta.endTime).toLocaleString(dateLocale()), count: meta.messageCount })}</p>
+          <p class="text-xs">{m.tl_viewer_sub({ from: new Date(meta.startTime).toLocaleString(dateLocale()), to: new Date(meta.endTime).toLocaleString(dateLocale()), count: meta.messageCount })}</p>
         {/if}
       </header>
 
@@ -78,13 +78,13 @@
       <section class="overflow-hidden rounded-xl border border-outline-variant/40" aria-label={m.tl_entries_label()}>
         {#if isLogs}
           {#if entries.length === 0}
-            <p class="p-6 text-sm opacity-70">{m.tl_no_entries()}</p>
+            <p class="p-6 text-sm">{m.tl_no_entries()}</p>
           {:else}
             <TranscriptEntries {entries} />
           {/if}
         {:else if conversation}
           {#if views.length === 0}
-            <p class="p-6 text-sm opacity-70">{m.tl_no_entries()}</p>
+            <p class="p-6 text-sm">{m.tl_no_entries()}</p>
           {:else}
             <DiscordScope class="transcript-view" entities={conversation.entities}>
               <MessageList messages={views} showDateSeparators />

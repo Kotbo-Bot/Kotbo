@@ -387,7 +387,7 @@ async function renderMarketplace(ctx: BlockContext, config: Record<string, unkno
   const o = { locale: ctx.locale };
   if (listings.length === 0) return emptyState(m.site_market_empty({}, o));
   const [items, identities] = await Promise.all([
-    prisma.rpgItem.findMany({ where: { guildId, id: { in: [...new Set(listings.map((l) => l.itemId))] } }, select: { id: true, name: true, emoji: true, rarity: true } }),
+    prisma.rpgItem.findMany({ where: { id: { in: [...new Set(listings.map((l) => l.itemId))] } }, select: { id: true, name: true, emoji: true, rarity: true } }),
     getMemberIdentities(ctx.client, guildId, listings.map((l) => l.sellerId)).catch(() => new Map()),
   ]);
   const itemById = new Map(items.map((i) => [i.id, i]));

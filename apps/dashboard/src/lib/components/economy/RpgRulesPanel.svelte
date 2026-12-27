@@ -177,7 +177,7 @@
       {/if}
     </header>
 
-    <div class="px-5 py-2 transition-opacity {open ? '' : 'opacity-50'}">
+    <div class="px-5 py-2 transition-opacity {open ? '' : 'opacity-80'}">
       {#if simple}
         {#each card.scales as scale, scaleIndex (scale.id)}
           {@const current = stepOf(rules, scale)}

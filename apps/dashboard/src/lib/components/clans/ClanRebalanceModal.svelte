@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialogFocus } from '../../actions/dialogFocus';
   import { explainDisabled } from '../../actions/explainDisabled';
   import { untrack } from 'svelte';
   import { fade, scale } from 'svelte/transition';
@@ -180,22 +181,22 @@
 </script>
 
 <div class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" transition:fade={{ duration: 150 }}>
-  <div
+  <div use:dialogFocus={{ onEscape: onclose }} role="dialog" aria-modal="true" aria-labelledby="clan-rebalance-title" tabindex="-1"
     class="bg-surface-container-low border border-outline-variant/20 max-w-3xl w-full max-h-[90vh] overflow-y-auto rounded-xl p-6 space-y-6 shadow-lg relative"
     transition:scale={{ start: 0.97, duration: 150 }}
   >
     <button
-      onclick={onclose}
+      aria-label={m.common_close()} onclick={onclose}
       class="absolute top-6 right-6 p-2 rounded-full bg-surface-container-high/40 hover:bg-error/15 hover:text-error text-on-surface-variant transition-colors cursor-pointer"
     >
       <Papicon icon="Cross" size={18} />
     </button>
 
     <div class="pr-12">
-      <h3 class="text-lg font-semibold flex items-center gap-2">
+      <h3 id="clan-rebalance-title" class="text-lg font-semibold flex items-center gap-2">
         <Papicon icon="ArrowLeftRight" size={18} /> {m.clan_rebalance_title()}
       </h3>
-      <p class="text-xs text-on-surface-variant/80 mt-1">{m.clan_rebalance_desc()}</p>
+      <p class="text-xs text-on-surface-variant mt-1">{m.clan_rebalance_desc()}</p>
     </div>
 
     <!-- 1. Réglages -->
@@ -204,7 +205,7 @@
         <p class="text-xs font-semibold text-on-surface-variant ml-1">{m.clan_rebalance_mode_label()}</p>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
           {#each modes as option (option.id)}
-            <button
+            <button aria-pressed={mode === option.id}
               type="button"
               onclick={() => selectMode(option.id)}
               class="text-left px-3 py-2 rounded-lg border transition-colors cursor-pointer {mode === option.id
@@ -297,13 +298,13 @@
     </section>
 
     {#if error}
-      <p class="text-xs font-semibold text-on-error-container bg-error/10 border border-error/20 rounded-lg px-3 py-2">{error}</p>
+      <p role="alert" class="text-xs font-semibold text-on-error-container bg-error/10 border border-error/20 rounded-lg px-3 py-2">{error}</p>
     {/if}
 
     <!-- 2. Aperçu -->
     {#if preview}
       <section class="space-y-4 border-t border-outline-variant/15 pt-5">
-        <p class="text-xs text-on-surface-variant/80 flex items-start gap-2">
+        <p class="text-xs text-on-surface-variant flex items-start gap-2">
           <Papicon icon="Info" size={14} />
           <span>
             {preview.mode === 'random'
@@ -315,12 +316,12 @@
         </p>
 
         <div class="overflow-x-auto">
-          <table class="w-full text-left text-sm border-collapse">
+          <table aria-label={m.clan_rebalance_title()} class="w-full text-left text-sm border-collapse">
             <thead>
               <tr class="text-xs text-on-surface-variant">
-                <th class="py-1.5 font-bold">{m.clan_rebalance_col_clan()}</th>
-                <th class="py-1.5 font-bold text-right">{m.clan_rebalance_col_before()}</th>
-                <th class="py-1.5 font-bold text-right">{m.clan_rebalance_col_after()}</th>
+                <th scope="col" class="py-1.5 font-bold">{m.clan_rebalance_col_clan()}</th>
+                <th scope="col" class="py-1.5 font-bold text-right">{m.clan_rebalance_col_before()}</th>
+                <th scope="col" class="py-1.5 font-bold text-right">{m.clan_rebalance_col_after()}</th>
               </tr>
             </thead>
             <tbody>
@@ -416,7 +417,7 @@
       <!-- 3. Vérification -->
       {#if preview.moves.length > 0}
         <section class="space-y-3 border-t border-outline-variant/15 pt-5">
-          <p class="text-xs text-on-surface-variant/80">{m.clan_rebalance_confirm_desc({ count: preview.moves.length })}</p>
+          <p class="text-xs text-on-surface-variant">{m.clan_rebalance_confirm_desc({ count: preview.moves.length })}</p>
           <div class="space-y-1.5">
             <label for="rebalance-confirm" class="text-xs font-semibold text-on-surface-variant ml-1">
               {m.clan_type_to_confirm_label({ word: confirmWord })}
@@ -445,7 +446,7 @@
         type="button"
         onclick={launch}
         disabled={!canLaunch}
-        class="px-4 py-2 bg-rose-500 text-white text-xs font-semibold rounded-lg hover:bg-rose-600 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+        class="px-4 py-2 bg-rose-700 text-white text-xs font-semibold rounded-lg hover:bg-rose-800 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
       >
         {launching ? m.clan_rebalance_launching() : m.clan_rebalance_launch_btn()}
       </button>

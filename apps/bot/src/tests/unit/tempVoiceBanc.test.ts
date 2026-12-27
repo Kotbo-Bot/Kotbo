@@ -133,6 +133,7 @@ for (const [relatif, fabrique] of mocks) {
 
 const tv = await import('../../events/tempVoice.js');
 const { logger } = await import('../../utils/logger.js');
+const { setClient } = await import('../../utils/client.js');
 const m = await import('../../lib/paraglide/messages.js');
 
 // Les erreurs que le code avale (`.catch(() => null)` puis un log) restent visibles ici.
@@ -243,6 +244,8 @@ async function monterScene(opts: OptionsScene): Promise<Scene> {
   const m = new FauxDiscord({ latenceRestMs: opts.latenceRestMs ?? Number(process.env.BANC_LATENCE ?? 150), langueDiscord: opts.langue === 'fr' ? 'fr' : 'en-US' });
   monde = m;
   const client = m.creerClient();
+  // Comme `index.ts` : la langue des ajouts aux MP se lit sur ce client.
+  setClient(client);
   const enCours = suivreEcouteurs(client);
   tv.registerTempVoiceListener(client);
 

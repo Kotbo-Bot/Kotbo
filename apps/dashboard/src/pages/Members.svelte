@@ -473,7 +473,7 @@
       <div class="h-8 w-px bg-outline-variant/20"></div>
       <div class="text-right">
         <div class="text-lg font-semibold text-on-surface">{onServerCount.toLocaleString(dateLocale())}</div>
-        <div class="text-xs font-semibold text-on-surface-variant/40">{m.mb_total_members()}</div>
+        <div class="text-xs font-semibold text-on-surface-variant">{m.mb_total_members()}</div>
       </div>
       <ExportDropdown
         onExportCSV={() => void exportProgression('csv')}
@@ -698,7 +698,7 @@
   </section>
 
   {#if searchError}
-    <div class="rounded-lg border border-error/20 bg-error/5 px-4 py-3 text-sm font-medium text-on-error-container flex items-center gap-3">
+    <div role="alert" class="rounded-lg border border-error/20 bg-error/5 px-4 py-3 text-sm font-medium text-on-error-container flex items-center gap-3">
       <Papicon icon="alert-circle" size={18} />
       {searchError}
     </div>
@@ -847,13 +847,13 @@
   <!-- Pagination Minimaliste -->
   {#if totalPages > 1}
     <footer class="flex items-center justify-between border-t border-outline-variant/10 pt-8">
-      <p class="text-xs font-bold text-on-surface-variant/40">
+      <p class="text-xs font-bold text-on-surface-variant">
         {m.mb_pagination_count({ shown: members.length, total: totalFound })}
       </p>
 
       <div class="flex items-center gap-1">
         <button
-          onclick={() => { if (page > 1) { page -= 1; void search(); } }}
+          aria-label={m.mcx_previous()} onclick={() => { if (page > 1) { page -= 1; void search(); } }}
           disabled={page === 1 || loadingSearch}
           class="flex h-10 w-10 items-center justify-center rounded-xl bg-surface-container-low text-on-surface-variant transition-colors hover:bg-surface-container disabled:opacity-30"
         >
@@ -861,11 +861,11 @@
         </button>
 
         <div class="px-4 text-xs font-semibold text-on-surface">
-          {page} <span class="mx-1 text-on-surface-variant/30">/</span> {totalPages}
+          {page} <span class="mx-1 text-on-surface-variant">/</span> {totalPages}
         </div>
 
         <button
-          onclick={() => { if (page < totalPages) { page += 1; void search(); } }}
+          aria-label={m.mcx_next()} onclick={() => { if (page < totalPages) { page += 1; void search(); } }}
           disabled={page === totalPages || loadingSearch}
           class="flex h-10 w-10 items-center justify-center rounded-xl bg-surface-container-low text-on-surface-variant transition-colors hover:bg-surface-container disabled:opacity-30"
         >

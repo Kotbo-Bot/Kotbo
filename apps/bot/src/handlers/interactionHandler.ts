@@ -19,7 +19,9 @@ import { getEffectiveLocale, getLocale, resolveGuildLocale, type BotLocale } fro
 import * as gvwMessages from '../lib/paraglide/messages.js';
 import { handleRpgButton, handleRpgModalSubmit, handleRpgSelectMenu } from '../services/features/rpgPanelService.js';
 import { DROP_CLAIM_PREFIX, handleDropClaim } from '../services/features/dropService.js';
-import { LOTTERY_PREFIX, handleLotteryInteraction } from '../services/features/lotteryService.js';
+import { handleLotteryInteraction } from '../services/features/lotteryService.js';
+import { LOTTERY_PREFIX } from '../services/features/lotteryActions.js';
+import type { ActionInteraction } from '../utils/actionMenu.js';
 import { TOURNEY_PREFIX, handleTourneyInteraction } from '../services/features/tournaments/tournamentsService.js';
 import { handleTourneyReport, isTourneyReportId } from '../services/features/tournaments/tournamentReport.js';
 import { handleTourneyTeam, isTourneyTeamId } from '../services/features/tournaments/tournamentTeams.js';
@@ -105,7 +107,58 @@ async function resolveGuildMemberByUserId(interaction: Interaction, userId: stri
   return guild.members.fetch(userId).catch(() => null);
 }
 
+/** Actions présentes en bouton comme dans le menu « ... ». Vrai si l'identifiant a été pris en charge. */
+async function routeSharedAction(interaction: ActionInteraction): Promise<boolean> {
+  const { customId } = interaction;
+  if (customId.startsWith('confess:')) {
+    const { handleConfessionButton } = await import('../services/features/confessionInteractions.js');
+    await handleConfessionButton(interaction);
+    return true;
+  }
+  if (customId.startsWith('bet:')) {
+    const { handleBetButton } = await import('../services/community/clanBetService.js');
+    await handleBetButton(interaction);
+    return true;
+  }
+  if (isTourneyReportId(customId)) {
+    await handleTourneyReport(interaction);
+    return true;
+  }
+  if (isTourneyTeamId(customId)) {
+    await handleTourneyTeam(interaction);
+    return true;
+  }
+  if (customId.startsWith(TOURNEY_PREFIX)) {
+    await handleTourneyInteraction(interaction);
+    return true;
+  }
+  if (customId.startsWith(LOTTERY_PREFIX)) {
+    await handleLotteryInteraction(interaction);
+    return true;
+  }
+  if (customId.startsWith('appeal:')) {
+    const { handleAppealButton } = await import('../services/moderation/banAppealService.js');
+    await handleAppealButton(interaction.client, customId, interaction);
+    return true;
+  }
+  if (customId.startsWith('aegis:')) {
+    const member = await resolveGuildMemberByUserId(interaction, interaction.user.id);
+    if (!interaction.guildId || !(await canModerate(member, interaction.guildId))) {
+      await interaction.reply({ content: gvwMessages.x2_ih_no_permission({}, { locale: await getEffectiveLocale(interaction) }), flags: [MessageFlags.Ephemeral] });
+      return true;
+    }
+    const { handleAegisButton } = await import('../services/moderation/aegis/aegisButtons.js');
+    await handleAegisButton(interaction);
+    return true;
+  }
+  return false;
+}
+
 export async function handleButton(interaction: Interaction, client: Client): Promise<void> {
+  if (interaction.isMenuActionItem()) {
+    await routeSharedAction(interaction);
+    return;
+  }
   if (!interaction.isButton()) return;
 
   const { customId, guildId, user } = interaction;
@@ -367,25 +420,8 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     return;
   }
 
-  // ── Loterie : achat de tickets, tickets détenus ─────────────────────
-  if (customId.startsWith(LOTTERY_PREFIX)) {
-    await handleLotteryInteraction(interaction);
-    return;
-  }
-
-  // ── Tournois : inscription, équipes, saisie d'un résultat par le staff ──
-  if (isTourneyReportId(customId)) {
-    await handleTourneyReport(interaction);
-    return;
-  }
-  if (isTourneyTeamId(customId)) {
-    await handleTourneyTeam(interaction);
-    return;
-  }
-  if (customId.startsWith(TOURNEY_PREFIX)) {
-    await handleTourneyInteraction(interaction);
-    return;
-  }
+  // ── Confessions, paris, tournois, loteries, appels, AegisAI ──
+  if (await routeSharedAction(interaction)) return;
 
   // ── Événements saisonniers : case de l'avent, œuf à ramasser ────────
   if (customId.startsWith(ADVENT_OPEN_PREFIX)) {
@@ -629,13 +665,6 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     return;
   }
 
-  // ── Paris entre membres (points de clan) ────────────────────────────
-  if (customId.startsWith('bet:')) {
-    const { handleBetButton } = await import('../services/community/clanBetService.js');
-    await handleBetButton(interaction);
-    return;
-  }
-
   // ── Reaction Role buttons ───────────────────────────────────────────
   if (customId.startsWith('role_toggle:')) {
     const { handleRoleToggleInteraction } = await import('../services/features/reactionRoleService.js');
@@ -710,6 +739,7 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
 
     // Bouton "Révoquer" d'une sanction active : lève la sanction côté Discord puis en base
     if (caseRoute.action === 'revoke' && caseRoute.sanctionId) {
+      let revokeFailed = false;
       const sanction = await prisma.sanction.findFirst({
         where: { id: caseRoute.sanctionId, guildId },
       });
@@ -717,23 +747,25 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
       if (sanction && sanction.status === SanctionStatus.ACTIVE) {
         const motif = gvwMessages.x2_ih_case_revoke_reason({ tag: user.tag }, { locale: caseLocale });
 
-        if (sanction.groupId) {
-          // Sanction de groupe (comptes liés) : la révoquer lève toutes celles du groupe.
-          const { liftSanctionGroup } = await import('../services/moderation/linkedSanctionService.js');
-          await liftSanctionGroup(interaction.client, guildId, sanction.groupId, motif);
-        } else if (sanction.type === SanctionType.BAN || sanction.type === SanctionType.TEMP_BAN || sanction.type === SanctionType.SOFTBAN) {
-          await interaction.guild!.members.unban(sanction.targetUserId, motif).catch(() => null);
-        } else if (sanction.type === SanctionType.TIMEOUT) {
-          const target = await interaction.guild!.members.fetch(sanction.targetUserId).catch(() => null);
-          if (target?.isCommunicationDisabled()) {
-            await target.timeout(null, motif).catch(() => null);
+        try {
+          if (sanction.groupId) {
+            // Sanction de groupe (comptes liés) : la révoquer lève toutes celles du groupe et les clôt.
+            const { liftSanctionGroup } = await import('../services/moderation/linkedSanctionService.js');
+            await liftSanctionGroup(interaction.client, guildId, sanction.groupId, motif);
+            const after = await prisma.sanction.findUnique({ where: { id: sanction.id }, select: { status: true } });
+            revokeFailed = after?.status === SanctionStatus.ACTIVE;
+          } else {
+            const { liftOnDiscord } = await import('../services/moderation/sanctionLift.js');
+            await liftOnDiscord(interaction.client, interaction.guild!, sanction, motif);
+            await prisma.sanction.update({
+              where: { id: sanction.id },
+              data: { status: SanctionStatus.RESOLVED, resolvedAt: new Date(), nextActionAt: null },
+            });
           }
+        } catch (err) {
+          revokeFailed = true;
+          logger.warn('Sanctions', `Révocation de ${sanction.id} impossible: ${String(err)}`);
         }
-
-        await prisma.sanction.update({
-          where: { id: sanction.id },
-          data: { status: SanctionStatus.RESOLVED, resolvedAt: new Date() },
-        });
       }
 
       const panel = await buildMemberCasePanel(interaction.guild!, caseRoute.userId, 'sanctions', caseRoute.pageIndex ?? 0);
@@ -744,6 +776,9 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
         files: panel.files,
         flags: [MessageFlags.Ephemeral, MessageFlags.IsComponentsV2],
       });
+      if (revokeFailed) {
+        await interaction.followUp({ content: gvwMessages.x2_ih_case_revoke_failed({}, { locale: caseLocale }), flags: [MessageFlags.Ephemeral] });
+      }
       return;
     }
 
@@ -777,6 +812,12 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
   if (customId.startsWith('staffserver:')) {
     const { handleStaffServerButton } = await import('../services/staff/staffServerService.js');
     await handleStaffServerButton(client, customId, interaction);
+    return;
+  }
+
+  if (customId.startsWith('funriddle:')) {
+    const { handleRiddleButton } = await import('../services/features/riddleInteractions.js');
+    await handleRiddleButton(interaction);
     return;
   }
 
@@ -845,13 +886,6 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
   if (customId.startsWith('mkt:')) {
     const { handleMarketButton } = await import('../services/economy/marketplacePanel.js');
     await handleMarketButton(client, customId, interaction);
-    return;
-  }
-
-  // Ban appeal decision buttons (staff channel)
-  if (customId.startsWith('appeal:')) {
-    const { handleAppealButton } = await import('../services/moderation/banAppealService.js');
-    await handleAppealButton(client, customId, interaction);
     return;
   }
 
@@ -1170,18 +1204,6 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     }
     const { handleBanHygieneButton } = await import('../services/moderation/banHygieneService.js');
     await handleBanHygieneButton(interaction);
-    return;
-  }
-
-  // ── Kotbo × AegisAI (cartes du staff) ───────────────────────────────
-  if (customId.startsWith('aegis:')) {
-    const member = await resolveGuildMemberByUserId(interaction, user.id);
-    if (!(await canModerate(member, guildId!))) {
-      await interaction.reply({ content: gvwMessages.x2_ih_no_permission({}, { locale: await getEffectiveLocale(interaction) }), flags: [MessageFlags.Ephemeral] });
-      return;
-    }
-    const { handleAegisButton } = await import('../services/moderation/aegis/aegisButtons.js');
-    await handleAegisButton(interaction);
     return;
   }
 
@@ -1902,6 +1924,12 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
         content: gvwMessages.b5_suggest_error({ error: publicErrorMessage(err, gvwMessages.b5_unknown_error({}, { locale })) }, { locale }),
       });
     }
+    return;
+  }
+
+  if (customId.startsWith('confess:')) {
+    const { handleConfessionModal } = await import('../services/features/confessionInteractions.js');
+    await handleConfessionModal(interaction);
     return;
   }
 

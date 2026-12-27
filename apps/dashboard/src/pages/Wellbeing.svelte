@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { userPrefs } from '../lib/stores/userPreferences.svelte';
   import { dateLocale, m } from '../lib/i18n';
   import { errorMessage } from '@kotbo/shared';
   import { onDestroy, onMount, tick } from 'svelte';
@@ -361,7 +362,7 @@
 
   /** Raccourcis : j/k dossier suivant ou précédent, n nouvelle note, d mode discret. */
   function onShortcut(event: KeyboardEvent) {
-    if (activeTab !== 'cases' || locked || reauthRequired || newCaseOpen || breakGlassOpen) return;
+    if (!userPrefs.prefs.singleKeyShortcuts || activeTab !== 'cases' || locked || reauthRequired || newCaseOpen || breakGlassOpen) return;
     const target = event.target as HTMLElement | null;
     const typing = !!target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
     const action = wbShortcut({ key: event.key, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey, typing });

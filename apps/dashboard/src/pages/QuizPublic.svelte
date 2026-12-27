@@ -78,7 +78,7 @@
   <title>{quiz ? m.qz_page_title({ title: quiz.event.title, guild: quiz.guildName }) : m.qz_fallback_title()}</title>
 </svelte:head>
 
-<div class="min-h-screen bg-surface px-4 py-8 sm:px-6">
+<main class="min-h-screen bg-surface px-4 py-8 sm:px-6">
   <div class="mx-auto space-y-6 {presentation ? 'max-w-7xl' : 'max-w-3xl'}">
     {#if loading && !quiz}
       <Skeleton height="h-16" />
@@ -218,4 +218,4 @@
       </footer>
     {/if}
   </div>
-</div>
+</main>

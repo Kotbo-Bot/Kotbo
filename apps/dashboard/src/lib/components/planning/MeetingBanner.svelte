@@ -1,5 +1,6 @@
 <!-- Prochaine réunion : une ligne, ma réponse et le rappel. Le parent la monte et la démonte. -->
 <script lang="ts">
+  import { menuKeys } from '../../actions/menuKeys';
   import { cubicOut } from 'svelte/easing';
   import { m } from '../../i18n';
   import Papicon from '../Papicon.svelte';
@@ -46,7 +47,6 @@
     if (held && event.detail !== 0) held = false;
     else onRemind('1h');
   }
-  const focus = (node: HTMLElement) => node.focus();
   $effect(() => release);
 
   const status = $derived(
@@ -112,13 +112,9 @@
       {#if menu}
         <!-- Sans voile : le planning reste lisible derrière le choix du délai. -->
         <button type="button" class="fixed inset-0 z-30 cursor-default" aria-label={m.common_close()} onclick={() => (menu = false)}></button>
-        <div class="delays bg-surface-container-lowest" role="menu" aria-label={m.pln_c_remind_choose()}>
-          {#each delays as delay, i (delay.label)}
-            {#if i === 0}
-              <button type="button" role="menuitem" use:focus onclick={() => ((menu = false), delay.onselect())}><Papicon icon="clock" size={16} />{delay.label}</button>
-            {:else}
-              <button type="button" role="menuitem" onclick={() => ((menu = false), delay.onselect())}><Papicon icon="clock" size={16} />{delay.label}</button>
-            {/if}
+        <div use:menuKeys={() => (menu = false)} class="delays bg-surface-container-lowest" role="menu" aria-label={m.pln_c_remind_choose()}>
+          {#each delays as delay (delay.label)}
+            <button type="button" role="menuitem" onclick={() => ((menu = false), delay.onselect())}><Papicon icon="clock" size={16} />{delay.label}</button>
           {/each}
         </div>
       {/if}

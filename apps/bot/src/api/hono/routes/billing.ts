@@ -135,10 +135,11 @@ export function createBillingRouter(client: Client): OpenAPIHono {
       // Variante asynchrone : elle s'appuie sur la Web Crypto API, disponible
       // sous Bun, là où la variante synchrone attend le `crypto` de Node.
       event = await stripe.webhooks.constructEventAsync(rawBody, signature, webhookSecret);
-    } catch (err) {
+    } catch {
       // Un 400 est la bonne réponse : Stripe ne réessaiera pas un corps qu'il
       // n'a pas signé, et un attaquant n'apprend rien.
-      logger.warn('Billing', 'Signature de webhook invalide :', err);
+      // Ne pas transmettre au logger le corps ou les en-têtes inclus dans l’erreur du SDK.
+      logger.warn('Billing', 'Signature de webhook invalide');
       return c.json({ error: 'Signature invalide' }, 400);
     }
 

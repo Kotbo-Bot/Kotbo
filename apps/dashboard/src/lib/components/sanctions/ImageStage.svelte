@@ -1,5 +1,6 @@
 <!-- Image d'une preuve : clic pour zoomer, molette ou pincement, glisser pour déplacer, rotation. -->
 <script lang="ts">
+  import { userPrefs } from '../../stores/userPreferences.svelte';
   import { onMount } from 'svelte';
   import Papicon from '../Papicon.svelte';
   import { MAX_ZOOM, clampView, zoomAbout, type ZoomView } from '../../sanctions/imageZoom';
@@ -106,7 +107,7 @@
   }
 
   function key(e: KeyboardEvent) {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!userPrefs.prefs.singleKeyShortcuts || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === '+' || e.key === '=') zoomStep(1.4);
     else if (e.key === '-') zoomStep(1 / 1.4);
     else if (e.key === '0') reset();
@@ -140,7 +141,7 @@
   onpointercancel={up}
 >
   {#if failed}
-    <p class="text-sm text-white/60">{m.sef_err_details()}</p>
+    <p class="text-sm text-white/70">{m.sef_err_details()}</p>
   {:else}
     <img
       bind:this={img}

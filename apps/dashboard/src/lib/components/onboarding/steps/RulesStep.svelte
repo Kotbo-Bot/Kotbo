@@ -138,12 +138,12 @@
     <!-- En grise et sans case : ces articles sont acquis, les remontrer comme
          un choix ferait croire qu'on peut les perdre en decochant. -->
     <section class="mb-4 rounded-2xl border border-outline-variant/25 bg-surface-container-lowest/30 p-4">
-      <h2 class="text-xs font-semibold text-on-surface-variant/45">
+      <h2 class="text-xs font-semibold text-on-surface-variant">
         {m.obx_st_present()}
       </h2>
       <ul class="mt-2 space-y-1.5">
         {#each existing as rule (rule.id)}
-          <li class="flex items-start gap-2 text-body-sm text-on-surface-variant/55">
+          <li class="flex items-start gap-2 text-body-sm text-on-surface-variant">
             <Papicon icon="check" size={12} class="mt-1 shrink-0 text-success/60" />
             <span class="min-w-0">
               {#if rule.emoji}<span class="mr-1"><EmojiText value={rule.emoji} /></span>{/if}{rule.title}
@@ -182,7 +182,7 @@
                 <button
                   type="button"
                   onclick={() => (editing = editing === rule.key ? null : rule.key)}
-                  class="ml-auto shrink-0 inline-flex items-center gap-1 text-xs font-medium text-on-surface-variant/55 hover:text-primary transition-colors"
+                  class="ml-auto shrink-0 inline-flex items-center gap-1 text-xs font-medium text-on-surface-variant hover:text-primary transition-colors"
                 >
                   <Papicon icon="pencil" size={11} />
                   {editing === rule.key ? m.obx_ru_done() : m.obx_ru_edit()}
@@ -210,7 +210,7 @@
                        focus:outline-none focus:border-primary/50 resize-none"
               ></textarea>
             {:else}
-              <p class="mt-1 text-body-sm text-on-surface-variant/65 leading-relaxed">{rule.description}</p>
+              <p class="mt-1 text-body-sm text-on-surface-variant leading-relaxed">{rule.description}</p>
             {/if}
           </div>
         </div>

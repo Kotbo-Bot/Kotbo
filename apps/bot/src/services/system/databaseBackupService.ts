@@ -1,10 +1,8 @@
 import cron from 'node-cron';
-import { createWriteStream } from 'fs';
-import { mkdir, readdir, stat, unlink } from 'fs/promises';
+import { mkdir, stat } from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { createGzip } from 'zlib';
-import { pipeline } from 'stream/promises';
+import { pruneDatabaseBackups, publishDatabaseBackup } from './databaseBackupFiles.js';
 import { logger } from '../../utils/logger';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -26,27 +24,6 @@ function findPgDump(): string {
 }
 
 /**
- * Purge les backups plus vieux que RETENTION_DAYS jours
- */
-async function pruneOldBackups(): Promise<number> {
-  const cutoff = Date.now() - RETENTION_DAYS * 24 * 60 * 60 * 1000;
-  const entries = await readdir(BACKUP_DIR).catch(() => [] as string[]);
-  let removed = 0;
-
-  for (const entry of entries) {
-    if (!entry.startsWith('kotbo_backup_')) continue;
-    const filePath = path.join(BACKUP_DIR, entry);
-    const info = await stat(filePath).catch(() => null);
-    if (info && info.mtimeMs < cutoff) {
-      await unlink(filePath).catch(() => {});
-      removed++;
-    }
-  }
-
-  return removed;
-}
-
-/**
  * Effectue un backup de la base de données PostgreSQL via pg_dump,
  * compressé directement en gzip (pas de dépendance à un binaire gzip externe).
  */
@@ -62,27 +39,14 @@ export async function performDatabaseBackup(): Promise<string> {
     if (err.code !== 'EEXIST') throw err;
   });
 
-  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const outputFile = path.join(BACKUP_DIR, `kotbo_backup_${timestamp}.sql.gz`);
-
   const pgDump = findPgDump();
 
   const child = Bun.spawn([pgDump, connectionString, '--format=plain', '--no-owner', '--no-acl'], {
     stdout: 'pipe',
-    stderr: 'pipe',
+    // Les diagnostics bruts peuvent inclure des informations de connexion.
+    stderr: 'ignore',
   });
-  const stderrOutput = new Response(child.stderr).text();
-
-  // Le flux peut se terminer avant que pg_dump rende son code : on attend les deux,
-  // sinon un dump interrompu passait pour un backup réussi.
-  const [, code] = await Promise.all([
-    pipeline(child.stdout, createGzip(), createWriteStream(outputFile)),
-    child.exited,
-  ]);
-  if (code !== 0) {
-    await unlink(outputFile).catch(() => {});
-    throw new Error(`pg_dump a échoué (code ${code}): ${(await stderrOutput).slice(0, 2000)}`);
-  }
+  const outputFile = await publishDatabaseBackup(BACKUP_DIR, child);
 
   const size = (await stat(outputFile)).size;
   logger.info(
@@ -90,7 +54,14 @@ export async function performDatabaseBackup(): Promise<string> {
     `Backup terminé: ${path.basename(outputFile)} (${(size / 1024 / 1024).toFixed(2)} MB)`,
   );
 
-  const removed = await pruneOldBackups();
+  const cutoff = Date.now() - RETENTION_DAYS * 86_400_000;
+  const { removed, listFailed, inspectFailed, removeFailed } = await pruneDatabaseBackups(BACKUP_DIR, cutoff);
+  if (listFailed || inspectFailed || removeFailed) {
+    logger.warn(
+      'DatabaseBackup',
+      `Purge incomplète (échecs de lecture du dossier=${listFailed}, inspection=${inspectFailed}, suppression=${removeFailed})`,
+    );
+  }
   if (removed > 0) {
     logger.debug('DatabaseBackup', `${removed} ancien(s) backup(s) supprimé(s) (> ${RETENTION_DAYS}j)`);
   }

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { brandingStore } from '../lib/stores/branding.svelte';
+  import { pageTitle } from '../lib/pageFocus';
   import { router } from 'tinro';
   import Papicon from '../lib/components/Papicon.svelte';
   import LostReindeer from '../lib/components/seasonal/LostReindeer.svelte';
@@ -21,6 +23,8 @@
   const lostReindeer = $derived(dashboardSeasonFor(new Date()) === 'winter' && userPrefs.prefs.seasonalSkin);
   const animated = $derived(userPrefs.prefs.animationsEnabled && !$prefersReducedMotion);
 </script>
+
+<svelte:head><title>{pageTitle(m.nf_title(), brandingStore.brandName)}</title></svelte:head>
 
 <div class="min-h-screen flex flex-col items-center justify-center p-6 text-center">
   {#if lostReindeer}

@@ -5707,6 +5707,7 @@
   .pl-inline:focus {
     outline: none;
     border-color: var(--color-primary);
+    box-shadow: 0 0 0 1px var(--color-primary);
     background: var(--color-surface-container-lowest);
   }
   .pl-inline--area {

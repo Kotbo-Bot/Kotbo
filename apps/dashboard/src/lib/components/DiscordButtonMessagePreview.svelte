@@ -18,7 +18,6 @@
     title,
     description,
     buttons = [],
-    buttonRows,
     fields = [],
     imageUrl,
     color = '#5865F2',
@@ -28,8 +27,6 @@
     description: string;
     /** `text` vide : bouton incomplet, montré grisé avec un libellé d'attente. Rangés par cinq. */
     buttons?: PreviewButton[];
-    /** Rangées imposées, à la place du rangement par cinq de `buttons`. */
-    buttonRows?: PreviewButton[][];
     fields?: Array<{ name: string; value: string; inline?: boolean }>;
     imageUrl?: string;
     color?: string;
@@ -38,12 +35,10 @@
   } = $props();
 
   const rows = $derived.by(() => {
-    if (buttonRows) return buttonRows.filter((row) => row.length > 0);
     const result: PreviewButton[][] = [];
     for (let i = 0; i < buttons.length; i += 5) result.push(buttons.slice(i, i + 5));
     return result;
   });
-  const allButtons = $derived(rows.flat());
 
   const embed = $derived<EmbedView>({
     id: 'bot-message',
@@ -58,7 +53,7 @@
   const entities = $derived.by(() => {
     const roles: Record<string, { name: string; color?: string }> = {};
     for (const role of dashboardStore.state.discordRoles || []) roles[role.id] = { name: role.name, ...(role.color ? { color: role.color } : {}) };
-    const texts = [title, description, ...fields.map((field) => field.value), ...allButtons.map((button) => button.emoji ?? '')].filter(Boolean);
+    const texts = [title, description, ...fields.map((field) => field.value), ...buttons.map((button) => button.emoji ?? '')].filter(Boolean);
     return mergeEntities([{ roles }, ...texts.map((text) => toPreviewMarkdown(text, { mentions: false }).entities)]);
   });
 

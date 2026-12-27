@@ -494,8 +494,8 @@
     background: var(--surface-container-low);
   }
   .sim-kind--active {
-    border-color: var(--primary);
-    background: color-mix(in srgb, var(--primary) 10%, transparent);
+    border-color: var(--color-primary);
+    background: color-mix(in srgb, var(--color-primary) 10%, transparent);
     color: var(--on-surface);
   }
 

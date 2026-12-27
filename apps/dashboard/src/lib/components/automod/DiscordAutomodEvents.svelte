@@ -76,11 +76,11 @@
           <table class="w-full text-left text-sm" aria-label={m.dam_events()}>
             <thead class="text-xs uppercase text-on-surface-variant">
               <tr>
-                <th class="px-4 py-3">{m.dam_col_date()}</th>
-                <th class="px-4 py-3">{m.dam_col_member()}</th>
-                <th class="px-4 py-3">{m.dam_col_rule()}</th>
-                <th class="px-4 py-3">{m.dam_col_action()}</th>
-                <th class="px-4 py-3">{m.dam_col_match()}</th>
+                <th scope="col" class="px-4 py-3">{m.dam_col_date()}</th>
+                <th scope="col" class="px-4 py-3">{m.dam_col_member()}</th>
+                <th scope="col" class="px-4 py-3">{m.dam_col_rule()}</th>
+                <th scope="col" class="px-4 py-3">{m.dam_col_action()}</th>
+                <th scope="col" class="px-4 py-3">{m.dam_col_match()}</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-outline-variant">

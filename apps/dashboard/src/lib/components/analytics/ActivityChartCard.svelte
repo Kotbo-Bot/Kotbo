@@ -528,7 +528,7 @@
   <div class="chart-card__plot" class:chart-card__plot--busy={busy || breakdownLoading}>
     {#if view === 'table'}
       <div class="table-wrap">
-        <table class="data-table">
+        <table aria-label={m.a11y_tbl_chart_data()} class="data-table">
           <thead>
             <tr>
               <th scope="col">{m.anx_table_period()}</th>

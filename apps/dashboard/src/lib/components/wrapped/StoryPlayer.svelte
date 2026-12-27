@@ -12,6 +12,7 @@
 </script>
 
 <script lang="ts">
+  import { userPrefs } from '../../stores/userPreferences.svelte';
   /**
    * Lecteur de stories plein écran (9:16 centré sur ordinateur, plein écran sur téléphone).
    *
@@ -218,7 +219,7 @@
     if (event.key === 'ArrowRight') { event.preventDefault(); next(); }
     else if (event.key === 'ArrowLeft') { event.preventDefault(); prev(); }
     else if (event.key === ' ' && !from?.closest('button')) { event.preventDefault(); paused = !paused; }
-    else if ((event.key === 'm' || event.key === 'M') && audio.available && !from?.closest('button')) { event.preventDefault(); sound?.toggle(); }
+    else if (userPrefs.prefs.singleKeyShortcuts && (event.key === 'm' || event.key === 'M') && audio.available && !from?.closest('button')) { event.preventDefault(); sound?.toggle(); }
     else if (event.key === 'Escape') { event.preventDefault(); requestClose(); }
   }
 

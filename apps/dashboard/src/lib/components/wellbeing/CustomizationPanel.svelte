@@ -260,7 +260,7 @@
             <p class="text-sm font-semibold text-on-surface">{source.guildName}</p>
             <div class="flex flex-wrap gap-x-4 gap-y-2">
               {#each KINDS as kind (kind)}
-                <label class="flex items-center gap-2 text-xs text-on-surface {source.counts[kind] ? '' : 'opacity-50'}">
+                <label class="flex items-center gap-2 text-xs text-on-surface {source.counts[kind] ? '' : 'opacity-80'}">
                   <input type="checkbox" disabled={!source.counts[kind]} checked={(picked[source.guildId] ?? []).includes(kind)} onchange={() => togglePick(source.guildId, kind)} />
                   {KIND_LABELS[kind](source.counts[kind] ?? 0)}
                 </label>

@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from 'bun:test';
 import path from 'node:path';
+import { signedWebhook, stripeWebhookClient, webhookSecret } from '../helpers/stripeWebhook.js';
 import type { Client } from 'discord.js';
 import { completeModuleMock } from '../helpers/moduleMock.js';
 
@@ -14,15 +15,14 @@ function mockModule(relative: string, overrides: Record<string, unknown>): void 
   }
 }
 mockModule('../../utils/db', { default: prismaMock, prisma: prismaMock, prismaRead: prismaMock });
-// Signature acceptée : l'événement est le corps reçu.
 mockModule('../../services/billing/stripeService', {
-  getStripe: () => ({ webhooks: { constructEventAsync: async (rawBody: string) => JSON.parse(rawBody) } }),
+  getStripe: () => stripeWebhookClient,
 });
 mockModule('../../services/billing/giftService', { GIFT_METADATA_KIND: 'gift', applyGiftPayment, releaseGiftSession });
 mockModule('../../services/billing/consentService', { recordBillingConsent: async () => undefined });
 
 const previousSecret = process.env.STRIPE_WEBHOOK_SECRET;
-process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test';
+process.env.STRIPE_WEBHOOK_SECRET = webhookSecret;
 afterAll(() => {
   if (previousSecret === undefined) delete process.env.STRIPE_WEBHOOK_SECRET;
   else process.env.STRIPE_WEBHOOK_SECRET = previousSecret;
@@ -34,11 +34,10 @@ const router = createBillingRouter({} as Client);
 let eventCounter = 0;
 
 /** Envoie un événement Stripe sur une session de paiement d'un cadeau. */
-function webhook(type: string, paymentStatus: 'paid' | 'unpaid') {
+async function webhook(type: string, paymentStatus: 'paid' | 'unpaid') {
   return router.request('/api/billing/webhook', {
     method: 'POST',
-    headers: { 'stripe-signature': 't=1,v1=signature' },
-    body: JSON.stringify({
+    ...await signedWebhook({
       id: `evt_${++eventCounter}`,
       type,
       data: { object: { id: 'cs_cadeau', payment_status: paymentStatus, metadata: { kind: 'gift' } } },

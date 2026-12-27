@@ -337,7 +337,7 @@
                     {#each entry.pollResults.options as opt, idx}
                       {@const pct = entry.pollResults.total > 0 ? Math.round((opt.votes / entry.pollResults.total) * 100) : 0}
                       {@const selected = entry.myVote === idx}
-                      <button
+                      <button aria-pressed={selected}
                         type="button"
                         disabled={closed || votingId === entry.id}
                         onclick={() => vote(entry, idx)}

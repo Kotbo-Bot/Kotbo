@@ -30,6 +30,7 @@ import {
   type ModalSubmitInteraction,
   type StringSelectMenuInteraction,
 } from 'discord.js';
+import { marketSettings } from '@kotbo/shared';
 import prisma from '../../utils/db.js';
 import { truncate } from '../../utils/embeds.js';
 import { getEffectiveLocale } from '../../utils/i18n.js';
@@ -63,11 +64,11 @@ import {
   getMarketSellableCopies,
   getRecentSales,
   getSuggestedPrice,
-  LISTING_DURATION_RANGE,
   placeBid,
+  setMarketDm,
   type MarketListing,
 } from './marketplaceService.js';
-import { parsePositiveInt } from './marketplacePolicy.js';
+import { minimumBid, parsePositiveInt } from './marketplacePolicy.js';
 
 const LISTINGS_PER_PAGE = 5;
 const SELLABLE_PER_PAGE = 25;
@@ -257,7 +258,7 @@ export async function buildMarketView(
 
   const [config, profile] = await Promise.all([
     getOrCreateEconomyConfig(guildId),
-    prisma.rpgProfile.findUnique({ where: { guildId_userId: { guildId, userId: ownerId } }, select: { balance: true } }),
+    prisma.rpgProfile.findUnique({ where: { guildId_userId: { guildId, userId: ownerId } }, select: { balance: true, marketDmEnabled: true } }),
   ]);
 
   const mine = state.tab === 'mine';
@@ -335,6 +336,15 @@ export async function buildMarketView(
       }))),
   ));
   components.push(navRow(ownerId, current, pageCount, locale, config.rpgEnabled));
+  // Coupés pour tout le serveur, les messages privés ne se règlent plus ici.
+  if (mine && profile && config.marketDmEnabled) {
+    components.push(new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder()
+        .setCustomId(`mkt:dm:${ownerId}:${profile.marketDmEnabled ? 'off' : 'on'}:${stateSuffix(current)}`)
+        .setLabel(profile.marketDmEnabled ? m.mkt_btn_dm_off({}, { locale }) : m.mkt_btn_dm_on({}, { locale }))
+        .setStyle(ButtonStyle.Secondary),
+    ));
+  }
 
   return { embeds: [], components, container };
 }
@@ -378,10 +388,13 @@ async function buildListingView(
   ].filter((line): line is string => line !== null).join('\n')));
 
   container.addSeparatorComponents(new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small));
-  const minBid = (listing.currentBid ?? listing.price) + 1;
+  const minBid = minimumBid(listing.price, listing.currentBid, marketSettings(config).marketBidStepPercent);
+  // Une offre au prix d'achat immédiat n'a plus de sens : il ne reste que l'achat.
+  const canBid = !listing.buyoutPrice || minBid < listing.buyoutPrice;
   container.addTextDisplayComponents(new TextDisplayBuilder().setContent([
     priceLine(listing, config.currencyEmoji, locale),
-    listing.type === 'AUCTION' ? m.mkt_detail_min_bid({ min: minBid, emoji: config.currencyEmoji }, { locale }) : null,
+    listing.type === 'AUCTION' && canBid ? m.mkt_detail_min_bid({ min: minBid, emoji: config.currencyEmoji }, { locale }) : null,
+    listing.buyoutPrice ? m.mkt_detail_buyout({ price: listing.buyoutPrice, emoji: config.currencyEmoji }, { locale }) : null,
     average.source === 'market'
       ? m.mkt_detail_average({ price: average.unitPrice * listing.quantity, emoji: config.currencyEmoji, count: average.samples }, { locale })
       : null,
@@ -403,14 +416,18 @@ async function buildListingView(
       .setLabel(m.mkt_btn_bid_amount({ min: minBid }, { locale }))
       .setEmoji('🔨')
       .setStyle(ButtonStyle.Primary)
-      .setDisabled(listing.bidderId === ownerId));
-  } else {
+      .setDisabled(!canBid || listing.bidderId === ownerId));
+  }
+  const buyPrice = listing.type === 'AUCTION' ? listing.buyoutPrice : listing.price;
+  if (!own && buyPrice) {
+    // Le meilleur enchérisseur récupère sa mise en achetant : elle compte dans ce qu'il peut payer.
+    const funds = (profile?.balance ?? 0) + (listing.bidderId === ownerId ? listing.currentBid ?? 0 : 0);
     row.addComponents(new ButtonBuilder()
       .setCustomId(`mkt:buy:${ownerId}:${listing.id}:${stateSuffix(back)}`)
-      .setLabel(m.mkt_btn_confirm_buy({ price: listing.price }, { locale }))
+      .setLabel(m.mkt_btn_confirm_buy({ price: buyPrice }, { locale }))
       .setEmoji(icon('coins'))
       .setStyle(ButtonStyle.Success)
-      .setDisabled((profile?.balance ?? 0) < listing.price));
+      .setDisabled(funds < buyPrice));
   }
   row.addComponents(new ButtonBuilder()
     .setCustomId(viewId(ownerId, back))
@@ -560,7 +577,12 @@ async function openSellModal(
     await replyPanelError(interaction, new Error(m.mkt_sell_gone({}, { locale })), locale);
     return;
   }
-  const suggested = await getSuggestedPrice(guildId, copy.item.id, copy.upgrade);
+  const [suggested, config] = await Promise.all([
+    getSuggestedPrice(guildId, copy.item.id, copy.upgrade),
+    getOrCreateEconomyConfig(guildId),
+  ]);
+  const settings = marketSettings(config);
+  const unitPrice = Math.min(settings.marketMaxUnitPrice, Math.max(settings.marketMinUnitPrice, suggested.unitPrice));
   const auction = mode === 'A';
 
   const modal = new ModalBuilder()
@@ -572,8 +594,16 @@ async function openSellModal(
     .setStyle(TextInputStyle.Short)
     .setRequired(true)
     .setMaxLength(12)
-    .setValue(String(suggested.unitPrice));
+    .setValue(String(unitPrice));
   const rows = [new LabelBuilder().setLabel(truncate(auction ? m.mkt_modal_start_price({}, { locale }) : m.mkt_modal_unit_price({}, { locale }), 45)).setTextInputComponent(priceInput)];
+
+  if (auction) {
+    rows.push(new LabelBuilder().setLabel(truncate(m.mkt_modal_buyout({}, { locale }), 45)).setTextInputComponent(new TextInputBuilder()
+      .setCustomId('achat')
+      .setStyle(TextInputStyle.Short)
+      .setRequired(false)
+      .setMaxLength(12)));
+  }
 
   // Un exemplaire forgé se vend seul : lui demander une quantité serait proposer l'impossible.
   if (!copy.instanceId && copy.available > 1) {
@@ -584,12 +614,12 @@ async function openSellModal(
       .setMaxLength(6)
       .setValue('1')));
   }
-  rows.push(new LabelBuilder().setLabel(truncate(m.mkt_modal_duration({ max: LISTING_DURATION_RANGE.max }, { locale }), 45)).setTextInputComponent(new TextInputBuilder()
+  rows.push(new LabelBuilder().setLabel(truncate(m.mkt_modal_duration({ max: settings.marketMaxDurationHours }, { locale }), 45)).setTextInputComponent(new TextInputBuilder()
     .setCustomId('duree')
     .setStyle(TextInputStyle.Short)
     .setRequired(true)
     .setMaxLength(3)
-    .setValue(String(DEFAULT_DURATION_HOURS))));
+    .setValue(String(Math.min(DEFAULT_DURATION_HOURS, settings.marketMaxDurationHours)))));
 
   modal.addLabelComponents(...rows);
   await interaction.showModal(modal);
@@ -609,7 +639,10 @@ async function handleSellSubmit(
   const quantity = instanceId ? 1 : parsePositiveInt(quantityField);
   const hours = parsePositiveInt(interaction.fields.getTextInputValue('duree'));
 
-  if (!unitPrice || !quantity || !hours) {
+  const buyoutField = interaction.fields.fields.has('achat') ? interaction.fields.getTextInputValue('achat').trim() : '';
+  const unitBuyout = parsePositiveInt(buyoutField);
+
+  if (!unitPrice || !quantity || !hours || (buyoutField && !unitBuyout)) {
     await replyPanelError(interaction, new Error(m.mkt_invalid_number({}, { locale })), locale);
     return;
   }
@@ -621,6 +654,7 @@ async function handleSellSubmit(
     quantity,
     // Le prix d'une annonce couvre tout le lot : c'est ce que l'acheteur paie d'un coup.
     price: unitPrice * quantity,
+    buyoutPrice: unitBuyout ? unitBuyout * quantity : null,
     type,
     durationHours: hours,
   });
@@ -635,12 +669,12 @@ async function handleSellSubmit(
 
 async function openBidModal(interaction: ButtonInteraction, guildId: string, ownerId: string, locale: Locale, rest: string[]): Promise<void> {
   const [listingId, ...back] = rest;
-  const listing = await getMarketListing(guildId, listingId);
+  const [listing, config] = await Promise.all([getMarketListing(guildId, listingId), getOrCreateEconomyConfig(guildId)]);
   if (!listing || listing.type !== 'AUCTION') {
     await replyPanelError(interaction, new Error(m.mkt_listing_gone({}, { locale })), locale);
     return;
   }
-  const minBid = (listing.currentBid ?? listing.price) + 1;
+  const minBid = minimumBid(listing.price, listing.currentBid, marketSettings(config).marketBidStepPercent);
 
   const modal = new ModalBuilder()
     .setCustomId(`mkt:bidsubmit:${ownerId}:${listingId}:${back.join(':')}`)
@@ -693,8 +727,16 @@ async function handleCancel(interaction: ButtonInteraction, guildId: string, own
   await respond(interaction, withNote(view, m.mkt_withdraw_done({}, { locale })));
 }
 
+async function handleDmToggle(interaction: ButtonInteraction, guildId: string, ownerId: string, locale: Locale, rest: string[]): Promise<void> {
+  const [choice, ...back] = rest;
+  const enabled = choice === 'on';
+  await setMarketDm(guildId, ownerId, enabled);
+  const view = await buildMarketView(guildId, ownerId, interaction.guild, locale, parseMarketState(back));
+  await respond(interaction, withNote(view, enabled ? m.mkt_dm_turned_on({}, { locale }) : m.mkt_dm_turned_off({}, { locale })));
+}
+
 /** Actions acquittées avant tout travail, comme dans le hub RPG : Discord n'attend que trois secondes. */
-const DEFERRED_ACTIONS = new Set(['view', 'open', 'buy', 'cancel', 'sellpick', 'sellsetup']);
+const DEFERRED_ACTIONS = new Set(['view', 'open', 'buy', 'cancel', 'sellpick', 'sellsetup', 'dm']);
 
 async function marketGate(
   interaction: ButtonInteraction | StringSelectMenuInteraction | ModalSubmitInteraction,
@@ -724,6 +766,7 @@ export async function handleMarketButton(_client: Client, customId: string, inte
       case 'open': await respond(interaction, await buildListingView(guildId, ownerId, interaction.guild, rest[0], locale, parseMarketState(rest.slice(1)))); return;
       case 'buy': await handleBuy(interaction, guildId, ownerId, locale, rest); return;
       case 'cancel': await handleCancel(interaction, guildId, ownerId, locale, rest); return;
+      case 'dm': await handleDmToggle(interaction, guildId, ownerId, locale, rest); return;
       case 'bidopen': await openBidModal(interaction, guildId, ownerId, locale, rest); return;
       case 'sellpick': await respond(interaction, await buildSellPickView(guildId, ownerId, locale, Number.parseInt(rest[0] ?? '0', 10) || 0)); return;
       case 'sellopen': await openSellModal(interaction, guildId, ownerId, locale, rest); return;

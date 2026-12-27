@@ -16,7 +16,8 @@ const input = (over: Partial<ChartInput> = {}): ChartInput => ({
   scene: { stage: 0, feast: null },
   ...over,
 });
-const chartLife = (view: ChartInput, crew: Parameters<typeof chartLifeOf>[1], whale = sea.start) => chartLifeOf(view, crew, whale);
+type Foes = Parameters<typeof chartLifeOf>[3];
+const chartLife = (view: ChartInput, crew: Parameters<typeof chartLifeOf>[1], whale = sea.start, foes: Foes = []) => chartLifeOf(view, crew, whale, foes);
 const mate = (userId: string, position: string) => ({ userId, position, name: userId, sail: null, pet: null });
 
 describe('carte vivante du dashboard', () => {
@@ -51,6 +52,13 @@ describe('carte vivante du dashboard', () => {
     const seen = chartLife(input(), []).whale!;
     expect(Math.abs(seen.x - 0.5)).toBeLessThan(0.02);
     expect(chartLife(input({ discovered: new Set([sea.start]) }), [], lair).whale).toBeNull();
+  });
+
+  test('ce qui rôde se montre sur une case découverte, sauf le vaisseau fantôme', () => {
+    const foes: Foes = [{ id: 'CORSAIR:0', kind: 'CORSAIR', cell: sea.start }, { id: 'GHOST_SHIP:0', kind: 'GHOST_SHIP', cell: sea.start }, { id: 'CORSAIR:1', kind: 'CORSAIR', cell: lair }];
+    const { foes: shown } = chartLife(input({ discovered: new Set([sea.start]) }), [], sea.start, foes);
+    expect(shown.map(({ kind }) => kind)).toEqual(['CORSAIR']);
+    expect(Math.abs(shown[0]!.x - 0.5)).toBeLessThan(0.02);
   });
 
   test('la ville qui grandit et une fête redemandent un fond', () => {
