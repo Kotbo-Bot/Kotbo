@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { BANNER_SIZES, styleChannelName, type BannerSize, type ChannelFont } from '@kotbo/shared/studio';
 import { type McpToolContext, err, ok, toolError } from '../toolkit.js';
 import { STUDIO_FONTS } from '../../../services/studio/studioRender.js';
-import { fetchStudioImage, renderBanner, renderGif, renderPoster, renderSticker } from '../../../services/studio/studioExtras.js';
+import { fetchStudioImage, renderBanner, renderGif, renderPoster, renderSticker, type StickerInput } from '../../../services/studio/studioExtras.js';
 import { getPlanningExtras } from '../../../services/staff/planningExtrasService.js';
 import { color, SLOTS } from './studio.js';
 
@@ -62,29 +62,47 @@ export function registerStudioAssets(ctx: McpToolContext) {
     }),
   );
 
+  const layer = z.object({
+    type: z.enum(['text', 'image']),
+    text: z.string().max(20).optional(),
+    image_url: z.string().max(2000).optional().describe('Image https'),
+    font,
+    color: color.optional(),
+    color2: color.optional().describe('Dégradé vertical du texte'),
+    outline: color.optional().describe('Contour du texte'),
+    size: z.number().min(12).max(320).optional().describe("Corps du texte, ou plus grand côté de l'image, sur 320"),
+    x: z.number().min(0).max(320).optional().describe('Centre, 160 par défaut'),
+    y: z.number().min(0).max(320).optional(),
+    rotation: z.number().min(-360).max(360).optional(),
+    opacity: z.number().min(10).max(100).optional(),
+    shadow: color.optional().describe('Couleur de l\'ombre portée'),
+    blur: z.number().min(0).max(12).optional(),
+  });
+
   server.registerTool(
     'create_studio_sticker',
     {
       description:
-        "Studio : sticker fait d'un texte, d'une image (URL https) ou des deux. preview=true rend seulement l'image ; preview=false crée le sticker. Requiert WRITE_MEMBERS.",
+        "Studio : sticker de 320×320 fait de calques (textes, images https), du dessous vers le dessus. preview=true rend seulement l'image ; preview=false crée le sticker. Requiert WRITE_MEMBERS.",
       inputSchema: {
-        text: z.string().max(20).optional(),
-        image_url: z.string().max(2000).optional(),
+        layers: z.array(layer).min(1).max(20),
         preview,
-        font,
-        color: color.default('#ffffff'),
-        outline: color.default('#111827'),
         name: z.string().min(2).max(30).optional().describe('Nom du sticker, obligatoire avec preview=false'),
         tag: z.string().min(2).max(200).optional().describe('Emoji associé, obligatoire avec preview=false'),
         key_name: z.string().optional(),
       },
       _meta: toolMeta,
     },
-    guard('WRITE_MEMBERS', async ({ text, image_url, preview: dry, name, tag, key_name, color: fg = '#ffffff', outline = '#111827', font: face }) => {
+    guard('WRITE_MEMBERS', async ({ layers, preview: dry, name, tag, key_name }) => {
       try {
-        if (!text?.trim() && !image_url) return err('Donne un texte ou une image.');
-        const image = image_url ? await fetchStudioImage(image_url) : undefined;
-        const png = await renderSticker({ text, color: fg, outline, font: face, image });
+        const loaded: StickerInput[] = [];
+        for (const { image_url, ...l } of layers as Array<StickerInput & { image_url?: string }>) {
+          if (l.type === 'image' && !image_url) return err('Un calque image a besoin de image_url.');
+          if (l.type === 'text' && !l.text?.trim()) return err('Un calque texte a besoin de text.');
+          loaded.push({ ...l, ...(l.type === 'image' ? { image: await fetchStudioImage(image_url!) } : {}) });
+        }
+        if (loaded.length === 0) return err('Donne au moins un calque.');
+        const png = await renderSticker(loaded);
         if (png.length > 512 * 1024) return err('Sticker trop lourd (512 Ko) : prends une image plus simple.');
         if (dry !== false) return notYet(png, 'image/png', 'rappelle avec name, tag et preview=false après accord.');
         if (!name || !tag) return err('Indique name et tag pour créer le sticker.');
@@ -178,16 +196,17 @@ export function registerStudioPosts(ctx: McpToolContext) {
         align: z.enum(['left', 'center']).default('center'),
         font,
         image_url: z.string().max(2000).optional().describe('Image de fond https, assombrie'),
+        shade: z.number().min(0).max(100).default(45).describe("Voile noir sur l'image, en %"),
         preview,
         channel_id: z.string().optional(),
         key_name: z.string().optional(),
       },
       _meta: toolMeta,
     },
-    guard('WRITE_MESSAGES', async ({ preview: dry, channel_id, key_name, image_url, title, subtitle, size = 'embed', from = '#4f46e5', to = '#0ea5e9', color: fg = '#ffffff', align = 'center', font: face }) => {
+    guard('WRITE_MESSAGES', async ({ preview: dry, channel_id, key_name, image_url, shade, title, subtitle, size = 'embed', from = '#4f46e5', to = '#0ea5e9', color: fg = '#ffffff', align = 'center', font: face }) => {
       try {
         const image = image_url ? await fetchStudioImage(image_url) : undefined;
-        const png = await renderBanner({ title, subtitle, size: size as BannerSize, from, to, color: fg, align: align as 'left' | 'center', font: face, image });
+        const png = await renderBanner({ title, subtitle, size: size as BannerSize, from, to, color: fg, align: align as 'left' | 'center', font: face, image, shade });
         if (dry !== false) return notYet(png, 'image/png', 'rappelle avec channel_id et preview=false après accord.');
         return await post(png, 'banniere.png', channel_id, key_name);
       } catch (e) {
@@ -207,13 +226,16 @@ export function registerStudioPosts(ctx: McpToolContext) {
         giveaways: z.boolean().default(false),
         locale: z.enum(['fr', 'en']).default('fr'),
         timezone: z.string().max(60).default('Europe/Paris'),
+        banner_url: z.string().max(2000).optional().describe('Image https du bandeau'),
+        background_url: z.string().max(2000).optional().describe('Image https de fond'),
+        colors: z.object({ background: color.optional(), text: color.optional(), event: color.optional(), giveaway: color.optional() }).optional(),
         preview,
         channel_id: z.string().optional(),
         key_name: z.string().optional(),
       },
       _meta: toolMeta,
     },
-    guard('WRITE_MESSAGES', async ({ month, title, giveaways, locale = 'fr', timezone = 'Europe/Paris', preview: dry, channel_id, key_name }) => {
+    guard('WRITE_MESSAGES', async ({ month, title, giveaways, locale = 'fr', timezone = 'Europe/Paris', banner_url, background_url, colors, preview: dry, channel_id, key_name }) => {
       try {
         const [year, index] = (month as string).split('-').map(Number) as [number, number];
         const first = new Date(year, index - 1, 1);
@@ -231,6 +253,9 @@ export function registerStudioPosts(ctx: McpToolContext) {
           events,
           locale,
           timeZone: timezone,
+          banner: banner_url ? await fetchStudioImage(banner_url) : undefined,
+          background: background_url ? await fetchStudioImage(background_url) : undefined,
+          colors,
         });
         if (dry !== false) return notYet(png, 'image/png', 'rappelle avec channel_id et preview=false après accord.');
         return await post(png, `affiche-${month}.png`, channel_id, key_name);

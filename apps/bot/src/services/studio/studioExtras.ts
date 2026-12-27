@@ -44,33 +44,64 @@ function cover(ctx: SKRSContext2D, image: Image, width: number, height: number):
   ctx.drawImage(image, (width - image.width * k) / 2, (height - image.height * k) / 2, image.width * k, image.height * k);
 }
 
-export async function renderSticker(o: { text?: string; color: string; outline: string; font?: StudioFont; image?: Image }): Promise<Buffer> {
+export interface StickerInput {
+  type: 'text' | 'image';
+  text?: string;
+  image?: Image;
+  font?: StudioFont;
+  color?: string;
+  color2?: string;
+  outline?: string;
+  /** Corps du texte, ou plus grand côté de l'image, en px sur 320. */
+  size?: number;
+  x?: number;
+  y?: number;
+  rotation?: number;
+  opacity?: number;
+  shadow?: string;
+  blur?: number;
+}
+
+/** Le premier calque est le plus bas, comme dans l'éditeur du dashboard. */
+export async function renderSticker(layers: StickerInput[]): Promise<Buffer> {
   registerFonts();
-  const size = 320;
-  const canvas = createCanvas(size, size);
+  const canvas = createCanvas(320, 320);
   const ctx = canvas.getContext('2d');
-  if (o.image) {
-    const k = Math.min(size / o.image.width, size / o.image.height);
-    ctx.drawImage(o.image, (size - o.image.width * k) / 2, (size - o.image.height * k) / 2, o.image.width * k, o.image.height * k);
-  }
-  const text = o.text?.trim();
-  if (text) {
-    const face = family(o.font ?? 'poppins');
-    const fontSize = fitFontSize(text, size * 0.86, o.image ? 72 : 130, (t) => {
-      ctx.font = `100px "${face}"`;
-      return ctx.measureText(t).width;
-    });
-    ctx.font = `${fontSize}px "${face}"`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = fontSize * 0.18;
-    ctx.strokeStyle = o.outline;
-    ctx.fillStyle = o.color;
-    // Sous une image, le texte descend en légende.
-    const y = o.image ? size - fontSize * 0.7 : size / 2;
-    ctx.strokeText(text, size / 2, y);
-    ctx.fillText(text, size / 2, y);
+  for (const l of layers) {
+    ctx.save();
+    ctx.translate(l.x ?? 160, l.y ?? 160);
+    ctx.rotate(((l.rotation ?? 0) * Math.PI) / 180);
+    ctx.globalAlpha = (l.opacity ?? 100) / 100;
+    if (l.blur) ctx.filter = `blur(${l.blur}px)`;
+    if (l.shadow) {
+      ctx.shadowColor = `${l.shadow}cc`;
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetX = ctx.shadowOffsetY = 4;
+    }
+    if (l.type === 'image' && l.image) {
+      const k = (l.size ?? 240) / Math.max(l.image.width, l.image.height);
+      ctx.drawImage(l.image, (-l.image.width * k) / 2, (-l.image.height * k) / 2, l.image.width * k, l.image.height * k);
+    } else if (l.text?.trim()) {
+      const size = l.size ?? 90;
+      ctx.font = `${size}px "${family(l.font ?? 'poppins')}"`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = size * 0.18;
+      ctx.strokeStyle = l.outline ?? '#111827';
+      let paint: string | ReturnType<SKRSContext2D['createLinearGradient']> = l.color ?? '#ffffff';
+      if (l.color2) {
+        paint = ctx.createLinearGradient(0, -size / 2, 0, size / 2);
+        paint.addColorStop(0, l.color ?? '#ffffff');
+        paint.addColorStop(1, l.color2);
+      }
+      ctx.fillStyle = paint;
+      ctx.strokeText(l.text.trim(), 0, 0);
+      // L'ombre suit le contour : la reposer sur le remplissage le salirait.
+      ctx.shadowColor = 'transparent';
+      ctx.fillText(l.text.trim(), 0, 0);
+    }
+    ctx.restore();
   }
   return encodeCanvas(canvas, 'png');
 }
@@ -78,6 +109,8 @@ export async function renderSticker(o: { text?: string; color: string; outline: 
 export async function renderBanner(o: {
   size: BannerSize; title: string; subtitle?: string; from: string; to: string;
   color: string; align: 'left' | 'center'; font?: StudioFont; image?: Image;
+  /** Voile noir sur l'image, en %. */
+  shade?: number;
 }): Promise<Buffer> {
   registerFonts();
   const { width, height } = BANNER_SIZES[o.size];
@@ -85,7 +118,7 @@ export async function renderBanner(o: {
   const ctx = canvas.getContext('2d');
   if (o.image) {
     cover(ctx, o.image, width, height);
-    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillStyle = `rgba(0,0,0,${(o.shade ?? 45) / 100})`;
   } else {
     const gradient = ctx.createLinearGradient(0, 0, width, height);
     gradient.addColorStop(0, o.from);
@@ -117,24 +150,43 @@ export async function renderBanner(o: {
 export interface PosterEntry { title: string; giveaway: boolean; start: Date; end: Date | null }
 
 /** shortcut: grille redessinée au canvas, sans le CSS libre du dashboard (il faudrait un navigateur). */
-export async function renderPoster(o: { month: Date; title: string; events: PosterEntry[]; locale: string; timeZone: string }): Promise<Buffer> {
+export async function renderPoster(o: {
+  month: Date; title: string; events: PosterEntry[]; locale: string; timeZone: string;
+  banner?: Image; background?: Image;
+  colors?: { background?: string; text?: string; event?: string; giveaway?: string };
+}): Promise<Buffer> {
   registerFonts();
-  const [W, PAD, TOP, ROW, GAP] = [1400, 32, 184, 170, 6];
+  const [W, PAD, ROW, GAP] = [1400, 32, 170, 6];
+  const header = o.banner ? 320 : 140;
+  const TOP = header + 44;
+  const ink = o.colors?.text ?? '#f2f3f5';
   const days = posterDays(o.month);
   const cell = (W - 2 * PAD - 6 * GAP) / 7;
   const canvas = createCanvas(W, TOP + (days.length / 7) * (ROW + GAP) + PAD);
   const ctx = canvas.getContext('2d');
   const face = family('poppins');
-  const text = (value: string, x: number, y: number, size: number, color = '#f2f3f5', max = Infinity) => {
+  const text = (value: string, x: number, y: number, size: number, color = ink, max = Infinity) => {
     ctx.font = `${size}px "${face}"`;
     ctx.fillStyle = color;
     let label = value;
     while (label.length > 1 && ctx.measureText(label).width > max) label = `${label.slice(0, -2)}…`;
     ctx.fillText(label, x, y);
   };
-  ctx.fillStyle = '#1e1f22';
+  ctx.fillStyle = o.colors?.background ?? '#1e1f22';
   ctx.fillRect(0, 0, W, canvas.height);
-  text(o.title, PAD, 90, 52, '#ffffff', W - 2 * PAD);
+  if (o.background) cover(ctx, o.background, W, canvas.height);
+  if (o.banner) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, W, header);
+    ctx.clip();
+    cover(ctx, o.banner, W, header);
+    ctx.restore();
+  }
+  ctx.shadowColor = 'rgba(0,0,0,0.65)';
+  ctx.shadowBlur = o.banner || o.background ? 12 : 0;
+  text(o.title, PAD, header - (o.banner ? 32 : 50), 52, o.colors?.text ?? '#ffffff', W - 2 * PAD);
+  ctx.shadowBlur = 0;
 
   const key = new Intl.DateTimeFormat('en-CA', { timeZone: o.timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
   const time = new Intl.DateTimeFormat(o.locale, { timeZone: o.timeZone, hour: '2-digit', minute: '2-digit' });
@@ -146,9 +198,10 @@ export async function renderPoster(o: { month: Date; title: string; events: Post
     const y = TOP + Math.floor(i / 7) * (ROW + GAP);
     const inMonth = day.getMonth() === o.month.getMonth();
     if (i < 7) text(weekday.format(day).toUpperCase(), x + 8, TOP - 16, 17);
-    ctx.fillStyle = inMonth ? '#2b2d31' : '#232428';
+    // Translucide : l'image de fond reste visible sous la grille.
+    ctx.fillStyle = inMonth ? 'rgba(43,45,49,0.85)' : 'rgba(35,36,40,0.55)';
     ctx.fillRect(x, y, cell, ROW);
-    text(String(day.getDate()), x + 8, y + 26, 19, inMonth ? '#f2f3f5' : '#6d6f78');
+    text(String(day.getDate()), x + 8, y + 26, 19, inMonth ? ink : '#6d6f78');
     if (!inMonth) return;
     const id = `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
     // Une fin à minuit pile n'ouvre pas le jour suivant.
@@ -156,7 +209,7 @@ export async function renderPoster(o: { month: Date; title: string; events: Post
     const shown = today.length > 4 ? today.slice(0, 3) : today;
     shown.forEach((e, n) => {
       const top = y + 36 + n * 30;
-      ctx.fillStyle = e.giveaway ? '#c026d3' : '#5865f2';
+      ctx.fillStyle = e.giveaway ? (o.colors?.giveaway ?? '#c026d3') : (o.colors?.event ?? '#5865f2');
       ctx.fillRect(x + 6, top, cell - 12, 26);
       text(key.format(e.start) === id ? `${time.format(e.start)} ${e.title}` : e.title, x + 12, top + 18, 14, '#ffffff', cell - 24);
     });
