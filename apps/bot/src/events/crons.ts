@@ -28,6 +28,7 @@ import { celebrateBirthdays } from '../services/features/birthdayService.js';
 import { pruneOldWordStats } from '../services/analytics/wordStatsService.js';
 import { runBanHygieneScan } from '../services/moderation/banHygieneService.js';
 import { refreshPhishingFeeds } from '../services/moderation/phishingFeedService.js';
+import { runDailyQuestions } from '../services/features/dailyQuestionService.js';
 import { isModuleEnabled } from '../services/core/moduleGate.js';
 import { isInstanceBlocked, isJobAllowedWhileBlocked } from '../services/system/instanceBlock.js';
 
@@ -938,6 +939,10 @@ export async function registerCrons(client: Client): Promise<void> {
 
   cron.schedule('* * * * *', async () => {
     await runLocalSweep('workflow-resume', () => resumePendingExecutions(client));
+  });
+
+  cron.schedule('* * * * *', async () => {
+    await runLocalSweep('daily-questions', () => runDailyQuestions(client));
   });
 
   cron.schedule('* * * * *', async () => {

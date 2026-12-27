@@ -95,6 +95,7 @@ export const SEGMENT_FEATURE_KEYS: Record<string, string | string[]> = {
   'custom-forms': ['custom_forms', 'recruitment', 'ban_appeals', 'events'],
   'embed-builder': 'embed_builder',
   suggestions: 'suggestions',
+  'daily-questions': 'events',
   starboard: 'starboard',
   workflows: 'workflows',
   triggers: 'workflows',

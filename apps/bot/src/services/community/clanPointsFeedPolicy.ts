@@ -36,6 +36,7 @@ const SOURCE_LABELS: Record<string, (locale: BotLocale) => string> = {
   BET_TOP2: (locale) => m.x3_clanfeed_src_bet_top2({}, { locale }),
   BET_TOP3: (locale) => m.x3_clanfeed_src_bet_top3({}, { locale }),
   DEBT: (locale) => m.x3_clanfeed_src_debt({}, { locale }),
+  QUESTION: (locale) => m.x3_clanfeed_src_question({}, { locale }),
   DROP: (locale) => m.x3_clanfeed_src_drop({}, { locale }),
   RPG: (locale) => m.x3_clanfeed_src_rpg({}, { locale }),
   RPG_BOSS: (locale) => m.x3_clanfeed_src_rpg_boss({}, { locale }),

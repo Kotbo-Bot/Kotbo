@@ -643,6 +643,12 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     return;
   }
 
+  if (customId.startsWith('qotd:')) {
+    const { handleDailyQuestionButton } = await import('../services/features/dailyQuestionService.js');
+    await handleDailyQuestionButton(interaction);
+    return;
+  }
+
   // ── Suggestion buttons ──────────────────────────────────────────────
   if (customId.startsWith('suggest_vote:')) {
     const { handleSuggestionVote } = await import('../services/features/suggestionService.js');
@@ -1873,6 +1879,12 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
   }
 
   // ── Suggestion form modal ─────────────────────────────────────────────
+  if (customId.startsWith('modal:qotd:')) {
+    const { handleDailyQuestionModal } = await import('../services/features/dailyQuestionService.js');
+    await handleDailyQuestionModal(interaction);
+    return;
+  }
+
   if (customId === 'suggest_form_modal') {
     const [{ readSuggestionModal }, { createSuggestion }, locale] = await Promise.all([
       import('../services/features/suggestionModal.js'),

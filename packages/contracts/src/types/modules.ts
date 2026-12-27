@@ -656,8 +656,9 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     category: 'community',
     icon: 'Sparkles',
     defaultEnabled: true,
-    apiSegments: ['events'],
-    paths: ['/events'],
+    apiSegments: ['events', 'daily-questions'],
+    paths: ['/events', '/daily-questions'],
+    interactionPrefixes: ['qotd:', 'modal:qotd:'],
   },
   {
     key: 'suggestions',

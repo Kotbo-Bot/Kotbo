@@ -41,7 +41,7 @@ export function busyTaskError(guildId: string): Error {
 
 /** Origines possibles d'un gain de points de clan, telles qu'affichées côté public. */
 export type ClanContributionSource =
-  | 'XP' | 'ADMIN' | 'BOOST' | 'DAILY_ALGO' | 'BET' | 'DEBT' | 'DROP'
+  | 'XP' | 'ADMIN' | 'BOOST' | 'DAILY_ALGO' | 'BET' | 'DEBT' | 'DROP' | 'QUESTION'
   // Les primes du podium des parieurs gardent leur marche : versées sur la saison
   // suivante, elles y apparaîtraient sinon comme un pari gagné le premier jour.
   | 'BET_TOP1' | 'BET_TOP2' | 'BET_TOP3'
