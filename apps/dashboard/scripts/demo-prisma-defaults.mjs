@@ -23,7 +23,9 @@ const outFile = resolve(here, '../src/lib/demo/generated/prismaDefaults.ts');
 const sources = readdirSync(schemaDir)
   .filter((f) => f.endsWith('.prisma'))
   .map((f) => readFileSync(join(schemaDir, f), 'utf8'))
-  .join('\n');
+  .join('\n')
+  // En CRLF, le `$` des retraits de commentaires s'arrête avant `\r` et ne retire rien.
+  .replace(/\r\n/g, '\n');
 
 const enums = new Map();
 for (const match of sources.matchAll(/^enum\s+(\w+)\s*\{([\s\S]*?)^\}/gm)) {
