@@ -1,6 +1,7 @@
 <!--
-  Onglet « Transcriptions » de la page Logs : toutes les transcriptions du
-  serveur (messages, tickets, logs), filtrables par type, dates et recherche.
+  Onglet « Transcriptions » de la page Logs : les copies figées des logs sur une
+  période, filtrables par dates et recherche. Celles des messages et des tickets
+  sont sur la page Tickets.
 -->
 <script lang="ts">
   import { dateLocale, m } from '../../i18n';
@@ -15,33 +16,30 @@
   const { canWrite = false }: { canWrite?: boolean } = $props();
 
   const PAGE_SIZE = 30;
-  const KINDS = ['all', 'logs', 'messages', 'ticket'] as const;
 
   let items = $state<TranscriptItem[]>([]);
   let total = $state(0);
   let loading = $state(true);
   let loadingMore = $state(false);
   let failed = $state(false);
-  let kind = $state<(typeof KINDS)[number]>('all');
   let query = $state('');
   let applied = $state('');
   let from = $state('');
   let to = $state('');
   let openId = $state<string | null>(null);
-  // Téléphone : type et dates se déplient à la demande, la liste d'abord.
+  // Téléphone : les dates se déplient à la demande, la liste d'abord.
   let showFilters = $state(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let seq = 0;
 
-  const kindLabel = (k: string) => ({ all: m.tl_kind_all(), logs: m.tl_kind_logs(), messages: m.tl_kind_messages(), ticket: m.tl_kind_ticket() } as Record<string, string>)[k] ?? k;
-  const hasFilters = $derived(kind !== 'all' || !!applied || !!from || !!to);
+  const hasFilters = $derived(!!applied || !!from || !!to);
 
   async function load(reset: boolean) {
     const mine = ++seq;
     if (reset) { loading = true; failed = false; } else loadingMore = true;
     try {
       const result = await fetchTranscriptItems({
-        kind: kind === 'all' ? undefined : kind,
+        kind: 'logs',
         q: applied || undefined,
         from: fromLocalInput(from) || undefined,
         to: fromLocalInput(to) || undefined,
@@ -60,7 +58,7 @@
 
   // Tout changement de filtre relit la liste ; la recherche attend la fin de la frappe.
   $effect(() => {
-    void kind; void applied; void from; void to;
+    void applied; void from; void to;
     void load(true);
   });
 
@@ -72,7 +70,6 @@
 
   function reset() {
     clearTimeout(timer);
-    kind = 'all';
     query = '';
     applied = '';
     from = '';
@@ -98,16 +95,10 @@
     {#if $isPhone}
       <button type="button" class="relative flex h-11 w-11 flex-none items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest text-on-surface" aria-expanded={showFilters} aria-label={m.lgj_filters()} onclick={() => (showFilters = !showFilters)}>
         <Papicon icon="sliders-horizontal" size={18} />
-        {#if kind !== 'all' || from || to}<span class="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-primary"></span>{/if}
+        {#if from || to}<span class="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-primary"></span>{/if}
       </button>
     {/if}
     <div class={$isPhone && !showFilters ? 'hidden' : 'contents'}>
-    <label class="flex flex-col gap-1 text-xs text-on-surface-variant">
-      <span>{m.tl_kind_label()}</span>
-      <select class="input w-auto min-w-36" bind:value={kind}>
-        {#each KINDS as k (k)}<option value={k}>{kindLabel(k)}</option>{/each}
-      </select>
-    </label>
     <label class="flex flex-col gap-1 text-xs text-on-surface-variant">
       <span>{m.tl_from()}</span>
       <input type="datetime-local" class="input" bind:value={from} />
@@ -144,7 +135,6 @@
     <ListGroup footer={m.tl_list_total({ shown: items.length, total })}>
       {#each items as item (item.id)}
         <ListRow label={item.title || m.tl_untitled()} description={describe(item)} onclick={() => (openId = item.id)}>
-          <span class="badge badge-neutral">{kindLabel(item.kind)}</span>
           {#if item.shared}<span class="badge badge-info">{m.tl_shared_badge()}</span>{/if}
         </ListRow>
       {/each}

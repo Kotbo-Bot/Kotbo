@@ -5,6 +5,7 @@
   permet de re-sélectionner la fenêtre dans une nouvelle copie.
 -->
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { MessageList } from '@arcscord/discord-ui-svelte';
   import { dateLocale, m } from '../../i18n';
   import {
@@ -91,7 +92,8 @@
     }
     detail = null;
     anchorId = '';
-    void load(id);
+    // `load` lit `detail`, qu'il remplit : sans `untrack`, l'effet se relance en boucle.
+    untrack(() => void load(id));
   });
 
   /** Écriture avec message clair : un 409 veut dire que la transcription est un original. */
