@@ -97,14 +97,24 @@
   const weekDays = [1, 2, 3, 4, 5, 6, 0];
   const dayLabel = (day: number) =>
     new Intl.DateTimeFormat(getLocale(), { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, 0, 4 + day)));
-  const slotOf = (day: number) => ticketSupportHours.find((s) => s.day === day);
+  const slotsOf = (day: number) => ticketSupportHours.filter((s) => s.day === day);
   function toggleDay(day: number, open: boolean) {
     ticketSupportHours = open
       ? [...ticketSupportHours, { day, from: '09:00', to: '18:00' }].sort((a, b) => a.day - b.day)
       : ticketSupportHours.filter((s) => s.day !== day);
   }
-  function setSlot(day: number, key: 'from' | 'to', value: string) {
-    if (value) ticketSupportHours = ticketSupportHours.map((s) => (s.day === day ? { ...s, [key]: value } : s));
+  function addSlot(day: number) {
+    const last = slotsOf(day).at(-1);
+    // Le nouveau créneau reprend une heure après le précédent (pause déjeuner).
+    const hour = last ? (Number(last.to.slice(0, 2)) + 1) % 24 : 9;
+    const at = (h: number) => `${String(h % 24).padStart(2, '0')}:00`;
+    ticketSupportHours = [...ticketSupportHours, { day, from: at(hour), to: at(hour + 3) }];
+  }
+  function removeSlot(slot: SupportSlot) {
+    ticketSupportHours = ticketSupportHours.filter((s) => s !== slot);
+  }
+  function setSlot(slot: SupportSlot, key: 'from' | 'to', value: string) {
+    if (value) ticketSupportHours = ticketSupportHours.map((s) => (s === slot ? { ...s, [key]: value } : s));
   }
 
   const panelTemplates = [
@@ -1370,14 +1380,24 @@
             {@render head(m.tkh_section_title(), m.tkh_section_desc(), ticketSupportHours.length > 0 ? m.e1_tickets_active_badge() : '')}
             <ListGroup title={m.tkh_group_days()}>
               {#each weekDays as day (day)}
-                {@const slot = slotOf(day)}
+                {@const slots = slotsOf(day)}
                 <ListRow label={dayLabel(day)}>
                   <div class="flex flex-wrap items-center gap-2">
-                    {#if slot}
-                      <input type="time" class="input w-28" aria-label={m.tkh_from({ day: dayLabel(day) })} value={slot.from} onchange={(e) => setSlot(day, 'from', e.currentTarget.value)} />
-                      <input type="time" class="input w-28" aria-label={m.tkh_to({ day: dayLabel(day) })} value={slot.to} onchange={(e) => setSlot(day, 'to', e.currentTarget.value)} />
-                    {/if}
-                    <ToggleSwitch checked={!!slot} onToggle={(v) => toggleDay(day, v)} ariaLabel={m.tkh_open_day({ day: dayLabel(day) })} />
+                    <div class="flex flex-col items-end gap-1.5">
+                      {#each slots as slot, i (i)}
+                        <div class="flex items-center gap-2">
+                          <input type="time" class="input w-28" aria-label={m.tkh_from({ day: dayLabel(day) })} value={slot.from} onchange={(e) => setSlot(slot, 'from', e.currentTarget.value)} />
+                          <input type="time" class="input w-28" aria-label={m.tkh_to({ day: dayLabel(day) })} value={slot.to} onchange={(e) => setSlot(slot, 'to', e.currentTarget.value)} />
+                          {#if slots.length > 1}
+                            <button type="button" class="btn btn-secondary btn-sm" aria-label={m.tkh_remove_slot({ day: dayLabel(day) })} onclick={() => removeSlot(slot)}>×</button>
+                          {/if}
+                        </div>
+                      {/each}
+                      {#if slots.length > 0 && slots.length < 12}
+                        <button type="button" class="btn btn-secondary btn-sm" aria-label={m.tkh_add_slot_day({ day: dayLabel(day) })} onclick={() => addSlot(day)}>{m.tkh_add_slot()}</button>
+                      {/if}
+                    </div>
+                    <ToggleSwitch checked={slots.length > 0} onToggle={(v) => toggleDay(day, v)} ariaLabel={m.tkh_open_day({ day: dayLabel(day) })} />
                   </div>
                 </ListRow>
               {/each}

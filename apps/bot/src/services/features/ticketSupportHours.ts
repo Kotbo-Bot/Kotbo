@@ -1,6 +1,6 @@
 /**
- * Horaires du support des tickets : un créneau par jour de la semaine, dans le
- * fuseau du serveur. `to` inférieur ou égal à `from` finit le lendemain
+ * Horaires du support des tickets : un ou plusieurs créneaux par jour de la
+ * semaine, dans le fuseau du serveur. `to` inférieur ou égal à `from` finit le lendemain
  * (`00:00` à `00:00` : toute la journée).
  *
  * L'affichage Discord passe par des horodatages `<t:…>` : chaque membre lit les
@@ -19,18 +19,25 @@ export interface SupportSlot {
 }
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+// Assez pour une journée hachée heure par heure ; au-delà le panneau Discord déborde.
+const MAX_SLOTS_PER_DAY = 12;
 
-/** Entrée libre → créneaux valides, un par jour. `null` : horaires désactivés. */
+/** Entrée libre → créneaux valides, triés par jour puis par heure. `null` : horaires désactivés. */
 export function sanitizeSupportHours(input: unknown): SupportSlot[] | null {
   if (!Array.isArray(input)) return null;
-  const byDay = new Map<number, SupportSlot>();
+  const byKey = new Map<string, SupportSlot>();
+  const perDay = new Map<number, number>();
   for (const item of input) {
     const { day, from, to } = (item ?? {}) as Record<string, unknown>;
     if (typeof day !== 'number' || !Number.isInteger(day) || day < 0 || day > 6) continue;
     if (typeof from !== 'string' || typeof to !== 'string' || !TIME.test(from) || !TIME.test(to)) continue;
-    byDay.set(day, { day, from, to });
+    const key = `${day} ${from} ${to}`;
+    const count = perDay.get(day) ?? 0;
+    if (byKey.has(key) || count >= MAX_SLOTS_PER_DAY) continue;
+    perDay.set(day, count + 1);
+    byKey.set(key, { day, from, to });
   }
-  return byDay.size > 0 ? [...byDay.values()].sort((a, b) => a.day - b.day) : null;
+  return byKey.size > 0 ? [...byKey.values()].sort((a, b) => a.day - b.day || a.from.localeCompare(b.from)) : null;
 }
 
 /** Créneaux réels de la veille (il peut courir encore) aux sept jours suivants. */
@@ -40,15 +47,15 @@ function windows(slots: SupportSlot[], timezone: string, now: Date): Array<{ day
   const out: Array<{ day: number; start: Date; end: Date }> = [];
   for (let offset = -1; offset <= 7; offset++) {
     const day = new Date(Date.UTC(year, month - 1, date + offset)).getUTCDay();
-    const slot = slots.find((s) => s.day === day);
-    if (!slot) continue;
     const at = (time: string, extraDays: number) => {
       const [h, min] = time.split(':').map(Number);
       return zonedTimeToInstant(Date.UTC(year, month - 1, date + offset + extraDays, h, min), timezone);
     };
-    out.push({ day, start: at(slot.from, 0), end: at(slot.to, slot.to <= slot.from ? 1 : 0) });
+    for (const slot of slots.filter((s) => s.day === day)) {
+      out.push({ day, start: at(slot.from, 0), end: at(slot.to, slot.to <= slot.from ? 1 : 0) });
+    }
   }
-  return out;
+  return out.sort((a, b) => a.start.getTime() - b.start.getTime());
 }
 
 export type SupportStatus = { open: true } | { open: false; nextOpening: Date };
@@ -81,10 +88,14 @@ export function formatSupportHours(config: HoursConfig, locale: BotLocale, now =
   const upcoming = windows(slots, timezone, now).filter((w) => w.end > now);
   // Lundi d'abord. shortcut: l'heure d'été change après l'envoi du panneau, qui se renvoie alors.
   const lines = [1, 2, 3, 4, 5, 6, 0].flatMap((day) => {
-    const window = upcoming.find((w) => w.day === day);
+    // Première date à venir de ce jour de semaine : pas la même journée répétée la semaine suivante.
+    const first = upcoming.find((w) => w.day === day);
+    if (!first) return [];
+    const dayStart = first.start.getTime();
+    const ranges = upcoming.filter((w) => w.day === day && w.start.getTime() - dayStart < 86_400_000);
     // Le 4 janvier 2026 est un dimanche.
     const name = dayName.format(new Date(Date.UTC(2026, 0, 4 + day)));
-    return window ? [`**${name.charAt(0).toUpperCase()}${name.slice(1)}** : ${stamp(window.start, 't')} – ${stamp(window.end, 't')}`] : [];
+    return [`**${name.charAt(0).toUpperCase()}${name.slice(1)}** : ${ranges.map((w) => `${stamp(w.start, 't')} – ${stamp(w.end, 't')}`).join(' · ')}`];
   });
   return `**${m.tkh_heading({}, { locale })}**\n${lines.join('\n')}`;
 }
