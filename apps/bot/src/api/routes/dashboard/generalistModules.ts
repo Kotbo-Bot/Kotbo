@@ -30,6 +30,8 @@ import {
   endGiveaway,
   refreshActiveGiveaways,
   rerollGiveaway,
+  removeGiveawayParticipant,
+  setGiveawayBlocked,
 } from '../../../services/features/giveawayService.js';
 import { normalizeConditions, type GiveawayCondition } from '../../../services/features/giveawayConditions.js';
 import {
@@ -1615,6 +1617,77 @@ export function createGeneralistModulesRouter(client: Client) {
     } catch (err) {
       logger.error('GiveawaysAPI', 'Error deleting giveaway:', err);
       return fail(c, err, 'Erreur lors de la suppression', 'GiveawaysAPI');
+    }
+  });
+
+  router.get(`${base}/giveaways/:giveawayId/participants`, ...giveawayGate, async (c) => {
+    const guildId = c.req.param('guildId');
+    const giveawayId = c.req.param('giveawayId');
+    try {
+      const [giveaway, config] = await Promise.all([
+        prisma.giveaway.findFirst({ where: { id: giveawayId, guildId }, select: { participants: true } }),
+        getGiveawayConfig(guildId),
+      ]);
+      if (!giveaway) {
+        return send(c, { error: 'Giveaway introuvable sur ce serveur' }, 404);
+      }
+      const rows = (ids: string[]) => withMemberIdentity(guildId, client, ids.map((userId) => ({ userId })));
+      const [participants, blocked] = await Promise.all([rows(giveaway.participants), rows(config.blockedUserIds)]);
+      return send(c, { participants, blocked });
+    } catch (err) {
+      logger.error('GiveawaysAPI', 'Error fetching participants:', err);
+      return fail(c, err, 'Erreur lors de la récupération des participants', 'GiveawaysAPI');
+    }
+  });
+
+  router.delete(`${base}/giveaways/:giveawayId/participants/:userId`, ...giveawayGate, async (c) => {
+    const guildId = c.req.param('guildId');
+    const giveawayId = c.req.param('giveawayId');
+    const userId = c.req.param('userId');
+    const user = c.var.dashboardUser;
+    try {
+      if (!(await removeGiveawayParticipant(client, guildId, giveawayId, userId))) {
+        return send(c, { error: 'Ce membre ne participe pas à ce giveaway' }, 404);
+      }
+      await pushAudit(guildId, {
+        user: `${user.username ?? 'Utilisateur'} (${user.userId})`,
+        action: 'Participant retiré d\'un giveaway',
+        context: getGuildName(client, guildId),
+        module: 'Giveaways',
+        eventType: 'Manuel',
+        details: `Membre ${userId}, giveaway ${giveawayId}`,
+        channelId: null,
+      });
+      return send(c, { success: true });
+    } catch (err) {
+      logger.error('GiveawaysAPI', 'Error removing participant:', err);
+      return fail(c, err, 'Erreur lors du retrait du participant', 'GiveawaysAPI');
+    }
+  });
+
+  router.on(['PUT', 'DELETE'], `${base}/giveaways/blocked/:userId`, ...giveawayGate, async (c) => {
+    const guildId = c.req.param('guildId')!;
+    const userId = c.req.param('userId')!;
+    const blocked = c.req.method === 'PUT';
+    const user = c.var.dashboardUser;
+    if (!/^\d{17,20}$/.test(userId)) {
+      return send(c, { error: 'Identifiant de membre invalide' }, 400);
+    }
+    try {
+      await setGiveawayBlocked(client, guildId, userId, blocked);
+      await pushAudit(guildId, {
+        user: `${user.username ?? 'Utilisateur'} (${user.userId})`,
+        action: blocked ? 'Membre exclu des giveaways' : 'Membre réintégré aux giveaways',
+        context: getGuildName(client, guildId),
+        module: 'Giveaways',
+        eventType: 'Manuel',
+        details: `Membre ${userId}`,
+        channelId: null,
+      });
+      return send(c, { success: true });
+    } catch (err) {
+      logger.error('GiveawaysAPI', 'Error updating blocked members:', err);
+      return fail(c, err, 'Erreur lors de la mise à jour de l\'exclusion', 'GiveawaysAPI');
     }
   });
 
