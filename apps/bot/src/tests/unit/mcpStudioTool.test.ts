@@ -6,7 +6,7 @@ import type { McpToolContext } from '../../api/mcp/toolkit.js';
 
 type Result = { isError?: boolean; content: Array<{ type: string; text?: string; mimeType?: string }> };
 
-function setup(taken: number, roleIcons = true) {
+function setup(taken: number, roleIcons = true, extraRoles: Array<{ id: string; name: string }> = []) {
   let n = 0;
   const create = mock(async (_: unknown) => ({ id: `${++n}` }));
   const setIcon = mock(async (_: unknown) => undefined);
@@ -14,8 +14,8 @@ function setup(taken: number, roleIcons = true) {
   const guild = {
     premiumTier: 0,
     features: roleIcons ? ['ROLE_ICONS'] : [],
-    roles: { cache: Object.assign(new Map([['r', role]]), { find: () => undefined }) },
-    members: { me: { permissions: { has: () => true } } },
+    roles: { cache: new Map([['r', role], ...extraRoles.map((r) => [r.id, r] as const)]) },
+    members: { me: { permissions: { has: () => true, any: () => true } } },
     emojis: {
       create,
       fetch: async () => ({ filter: () => ({ size: taken }) }),

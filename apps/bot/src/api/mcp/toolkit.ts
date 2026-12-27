@@ -442,6 +442,8 @@ export type McpToolContext = {
    * Nul pour les cles distribuees avant que ce champ existe.
    */
   ownerId: string | null;
+  /** Refus du module (éteint, ou fermé à la clé) qu'opposerait cet outil, sinon `null`. */
+  refusal: (toolName: string) => Promise<CallToolResult | null>;
 };
 
 /**

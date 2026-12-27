@@ -3,8 +3,8 @@ import { PermissionFlagsBits } from 'discord.js';
 import { z } from 'zod';
 import { filterIcons, mentionBlock, tileNames } from '@kotbo/shared/studio';
 import { embeddedImage, previewStrip, renderRoleIcon, renderStudioTiles, studioIcons, STUDIO_FONTS, type RoleIconOptions, type RoleLayer, type StudioOptions } from '../../../services/studio/studioRender.js';
-import { type McpToolContext, err, ok, toolError } from '../toolkit.js';
-import { fetchStudioImage } from '../../../services/studio/studioExtras.js';
+import { type McpToolContext, ambiguous, err, ok, toolError } from '../toolkit.js';
+import { fetchStudioImage, imageBudget } from '../../../services/studio/studioExtras.js';
 import { registerStudioAssets, registerStudioPosts } from './studioMore.js';
 import { encodeCanvas } from '../../../utils/canvasEncode.js';
 
@@ -12,6 +12,7 @@ export const color = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 const pct = z.number().min(0).max(100);
 const offset = z.number().min(-128).max(128);
 const SHADOW = z.object({ color: color.optional(), opacity: pct.optional(), blur: z.number().min(0).max(40).optional(), x: offset.optional(), y: offset.optional() });
+export const EXPRESSION_PERMISSIONS = [PermissionFlagsBits.CreateGuildExpressions, PermissionFlagsBits.ManageGuildExpressions];
 // Emplacements d'emojis statiques selon le niveau de boost.
 export const SLOTS = [50, 100, 150, 250];
 
@@ -58,6 +59,7 @@ type LayerInput = Omit<RoleLayer, 'image'> & { image_url?: string };
 async function loadLayers(layers: LayerInput[] | undefined): Promise<RoleLayer[] | string | undefined> {
   if (!layers) return undefined;
   const loaded: RoleLayer[] = [];
+  const budget = imageBudget();
   for (const { image_url, ...layer } of layers) {
     if (layer.type === 'icon') {
       const icon = layer.icon ?? 'crown';
@@ -66,7 +68,7 @@ async function loadLayers(layers: LayerInput[] | undefined): Promise<RoleLayer[]
     }
     if (layer.type === 'text' && !layer.text?.trim()) return 'Un calque texte a besoin de text.';
     if (layer.type === 'image' && !image_url) return 'Un calque image a besoin de image_url.';
-    loaded.push({ ...layer, ...(layer.type === 'image' ? { image: await fetchStudioImage(image_url!) } : {}) });
+    loaded.push({ ...layer, ...(layer.type === 'image' ? { image: await fetchStudioImage(image_url!, budget) } : {}) });
   }
   return loaded;
 }
@@ -149,8 +151,8 @@ export function registerStudioTools(ctx: McpToolContext) {
 
         const guild = client.guilds.cache.get(guildId);
         if (!guild) return err('Serveur Discord introuvable');
-        if (!guild.members.me?.permissions.has(PermissionFlagsBits.ManageGuildExpressions)) {
-          return err("Le bot n'a pas la permission « Gérer les expressions » sur ce serveur.");
+        if (!guild.members.me?.permissions.any(EXPRESSION_PERMISSIONS)) {
+          return err("Le bot n'a pas la permission « Créer des expressions » sur ce serveur.");
         }
         const emojis = await guild.emojis.fetch();
         const free = (SLOTS[guild.premiumTier] ?? SLOTS[0]!) - emojis.filter((e) => !e.animated).size;
@@ -219,7 +221,9 @@ export function registerStudioTools(ctx: McpToolContext) {
         const me = guild.members.me?.permissions;
 
         // Tout est vérifié avant d'écrire quoi que ce soit.
-        const target = role ? (guild.roles.cache.get(role) ?? guild.roles.cache.find((r) => r.name.toLowerCase() === role.toLowerCase())) : undefined;
+        const byName = role && !guild.roles.cache.get(role) ? [...guild.roles.cache.values()].filter((r) => r.name.toLowerCase() === role.toLowerCase()) : [];
+        if (byName.length > 1) return ambiguous(role!, 'rôles', byName.map((r) => ({ id: r.id, name: r.name })));
+        const target = role ? (guild.roles.cache.get(role) ?? byName[0]) : undefined;
         if (role) {
           if (!guild.features.includes('ROLE_ICONS')) {
             return err("Ce serveur n'a pas les icônes de rôle : Discord les réserve aux serveurs boostés niveau 2.");
@@ -228,14 +232,21 @@ export function registerStudioTools(ctx: McpToolContext) {
           if (!target) return err(`Rôle « ${role} » introuvable`);
           if (!target.editable) return err('Ce rôle est géré par Discord ou placé au-dessus du rôle du bot : il ne peut pas être modifié.');
         }
-        if (emoji_name && !me?.has(PermissionFlagsBits.ManageGuildExpressions)) {
-          return err("Le bot n'a pas la permission « Gérer les expressions » sur ce serveur.");
+        if (emoji_name) {
+          if (!me?.any(EXPRESSION_PERMISSIONS)) return err("Le bot n'a pas la permission « Créer des expressions » sur ce serveur.");
+          const emojis = await guild.emojis.fetch();
+          if (emojis.filter((e) => !e.animated).size >= (SLOTS[guild.premiumTier] ?? SLOTS[0]!)) return err("Plus d'emplacement d'emoji.");
         }
 
         const emoji = emoji_name ? await guild.emojis.create({ attachment: png, name: emoji_name, reason: 'Studio via MCP' }) : undefined;
         if (emoji) await audit(key_name, 'Studio MCP - emoji créé', emoji_name!, `ID: ${emoji.id}`);
         if (target) {
-          await target.setIcon(png, 'Studio via MCP');
+          try {
+            await target.setIcon(png, 'Studio via MCP');
+          } catch (e) {
+            if (!emoji) throw e;
+            return err(`L'emoji est créé (ID ${emoji.id}) mais l'icône du rôle n'a pas été posée : rappelle avec role seul.`, { emojiId: emoji.id });
+          }
           await audit(key_name, 'Studio MCP - icône de rôle', target.name, `ID: ${target.id}`);
         }
         return ok({ ok: true, roleId: target?.id, emojiId: emoji?.id });

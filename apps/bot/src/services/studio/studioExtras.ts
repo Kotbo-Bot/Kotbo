@@ -3,18 +3,54 @@ import { createCanvas, loadImage, type Image, type SKRSContext2D } from '@napi-r
 import { GIFEncoder, applyPalette, quantize } from 'gifenc';
 import { BANNER_SIZES, fitFontSize, GIF_SIZE, marqueeFrames, marqueeX, posterDays, type BannerSize } from '@kotbo/shared/studio';
 import { encodeCanvas } from '../../utils/canvasEncode.js';
-import { assertWebhookUrlReachable } from '../integrations/outgoingWebhookSecurity.js';
+import https from 'node:https';
+import { assertWebhookUrlReachable, guardedLookup } from '../integrations/outgoingWebhookSecurity.js';
+import { UserFacingError } from '../../utils/userFacingError.js';
 import { registerFonts, family, type StudioFont } from './studioRender.js';
 
 const IMAGE_MAX_BYTES = 8 * 1024 * 1024;
 
-/** Image publique en https : aucune redirection suivie, elle pourrait mener à une adresse interne. */
-export async function fetchStudioImage(url: string): Promise<Image> {
-  const res = await fetch(await assertWebhookUrlReachable(url), { redirect: 'error', signal: AbortSignal.timeout(15_000) });
-  if (!res.ok || Number(res.headers.get('content-length') ?? 0) > IMAGE_MAX_BYTES) throw new Error('Image illisible ou trop lourde.');
-  const bytes = Buffer.from(await res.arrayBuffer());
-  if (bytes.length > IMAGE_MAX_BYTES) throw new Error('Image illisible ou trop lourde.');
-  return loadImage(bytes);
+const IMAGE_MAX_PIXELS = 4096 * 4096;
+
+/** Ce qu'un appel d'outil peut charger en tout, quel que soit son nombre d'images. */
+export const imageBudget = () => ({ bytes: 3 * IMAGE_MAX_BYTES, pixels: 3 * IMAGE_MAX_PIXELS });
+export type ImageBudget = ReturnType<typeof imageBudget>;
+
+const unreadable = () => new UserFacingError('Image illisible ou trop lourde.');
+
+/**
+ * La connexion se fait sur l'adresse que `guardedLookup` vient de juger, aucune
+ * redirection n'est suivie, et la lecture s'arrête dès la limite dépassée.
+ */
+export function download(url: string, maxBytes: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, { lookup: guardedLookup as never, signal: AbortSignal.timeout(15_000) }, (res) => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      const fail = () => { reject(unreadable()); req.destroy(); };
+      if (res.statusCode !== 200) return fail();
+      res.on('data', (chunk: Buffer) => {
+        size += chunk.length;
+        if (size > maxBytes) return fail();
+        chunks.push(chunk);
+      });
+      res.on('end', () => resolve(Buffer.concat(chunks)));
+      res.on('error', reject);
+    });
+    req.on('error', reject);
+  });
+}
+
+/** Image publique en https. */
+export async function fetchStudioImage(url: string, budget: ImageBudget = imageBudget()): Promise<Image> {
+  const bytes = await download(await assertWebhookUrlReachable(url), Math.min(IMAGE_MAX_BYTES, budget.bytes));
+  budget.bytes -= bytes.length;
+  const image = await loadImage(bytes);
+  // shortcut: dimensions lues après décodage ; lire l'en-tête si la mémoire du bot s'en ressent.
+  const pixels = image.width * image.height;
+  if (pixels > Math.min(IMAGE_MAX_PIXELS, budget.pixels)) throw new UserFacingError('Image trop grande (4096 × 4096 au plus).');
+  budget.pixels -= pixels;
+  return image;
 }
 
 export function renderGif(o: { text: string; color: string; background: string; speed: number; font?: StudioFont }): Buffer {
