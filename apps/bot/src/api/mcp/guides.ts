@@ -63,9 +63,9 @@ Discord n'a pas d'emoji large : create_studio_emojis découpe un badge ou un mot
 
 Bonnes pratiques : un badge court (2 à 8 lettres) prend moins d'emplacements, le serveur en a peu. Pas d'emoji dans le texte, il ne serait pas dessiné. Contraste fort, lisible à 48 px. Retirer : delete_emoji.
 
-Icône de rôle : create_studio_role_icon (preview=true), montre l'image, puis role + preview=false après accord. Serveur boosté niveau 2 seulement. Lisible à 20 px : une forme simple, un seul motif.
+Icône de rôle : create_studio_role_icon (preview=true), montre l'image, puis role (ou emoji_name) + preview=false après accord. Une forme réglable et des calques icône, texte ou image, avec position, taille, rotation, dégradé et ombre. Pose sur un rôle : serveur boosté niveau 2 seulement. Lisible à 20 px : peu de calques.
 
-Reste du Studio, toujours preview=true d'abord puis accord : create_studio_gif (emoji animé défilant), create_studio_sticker, create_studio_banner, create_studio_poster (mois AAAA-MM), style_channel_names (lis list_channels avant). Couleur d'un rôle : update_role. Emojis existants : get_emojis, delete_emoji.`,
+Reste du Studio, toujours preview=true d'abord puis accord : create_studio_gif (emoji animé défilant), create_studio_sticker, create_studio_banner, create_studio_poster (mois AAAA-MM), style_channel_names (lis list_channels avant). Couleur d'un rôle : update_role. Bibliothèque : get_emojis (les tuiles prefixe_0, prefixe_1… se collent dans l'ordre), delete_emoji tuile par tuile. Emoji existant en icône de rôle : create_studio_role_icon avec shape {type:"none"} et un calque image sur l'URL de l'emoji (size 256).`,
 } as const;
 
 export type GuideTopic = keyof typeof GUIDES;
