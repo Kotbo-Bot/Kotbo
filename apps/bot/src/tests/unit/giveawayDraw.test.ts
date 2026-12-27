@@ -12,6 +12,7 @@ const mockDb = {
   giveawayConfig: { findUnique: mock(() => Promise.resolve(null)) },
   guild: { findUnique: mock(() => Promise.resolve(null)) },
   clan: { findMany: mock(() => Promise.resolve([])) },
+  giveaway: { findFirst: mock(() => Promise.resolve(null)) },
 };
 
 const mockCache = {
@@ -29,7 +30,7 @@ for (const ext of ['ts', 'js']) {
   mock.module(resolve(`utils/cache.${ext}`), () => mockCache);
 }
 
-const { drawWinnersWeighted } = await import('../../services/features/giveawayService');
+const { drawWinnersWeighted, toggleGiveawayParticipation } = await import('../../services/features/giveawayService');
 
 /**
  * Serveur Discord réduit à ce que le tirage lui demande : la récupération des
@@ -128,5 +129,17 @@ describe('drawWinnersWeighted', () => {
 
     expect(await drawWinnersWeighted([], 1, guild, noBonus, currentRandom)).toEqual([]);
     expect(await drawWinnersWeighted(['a'], 0, guild, noBonus, currentRandom)).toEqual([]);
+  });
+});
+
+describe('toggleGiveawayParticipation', () => {
+  test('refuse un membre exclu des giveaways par le staff', async () => {
+    mockDb.giveawayConfig.findUnique.mockResolvedValueOnce({ guildId: '1', blockedUserIds: ['42'] } as never);
+
+    const result = await toggleGiveawayParticipation({} as never, '1', 'g', {
+      userId: '42', guildName: 'g', roleIds: [], accountCreatedAt: null, joinedAt: null,
+    });
+
+    expect(result).toMatchObject({ ok: false, reason: 'denied' });
   });
 });

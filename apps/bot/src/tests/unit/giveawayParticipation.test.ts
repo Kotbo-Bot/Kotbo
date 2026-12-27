@@ -44,6 +44,9 @@ const baseConfig = {
   clanBonusEnabled: true,
   clanBonusWeight: 2,
   showBonusRoles: true,
+  blockedUserIds: [],
+  showParticipantCount: false,
+  showParticipantsButton: false,
   defaultChannelId: null,
   ...defaultAppearance('fr'),
 };

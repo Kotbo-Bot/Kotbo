@@ -645,6 +645,12 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     return;
   }
 
+  if (customId.startsWith('giveaway_list:')) {
+    const { handleGiveawayList } = await import('../services/features/giveawayService.js');
+    await handleGiveawayList(interaction);
+    return;
+  }
+
   if (customId.startsWith('giveaway_join:')) {
     const { handleGiveawayJoin } = await import('../services/features/giveawayService.js');
     await handleGiveawayJoin(interaction);

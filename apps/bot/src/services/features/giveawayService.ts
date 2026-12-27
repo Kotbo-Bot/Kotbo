@@ -227,11 +227,13 @@ function bonusRolesBlockFor(config: GiveawayConfig, bonus: ResolvedBonus): strin
 function buildGiveawayJoinRow(
   giveaway: { id: string; conditions?: unknown },
   appearance: GiveawayAppearance,
-  locale: BotLocale,
+  config: GiveawayConfig,
+  participantCount: number,
 ): ActionRowBuilder<ButtonBuilder> {
+  const { locale } = config;
   const button = new ButtonBuilder()
     .setCustomId(`giveaway_join:${giveaway.id}`)
-    .setLabel(appearance.joinButtonLabel)
+    .setLabel(countedLabel(appearance.joinButtonLabel, config, participantCount))
     .setStyle(resolveButtonStyle(appearance.joinButtonStyle));
 
   // Un emoji refusé par Discord ferait échouer l'envoi complet du concours :
@@ -251,7 +253,23 @@ function buildGiveawayJoinRow(
       .setLabel(m.gvw_check_button({}, { locale }))
       .setStyle(ButtonStyle.Secondary));
   }
-  return row;
+  return row.addComponents(...participantsButtons(giveaway.id, config));
+}
+
+/** Libellé suivi de `(x)` quand le serveur affiche le nombre de participants. */
+function countedLabel(label: string, config: GiveawayConfig, count: number): string {
+  if (!config.showParticipantCount) return label;
+  const suffix = ` (${count})`;
+  return `${label.slice(0, 80 - suffix.length)}${suffix}`;
+}
+
+/** Bouton « Participants », absent tant que le serveur ne l'a pas activé. */
+function participantsButtons(giveawayId: string, config: GiveawayConfig): ButtonBuilder[] {
+  if (!config.showParticipantsButton) return [];
+  return [new ButtonBuilder()
+    .setCustomId(`giveaway_list:${giveawayId}`)
+    .setLabel(m.gvw_list_button({}, { locale: config.locale }))
+    .setStyle(ButtonStyle.Secondary)];
 }
 
 /**
@@ -450,7 +468,7 @@ export async function createGiveaway(
     bonusRolesBlock: bonusRolesBlockFor(config, bonus),
     itemLabel,
   });
-  const row = buildGiveawayJoinRow(giveaway, appearance, config.locale);
+  const row = buildGiveawayJoinRow(giveaway, appearance, config, 0);
 
   let publishedMessage: Message | null = null;
   try {
@@ -538,6 +556,10 @@ export async function toggleGiveawayParticipation(
     where: { id: giveawayId, guildId },
     select: { conditions: true, participants: true, createdAt: true },
   });
+
+  if (config.blockedUserIds.includes(userId)) {
+    return { ok: false, reason: 'denied', message: m.gvw_blocked_user({}, { locale: config.locale }) };
+  }
 
   if (entry && entry.conditions !== null) {
     // Conditions propres au concours. Se retirer reste toujours possible.
@@ -662,7 +684,7 @@ export async function toggleGiveawayParticipation(
           // ne fournit pas `components` efface les boutons du message.
           await message.edit({
             embeds: [updatedEmbed],
-            components: [buildGiveawayJoinRow(giveaway, appearance, config.locale)],
+            components: [buildGiveawayJoinRow(giveaway, appearance, config, updatedParticipants.length)],
             allowedMentions: GIVEAWAY_MENTIONS,
           }).catch(() => null);
         }
@@ -716,6 +738,7 @@ export async function handleGiveawayCheck(interaction: ButtonInteraction) {
     prisma.giveaway.findFirst({ where: { id: giveawayId, guildId }, select: { conditions: true, ended: true, createdAt: true } }),
   ]);
   if (!row || row.ended) return reply(m.gvw_join_ended({}, { locale: config.locale }));
+  if (config.blockedUserIds.includes(interaction.user.id)) return reply(m.gvw_blocked_user({}, { locale: config.locale }));
 
   const conditions = row.conditions === null ? conditionsFromConfig(config) : normalizeConditions(row.conditions).conditions;
   const member = interaction.guild
@@ -809,7 +832,7 @@ export async function refreshActiveGiveaways(client: Client, guildId: string): P
           },
         )],
         // En Components V2, une édition sans `components` efface les boutons.
-        components: [buildGiveawayJoinRow(giveaway, appearance, config.locale)],
+        components: [buildGiveawayJoinRow(giveaway, appearance, config, giveaway.participants.length)],
         allowedMentions: GIVEAWAY_MENTIONS,
       });
       refreshed += 1;
@@ -822,14 +845,68 @@ export async function refreshActiveGiveaways(client: Client, guildId: string): P
 }
 
 /**
+ * Retire une personne d'un concours, et des gagnants en attente de validation.
+ * Les gagnants déjà servis restent : leur lot est parti.
+ *
+ * Le verrou de ligne reprend celui de l'inscription : un clic simultané ne doit
+ * pas écraser le retrait, ni l'inverse.
+ */
+export async function removeGiveawayParticipant(
+  client: Client,
+  guildId: string,
+  giveawayId: string,
+  userId: string,
+  { activeOnly = false } = {},
+): Promise<boolean> {
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT 1 FROM giveaways WHERE id = ${giveawayId} FOR UPDATE`;
+
+    const giveaway = await tx.giveaway.findUnique({ where: { id: giveawayId } });
+    if (!giveaway || giveaway.guildId !== guildId || (activeOnly && giveaway.ended)) return null;
+    const pending = giveaway.pendingWinners ?? [];
+    if (!giveaway.participants.includes(userId) && !pending.includes(userId)) return null;
+
+    const participants = giveaway.participants.filter((id) => id !== userId);
+    await tx.giveaway.update({
+      where: { id: giveawayId },
+      data: { participants, pendingWinners: pending.filter((id) => id !== userId) },
+    });
+
+    return { giveaway, participants };
+  });
+
+  if (!updated) return false;
+  publishGuildSignal(guildId, 'module:giveaways');
+
+  // L'annonce d'un concours ouvert affiche le nombre de participants : la
+  // laisser telle quelle fausserait le compteur jusqu'au prochain clic.
+  const { giveaway, participants } = updated;
+  if (giveaway.ended || !giveaway.messageId) return true;
+
+  const channel = await client.channels.fetch(giveaway.channelId).catch(() => null);
+  if (!channel?.isTextBased()) return true;
+  const message = await channel.messages.fetch(giveaway.messageId).catch(() => null);
+  if (!message) return true;
+
+  const { config, appearance, bonus, itemLabel } = await loadStyle(guildId, giveaway);
+  await message.edit({
+    embeds: [buildActiveGiveawayEmbed(giveaway, participants.length, appearance, config.locale, {
+      bonusRolesBlock: bonusRolesBlockFor(config, bonus),
+      itemLabel,
+    })],
+    // En Components V2, une édition sans `components` efface les boutons.
+    components: [buildGiveawayJoinRow(giveaway, appearance, config, participants.length)],
+    allowedMentions: GIVEAWAY_MENTIONS,
+  }).catch(() => null);
+  return true;
+}
+
+/**
  * Retire un membre de tous les giveaways en cours d'un serveur.
  *
  * Appele quand il quitte le serveur : sans cela il reste dans le tirage et
  * peut gagner un lot qu'il ne pourra pas recevoir, au detriment des membres
  * encore presents.
- *
- * Le verrou de ligne reprend celui de `handleGiveawayJoin` : une inscription
- * simultanee ne doit pas ecraser le retrait, ni l'inverse.
  */
 export async function removeMemberFromActiveGiveaways(
   client: Client,
@@ -840,60 +917,94 @@ export async function removeMemberFromActiveGiveaways(
     where: { guildId, ended: false, participants: { has: userId } },
     select: { id: true },
   });
-  if (affected.length === 0) return 0;
 
   let removedCount = 0;
-
   for (const { id } of affected) {
     try {
-      const updated = await prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT 1 FROM giveaways WHERE id = ${id} FOR UPDATE`;
-
-        const giveaway = await tx.giveaway.findUnique({ where: { id } });
-        // Le giveaway a pu se terminer, ou le membre en sortir, entre la
-        // selection et la prise du verrou.
-        if (!giveaway || giveaway.ended || !giveaway.participants.includes(userId)) return null;
-
-        const participants = giveaway.participants.filter((participantId) => participantId !== userId);
-        await tx.giveaway.update({ where: { id }, data: { participants } });
-
-        return { giveaway, participants };
-      });
-
-      if (!updated) continue;
-      removedCount += 1;
-
-      // L'embed affiche le nombre de participants : le laisser tel quel
-      // afficherait un compteur faux jusqu'au prochain clic.
-      const { giveaway, participants } = updated;
-      if (!giveaway.messageId) continue;
-
-      const channel = await client.channels.fetch(giveaway.channelId).catch(() => null);
-      if (!channel?.isTextBased()) continue;
-
-      const message = await channel.messages.fetch(giveaway.messageId).catch(() => null);
-      if (!message) continue;
-
-      const { config, appearance, bonus, itemLabel } = await loadStyle(guildId, giveaway);
-      await message.edit({
-        embeds: [buildActiveGiveawayEmbed(giveaway, participants.length, appearance, config.locale, {
-          bonusRolesBlock: bonusRolesBlockFor(config, bonus),
-          itemLabel,
-        })],
-        // En Components V2, une edition sans `components` efface les boutons.
-        components: [buildGiveawayJoinRow(giveaway, appearance, config.locale)],
-        allowedMentions: GIVEAWAY_MENTIONS,
-      }).catch(() => null);
+      if (await removeGiveawayParticipant(client, guildId, id, userId, { activeOnly: true })) removedCount += 1;
     } catch (err) {
-      logger.error(
-        'GiveawayService',
-        `Impossible de retirer ${userId} du giveaway ${id} :`,
-        err,
-      );
+      logger.error('GiveawayService', `Impossible de retirer ${userId} du giveaway ${id} :`, err);
     }
   }
-
   return removedCount;
+}
+
+/**
+ * Exclut un membre de tous les concours du serveur, ou le réintègre.
+ * L'exclure le sort aussi des concours ouverts et des tirages à valider.
+ */
+export async function setGiveawayBlocked(
+  client: Client,
+  guildId: string,
+  userId: string,
+  blocked: boolean,
+): Promise<void> {
+  const current = (await getGiveawayConfig(guildId)).blockedUserIds.filter((id) => id !== userId);
+  const blockedUserIds = blocked ? [...current, userId] : current;
+  await prisma.giveawayConfig.upsert({
+    where: { guildId },
+    create: { guildId, blockedUserIds },
+    update: { blockedUserIds },
+  });
+  if (!blocked) return;
+
+  const affected = await prisma.giveaway.findMany({
+    where: { guildId, OR: [{ ended: false, participants: { has: userId } }, { pendingWinners: { has: userId } }] },
+    select: { id: true },
+  });
+  for (const { id } of affected) {
+    await removeGiveawayParticipant(client, guildId, id, userId)
+      .catch((err) => logger.error('GiveawayService', `Impossible de retirer ${userId} du giveaway ${id} :`, err));
+  }
+}
+
+const PARTICIPANTS_PER_PAGE = 50;
+
+/**
+ * Bouton « Participants » : la liste, par pages, visible du seul demandeur.
+ * `giveaway_list:<id>` ouvre, `giveaway_list:<id>:<page>` tourne la page.
+ */
+export async function handleGiveawayList(interaction: ButtonInteraction) {
+  const [, giveawayId, pageRaw] = interaction.customId.split(':');
+  const guildId = interaction.guildId;
+  if (!guildId) {
+    return interaction.reply({ content: m.gvw_guild_only({}, { locale: getLocale(interaction) }), flags: [MessageFlags.Ephemeral] });
+  }
+
+  const [config, row] = await Promise.all([
+    getGiveawayConfig(guildId),
+    prisma.giveaway.findFirst({ where: { id: giveawayId, guildId }, select: { prize: true, participants: true } }),
+  ]);
+  const { locale } = config;
+  // Le bouton d'une ancienne annonce survit au réglage : il se revérifie ici.
+  if (!row || !config.showParticipantsButton) {
+    return interaction.reply({ content: m.gvw_list_disabled({}, { locale }), flags: [MessageFlags.Ephemeral] });
+  }
+
+  const pages = Math.max(1, Math.ceil(row.participants.length / PARTICIPANTS_PER_PAGE));
+  const page = Math.min(Math.max(Number(pageRaw) || 0, 0), pages - 1);
+  const mentions = row.participants
+    .slice(page * PARTICIPANTS_PER_PAGE, (page + 1) * PARTICIPANTS_PER_PAGE)
+    .map((id) => `<@${id}>`)
+    .join(', ');
+  const header = m.gvw_list_header(
+    { prize: row.prize, count: row.participants.length, page: page + 1, pages },
+    { locale },
+  );
+  const payload = {
+    content: `${header}\n${mentions || m.gvw_list_empty({}, { locale })}`.slice(0, 2000),
+    components: pages > 1
+      ? [new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setCustomId(`giveaway_list:${giveawayId}:${page - 1}`).setLabel('◀').setStyle(ButtonStyle.Secondary).setDisabled(page === 0),
+        new ButtonBuilder().setCustomId(`giveaway_list:${giveawayId}:${page + 1}`).setLabel('▶').setStyle(ButtonStyle.Secondary).setDisabled(page === pages - 1),
+      )]
+      : [],
+    allowedMentions: { parse: [] },
+  };
+
+  return pageRaw === undefined
+    ? interaction.reply({ ...payload, flags: [MessageFlags.Ephemeral] })
+    : interaction.update(payload);
 }
 
 /**
@@ -1011,7 +1122,7 @@ export async function endGiveaway(client: Client, giveawayId: string, expectedGu
           .setLabel(m.gvw_btn_reroll({}, { locale: config.locale }))
           .setStyle(ButtonStyle.Danger);
 
-        const row = new ActionRowBuilder<ButtonBuilder>().addComponents(approveBtn, rerollBtn);
+        const row = new ActionRowBuilder<ButtonBuilder>().addComponents(approveBtn, rerollBtn, ...participantsButtons(giveaway.id, config));
         await message.edit({ embeds: [endedEmbed], components: [row], allowedMentions: GIVEAWAY_MENTIONS }).catch(() => null);
       }
     }
@@ -1053,8 +1164,8 @@ export async function endGiveaway(client: Client, giveawayId: string, expectedGu
         { winners: winnersMentions, itemLabel },
       );
 
-      const disabledButton = buildEndedButton(giveaway.id, appearance, m.gvw_btn_ended({}, { locale: config.locale }));
-      const row = new ActionRowBuilder<ButtonBuilder>().addComponents(disabledButton);
+      const disabledButton = buildEndedButton(giveaway.id, appearance, countedLabel(m.gvw_btn_ended({}, { locale: config.locale }), config, giveaway.participants.length));
+      const row = new ActionRowBuilder<ButtonBuilder>().addComponents(disabledButton, ...participantsButtons(giveaway.id, config));
 
       await message.edit({ embeds: [endedEmbed], components: [row], allowedMentions: GIVEAWAY_MENTIONS }).catch(() => null);
     }
@@ -1220,7 +1331,7 @@ export async function rerollGiveaway(
           .setLabel(m.gvw_btn_reroll({}, { locale: config.locale }))
           .setStyle(ButtonStyle.Danger);
 
-        const row = new ActionRowBuilder<ButtonBuilder>().addComponents(approveBtn, rerollBtn);
+        const row = new ActionRowBuilder<ButtonBuilder>().addComponents(approveBtn, rerollBtn, ...participantsButtons(giveaway.id, config));
         await message.edit({ embeds: [endedEmbed], components: [row], allowedMentions: GIVEAWAY_MENTIONS }).catch(() => null);
       }
     }
@@ -1254,8 +1365,8 @@ export async function rerollGiveaway(
           { winners: winnersMentions, itemLabel },
         );
 
-        const disabledButton = buildEndedButton(giveaway.id, appearance, m.gvw_btn_ended({}, { locale: config.locale }));
-        const row = new ActionRowBuilder<ButtonBuilder>().addComponents(disabledButton);
+        const disabledButton = buildEndedButton(giveaway.id, appearance, countedLabel(m.gvw_btn_ended({}, { locale: config.locale }), config, giveaway.participants.length));
+        const row = new ActionRowBuilder<ButtonBuilder>().addComponents(disabledButton, ...participantsButtons(giveaway.id, config));
 
         await message.edit({ embeds: [endedEmbed], components: [row], allowedMentions: GIVEAWAY_MENTIONS }).catch(() => null);
       }
@@ -1334,8 +1445,8 @@ export async function approveGiveawayWinners(client: Client, giveawayId: string)
         { winners: winnersMentions, itemLabel },
       );
 
-      const disabledButton = buildEndedButton(giveaway.id, appearance, m.gvw_btn_ended_validated({}, { locale: config.locale }));
-      const row = new ActionRowBuilder<ButtonBuilder>().addComponents(disabledButton);
+      const disabledButton = buildEndedButton(giveaway.id, appearance, countedLabel(m.gvw_btn_ended_validated({}, { locale: config.locale }), config, giveaway.participants.length));
+      const row = new ActionRowBuilder<ButtonBuilder>().addComponents(disabledButton, ...participantsButtons(giveaway.id, config));
 
       await message.edit({ embeds: [endedEmbed], components: [row], allowedMentions: GIVEAWAY_MENTIONS }).catch(() => null);
     }
@@ -1626,6 +1737,8 @@ async function foldLinkedCandidates(
   candidates: string[],
   config: GiveawayConfig,
 ): Promise<string[]> {
+  // Les exclus restent inscrits sur les concours déjà clos : une relance les écarte ici.
+  candidates = candidates.filter((userId) => !config.blockedUserIds.includes(userId));
   if (!config.blockLinkedAccounts || candidates.length < 2) return candidates;
 
   try {

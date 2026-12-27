@@ -37,6 +37,10 @@ export type GiveawayConfig = GiveawayAppearance & {
   clanBonusEnabled: boolean;
   clanBonusWeight: number;
   showBonusRoles: boolean;
+  /** Exclus par le staff. Hors du patch : une sauvegarde ne réintègre personne. */
+  blockedUserIds: string[];
+  showParticipantCount: boolean;
+  showParticipantsButton: boolean;
   /** Salon proposé d'office au lancement, vide quand le serveur n'en fixe pas. */
   defaultChannelId: string | null;
 };
@@ -57,6 +61,9 @@ export function defaultGiveawayConfig(guildId: string, locale: BotLocale): Givea
     clanBonusEnabled: true,
     clanBonusWeight: 2,
     showBonusRoles: true,
+    blockedUserIds: [],
+    showParticipantCount: false,
+    showParticipantsButton: false,
     defaultChannelId: null,
     ...defaultAppearance(locale),
   };
@@ -120,6 +127,9 @@ type GiveawayConfigRow = {
   clanBonusEnabled: boolean;
   clanBonusWeight: number;
   showBonusRoles: boolean;
+  blockedUserIds: string[];
+  showParticipantCount: boolean;
+  showParticipantsButton: boolean;
   defaultChannelId: string | null;
 } & Record<string, unknown>;
 
@@ -140,6 +150,9 @@ function toConfig(row: GiveawayConfigRow, locale: BotLocale): GiveawayConfig {
     clanBonusEnabled: row.clanBonusEnabled !== false,
     clanBonusWeight: Number.isFinite(row.clanBonusWeight) ? row.clanBonusWeight : 2,
     showBonusRoles: row.showBonusRoles !== false,
+    blockedUserIds: row.blockedUserIds ?? [],
+    showParticipantCount: row.showParticipantCount === true,
+    showParticipantsButton: row.showParticipantsButton === true,
     defaultChannelId: normalizeChannelId(row.defaultChannelId),
     // Une colonne de texte vide vaut « texte d'usine » : la fusion la remplace
     // par le gabarit de la langue du serveur.
@@ -185,6 +198,8 @@ export function normalizeGiveawayConfigPatch(body: Record<string, unknown>): Giv
   // la case cochée et le tirage disent la même chose.
   if ('clanBonusWeight' in body) patch.clanBonusWeight = Math.max(normalizeThreshold(body.clanBonusWeight, 10), 2);
   if ('showBonusRoles' in body) patch.showBonusRoles = body.showBonusRoles === true;
+  if ('showParticipantCount' in body) patch.showParticipantCount = body.showParticipantCount === true;
+  if ('showParticipantsButton' in body) patch.showParticipantsButton = body.showParticipantsButton === true;
   if ('defaultChannelId' in body) patch.defaultChannelId = normalizeChannelId(body.defaultChannelId);
 
   return patch;
