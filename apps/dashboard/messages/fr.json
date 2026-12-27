@@ -20005,6 +20005,8 @@
   "cbd_domain_verified_short": "Vérifié",
   "cbd_domain_step_oauth": "3. Relie ton application Discord",
   "cbd_redirect_uri": "URL de retour à déclarer :",
+  "bcast_banner_en": "Bannière anglaise (vide : la bannière française est envoyée)",
+  "bcast_media_library": "Médiathèque ({count})",
   "bcast_draft_reset": "Brouillon réinitialisé",
   "cbd_profile_desc_kotbo": "Appliqué à Kotbo sur ce serveur uniquement : pseudo, avatar, bannière et bio. Les autres serveurs gardent Kotbo tel quel.",
   "cbd_profile_desc_own": "Appliqué à ton bot dès l'enregistrement. Discord limite les changements de nom à deux par heure.",

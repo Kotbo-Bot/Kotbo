@@ -47,7 +47,7 @@ export interface BroadcastContent {
 }
 
 // `type` et non `interface` : Prisma exige une signature d'index pour les colonnes JSON.
-export type BroadcastTranslation = { title?: string; message?: string; footerText?: string };
+export type BroadcastTranslation = { title?: string; message?: string; footerText?: string; imageUrl?: string };
 export type BroadcastTranslations = { en?: BroadcastTranslation };
 /** Textes d'une langue une fois resolus (rien d'optionnel). */
 export interface BroadcastText { title: string; message: string; footerText: string }
@@ -72,15 +72,15 @@ export function pickBroadcastLocale(language: string | null | undefined, preferr
   return (preferredLocale ?? '').toLowerCase().startsWith('fr') ? 'fr' : 'en';
 }
 
-/** Texte a envoyer a un serveur : la variante anglaise si elle existe, le texte de base sinon. */
+/** Contenu a envoyer a un serveur : la variante anglaise si elle existe, la base sinon (banniere comprise). */
 export function pickBroadcastText(
   base: BroadcastText,
   translations: BroadcastTranslations | null | undefined,
   locale: 'fr' | 'en',
-): BroadcastText {
+): BroadcastText & { imageUrl?: string | null } {
   const en = translations?.en;
   return locale === 'en' && en?.message
-    ? { title: en.title || base.title, message: en.message, footerText: en.footerText || base.footerText }
+    ? { title: en.title || base.title, message: en.message, footerText: en.footerText || base.footerText, ...(en.imageUrl ? { imageUrl: en.imageUrl } : {}) }
     : base;
 }
 
@@ -189,8 +189,11 @@ export function normalizeBroadcastContent(content: BroadcastContent): {
   const enMessage = en?.message?.trim();
   const enTitle = en?.title?.trim();
   const enFooter = en?.footerText?.trim();
+  const enImage = checkEmbedImageUrl(en?.imageUrl);
+  if (!enImage.ok) throw new BroadcastValidationError(`Bannière anglaise : ${enImage.message ?? 'image invalide.'}`, 'translations');
+  if (enImage.message) warnings.push(`Image anglaise : ${enImage.message}`);
   let translations: BroadcastTranslations | null = null;
-  if (enMessage || enTitle || enFooter) {
+  if (enMessage || enTitle || enFooter || enImage.value) {
     if (!enMessage) throw new BroadcastValidationError('Le message anglais est requis.', 'translations');
     if (enMessage.length > 4000) throw new BroadcastValidationError('Le message anglais dépasse 4000 caractères.', 'translations');
     if ((enTitle?.length ?? 0) > 256) throw new BroadcastValidationError('Le titre anglais dépasse 256 caractères.', 'translations');
@@ -200,6 +203,7 @@ export function normalizeBroadcastContent(content: BroadcastContent): {
         title: resolveEmojiShortcodesToUnicode(enTitle || (title === resolveEmojiShortcodesToUnicode(DEFAULT_BROADCAST_TITLE) ? DEFAULT_BROADCAST_TITLE_EN : title)),
         message: resolveEmojiShortcodes(enMessage),
         footerText: resolveEmojiShortcodesToUnicode(enFooter || (footerText === DEFAULT_BROADCAST_FOOTER ? DEFAULT_BROADCAST_FOOTER_EN : footerText)),
+        ...(enImage.value ? { imageUrl: enImage.value } : {}),
       },
     };
   }
@@ -1528,7 +1532,7 @@ export function startBroadcastScheduler(client: Client): () => void {
             translations: broadcast.translations as BroadcastTranslations | null,
           }, sourceEn);
           const { successCount } = await finalizeBroadcast(broadcast.id, deliveries, deliveries.length);
-          await markBroadcastMediaUsed([broadcast.imageUrl, broadcast.thumbnailUrl]);
+          await markBroadcastMediaUsed([broadcast.imageUrl, broadcast.thumbnailUrl, (broadcast.translations as BroadcastTranslations | null)?.en?.imageUrl]);
           if (successCount > 0) {
             void notifyBroadcastToDashboardUsers({
               id: broadcast.id,

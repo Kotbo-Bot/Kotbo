@@ -80,6 +80,7 @@
   let titleEn = $state(DEFAULT_TITLE_EN);
   let messageEn = $state("");
   let footerEn = $state(DEFAULT_FOOTER_EN);
+  let imageUrlEn = $state("");
   let scheduleEnabled = $state(false);
   let scheduledAt = $state("");
   let pollEnabled = $state(false);
@@ -145,7 +146,7 @@
   let simulating = $state(false);
   let showTemplatePickerModal = $state(false);
   let showMediaPickerModal = $state(false);
-  let mediaPickerTarget = $state<"image" | "thumbnail">("image");
+  let mediaPickerTarget = $state<"image" | "imageEn" | "thumbnail">("image");
   let emojiSearch = $state("");
   let messageTextarea = $state<HTMLTextAreaElement | null>(null);
 
@@ -587,6 +588,7 @@
     titleEn = DEFAULT_TITLE_EN;
     messageEn = "";
     footerEn = DEFAULT_FOOTER_EN;
+    imageUrlEn = "";
     scheduleEnabled = false;
     scheduledAt = "";
     pollEnabled = false;
@@ -598,7 +600,7 @@
     toast.success(m.bcast_draft_reset());
   }
 
-  function openMediaPicker(targetType: "image" | "thumbnail") {
+  function openMediaPicker(targetType: "image" | "imageEn" | "thumbnail") {
     mediaPickerTarget = targetType;
     showMediaPickerModal = true;
   }
@@ -606,6 +608,8 @@
   function selectMedia(media: BroadcastMedia) {
     if (mediaPickerTarget === "image") {
       imageUrl = media.url;
+    } else if (mediaPickerTarget === "imageEn") {
+      imageUrlEn = media.url;
     } else {
       thumbnailUrl = media.url;
     }
@@ -646,6 +650,7 @@
           title: titleEn.trim() || undefined,
           message: messageEn.trim(),
           footerText: footerEn.trim() || undefined,
+          imageUrl: imageUrlEn.trim() || undefined,
         },
       },
       pollOptions: pollEnabled ? cleanPollOptions : undefined,
@@ -784,6 +789,7 @@
     titleEn = log.translations?.en?.title ?? DEFAULT_TITLE_EN;
     messageEn = log.translations?.en?.message ?? "";
     footerEn = log.translations?.en?.footerText ?? DEFAULT_FOOTER_EN;
+    imageUrlEn = log.translations?.en?.imageUrl ?? "";
     if ("pollOptions" in log && log.pollOptions?.length) {
       pollEnabled = true;
       pollOptions = [...log.pollOptions];
@@ -1521,6 +1527,22 @@
                   aria-label="Pied de page anglais"
                   class="w-full h-10 px-3 rounded-xl bg-surface-container-low/70 border border-field-border text-sm text-on-surface focus:outline-none focus:border-primary/60"
                 />
+                <div class="space-y-1.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-semibold text-on-surface-variant">{m.bcast_banner_en()}</span>
+                    {#if mediaLibrary.media.length > 0}
+                      <button
+                        type="button"
+                        onclick={() => openMediaPicker("imageEn")}
+                        class="text-2xs font-semibold text-primary hover:underline inline-flex items-center gap-1"
+                      >
+                        <Papicon icon="Image" size={11} />
+                        {m.bcast_media_library({ count: mediaLibrary.media.length })}
+                      </button>
+                    {/if}
+                  </div>
+                  <BroadcastImageField bind:value={imageUrlEn} label={m.bcast_banner_en()} />
+                </div>
               </div>
 
               <!-- Couleur de l'embed -->
@@ -1572,7 +1594,7 @@
               <div class="space-y-1.5">
                 <div class="flex items-center justify-between">
                   <span class="text-xs font-semibold text-on-surface-variant"
-                    >Image principale</span
+                    >Image principale (FR)</span
                   >
                   {#if mediaLibrary.media.length > 0}
                     <button

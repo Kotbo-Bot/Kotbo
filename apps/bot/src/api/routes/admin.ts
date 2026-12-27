@@ -1835,7 +1835,7 @@ export async function handleAdminRoutes(
 
         const finalTotal = deliveries.length;
         const { successCount, failCount } = await finalizeBroadcast(record.id, deliveries, finalTotal);
-        await markBroadcastMediaUsed([normalized.imageUrl, normalized.thumbnailUrl]);
+        await markBroadcastMediaUsed([normalized.imageUrl, normalized.thumbnailUrl, normalized.translations?.en?.imageUrl]);
 
         if (successCount > 0) {
           void notifyBroadcastToDashboardUsers({

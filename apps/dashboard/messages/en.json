@@ -20005,6 +20005,8 @@
   "cbd_domain_verified_short": "Verified",
   "cbd_domain_step_oauth": "3. Link your Discord application",
   "cbd_redirect_uri": "Redirect URL to declare:",
+  "bcast_banner_en": "English banner (empty: the French banner is sent)",
+  "bcast_media_library": "Media library ({count})",
   "bcast_draft_reset": "Draft reset",
   "cbd_profile_desc_kotbo": "Applied to Kotbo on this server only: nickname, avatar, banner and bio. Other servers keep Kotbo as is.",
   "cbd_profile_desc_own": "Applied to your bot on save. Discord limits name changes to two per hour.",

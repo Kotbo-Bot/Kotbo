@@ -387,7 +387,7 @@ export async function clearBotErrors(groupId?: string) {
 // ─── Broadcast System ───
 
 export interface BroadcastTranslations {
-  en?: { title?: string; message?: string; footerText?: string };
+  en?: { title?: string; message?: string; footerText?: string; imageUrl?: string };
 }
 
 export interface BroadcastPayload {

@@ -40,6 +40,16 @@ describe('pickBroadcastText', () => {
 });
 
 describe('normalizeBroadcastContent : traductions', () => {
+  it('garde la bannière anglaise et la préfère à la base pour les serveurs EN', () => {
+    const imageUrl = 'https://example.com/en.png';
+    const { translations } = normalizeBroadcastContent({ message: 'Salut', translations: { en: { message: 'Hi', imageUrl } } });
+    const base = { title: 'T', message: 'M', footerText: 'F' };
+    expect(pickBroadcastText(base, translations, 'en').imageUrl).toBe(imageUrl);
+    expect('imageUrl' in pickBroadcastText(base, { en: { message: 'Hi' } }, 'en')).toBe(false);
+    expect(() => normalizeBroadcastContent({ message: 'Salut', translations: { en: { message: 'Hi', imageUrl: 'data:image/png;base64,AA' } } }))
+      .toThrow();
+  });
+
   test('sans traduction, renvoie null', () => {
     expect(normalizeBroadcastContent({ message: 'Salut' }).translations).toBeNull();
   });
