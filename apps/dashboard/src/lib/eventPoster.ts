@@ -5,6 +5,9 @@
  * externe : le CSS libre de l'utilisateur ne peut ni toucher au dashboard ni
  * appeler un serveur tiers. L'aperçu et le PNG sortent de la même source.
  */
+import { posterDays } from '@kotbo/shared/studio';
+
+export { posterDays };
 export const POSTER_WIDTH = 1400;
 const BANNER_HEIGHT = 320;
 const TITLE_HEIGHT = 140;
@@ -37,15 +40,6 @@ function xml(text: string): string {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
-}
-
-/** Semaines (lundi en tête) couvrant le mois. */
-export function posterDays(month: Date): Date[] {
-  const year = month.getFullYear();
-  const index = month.getMonth();
-  const offset = (new Date(year, index, 1).getDay() + 6) % 7;
-  const count = Math.ceil((offset + new Date(year, index + 1, 0).getDate()) / 7) * 7;
-  return Array.from({ length: count }, (_, i) => new Date(year, index, 1 - offset + i));
 }
 
 function imageRule(selector: string, source: string | undefined): string {
