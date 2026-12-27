@@ -5,8 +5,7 @@
     placeholder: string;
     style: 'SHORT' | 'PARAGRAPH' | 'SELECT' | 'RADIO' | 'FILE';
     required: boolean;
-    choices?: string[];
-    choicesString?: string;
+    choices: string[];
     /** Condition d'affichage : id d'un menu ou de boutons plus haut, et la réponse attendue. */
     showIfField?: string;
     showIfValue?: string;
@@ -148,10 +147,7 @@
         placeholder: '',
         style: 'SHORT',
         required: true,
-        // Ces deux champs doivent exister dès la création : `bind:value` sur
-        // une valeur `undefined` fait planter la page quand on passe à un type à choix.
         choices: [],
-        choicesString: '',
       },
     ];
   }
@@ -163,7 +159,7 @@
       .map((field) => (field.showIfField === fieldId ? { ...field, showIfField: '', showIfValue: '' } : field));
   }
 
-  const choicesOf = (field: TicketTypeField) => (field.choicesString ?? '').split(',').map((choice) => choice.trim()).filter(Boolean);
+  const choicesOf = (field: TicketTypeField) => [...new Set(field.choices.map((choice) => choice.trim()).filter(Boolean))];
 
   const labelClass = 'mb-1.5 block text-xs font-semibold text-on-surface-variant';
 </script>
@@ -390,13 +386,22 @@
                         </label>
                       </div>
                       {#if field.style === 'SELECT' || field.style === 'RADIO'}
-                        <label class="block">
-                          <span class={labelClass}>{m.e1_tickets_field_choices()}</span>
-                          <FormInput type="text" bind:value={field.choicesString} placeholder={m.e1_tickets_field_choices_ph()} className="w-full" />
+                        {@const maxChoices = field.style === 'RADIO' ? 5 : 25}
+                        <fieldset class="space-y-2">
+                          <legend class={labelClass}>{m.e1_tickets_field_choices()}</legend>
+                          {#each field.choices as _, choiceIndex}
+                            <div class="flex items-center gap-2">
+                              <div class="min-w-0 flex-1">
+                                <FormInput type="text" bind:value={field.choices[choiceIndex]} ariaLabel={m.e1_tickets_field_choice_ph({ index: choiceIndex + 1 })} placeholder={m.e1_tickets_field_choice_ph({ index: choiceIndex + 1 })} className="w-full" />
+                              </div>
+                              <Button size="sm" variant="ghost" icon="trash-2" aria-label={m.e1_tickets_field_choice_remove({ index: choiceIndex + 1 })} onclick={() => field.choices.splice(choiceIndex, 1)} />
+                            </div>
+                          {/each}
+                          <Button size="sm" icon="plus" disabled={field.choices.length >= maxChoices} onclick={() => field.choices.push('')}>{m.e1_tickets_field_choice_add()}</Button>
                           {#if field.style === 'RADIO'}
-                            <p class="mt-1 text-2xs text-on-surface-variant">{m.e1_tickets_field_choices_radio_hint()}</p>
+                            <p class="text-2xs text-on-surface-variant">{m.e1_tickets_field_choices_radio_hint()}</p>
                           {/if}
-                        </label>
+                        </fieldset>
                       {/if}
                       {#if field.style === 'SELECT' || field.style === 'RADIO' || field.style === 'FILE'}
                         {@const earlier = type.formCustomFields.slice(0, fieldIndex).filter((other) => other.style === 'SELECT' || other.style === 'RADIO')}

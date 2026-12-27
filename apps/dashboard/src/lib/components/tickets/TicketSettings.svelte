@@ -468,19 +468,9 @@
     return null;
   }
 
-  /** Choix d'une question : le texte saisi reste la source de vérité. */
-  function parseChoices(raw: string | undefined): string[] {
-    return (raw ?? '')
-      .split(',')
-      .map((choice) => choice.trim())
-      .filter(Boolean);
-  }
-
   /**
    * Types de tickets prêts pour l'API : tri-états reconvertis en booléens et
-   * questions nettoyées. `choicesString` n'existe que pour l'édition, on ne
-   * l'envoie pas ; les choix sont recalculés depuis lui au moment de sauver
-   * pour qu'un collage ou une correction ne soit jamais perdu.
+   * questions nettoyées (choix vides ou en double écartés, Discord les refuse).
    */
   function serializeTicketTypes() {
     return ticketTypes.map((type) => ({
@@ -495,7 +485,7 @@
         placeholder: (field.placeholder || '').trim(),
         style: field.style,
         required: field.required !== false,
-        choices: field.style === 'SELECT' || field.style === 'RADIO' ? parseChoices(field.choicesString) : [],
+        choices: field.style === 'SELECT' || field.style === 'RADIO' ? [...new Set((field.choices ?? []).map((choice) => choice.trim()).filter(Boolean))] : [],
         // Une condition incomplète (question visée sans réponse choisie) équivaut à aucune condition.
         showIf: field.showIfField && field.showIfValue ? { fieldId: field.showIfField, equals: [field.showIfValue] } : null,
       })),
@@ -571,8 +561,7 @@
         placeholder: string;
         style: 'SHORT' | 'PARAGRAPH' | 'SELECT' | 'RADIO' | 'FILE';
         required: boolean;
-        choices?: string[];
-        choicesString?: string;
+        choices: string[];
         showIfField?: string;
         showIfValue?: string;
       }>
@@ -629,7 +618,6 @@
                 style: f.style || 'SHORT',
                 required: f.required !== false,
                 choices: Array.isArray(f.choices) ? f.choices : [],
-                choicesString: Array.isArray(f.choices) ? f.choices.join(', ') : '',
                 showIfField: f.showIf?.fieldId ?? '',
                 showIfValue: f.showIf?.equals?.[0] ?? '',
               }))
