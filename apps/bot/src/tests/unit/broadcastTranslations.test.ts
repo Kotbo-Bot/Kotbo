@@ -40,7 +40,7 @@ describe('pickBroadcastText', () => {
 });
 
 describe('normalizeBroadcastContent : traductions', () => {
-  it('garde la bannière anglaise et la préfère à la base pour les serveurs EN', () => {
+  test('garde la bannière anglaise et la préfère à la base pour les serveurs EN', () => {
     const imageUrl = 'https://example.com/en.png';
     const { translations } = normalizeBroadcastContent({ message: 'Salut', translations: { en: { message: 'Hi', imageUrl } } });
     const base = { title: 'T', message: 'M', footerText: 'F' };
