@@ -189,6 +189,16 @@ model GiveawayConfig {
   /// défaut, c'est un durcissement que chaque serveur décide.
   blockLinkedAccounts Boolean @default(false)
 
+  /// Membres exclus des concours par le staff, gérés depuis la liste des
+  /// participants. Ni les sauvegardes ni la remise à zéro n'y touchent.
+  blockedUserIds String[] @default([])
+
+  /// Affiche `(x)`, le nombre de participants, sur le bouton de participation.
+  showParticipantCount Boolean @default(false)
+
+  /// Ajoute un bouton qui montre la liste des participants sous l'annonce.
+  showParticipantsButton Boolean @default(false)
+
   /// Chances supplémentaires par rôle : `[{ roleId, weight }]`. Le poids le plus
   /// élevé parmi les rôles portés s'applique, les rôles ne se cumulent pas.
   bonusEntries Json @default("[]")
