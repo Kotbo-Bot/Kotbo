@@ -1,5 +1,6 @@
 /**
  * Apparence du message de bienvenue : tirage du texte, boutons, fond de la carte.
+ * La palette et le dessin de la carte vivent dans `@kotbo/shared/welcomeCard`.
  *
  * Fonctions pures, sans discord.js ni base : testables directement.
  */
@@ -65,25 +66,4 @@ export function parseWelcomeButtons(raw: unknown): WelcomeButton[] {
   return out;
 }
 
-export type CardPalette = { from: string; to: string; title: string; name: string; subtitle: string; border: string; glow: string };
-
-/** Couleurs de la carte selon le fond choisi ; le texte s'adapte à la clarté du fond. */
-export function cardPalette(background: CardBackground, customColor: string | null): CardPalette {
-  const dark = { title: '#ffffff', name: '#57f287', subtitle: '#b8bcc8' };
-  if (background === 'LIGHT') {
-    return { from: '#f4f5f7', to: '#e5e7eb', title: '#111827', name: '#047857', subtitle: '#4b5563', border: 'rgba(88, 101, 242, 0.35)', glow: 'rgba(88, 101, 242, 0.08)' };
-  }
-  if (background === 'DARK') {
-    return { from: '#0b0e14', to: '#0b0e14', ...dark, border: 'rgba(255, 255, 255, 0.12)', glow: 'rgba(0, 0, 0, 0)' };
-  }
-  if (background === 'CUSTOM' && customColor) {
-    const r = parseInt(customColor.slice(1, 3), 16);
-    const g = parseInt(customColor.slice(3, 5), 16);
-    const b = parseInt(customColor.slice(5, 7), 16);
-    const light = (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.6;
-    return light
-      ? { from: customColor, to: customColor, title: '#111827', name: '#065f46', subtitle: '#374151', border: 'rgba(0, 0, 0, 0.2)', glow: 'rgba(0, 0, 0, 0)' }
-      : { from: customColor, to: customColor, ...dark, border: 'rgba(255, 255, 255, 0.2)', glow: 'rgba(0, 0, 0, 0)' };
-  }
-  return { from: '#0b0e14', to: '#161a29', ...dark, border: 'rgba(88, 101, 242, 0.3)', glow: 'rgba(88, 101, 242, 0.15)' };
-}
+export { cardPalette, type CardPalette } from '@kotbo/shared/welcomeCard';

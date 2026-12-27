@@ -12,6 +12,7 @@ import { extractLeaderboardWithLlm, type LlmImportInput } from '../../../service
 import { getGuildPlan } from '../../../services/system/planService.js';
 import { levelImportLlmRateLimiter } from '../../limiters.js';
 import { getOrCreateWelcomeConfig } from '../../../services/features/welcomeGoodbyeService.js';
+import { parseCardDesign } from '@kotbo/shared/welcomeCard';
 import { getMemberIdentities, resolveMemberAvatarUrl, resolveSearchedUserIds } from '../../../services/moderation/memberIdentityService.js';
 import {
   getOrCreateWelcomeThreadConfig,
@@ -1684,6 +1685,11 @@ export function createGeneralistModulesRouter(client: Client) {
         boostMessage?: string;
         boostImageEnabled?: boolean;
         boostImageUrl?: string | null;
+        leaveImageEnabled?: boolean;
+        leaveImageUrl?: string | null;
+        welcomeCardDesign?: unknown;
+        leaveCardDesign?: unknown;
+        boostCardDesign?: unknown;
         joinRoleId?: string | null;
         tagAutoRoleEnabled?: boolean;
         tagAutoRoleId?: string | null;
@@ -1707,6 +1713,17 @@ export function createGeneralistModulesRouter(client: Client) {
         if (body.joinRoleId === guildId || body.joinRoleId === raid?.captchaUnverifiedRoleId) {
           return send(c, { error: 'Ce rôle ne peut pas être le rôle automatique d\'arrivée.' }, 400);
         }
+      }
+
+      // `null` rend la carte par défaut ; tout autre dessin doit être valide en entier.
+      const designs: Record<string, Prisma.InputJsonValue | typeof Prisma.DbNull> = {};
+      for (const key of ['welcomeCardDesign', 'leaveCardDesign', 'boostCardDesign'] as const) {
+        if (body[key] === undefined) continue;
+        const design = body[key] === null ? null : parseCardDesign(body[key]);
+        if (body[key] !== null && !design) {
+          return send(c, { error: 'Carte invalide : couleurs au format #RRGGBB et 20 éléments au plus.' }, 400);
+        }
+        designs[key] = design ?? Prisma.DbNull;
       }
 
       const config = await prisma.welcomeConfig.update({
@@ -1734,6 +1751,9 @@ export function createGeneralistModulesRouter(client: Client) {
           boostMessage: body.boostMessage,
           boostImageEnabled: body.boostImageEnabled,
           boostImageUrl: body.boostImageUrl,
+          leaveImageEnabled: body.leaveImageEnabled,
+          leaveImageUrl: body.leaveImageUrl,
+          ...designs,
           joinRoleId: body.joinRoleId,
           tagAutoRoleEnabled: body.tagAutoRoleEnabled,
           tagAutoRoleId: body.tagAutoRoleId,

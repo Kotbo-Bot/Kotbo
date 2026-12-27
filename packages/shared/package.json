@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./archipelago/sprites": "./src/archipelago/sprites.ts",
+    "./welcomeCard": "./src/welcomeCard.ts",
     "./studio": "./src/studio/index.ts",
     "./studio/icons.json": "./src/studio/lucideIcons.json"
   }

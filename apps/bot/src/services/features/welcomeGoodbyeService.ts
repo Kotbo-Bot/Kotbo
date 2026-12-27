@@ -4,9 +4,13 @@ import {
   type Client, type GuildMember, type MessageCreateOptions, type MessageMentionOptions,
 } from 'discord.js';
 import {
-  cardPalette, normalizeCardBackground, normalizeHexColor, normalizeLayout, parseWelcomeButtons, pickWelcomeText,
-  type CardPalette, type WelcomeButton,
+  normalizeCardBackground, normalizeHexColor, normalizeLayout, parseWelcomeButtons, pickWelcomeText,
+  type WelcomeButton,
 } from './welcomeAppearance.js';
+import {
+  CARD_HEIGHT, CARD_WIDTH, cardPalette, defaultCardDesign, drawCard, parseCardDesign,
+  type CardDesign,
+} from '@kotbo/shared/welcomeCard';
 import { createCanvas, loadImage, type Image } from '@napi-rs/canvas';
 import prisma from '../../utils/db.js';
 import { canvasFont, ensureCanvasFonts } from '../../utils/canvasFonts.js';
@@ -22,6 +26,8 @@ import { resolveGuildLocale } from '../../utils/i18n.js';
 import { encodeCanvas } from '../../utils/canvasEncode.js';
 
 type DepartedMember = PlaceholderMember & Pick<GuildMember, 'guild'>;
+/** Membre dessiné sur une carte ; un membre parti n'a plus que son compte. */
+type CardMember = DepartedMember & { user: Partial<Pick<GuildMember['user'], 'displayAvatarURL'>> };
 
 /**
  * Récupère ou initialise la configuration d'accueil d'une guilde
@@ -140,10 +146,8 @@ export async function handleGuildMemberAdd(member: GuildMember, _client: Client,
 
     let card: AttachmentBuilder | null = null;
     if (withCard) {
-      const buffer = await generateWelcomeCard(member, m.x6_welcome_card_welcome({}, { locale: await resolveGuildLocale(member.guild.id, member.guild.preferredLocale) }), config.welcomeImageUrl, {
-        background: normalizeCardBackground(config.welcomeCardBackground),
-        color: normalizeHexColor(config.welcomeCardColor),
-      });
+      const buffer = await generateWelcomeCard(member, 'welcome', config.welcomeImageUrl, parseCardDesign(config.welcomeCardDesign)
+        ?? defaultCardDesign(cardPalette(normalizeCardBackground(config.welcomeCardBackground), normalizeHexColor(config.welcomeCardColor))));
       card = new AttachmentBuilder(buffer, { name: 'welcome-card.png' });
     }
 
@@ -196,7 +200,16 @@ export async function handleGuildMemberRemove(member: DepartedMember, _client: C
     if (!channel?.isTextBased()) return;
 
     const text = replaceTokens(config.leaveMessage, member);
-    await channel.send({ content: text }).catch(() => null);
+    const options: { content: string; files?: AttachmentBuilder[] } = { content: text };
+    if (config.leaveImageEnabled) {
+      // La carte ne doit pas faire perdre le message de départ.
+      const buffer = await generateWelcomeCard(member, 'leave', config.leaveImageUrl, parseCardDesign(config.leaveCardDesign)).catch((err) => {
+        logger.warn('WelcomeGoodbyeService', `Carte de départ non générée pour ${member.id} :`, err);
+        return null;
+      });
+      if (buffer) options.files = [new AttachmentBuilder(buffer, { name: 'leave-card.png' })];
+    }
+    await channel.send(options).catch(() => null);
   } catch (err) {
     logger.error('WelcomeGoodbyeService', `Erreur lors du départ du membre ${member.id}:`, err);
   }
@@ -217,7 +230,7 @@ export async function handleGuildBoost(newMember: GuildMember, _client: Client) 
     const options: { content: string; files?: AttachmentBuilder[] } = { content: text };
 
     if (config.boostImageEnabled) {
-      const buffer = await generateWelcomeCard(newMember, m.x6_welcome_card_thanks({}, { locale: await resolveGuildLocale(newMember.guild.id, newMember.guild.preferredLocale) }), config.boostImageUrl);
+      const buffer = await generateWelcomeCard(newMember, 'boost', config.boostImageUrl, parseCardDesign(config.boostCardDesign));
       const attachment = new AttachmentBuilder(buffer, { name: 'boost-card.png' });
       options.files = [attachment];
     }
@@ -325,118 +338,42 @@ async function loadBackgroundImage(rawUrl?: string | null): Promise<Image | null
 }
 
 /**
- * Génère une carte de bienvenue au format PNG avec Canvas
+ * Génère la carte PNG d'arrivée, de départ ou de boost.
  */
 export async function generateWelcomeCard(
-  member: GuildMember,
-  titleText?: string,
+  member: CardMember,
+  kind: 'welcome' | 'leave' | 'boost',
   backgroundUrl?: string | null,
-  style: { background: Parameters<typeof cardPalette>[0]; color: string | null } = { background: 'KOTBO', color: null },
+  design: CardDesign | null = null,
 ): Promise<Buffer> {
   ensureCanvasFonts();
   const locale = await resolveGuildLocale(member.guild.id, member.guild.preferredLocale);
-  titleText ??= m.x6_welcome_card_welcome({}, { locale });
-  const palette: CardPalette = cardPalette(style.background, style.color);
+  const title = kind === 'leave' ? m.wce_card_leave({}, { locale })
+    : kind === 'boost' ? m.x6_welcome_card_thanks({}, { locale })
+      : m.x6_welcome_card_welcome({}, { locale });
+  const subtitle = m.x6_welcome_card_member_count({ count: humanCount(member.guild), guild: member.guild.name.toUpperCase() }, { locale });
 
-  const W = 800, H = 300;
-  const canvas = createCanvas(W, H);
-  const ctx = canvas.getContext('2d');
+  const avatarUrl = member.user.displayAvatarURL?.({ extension: 'png', size: 256 });
+  const [avatar, background] = await Promise.all([
+    avatarUrl ? loadImage(avatarUrl).catch(() => null) : null,
+    loadBackgroundImage(backgroundUrl),
+  ]);
 
-  // Arrière-plan : dégradé Kotbo, uni clair ou sombre, ou couleur choisie
-  const bg = ctx.createLinearGradient(0, 0, W, H);
-  bg.addColorStop(0, palette.from);
-  bg.addColorStop(1, palette.to);
-  ctx.fillStyle = bg;
-  roundRect(ctx, 0, 0, W, H, 16, bg);
-
-  const bgImage = await loadBackgroundImage(backgroundUrl);
-  if (bgImage) {
-    ctx.save();
-    roundRectPath(ctx, 0, 0, W, H, 16);
-    ctx.clip();
-    const scale = Math.max(W / bgImage.width, H / bgImage.height);
-    const drawW = bgImage.width * scale;
-    const drawH = bgImage.height * scale;
-    ctx.globalAlpha = 0.5;
-    ctx.drawImage(bgImage, (W - drawW) / 2, (H - drawH) / 2, drawW, drawH);
-    ctx.restore();
-  }
-
-  // Bordure brillante discrète
-  ctx.strokeStyle = palette.border;
-  ctx.lineWidth = 2;
-  ctx.strokeRect(1, 1, W - 2, H - 2);
-
-  // Halo lumineux radial
-  const glow = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, 350);
-  glow.addColorStop(0, palette.glow);
-  glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, W, H);
-
-  // Avatar circulaire centré en haut
-  const avatarUrl = member.user.displayAvatarURL({ extension: 'png', size: 128 });
-  try {
-    const avatarImg = await loadImage(avatarUrl);
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(W / 2, 85, 55, 0, Math.PI * 2);
-    ctx.closePath();
-    ctx.clip();
-    ctx.drawImage(avatarImg, W / 2 - 55, 30, 110, 110);
-    ctx.restore();
-  } catch (e) {
-    ctx.fillStyle = '#5865f2';
-    ctx.beginPath();
-    ctx.arc(W / 2, 85, 55, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Double cercle de bordure de l'avatar
-  ctx.strokeStyle = '#5865f2';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.arc(W / 2, 85, 56, 0, Math.PI * 2);
-  ctx.stroke();
-
-  // Textes de bienvenue
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = palette.title;
-  ctx.font = canvasFont(36, 'bold');
-  ctx.fillText(titleText, W / 2, 195);
-
-  ctx.fillStyle = palette.name;
-  ctx.font = canvasFont(24, 'bold');
-  ctx.fillText(member.user.username.toUpperCase(), W / 2, 230);
-
-  ctx.fillStyle = palette.subtitle;
-  ctx.font = canvasFont(14);
-  ctx.fillText(m.x6_welcome_card_member_count({ count: humanCount(member.guild), guild: member.guild.name.toUpperCase() }, { locale }), W / 2, 265);
-  ctx.textAlign = 'left';
+  const canvas = createCanvas(CARD_WIDTH, CARD_HEIGHT);
+  drawCard(canvas.getContext('2d'), design ?? defaultCardDesign(), {
+    avatar,
+    background,
+    font: canvasFont,
+    // `{user}` mentionnerait par identifiant : sur une image, le pseudo.
+    text: (template) => resolvePlaceholders(
+      template
+        .replaceAll('{title}', title)
+        .replaceAll('{subtitle}', subtitle)
+        .replaceAll('{user}', '{username}')
+        .replaceAll('{utilisateur}', '{username}'),
+      { guild: member.guild, member },
+    ),
+  });
 
   return encodeCanvas(canvas, 'png');
-}
-
-// Helper rectangle arrondi
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function roundRectPath(ctx: any, x: number, y: number, w: number, h: number, r: number) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.lineTo(x + w - r, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-  ctx.lineTo(x + w, y + h - r);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-  ctx.lineTo(x + r, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-  ctx.lineTo(x, y + r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
-  ctx.closePath();
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function roundRect(ctx: any, x: number, y: number, w: number, h: number, r: number, fill: string | CanvasGradient) {
-  roundRectPath(ctx, x, y, w, h, r);
-  ctx.fillStyle = fill;
-  ctx.fill();
 }

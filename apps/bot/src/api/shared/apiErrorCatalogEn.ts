@@ -334,6 +334,7 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
   'Corps de requête invalide (pages attendu)': 'Invalid request body (pages expected)',
   'Corps de requête invalide (steps attendu)': 'Invalid request body (steps expected)',
   'Corps de requête manquant': 'Request body is missing',
+  'Carte invalide : couleurs au format #RRGGBB et 20 éléments au plus': 'Invalid card: colors must be #RRGGBB, with 20 elements at most',
   'Corps invalide': 'Invalid body',
   'Correspondance introuvable': 'Match not found',
   'Créateur introuvable dans le staff': 'The creator was not found in the staff',

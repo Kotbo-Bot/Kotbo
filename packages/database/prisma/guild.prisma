@@ -1181,6 +1181,13 @@ model WelcomeConfig {
   leaveEnabled   Boolean @default(false)
   leaveChannelId String?
   leaveMessage   String  @default("Au revoir {user}... 😢")
+  leaveImageEnabled Boolean @default(false)
+  leaveImageUrl     String?
+
+  /// Dessins de l'éditeur de cartes (`CardDesign`) ; null = carte par défaut.
+  welcomeCardDesign Json?
+  boostCardDesign   Json?
+  leaveCardDesign   Json?
 
   // Custom Boost Announcement
   boostEnabled      Boolean @default(false)

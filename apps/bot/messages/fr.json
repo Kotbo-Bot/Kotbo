@@ -10907,5 +10907,6 @@
   "qotd_reveal_count": "Participations : **{count}**",
   "qotd_propose_sent": "Question envoyée au staff pour validation.",
   "qotd_field_answer": "Bonne réponse (facultatif)",
-  "qotd_propose_button": "Proposer une question"
+  "qotd_propose_button": "Proposer une question",
+  "wce_card_leave": "AU REVOIR !"
 }
