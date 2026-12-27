@@ -155,7 +155,7 @@ export type TicketPanelTypeConfig = {
   lockUntilClaim?: boolean | null;
   requireApproval?: boolean | null;
   fields?: TicketFormField[] | null;
-  // Lus a l'ouverture, mais `normalizeTicketPanelTypes` ne les recopie pas.
+  // Absents = suivre la configuration du serveur.
   formEnabled?: unknown;
   formCustomFields?: unknown;
   // Surcharges de quota, meme convention tri-etat que ci-dessus.
@@ -227,6 +227,8 @@ function normalizeTicketPanelTypes(rawTypes: unknown, fallback: {
           lockUntilClaim: inheritedFlag(item.lockUntilClaim),
           requireApproval: inheritedFlag(item.requireApproval),
           fields: Array.isArray(item.fields) ? item.fields : null,
+          formEnabled: typeof item.formEnabled === 'boolean' ? item.formEnabled : undefined,
+          formCustomFields: Array.isArray(item.formCustomFields) && item.formCustomFields.length > 0 ? item.formCustomFields : undefined,
           quotaOpenMax: inheritedNumber(item.quotaOpenMax),
           quotaCooldownMinutes: inheritedNumber(item.quotaCooldownMinutes),
           quotaPeriodMax: inheritedNumber(item.quotaPeriodMax),
