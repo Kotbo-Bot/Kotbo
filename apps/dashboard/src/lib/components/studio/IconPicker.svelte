@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** Bibliothèque d'icônes (Lucide et aplats `disco-*`) : recherche, catégories, pagination. */
+  /** Bibliothèque d'icônes (Lucide et aplats `disco-*`) : recherche, catégories, défilement continu. */
   import { m } from '../../i18n';
   import { ICON_CATEGORIES, filterIcons, type IconSet } from '@kotbo/shared/studio';
 
@@ -19,25 +19,32 @@
     sign: m.studio_catname_sign, shape: m.studio_catname_shape,
   };
 
-  const PAGE = 48;
+  const BATCH = 96;
   let query = $state('');
   let category = $state('popular');
-  let page = $state(0);
+  let limit = $state(BATCH);
+  let scroller = $state<HTMLDivElement>();
 
   const names = $derived(icons ? Object.keys(icons) : []);
   // « Populaires » ne limite pas la recherche : taper un nom cherche dans tout le jeu.
   const found = $derived(
     category === 'popular' && !query.trim() ? POPULAR.filter((n) => icons?.[n]) : filterIcons(names, query, category === 'popular' || category === 'all' ? '' : category),
   );
-  const pages = $derived(Math.max(1, Math.ceil(found.length / PAGE)));
-  const shown = $derived(found.slice(page * PAGE, page * PAGE + PAGE));
+  const shown = $derived(found.slice(0, limit));
 
-  // Une nouvelle recherche repart de la première page, sinon on atterrit sur une page vide.
+  // Une nouvelle recherche repart du haut de la liste.
   $effect(() => {
     void query;
     void category;
-    page = 0;
+    limit = BATCH;
+    if (scroller) scroller.scrollTop = 0;
   });
+
+  function loadMore(node: HTMLElement) {
+    const observer = new IntersectionObserver(([entry]) => entry.isIntersecting && (limit += BATCH), { root: scroller, rootMargin: '200px' });
+    observer.observe(node);
+    return { destroy: () => observer.disconnect() };
+  }
 </script>
 
 <div class="grid gap-3">
@@ -60,29 +67,30 @@
   {:else if shown.length === 0}
     <p class="py-6 text-center text-sm text-on-surface-variant">{m.studio_icon_none()}</p>
   {:else}
-    <div class="grid grid-cols-[repeat(auto-fill,minmax(3.5rem,1fr))] gap-2">
-      {#each shown as name (name)}
-        <button
-          type="button"
-          title={name}
-          aria-label={name}
-          aria-pressed={selected === name}
-          class="flex aspect-square items-center justify-center rounded-xl border p-3.5 hover:bg-surface-hover"
-          class:border-primary={selected === name}
-          class:bg-surface-selection={selected === name}
-          onclick={() => onpick(name)}
-        >
-          <!-- eslint-disable-next-line svelte/no-at-html-tags -- tracés du JSON embarqué, jamais saisis par un utilisateur -->
-          <svg viewBox="0 0 24 24" class="size-full" fill={name.startsWith('disco-') ? 'currentColor' : 'none'} stroke={name.startsWith('disco-') ? 'none' : 'currentColor'} stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{@html icons[name]}</svg>
-        </button>
-      {/each}
-    </div>
-    {#if pages > 1}
-      <div class="flex items-center justify-between text-xs text-on-surface-variant">
-        <button type="button" class="underline disabled:no-underline disabled:opacity-40" disabled={page === 0} onclick={() => page--}>{m.studio_prev()}</button>
-        <span>{m.studio_page({ page: page + 1, pages, count: found.length })}</span>
-        <button type="button" class="underline disabled:no-underline disabled:opacity-40" disabled={page >= pages - 1} onclick={() => page++}>{m.studio_next()}</button>
+    <p class="text-xs text-on-surface-variant" aria-live="polite">{m.studio_icon_count({ count: found.length })}</p>
+    <!-- Hauteur bornée : la recherche et les catégories restent à l'écran pendant qu'on parcourt les icônes. -->
+    <div bind:this={scroller} class="max-h-[max(18rem,calc(100dvh-30rem))] overflow-y-auto p-0.5">
+      <div class="grid grid-cols-[repeat(auto-fill,minmax(3.5rem,1fr))] gap-2">
+        {#each shown as name (name)}
+          <button
+            type="button"
+            title={name}
+            aria-label={name}
+            aria-pressed={selected === name}
+            class="flex aspect-square items-center justify-center rounded-xl border p-3.5 hover:bg-surface-hover"
+            class:border-primary={selected === name}
+            class:bg-surface-selection={selected === name}
+            onclick={() => onpick(name)}
+          >
+            <!-- eslint-disable-next-line svelte/no-at-html-tags -- tracés du JSON embarqué, jamais saisis par un utilisateur -->
+            <svg viewBox="0 0 24 24" class="size-full" fill={name.startsWith('disco-') ? 'currentColor' : 'none'} stroke={name.startsWith('disco-') ? 'none' : 'currentColor'} stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{@html icons[name]}</svg>
+          </button>
+        {/each}
       </div>
-    {/if}
+      {#if shown.length < found.length}
+        <!-- Recréé à chaque lot : s'il reste visible, l'observateur se redéclenche. -->
+        {#key limit}<div class="h-px" use:loadMore></div>{/key}
+      {/if}
+    </div>
   {/if}
 </div>
