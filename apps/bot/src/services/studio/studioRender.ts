@@ -6,8 +6,12 @@ import {
   badgeMetrics,
   buildBadgeSvg,
   buildGlyphSvgs,
+  buildRoleIconSvg,
   defaultBadge,
   defaultGlyph,
+  defaultShape,
+  ICON_SIZE,
+  newLayer,
   solid,
   tagBadge,
   TILE,
@@ -15,6 +19,7 @@ import {
   type FillSpec,
   type IconPosition,
   type IconSet,
+  type RoleShape,
 } from '@kotbo/shared/studio';
 import { encodeCanvas } from '../../utils/canvasEncode.js';
 
@@ -23,10 +28,10 @@ export const STUDIO_FONTS = ['poppins', 'kanit', 'lato', 'barlow', 'arvo', 'ptse
 export type StudioFont = (typeof STUDIO_FONTS)[number];
 
 const FONT_DIR = fileURLToPath(new URL('../../../assets/rank-fonts/', import.meta.url));
-const family = (font: StudioFont) => `Studio ${font}`;
+export const family = (font: StudioFont) => `Studio ${font}`;
 let fontsReady = false;
 
-function registerFonts(): void {
+export function registerFonts(): void {
   if (fontsReady) return;
   for (const font of STUDIO_FONTS) GlobalFonts.registerFromPath(`${FONT_DIR}${font}.ttf`, family(font));
   fontsReady = true;
@@ -59,8 +64,8 @@ const fill = (a: string, b?: string): FillSpec => (b ? { mode: 'gradient', a, b,
  */
 export function centerText(svg: string): string {
   return svg.replace(
-    /y="([\d.]+)" text-anchor="middle" dominant-baseline="central"([^>]*?)font-size="([\d.]+)"/g,
-    (_, y, between, size) => `y="${Number(y) + Number(size) * 0.35}" text-anchor="middle"${between}font-size="${size}"`,
+    /(?:y="([\d.]+)" )?text-anchor="middle" dominant-baseline="central"([^>]*?)font-size="([\d.]+)"/g,
+    (_, y, between, size) => `y="${Number(y ?? 0) + Number(size) * 0.35}" text-anchor="middle"${between}font-size="${size}"`,
   );
 }
 
@@ -107,6 +112,40 @@ export async function renderStudioTiles(o: StudioOptions): Promise<Canvas[]> {
     style.bgFill = fill(o.background, o.background2);
   }
   return Promise.all(buildGlyphSvgs(style).map((svg) => draw(svg, TILE)));
+}
+
+export interface RoleIconOptions {
+  shape?: RoleShape;
+  /** Fond de la forme. */
+  background?: string;
+  background2?: string;
+  /** Couleur de l'icône ou du texte. */
+  color?: string;
+  color2?: string;
+  /** Nom Lucide, ou `none`. */
+  icon?: string;
+  text?: string;
+  font?: StudioFont;
+}
+
+/** Une forme et un seul calque : le texte s'il y en a un, sinon l'icône. */
+export async function renderRoleIcon(o: RoleIconOptions): Promise<Canvas> {
+  registerFonts();
+  const shape = defaultShape();
+  if (o.shape) shape.type = o.shape;
+  if (o.background) shape.fill = fill(o.background, o.background2);
+  // Sans forme derrière, le motif occupe tout le cadre.
+  const size = shape.type === 'none' ? 220 : 130;
+  const patch = { size, ...(o.color ? { fill: fill(o.color, o.color2) } : {}) };
+  const layer = o.text
+    ? newLayer('text', { ...patch, text: o.text, font: family(o.font ?? 'poppins') })
+    : o.icon === 'none'
+      ? null
+      : newLayer('icon', { ...patch, name: o.icon ?? 'crown' });
+  const svg = buildRoleIconSvg(shape, layer ? [layer] : [], studioIcons());
+  const canvas = createCanvas(ICON_SIZE, ICON_SIZE);
+  canvas.getContext('2d').drawImage(await loadImage(Buffer.from(centerText(svg))), 0, 0);
+  return canvas;
 }
 
 /** La rangée collée, telle que Discord l'affichera : sert d'aperçu. */
