@@ -121,7 +121,7 @@ export async function collectShardGuilds(client: Client) {
       name: guild.name,
       icon: guild.iconURL(),
       memberCount: guild.memberCount,
-      joinedAt: guild.joinedAt?.toISOString() ?? null,
+      joinedAt: guild.joinedTimestamp ? new Date(guild.joinedTimestamp).toISOString() : null,
       shardId: 0,
     }));
   }
@@ -140,7 +140,7 @@ export async function collectShardGuilds(client: Client) {
     name: guild.name,
     icon: guild.iconURL(),
     memberCount: guild.memberCount,
-    joinedAt: guild.joinedAt?.toISOString() ?? null,
+    joinedAt: guild.joinedTimestamp ? new Date(guild.joinedTimestamp).toISOString() : null,
     shardId: Number(shardClient.shard?.ids?.[0] ?? 0),
   })));
 

@@ -214,7 +214,7 @@ async function collectGuildDetail(client: Client, guildId: string): Promise<Guil
       ownerId: guild.ownerId,
       memberCount: guild.memberCount,
       createdAt: guild.createdAt.toISOString(),
-      joinedAt: guild.joinedAt?.toISOString() ?? null,
+      joinedAt: guild.joinedTimestamp ? new Date(guild.joinedTimestamp).toISOString() : null,
       premiumTier: guild.premiumTier,
       boosts: guild.premiumSubscriptionCount ?? 0,
       locale: guild.preferredLocale,
