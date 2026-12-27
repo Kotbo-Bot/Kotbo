@@ -1,14 +1,7 @@
 /** Bannières du Studio : un SVG autonome, testable sans DOM. */
-import { escapeXml } from '@kotbo/shared/studio';
+import { BANNER_SIZES, escapeXml, type BannerSize } from '@kotbo/shared/studio';
 
-export const BANNER_SIZES = {
-  embed: { width: 1200, height: 400 },
-  event: { width: 1600, height: 640 },
-  server: { width: 960, height: 540 },
-  icon: { width: 512, height: 512 },
-  splash: { width: 1920, height: 1080 },
-} as const;
-export type BannerSize = keyof typeof BANNER_SIZES;
+export { BANNER_SIZES, fitFontSize, type BannerSize } from '@kotbo/shared/studio';
 
 export type BannerStyle = {
   size: BannerSize;
@@ -25,12 +18,6 @@ export type BannerStyle = {
 };
 
 export const BANNER_FONT = "'Trebuchet MS', Arial, sans-serif";
-
-/** Plus grande taille de police qui fait tenir le texte dans `maxWidth`. `measure` donne la largeur à 100 px. */
-export function fitFontSize(text: string, maxWidth: number, maxSize: number, measure: (text: string) => number): number {
-  const at100 = measure(text);
-  return at100 > 0 ? Math.min(maxSize, Math.floor((maxWidth / at100) * 100)) : maxSize;
-}
 
 export function buildBannerSvg(style: BannerStyle, titleSize: number, subtitleSize: number): string {
   const { width, height } = BANNER_SIZES[style.size];
