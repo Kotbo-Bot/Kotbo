@@ -257,7 +257,7 @@
     text: mineButton.label.trim() || m.lot_mine_button_default(),
     style: mineButton.style ?? 'secondary' as const,
   });
-  const pickPreview = { text: m.lot_pick_button_default(), style: 'primary' as const };
+  const pickPreview = $derived({ text: m.lot_pick_button_default(), style: 'primary' as const });
   const menuPreview = { text: '...', style: 'secondary' as const };
   /** Mêmes règles que le bot (`lotteryActionRows`) : deux boutons au plus, le reste ailleurs. */
   const previewButtons = $derived(
