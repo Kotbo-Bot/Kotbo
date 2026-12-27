@@ -84,7 +84,14 @@ function getEmojiForTitle(title: string): string | null {
   return null;
 }
 
-export function embedToV2(embed: discord.EmbedBuilder | discord.APIEmbed | Record<string, unknown>): discord.ContainerBuilder {
+/** Components V2 : 4000 caractères de texte par message, là où un embed en admet 6000. */
+const V2_TEXT_LIMIT = 4000;
+
+export function embedToV2(
+  embed: discord.EmbedBuilder | discord.APIEmbed | Record<string, unknown>,
+  /** Place restante, à partager entre les textes d'un même message. */
+  budget = { left: V2_TEXT_LIMIT },
+): discord.ContainerBuilder {
   const isEmbedBuilder = (val: unknown): val is { toJSON: () => discord.APIEmbed } => {
     return val !== null && typeof val === 'object' && 'toJSON' in val && typeof (val as { toJSON: unknown }).toJSON === 'function';
   };
@@ -122,6 +129,20 @@ export function embedToV2(embed: discord.EmbedBuilder | discord.APIEmbed | Recor
     fullTitle = titleIsLinked ? `${authorHeader}${title}` : `${authorHeader}### ${title || 'Info'}`;
   }
 
+  // Le pied de page réserve sa place : c'est la description ou les champs qui sont coupés.
+  const take = (text: string): string => {
+    if (text.length <= budget.left) {
+      budget.left -= text.length;
+      return text;
+    }
+    const cut = budget.left > 1 ? `${text.slice(0, budget.left - 1)}…` : '';
+    budget.left -= cut.length;
+    return cut;
+  };
+  fullTitle = take(fullTitle);
+  const footer = data.footer?.text ? take(`-# ${data.footer.text}`) : '';
+  const description = data.description ? take(String(data.description)) : '';
+
   // Text section + thumbnail accessory
   if (fullTitle) {
     if (data.thumbnail?.url) {
@@ -141,8 +162,8 @@ export function embedToV2(embed: discord.EmbedBuilder | discord.APIEmbed | Recor
   }
 
   // Description
-  if (data.description) {
-    c.addTextDisplayComponents(new discord.TextDisplayBuilder().setContent(data.description));
+  if (description) {
+    c.addTextDisplayComponents(new discord.TextDisplayBuilder().setContent(description));
   }
 
   // Fields
@@ -150,9 +171,8 @@ export function embedToV2(embed: discord.EmbedBuilder | discord.APIEmbed | Recor
     c.addSeparatorComponents(new discord.SeparatorBuilder().setDivider(true).setSpacing(discord.SeparatorSpacingSize.Small));
     for (const field of data.fields) {
       if (field.name && field.value) {
-        c.addTextDisplayComponents(
-          new discord.TextDisplayBuilder().setContent(`**${field.name}**\n${field.value}`)
-        );
+        const text = take(`**${field.name}**\n${field.value}`);
+        if (text) c.addTextDisplayComponents(new discord.TextDisplayBuilder().setContent(text));
       }
     }
   }
@@ -167,9 +187,9 @@ export function embedToV2(embed: discord.EmbedBuilder | discord.APIEmbed | Recor
   }
 
   // Footer
-  if (data.footer?.text) {
+  if (footer) {
     c.addSeparatorComponents(new discord.SeparatorBuilder().setDivider(false).setSpacing(discord.SeparatorSpacingSize.Small));
-    c.addTextDisplayComponents(new discord.TextDisplayBuilder().setContent(`-# ${data.footer.text}`));
+    c.addTextDisplayComponents(new discord.TextDisplayBuilder().setContent(footer));
   }
 
   return c;
@@ -268,9 +288,10 @@ function transformPayload(options: unknown): unknown {
     const payload = options as { content?: string; embeds?: unknown[]; components?: unknown[]; flags?: unknown; allowedMentions?: unknown };
     if (payload.embeds && Array.isArray(payload.embeds) && payload.embeds.length > 0) {
       const containers: discord.ContainerBuilder[] = [];
+      const budget = { left: V2_TEXT_LIMIT - (payload.content?.length ?? 0) };
       for (const embed of payload.embeds) {
         if (embed) {
-          containers.push(embedToV2(embed as discord.EmbedBuilder));
+          containers.push(embedToV2(embed as discord.EmbedBuilder, budget));
         }
       }
 

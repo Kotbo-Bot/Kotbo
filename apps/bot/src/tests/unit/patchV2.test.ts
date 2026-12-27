@@ -79,6 +79,17 @@ function containerText(container: ReturnType<typeof embedToV2>): string {
 }
 
 describe('embedToV2', () => {
+  test('tient dans les 4000 caractères en gardant le pied de page', () => {
+    const text = containerText(embedToV2({
+      title: 'Titre',
+      description: 'a'.repeat(4096),
+      fields: [{ name: 'Champ', value: 'b'.repeat(1000) }],
+      footer: { text: 'pied' },
+    }));
+    expect(text.replace(/\n/g, '').length).toBeLessThanOrEqual(4000);
+    expect(text).toEndWith('-# pied');
+  });
+
   test('rend le titre cliquable quand l embed porte une url', () => {
     const text = containerText(embedToV2({
       title: 'Ma super video',
