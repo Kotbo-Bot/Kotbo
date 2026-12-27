@@ -15,6 +15,7 @@
   import { onboardingStore } from '../stores/tutorial.svelte';
   import { navigationStore } from '../stores/navigation.svelte';
   import { tabsForPage } from '../config/pageTabs';
+  import { TICKET_SETTING_SECTIONS } from '../ticketSections';
   import { markNavigationSource, trackEvent } from '../telemetry/telemetry';
   import { contentScore, fuzzyScore, moduleKeywords, normalize, pageWords, score, type SearchIndex } from '../utils/paletteSearch';
 import { getLocale } from '../i18n';
@@ -127,6 +128,21 @@ import { getLocale } from '../i18n';
         group: filtersGroup.label,
         action: () => guardedNavigate('/security/filters/security#admin-lock')
       });
+    }
+
+    const tickets = navGroups.flatMap((group) => group.items.map((item) => ({ item, group }))).find(({ item }) => item.href === '/tickets');
+    if (tickets) {
+      for (const section of TICKET_SETTING_SECTIONS) {
+        items.push({
+          id: `setting-tickets-${section.id}`,
+          label: `${tickets.item.name} › ${section.label()}`,
+          sublabel: m.cp_tab_of({ page: m.e1_tickets_tab_config() }),
+          icon: section.icon,
+          group: tickets.group.label,
+          keywords: 'keywords' in section ? section.keywords : undefined,
+          action: () => guardedNavigate(`/tickets/config#${section.id}`)
+        });
+      }
     }
 
     // Admin Items (only if isBotAdmin is true)

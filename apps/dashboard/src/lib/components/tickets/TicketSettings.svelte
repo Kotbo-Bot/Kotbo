@@ -9,6 +9,8 @@
 -->
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
+  import { router } from 'tinro';
+  import { TICKET_SETTING_SECTIONS, type TicketSettingSection } from '../../ticketSections';
   import { m, getLocale } from '../../i18n';
   import { channelDisplayName } from '../../channelUtils';
   import { guide } from '../../stores/guide.svelte';
@@ -184,10 +186,7 @@
   let ticketTypes = $state<TicketTypeDraft[]>([]);
 
   // ─── Navigation ────────────────────────────────────────────────────────────
-  type SectionId =
-    | 'channels' | 'gatekeeping' | 'quotas' | 'sla' | 'inactivity' | 'hours' | 'ai' | 'kb'
-    | 'embed' | 'welcome' | 'recording' | 'satisfaction'
-    | 'archive' | 'storage' | 'github' | 'external' | 'types';
+  type SectionId = TicketSettingSection;
 
   let activeSection = $state<SectionId>('channels');
   /** Écrans étroits : la liste des sections, puis la section choisie. */
@@ -219,6 +218,11 @@
     }
   });
 
+  // Arrivée depuis la recherche rapide (#hours, #external…) : on ouvre la section.
+  $effect(() => {
+    const target = TICKET_SETTING_SECTIONS.find((section) => section.id === $router.hash);
+    if (target) untrack(() => selectSection(target.id));
+  });
 
   let savedSettingsConfig = $state<typeof currentSettings | null>(null);
 
