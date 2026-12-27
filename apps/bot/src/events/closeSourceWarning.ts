@@ -33,7 +33,7 @@ function buildCloseSourceWarningEmbed(): EmbedBuilder {
 		.setTimestamp();
 }
 
-async function sendWarningIfNeeded(thread: AnyThreadChannel): Promise<void> {
+async function sendWarningIfNeeded(thread: AnyThreadChannel, retries = 3): Promise<void> {
 	if (thread.parentId !== FORUM_CHANNEL_ID) return;
 	if (!hasCloseSourceTag(thread)) return;
 
@@ -44,6 +44,11 @@ async function sendWarningIfNeeded(thread: AnyThreadChannel): Promise<void> {
 			`Avertissement close source envoyé dans le post "${thread.name}" (${thread.id})`,
 		);
 	} catch (error) {
+		// 40058 : l'auteur n'a pas encore envoyé le premier message du post.
+		if ((error as { code?: number }).code === 40058 && retries > 0) {
+			setTimeout(() => void sendWarningIfNeeded(thread, retries - 1), 5_000);
+			return;
+		}
 		logger.error(
 			'CloseSource',
 			`Impossible d'envoyer l'avertissement dans le thread ${thread.id}:`,

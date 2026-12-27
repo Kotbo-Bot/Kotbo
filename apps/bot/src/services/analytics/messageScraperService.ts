@@ -2,7 +2,7 @@ import { readStatsConfig } from './statsConfig.js';
 import type { Prisma } from '@prisma/client';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
-import { Client, ChannelType, TextChannel, Collection, Message } from 'discord.js';
+import { Client, ChannelType, TextChannel, Collection, Message, RESTJSONErrorCodes } from 'discord.js';
 import { getDateKey, getHourKey } from './analyticsService.js';
 import {
   acquireGuildScrapeLock,
@@ -400,10 +400,16 @@ async function runScrapeTask(client: Client, guildId: string, force = false): Pr
           // Small delay to protect against Discord API rate limit
           await delay(250);
         } catch (fetchErr) {
-          logger.error('MessageScraper', `Error fetching messages in channel ${channel.id}:`, fetchErr);
-          // Conserver le curseur sans marquer le salon comme terminé afin qu'une
-          // prochaine synchronisation puisse reprendre exactement à cet endroit.
-          channelFetchFailed = fetchErr;
+          const code = (fetchErr as { code?: number }).code;
+          if (code === RESTJSONErrorCodes.MissingAccess || code === RESTJSONErrorCodes.MissingPermissions) {
+            // Droits retirés ou salon fermé au bot : on le saute, les autres salons continuent.
+            logger.warn('MessageScraper', `Salon ${channel.id} inaccessible, ignoré :`, fetchErr);
+          } else {
+            logger.error('MessageScraper', `Error fetching messages in channel ${channel.id}:`, fetchErr);
+            // Conserver le curseur sans marquer le salon comme terminé afin qu'une
+            // prochaine synchronisation puisse reprendre exactement à cet endroit.
+            channelFetchFailed = fetchErr;
+          }
           hasMore = false;
         }
       }

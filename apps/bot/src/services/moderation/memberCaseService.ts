@@ -1,6 +1,7 @@
 import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, PermissionFlagsBits, SeparatorSpacingSize, type Guild, type GuildMember, type User } from 'discord.js';
 import { Prisma, SanctionType, type MemberProfile } from '@prisma/client';
 import prisma from '../../utils/db.js';
+import { upsertRetryingRace } from '../../utils/upsertRetry.js';
 import { kotboEventBus } from '@kotbo/core';
 import { resolveMemberAvatarUrl, resolveUserAvatarUrl } from './memberIdentityService.js';
 import { mediaGallery, sectionOld, separatorOld, text, thumbnailOld, truncate } from '../../utils/embeds.js';
@@ -160,7 +161,7 @@ async function upsertMemberProfile(snapshot: MemberProfileSnapshot): Promise<voi
       ).catch(() => {});
     }
 
-    const saved = await prisma.memberProfile.upsert({
+    const saved = await upsertRetryingRace(() => prisma.memberProfile.upsert({
       where: {
         guildId_userId: {
           guildId: snapshot.guildId,
@@ -199,7 +200,7 @@ async function upsertMemberProfile(snapshot: MemberProfileSnapshot): Promise<voi
         primaryGuildUpdatedAt: snapshot.primaryGuildUpdatedAt ?? null,
       },
       update: updateData,
-    });
+    }));
     publishActivityCounted(snapshot.guildId, snapshot.userId, saved, {
       messages: snapshot.messageCountDelta,
       voiceSeconds: snapshot.voiceTimeSecondsDelta,

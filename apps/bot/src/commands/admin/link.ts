@@ -5,6 +5,7 @@ import {
   PermissionFlagsBits,
   ChannelType,
   EmbedBuilder,
+  InteractionContextType,
 } from 'discord.js';
 import { COLORS, successEmbed, errorEmbed } from '../../utils/embeds.js';
 import { getEffectiveLocale, localized, localizedChoice, type BotLocale, plainMessage, type PlainMessageKey } from '../../utils/i18n.js';
@@ -42,6 +43,7 @@ const TEXT_CHANNELS = [ChannelType.GuildText, ChannelType.GuildAnnouncement] as 
 
 const data = localized(new SlashCommandBuilder(), 'lnk')
   .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+  .setContexts(InteractionContextType.Guild)
   .addSubcommand((sub) =>
     localized(sub, 'lnk_invite')
       .addChannelOption((opt) =>
