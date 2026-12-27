@@ -42,6 +42,8 @@
   import WelcomeExperiments from '../lib/components/welcome/WelcomeExperiments.svelte';
   import WelcomeAppearance from '../lib/components/welcome/WelcomeAppearance.svelte';
   import AnnouncementPreview from '../lib/components/announcements/AnnouncementPreview.svelte';
+  import CardEditor from '../lib/components/welcome/CardEditor.svelte';
+  import { cardPalette, defaultCardDesign, type CardBackground, type CardDesign, type CardKind } from '@kotbo/shared/welcomeCard';
   import {
     fetchWelcomeConfig,
     updateWelcomeConfig,
@@ -141,6 +143,21 @@
   }
   let showAppearance = $state(false);
 
+  let editorKind = $state<CardKind>('welcome');
+  let showCardEditor = $state(false);
+  function openCardEditor(kind: CardKind) {
+    editorKind = kind;
+    showCardEditor = true;
+  }
+  const cardFallback = (kind: CardKind) => kind === 'welcome'
+    ? defaultCardDesign(cardPalette(config.welcomeCardBackground as CardBackground, config.welcomeCardColor))
+    : defaultCardDesign();
+  const cardOf = (kind: CardKind) => ({
+    design: config[`${kind}CardDesign`] ?? cardFallback(kind),
+    imageUrl: config[`${kind}ImageUrl`],
+    kind,
+  });
+
   let config = $state({
     welcomeEnabled: false,
     welcomeChannelId: null as string | null,
@@ -156,6 +173,11 @@
     boostMessage: m.announcements_default_boost_msg(),
     boostImageEnabled: false,
     boostImageUrl: null as string | null,
+    leaveImageEnabled: false,
+    leaveImageUrl: null as string | null,
+    welcomeCardDesign: null as CardDesign | null,
+    leaveCardDesign: null as CardDesign | null,
+    boostCardDesign: null as CardDesign | null,
     joinRoleId: null as string | null,
     tagAutoRoleEnabled: false,
     tagAutoRoleId: null as string | null,
@@ -181,6 +203,11 @@
     boostMessage: m.announcements_default_boost_msg(),
     boostImageEnabled: false,
     boostImageUrl: null as string | null,
+    leaveImageEnabled: false,
+    leaveImageUrl: null as string | null,
+    welcomeCardDesign: null as CardDesign | null,
+    leaveCardDesign: null as CardDesign | null,
+    boostCardDesign: null as CardDesign | null,
     joinRoleId: null as string | null,
     tagAutoRoleEnabled: false,
     tagAutoRoleId: null as string | null,
@@ -234,6 +261,11 @@
           boostMessage: res.config.boostMessage ?? '',
           boostImageEnabled: res.config.boostImageEnabled ?? false,
           boostImageUrl: res.config.boostImageUrl ?? null,
+          leaveImageEnabled: res.config.leaveImageEnabled ?? false,
+          leaveImageUrl: res.config.leaveImageUrl ?? null,
+          welcomeCardDesign: res.config.welcomeCardDesign ?? null,
+          leaveCardDesign: res.config.leaveCardDesign ?? null,
+          boostCardDesign: res.config.boostCardDesign ?? null,
           joinRoleId: res.config.joinRoleId ?? null,
           ...effectiveTagAutoRole({
             tagAutoRoleEnabled: res.config.tagAutoRoleEnabled ?? false,
@@ -282,6 +314,11 @@
         boostMessage: res.config.boostMessage ?? '',
         boostImageEnabled: res.config.boostImageEnabled ?? false,
         boostImageUrl: res.config.boostImageUrl ?? null,
+        leaveImageEnabled: res.config.leaveImageEnabled ?? false,
+        leaveImageUrl: res.config.leaveImageUrl ?? null,
+        welcomeCardDesign: res.config.welcomeCardDesign ?? null,
+        leaveCardDesign: res.config.leaveCardDesign ?? null,
+        boostCardDesign: res.config.boostCardDesign ?? null,
         joinRoleId: res.config.joinRoleId ?? null,
         tagAutoRoleEnabled: res.config.tagAutoRoleEnabled ?? false,
         tagAutoRoleId: res.config.tagAutoRoleId ?? null,
@@ -938,11 +975,12 @@
                       class="input"
                       disabled={!canManageSettings}
                     />
+                    <Button size="sm" icon="edit" onclick={() => openCardEditor('welcome')}>{m.wce_open()}</Button>
                   </div>
                 {/if}
               </div>
 
-              <AnnouncementPreview time="12:00" text={previewText(config.welcomeMessage)} card={config.welcomeImageEnabled ? { imageUrl: config.welcomeImageUrl, title: m.announcements_preview_welcome_title(), subtitle: m.announcements_preview_welcome_sub({ count: '1,234', server: 'KOTBO SERVER' }) } : null} />
+              <AnnouncementPreview time="12:00" text={previewText(config.welcomeMessage)} card={config.welcomeImageEnabled ? cardOf('welcome') : null} />
               <WelcomeAppearance bind:open={showAppearance} bind:config disabled={!canManageSettings} />
             </div>
           {:else}
@@ -950,6 +988,15 @@
           {/if}
         </section>
       {/if}
+
+      <CardEditor
+        bind:open={showCardEditor}
+        bind:design={() => config[`${editorKind}CardDesign`], (v) => (config[`${editorKind}CardDesign`] = v)}
+        fallback={cardFallback(editorKind)}
+        imageUrl={config[`${editorKind}ImageUrl`]}
+        kind={editorKind}
+        disabled={!canManageSettings}
+      />
 
       <!-- Leave Tab -->
       {#if activeTab === 'leave'}
@@ -1017,8 +1064,37 @@
                 ></textarea>
               </div>
 
+              <div class="p-4 rounded-lg bg-surface-container-high/20 border border-outline-variant/5 space-y-3">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <p class="text-sm font-bold">{m.wce_leave_image_enable()}</p>
+                    <p class="text-2xs text-on-surface-variant">{m.wce_leave_image_desc()}</p>
+                  </div>
+                  <ToggleSwitch
+                    checked={config.leaveImageEnabled}
+                    onToggle={(v: boolean) => config.leaveImageEnabled = v}
+                    disabled={!canManageSettings}
+                  />
+                </div>
+
+                {#if config.leaveImageEnabled}
+                  <div class="space-y-1.5 pt-2 animate-in fade-in duration-300">
+                    <label for="lImgUrl" class="text-xs font-semibold text-on-surface-variant ml-2">{m.wce_leave_image_url_label()}</label>
+                    <input
+                      id="lImgUrl"
+                      type="url"
+                      bind:value={config.leaveImageUrl}
+                      placeholder="https://example.com/background.png"
+                      class="input"
+                      disabled={!canManageSettings}
+                    />
+                    <Button size="sm" icon="edit" onclick={() => openCardEditor('leave')}>{m.wce_open()}</Button>
+                  </div>
+                {/if}
+              </div>
+
               <div class="pt-4">
-                <AnnouncementPreview time="12:05" text={previewText(config.leaveMessage)} />
+                <AnnouncementPreview time="12:05" text={previewText(config.leaveMessage)} card={config.leaveImageEnabled ? cardOf('leave') : null} />
               </div>
             </div>
           {:else}
@@ -1117,11 +1193,12 @@
                       class="input"
                       disabled={!canManageSettings}
                     />
+                    <Button size="sm" icon="edit" onclick={() => openCardEditor('boost')}>{m.wce_open()}</Button>
                   </div>
                 {/if}
               </div>
 
-              <AnnouncementPreview time="12:10" text={previewText(config.boostMessage)} card={config.boostImageEnabled ? { imageUrl: config.boostImageUrl, title: m.announcements_preview_boost_title(), subtitle: m.announcements_preview_boost_sub({ count: '1,234', boosts: '18' }) } : null} />
+              <AnnouncementPreview time="12:10" text={previewText(config.boostMessage)} card={config.boostImageEnabled ? cardOf('boost') : null} />
             </div>
           {:else}
             <p class="text-xs text-on-surface-variant italic text-center py-6">{m.announcements_boost_disabled()}</p>
