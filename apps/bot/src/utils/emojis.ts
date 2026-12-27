@@ -326,6 +326,14 @@ export function resolveEmojiShortcodes(text: string | null | undefined): string 
   return result;
 }
 
+const COMPONENT_EMOJI = /^(?:<a?:\w{2,32}:\d{17,20}>|[#*0-9]\uFE0F?\u20E3|[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u{E0020}-\u{E007F}\u200D\uFE0F]+)$/u;
+
+/** Emoji de bouton ou de menu : Discord refuse tout le message si le texte n'en est pas un. */
+export function componentEmoji(text: string | null | undefined): string | undefined {
+  const emoji = resolveEmojiShortcodes(text).trim();
+  return COMPONENT_EMOJI.test(emoji) ? emoji : undefined;
+}
+
 export function resolveEmojiShortcodesToUnicode(text: string | null | undefined): string {
   if (!text) return '';
   let result = text.replace(/<a?:(\w+):\d+>/g, (match, name) => UNICODE_SHORTCODE_MAP.get(name) ?? match);

@@ -21,7 +21,7 @@ import { logger } from '../../utils/logger.js';
 import { resolveLogChannel } from '../../utils/logChannel.js';
 import { broadcastDashboardStateChange } from '../../api/shared/sharding.js';
 import { COLORS, COLORS_RAW, successEmbed, errorEmbed, v2 } from '../../utils/embeds.js';
-import { resolveEmojiShortcodes } from '../../utils/emojis.js';
+import { componentEmoji, resolveEmojiShortcodes } from '../../utils/emojis.js';
 import { generateTranscript } from './transcriptService.js';
 import { ticketTranscriptFilter, transcriptDmRecipients, withClosedSpan } from './ticketTranscriptOptions.js';
 import { beginTicketOpening, endTicketOpening, showRecordingNotice } from './ticketRecordingNotice.js';
@@ -679,7 +679,7 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string, type
           label: type.label.slice(0, 80),
           description: type.description?.slice(0, 100) || undefined,
           value: type.id,
-          emoji: resolveEmojiShortcodes(type.emoji) || undefined,
+          emoji: componentEmoji(type.emoji),
         }))
       );
 
@@ -691,7 +691,7 @@ export async function sendTicketSetupEmbed(client: Client, guildId: string, type
       .setCustomId(`ticket:open_modal:${type.id}`)
       .setLabel(type.label.slice(0, 80))
       .setStyle(resolveButtonStyle(type.buttonStyle))
-      .setEmoji(resolveEmojiShortcodes(type.emoji) || '📩'));
+      .setEmoji(componentEmoji(type.emoji) ?? '📩'));
 
     for (let index = 0; index < buttons.length; index += 5) {
       container.addActionRowComponents(
