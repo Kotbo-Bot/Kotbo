@@ -191,6 +191,23 @@ export function registerEngagementRoutes(): void {
     demoDb.set('giveaways', giveaways().map((g) => (g.id === params.id ? (giveaway = { ...g, winners: g.participants.slice(7, 7 + g.winnerCount) }) : g)));
     return { success: true, winners: giveaway?.winners ?? [] };
   });
+  route('GET', `${gb}/:id/participants`, ({ params }) => ({
+    participants: (giveaways().find((g) => g.id === params.id)?.participants ?? []).map(profile),
+    blocked: demoDb.get('giveaways/blocked', (): string[] => []).map(profile),
+  }));
+  route('DELETE', `${gb}/:id/participants/:userId`, ({ params }) => {
+    demoDb.set('giveaways', giveaways().map((g) => (g.id === params.id ? { ...g, participants: g.participants.filter((id) => id !== params.userId) } : g)));
+    return { success: true };
+  });
+  route('PUT', `${gb}/blocked/:userId`, ({ params }) => {
+    demoDb.set('giveaways/blocked', [...demoDb.get('giveaways/blocked', (): string[] => []), params.userId]);
+    demoDb.set('giveaways', giveaways().map((g) => (g.ended ? g : { ...g, participants: g.participants.filter((id) => id !== params.userId) })));
+    return { success: true };
+  });
+  route('DELETE', `${gb}/blocked/:userId`, ({ params }) => {
+    demoDb.set('giveaways/blocked', demoDb.get('giveaways/blocked', (): string[] => []).filter((id) => id !== params.userId));
+    return { success: true };
+  });
   route('DELETE', `${gb}/:id`, ({ params }) => {
     demoDb.set('giveaways', giveaways().filter((g) => g.id !== params.id));
     return { success: true };

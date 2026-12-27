@@ -194,6 +194,8 @@ export type GiveawayConfigPayload = GiveawayAppearance & {
   clanBonusEnabled: boolean;
   clanBonusWeight: number;
   showBonusRoles: boolean;
+  showParticipantCount: boolean;
+  showParticipantsButton: boolean;
   defaultChannelId: string | null;
 };
 
@@ -265,6 +267,25 @@ export async function deleteGiveaway(giveawayId: string, guildId = authStore.sel
 }
 
 /** Objet RPG remettable par un concours : ce que le sélecteur affiche. */
+export interface GiveawayMember {
+  userId: string;
+  username: string | null;
+  displayName: string;
+  avatarUrl: string | null;
+}
+
+export async function fetchGiveawayParticipants(giveawayId: string, guildId = authStore.selectedGuildId): Promise<{ participants: GiveawayMember[]; blocked: GiveawayMember[] } | null> {
+  return dashboardRequest(`/giveaways/${giveawayId}/participants`, { method: 'GET', guildId, errorContext: 'API Error (Fetch Giveaway Participants):' });
+}
+
+export async function removeGiveawayParticipant(giveawayId: string, userId: string, guildId = authStore.selectedGuildId) {
+  return dashboardMutation(`/giveaways/${giveawayId}/participants/${userId}`, { method: 'DELETE', guildId, errorContext: 'API Error (Remove Giveaway Participant):' });
+}
+
+export async function setGiveawayBlocked(userId: string, blocked: boolean, guildId = authStore.selectedGuildId) {
+  return dashboardMutation(`/giveaways/blocked/${userId}`, { method: blocked ? 'PUT' : 'DELETE', guildId, errorContext: 'API Error (Block Giveaway Member):' });
+}
+
 export interface GiveawayRpgItem {
   id: string;
   name: string;

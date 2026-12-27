@@ -27,6 +27,7 @@
   import EmojiPicker from '../lib/components/EmojiPicker.svelte';
   import MacroTextField from '../lib/components/MacroTextField.svelte';
   import GiveawayPreview from '../lib/components/GiveawayPreview.svelte';
+  import GiveawayParticipants from '../lib/components/GiveawayParticipants.svelte';
   import GiveawayConditionsEditor from '../lib/components/GiveawayConditionsEditor.svelte';
   import { conditionsFromServerFilter, conditionsPayload, type GiveawayConditionDraft } from '../lib/giveawayConditions';
   import type { MacroOption } from '../lib/macros';
@@ -61,6 +62,8 @@
   const configAction = createAsyncActionState();
   let loading = $state(false);
   let showModal = $state(false);
+  /** Concours dont la liste des participants est ouverte. */
+  let participantsOf = $state<{ id: string; prize: string } | null>(null);
 
   const giveawayTabs = ['concours', 'modeles', 'configuration'] as const;
   type GiveawayTab = (typeof giveawayTabs)[number];
@@ -125,6 +128,8 @@
     clanBonusEnabled: true,
     clanBonusWeight: 2,
     showBonusRoles: true,
+    showParticipantCount: false,
+    showParticipantsButton: false,
     defaultChannelId: null as string | null,
     embedColorActive: '#5865F2',
     embedColorPending: '#FAA81A',
@@ -1606,6 +1611,22 @@
           {/if}
 
           <label class="flex items-start gap-3 cursor-pointer">
+            <input type="checkbox" bind:checked={config.showParticipantCount} class="mt-0.5 w-4 h-4 accent-primary cursor-pointer" />
+            <span>
+              <span class="block text-sm text-on-surface">{m.giv_cfg_show_count_label()}</span>
+              <span class="block field-hint">{m.giv_cfg_show_count_help()}</span>
+            </span>
+          </label>
+
+          <label class="flex items-start gap-3 cursor-pointer">
+            <input type="checkbox" bind:checked={config.showParticipantsButton} class="mt-0.5 w-4 h-4 accent-primary cursor-pointer" />
+            <span>
+              <span class="block text-sm text-on-surface">{m.giv_cfg_show_list_label()}</span>
+              <span class="block field-hint">{m.giv_cfg_show_list_help()}</span>
+            </span>
+          </label>
+
+          <label class="flex items-start gap-3 cursor-pointer">
             <input type="checkbox" bind:checked={config.showBonusRoles} class="mt-0.5 w-4 h-4 accent-primary cursor-pointer" />
             <span>
               <span class="block text-sm text-on-surface">{m.giv_cfg_show_bonus_roles_label()}</span>
@@ -1994,9 +2015,14 @@
 
               <!-- Stats row -->
               <div class="flex flex-wrap gap-2 pt-3 border-t border-outline-variant/10">
-                <span class="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-xl bg-blue-500/10 text-on-info-container border border-blue-500/10">
+                <button
+                  type="button"
+                  onclick={() => { participantsOf = { id: giveaway.id, prize: giveaway.prize }; }}
+                  title={m.giv_part_open()}
+                  class="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-xl bg-blue-500/10 text-on-info-container border border-blue-500/10 hover:border-blue-500/40 transition-colors cursor-pointer"
+                >
                   <Papicon icon="Users" size={10} />{m.giv_participants_count({ count: giveaway.participants.length })}
-                </span>
+                </button>
                 <span class="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-xl bg-warning/10 text-on-warning-container border border-warning/10">
                   <Papicon icon="Crown" size={10} />{m.giv_winners_count({ count: giveaway.winnerCount })}
                 </span>
@@ -2110,6 +2136,16 @@
     </div>
   {/if}
 </ModulePage>
+
+{#if participantsOf}
+  <GiveawayParticipants
+    giveawayId={participantsOf.id}
+    prize={participantsOf.prize}
+    canManage={canManageSettings}
+    onClose={() => { participantsOf = null; }}
+    onChanged={async () => applyGiveawaysResponse(await fetchGiveaways())}
+  />
+{/if}
 
 <!-- Modale unique : lancer un concours, ou ranger les mêmes champs sous un nom -->
 {#if showModal}
