@@ -1,9 +1,22 @@
-import { Client, Message } from 'discord.js';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, type Client, type Message, type PartialMessage } from 'discord.js';
 import { kotboEventBus, type FunGameKey } from '@kotbo/core';
 import prisma from '../../utils/db.js';
+import { COLORS } from '../../utils/embeds.js';
 import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import { logger } from '../../utils/logger.js';
 import { recordCountingMistake, recordCountingSuccess, scheduleCountingStatus } from './countingStatsService.js';
+import {
+  addStoryWord,
+  chainWord,
+  defaultRiddles,
+  isStoryWord,
+  normalizeAnswer,
+  requiredLetter,
+  saysYesOrNo,
+  storyWordCount,
+  type Riddle,
+} from './funRules.js';
+import { recordGamePoint, rewardGameWin, type FunReward } from './funScoreService.js';
 import * as m from '../../lib/paraglide/messages.js';
 
 /**
@@ -43,7 +56,8 @@ export async function resetCounting(guildId: string) {
     },
     update: {
       countingCurrent: 0,
-      countingLastUserId: null
+      countingLastUserId: null,
+      countingLastMessageId: null
     }
   });
 }
@@ -151,6 +165,7 @@ export async function handleCountingMessage(message: Message, guildId: string, p
     data: {
       countingCurrent: nextNumber,
       countingLastUserId: message.author.id,
+      countingLastMessageId: message.id,
       countingUpdatedAt: new Date()
     }
   });
@@ -181,6 +196,47 @@ export async function handleCountingMessage(message: Message, guildId: string, p
 }
 
 /**
+ * Le dernier nombre validé vient d'être supprimé (`content` null) ou modifié :
+ * sans rappel, le joueur suivant se tromperait. Une seule alerte par nombre.
+ */
+export async function handleCountingTampered(message: Message | PartialMessage, guildId: string, content: string | null) {
+  const state = await prisma.funGameState.findUnique({
+    where: { guildId },
+    select: { countingCurrent: true, countingLastMessageId: true },
+  });
+  if (state?.countingLastMessageId !== message.id) return;
+  // Discord signale aussi une modification pour un simple épinglage.
+  if (content !== null && /^\d+$/.test(content.trim()) && Number(content) === state.countingCurrent) return;
+
+  const { count: claimed } = await prisma.funGameState.updateMany({
+    where: { guildId, countingLastMessageId: message.id },
+    data: { countingLastMessageId: null },
+  });
+  if (claimed === 0 || !message.channel.isSendable()) return;
+  const locale = await resolveGuildLocale(guildId, message.guild?.preferredLocale);
+  await message.channel
+    .send(m.fun_counting_tampered({ count: state.countingCurrent, next: state.countingCurrent + 1 }, { locale }))
+    .catch(() => null);
+}
+
+const STORY_AUTHORS_SHOWN = 30;
+const STORY_TEXT_SHOWN = 3100;
+
+/** Publie l'histoire terminée. Faux si Discord refuse : elle reste alors en cours. */
+async function publishStory(message: Message, text: string, authorIds: string[]): Promise<boolean> {
+  if (!message.channel.isSendable()) return false;
+  const locale = await messageLocale(message);
+  const shown = authorIds.slice(0, STORY_AUTHORS_SHOWN).map((id) => `<@${id}>`).join(' ');
+  const more = authorIds.length > STORY_AUTHORS_SHOWN ? ` +${authorIds.length - STORY_AUTHORS_SHOWN}` : '';
+  const embed = new EmbedBuilder()
+    .setColor(COLORS.primary)
+    .setTitle(`📖 ${m.fun_story_title({}, { locale })}`)
+    .setDescription(`${text.slice(0, STORY_TEXT_SHOWN)}\n\n-# ${m.fun_story_authors({ authors: `${shown}${more}` }, { locale })}`)
+    .setFooter({ text: m.fun_story_footer({ count: storyWordCount(text) }, { locale }) });
+  return message.channel.send({ embeds: [embed], allowedMentions: { parse: [] } }).then(() => true, () => false);
+}
+
+/**
  * Handles messages in the One Word Story channel.
  */
 export async function handleOneWordStoryMessage(message: Message, guildId: string) {
@@ -188,11 +244,10 @@ export async function handleOneWordStoryMessage(message: Message, guildId: strin
   
   if (!content) return;
 
-  const wordCount = content.split(/\s+/).filter(Boolean).length;
   const gameState = await getOrCreateFunGameState(guildId);
 
   // Validate: exactly one word AND user is not the same as the last one
-  const isInvalid = wordCount !== 1 || gameState.oneWordStoryLastUserId === message.author.id;
+  const isInvalid = !isStoryWord(content) || gameState.oneWordStoryLastUserId === message.author.id;
 
   if (isInvalid) {
     await message.delete().catch(() => null);
@@ -209,11 +264,15 @@ export async function handleOneWordStoryMessage(message: Message, guildId: strin
     return;
   }
 
-  // Valid word! Update last user
+  const story = addStoryWord(gameState.oneWordStoryText, content);
+  const authorIds = [...new Set([...gameState.oneWordStoryAuthorIds, message.author.id])];
+  const published = story.finished && (await publishStory(message, story.text, authorIds));
   await prisma.funGameState.update({
     where: { guildId },
     data: {
-      oneWordStoryLastUserId: message.author.id
+      oneWordStoryLastUserId: message.author.id,
+      oneWordStoryText: published ? '' : story.text,
+      oneWordStoryAuthorIds: published ? [] : authorIds
     }
   });
 }
@@ -242,7 +301,7 @@ function publishGameWon(message: Message, guildId: string, game: FunGameKey, ans
 /**
  * Handles messages in the Guess the Number channel.
  */
-export async function handleGuessNumberMessage(message: Message, guildId: string) {
+export async function handleGuessNumberMessage(message: Message, guildId: string, reward: FunReward) {
   const content = message.content.trim();
   
   if (!/^\d+$/.test(content)) {
@@ -269,79 +328,64 @@ export async function handleGuessNumberMessage(message: Message, guildId: string
 
     await message.react('🎉').catch(() => null);
     const locale = await messageLocale(message);
-    await message.reply(m.y1_fun_guess_won({ user: `${message.author}`, target }, { locale })).catch(() => null);
+    const gains = await rewardGameWin(message, guildId, 'guess_number', reward, locale);
+    await message.reply(`${m.y1_fun_guess_won({ user: `${message.author}`, target }, { locale })}${gains}`).catch(() => null);
     publishGameWon(message, guildId, 'guess_number', String(target));
   }
-}
-
-// Commence et finit par une lettre : un tiret final imposerait « - » comme
-// initiale du mot suivant.
-const WORD_CHAIN_WORD_PATTERN = /^[a-zA-ZÀ-ÖØ-öø-ÿœŒæÆ][a-zA-ZÀ-ÖØ-öø-ÿœŒæÆ-]*[a-zA-ZÀ-ÖØ-öø-ÿœŒæÆ]$/;
-
-// NFD ne décompose pas les ligatures : sans ce remplacement, « œuvre » ne
-// pourrait jamais suivre un mot finissant par « o ».
-function stripAccents(value: string): string {
-  return value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/œ/g, 'oe')
-    .replace(/Œ/g, 'OE')
-    .replace(/æ/g, 'ae')
-    .replace(/Æ/g, 'AE');
 }
 
 /**
  * Resets the word chain game.
  */
 export async function resetWordChain(guildId: string) {
-  return prisma.funGameState.upsert({
-    where: { guildId },
-    create: {
-      guildId,
-      guessNumberTarget: Math.floor(Math.random() * 1000) + 1,
-      wordChainLastWord: null,
-      wordChainLastUserId: null
-    },
-    update: {
-      wordChainLastWord: null,
-      wordChainLastUserId: null
-    }
-  });
+  const [, state] = await prisma.$transaction([
+    prisma.funWordChainWord.deleteMany({ where: { guildId } }),
+    prisma.funGameState.upsert({
+      where: { guildId },
+      create: {
+        guildId,
+        guessNumberTarget: Math.floor(Math.random() * 1000) + 1
+      },
+      update: {
+        wordChainLastWord: null,
+        wordChainLastUserId: null,
+        wordChainLength: 0
+      }
+    }),
+  ]);
+  return state;
 }
 
 /**
  * Handles messages in the Word Chain channel : chaque mot doit commencer par
- * la dernière lettre du précédent, posé par quelqu'un d'autre.
+ * la dernière lettre du précédent, posé par quelqu'un d'autre. Un mot déjà
+ * joué est refusé sans jamais casser la chaîne : personne ne les retient tous.
  *
  * `punitiveMode` détermine ce qui arrive à une erreur, comme pour le comptage.
  */
 export async function handleWordChainMessage(message: Message, guildId: string, punitiveMode: boolean) {
   const content = message.content.trim();
 
-  // Seuls les messages d'un seul mot alphabétique participent au jeu - le
-  // reste (discussion) est laissé tranquille, comme pour le comptage.
-  if (!WORD_CHAIN_WORD_PATTERN.test(content)) {
-    return;
-  }
+  // La discussion est laissée tranquille, comme pour le comptage.
+  const word = chainWord(content);
+  if (!word) return;
 
   const gameState = await getOrCreateFunGameState(guildId);
-  const normalized = stripAccents(content).toLowerCase();
-  const lastWord = gameState.wordChainLastWord ? stripAccents(gameState.wordChainLastWord).toLowerCase() : null;
-  const requiredLetter = lastWord ? lastWord[lastWord.length - 1] : null;
+  const expected = requiredLetter(gameState.wordChainLastWord);
 
   const sameUserTwice = gameState.wordChainLastUserId === message.author.id;
-  const wrongLetter = requiredLetter !== null && normalized[0] !== requiredLetter;
+  const wrongLetter = expected !== null && word[0] !== expected;
 
   if (sameUserTwice || wrongLetter) {
     const locale = await messageLocale(message);
-    const letter = requiredLetter?.toUpperCase() ?? '';
+    const letter = expected?.toUpperCase() ?? '';
     if (punitiveMode) {
       await resetWordChain(guildId);
       await message.react('❌').catch(() => null);
       const reason = sameUserTwice
         ? m.y1_fun_chain_twice_formal({}, { locale })
         : m.y1_fun_chain_letter({ letter }, { locale });
-      await message.reply(m.y1_fun_chain_broken({ user: `${message.author}`, reason }, { locale })).catch(() => null);
+      await message.reply(m.y1_fun_chain_broken({ user: `${message.author}`, reason, count: gameState.wordChainLength, record: gameState.wordChainRecord }, { locale })).catch(() => null);
     } else {
       const reason = sameUserTwice
         ? m.y1_fun_chain_twice_casual({}, { locale })
@@ -351,44 +395,25 @@ export async function handleWordChainMessage(message: Message, guildId: string, 
     return;
   }
 
+  const { count: isNew } = await prisma.funWordChainWord.createMany({ data: [{ guildId, word }], skipDuplicates: true });
+  if (isNew === 0) {
+    await warnMistakeWithoutReset(message, m.fun_chain_repeated({ user: `${message.author}`, word: content }, { locale: await messageLocale(message) }));
+    return;
+  }
+
+  const length = gameState.wordChainLength + 1;
   await prisma.funGameState.update({
     where: { guildId },
     data: {
       wordChainLastWord: content,
-      wordChainLastUserId: message.author.id
+      wordChainLastUserId: message.author.id,
+      wordChainLength: length,
+      wordChainRecord: Math.max(gameState.wordChainRecord, length)
     }
   });
+  await recordGamePoint(guildId, message.author.id, 'word_chain');
 
   await message.react('✅').catch(() => null);
-}
-
-/**
- * Rébus fournis avec Kotbo : ils font tourner le jeu sans aucune saisie, et
- * s'ajoutent à ceux du staff tant que `funEmojiRiddleUseDefaults` est actif.
- */
-export const DEFAULT_EMOJI_RIDDLES: { emojis: string; answers: string[] }[] = [
-  { emojis: '🦁👑', answers: ['le roi lion', 'roi lion'] },
-  { emojis: '🕷️👨', answers: ['spider-man', 'spiderman'] },
-  { emojis: '🧊👸❄️', answers: ['la reine des neiges', 'reine des neiges', 'frozen'] },
-  { emojis: '🦇👨', answers: ['batman'] },
-  { emojis: '🍫🏭', answers: ['charlie et la chocolaterie'] },
-  { emojis: '👽📞🏠', answers: ['et', 'e.t.'] },
-  { emojis: '🧙‍♂️💍', answers: ['le seigneur des anneaux', 'seigneur des anneaux'] },
-  { emojis: '🐉🎂', answers: ['shrek'] },
-  { emojis: '🚢🧊💔', answers: ['titanic'] },
-  { emojis: '👨‍🚀🌾🥔', answers: ['seul sur mars'] },
-  { emojis: '🐟🔍', answers: ['le monde de nemo', 'nemo'] },
-  { emojis: '🦖🏝️', answers: ['jurassic park'] },
-];
-
-// Lettres de toutes les écritures : un rébus du staff peut attendre une
-// réponse en cyrillique ou en japonais, qu'un filtre a-z viderait.
-export function normalizeAnswer(value: string): string {
-  return stripAccents(value)
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N} ]/gu, '')
-    .replace(/\s+/g, ' ')
-    .trim();
 }
 
 /**
@@ -396,15 +421,16 @@ export function normalizeAnswer(value: string): string {
  * Le rébus en cours est écarté quand il reste un autre choix : sinon la bonne
  * réponse qu'on vient de donner resservirait aussitôt.
  */
-async function pickEmojiRiddle(guildId: string, currentEmojis: string | null): Promise<{ emojis: string; answers: string[] }> {
-  const [guild, custom] = await Promise.all([
+async function pickEmojiRiddle(guildId: string, currentEmojis: string | null, discordLocale?: string | null): Promise<Riddle> {
+  const [locale, guild, custom] = await Promise.all([
+    resolveGuildLocale(guildId, discordLocale),
     prisma.guild.findUnique({ where: { id: guildId }, select: { funEmojiRiddleUseDefaults: true } }),
     prisma.funEmojiRiddle.findMany({ where: { guildId }, select: { emojis: true, answers: true } }),
   ]);
 
   let pool = custom.filter((r) => r.answers.length > 0);
   if (guild?.funEmojiRiddleUseDefaults !== false || pool.length === 0) {
-    pool = [...pool, ...DEFAULT_EMOJI_RIDDLES];
+    pool = [...pool, ...defaultRiddles(locale)];
   }
 
   const others = pool.filter((r) => r.emojis !== currentEmojis);
@@ -415,22 +441,59 @@ async function pickEmojiRiddle(guildId: string, currentEmojis: string | null): P
 /**
  * Génère un nouveau rébus emoji.
  */
-export async function resetEmojiRiddle(guildId: string) {
+export async function resetEmojiRiddle(guildId: string, discordLocale?: string | null) {
   const current = await prisma.funGameState.findUnique({ where: { guildId }, select: { emojiRiddleEmojis: true } });
-  const riddle = await pickEmojiRiddle(guildId, current?.emojiRiddleEmojis ?? null);
+  const riddle = await pickEmojiRiddle(guildId, current?.emojiRiddleEmojis ?? null, discordLocale);
   return prisma.funGameState.upsert({
     where: { guildId },
     create: {
       guildId,
       guessNumberTarget: Math.floor(Math.random() * 1000) + 1,
       emojiRiddleEmojis: riddle.emojis,
-      emojiRiddleAnswer: JSON.stringify(riddle.answers)
+      emojiRiddleAnswer: JSON.stringify(riddle.answers),
+      emojiRiddleStartedAt: new Date()
     },
     update: {
       emojiRiddleEmojis: riddle.emojis,
-      emojiRiddleAnswer: JSON.stringify(riddle.answers)
+      emojiRiddleAnswer: JSON.stringify(riddle.answers),
+      emojiRiddleStartedAt: new Date()
     }
   });
+}
+
+export function riddleAnswers(stored: string | null | undefined): string[] {
+  try {
+    return JSON.parse(stored ?? '[]');
+  } catch {
+    return [];
+  }
+}
+
+export function riddleButtons(locale: BotLocale) {
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId('funriddle:hint').setStyle(ButtonStyle.Secondary).setLabel(m.fun_riddle_btn_hint({}, { locale })),
+    new ButtonBuilder().setCustomId('funriddle:skip').setStyle(ButtonStyle.Secondary).setLabel(m.fun_riddle_btn_skip({}, { locale })),
+  );
+}
+
+const RIDDLE_SKIP_DELAY_MS = 5 * 60 * 1000;
+
+type SkipResult =
+  | { ok: true; clue: string; answer: string; next: string }
+  | { ok: false; readyAt: number };
+
+/** Passe le rébus en cours, une fois que le salon a eu le temps de chercher. */
+export async function skipEmojiRiddle(guildId: string, discordLocale?: string | null): Promise<SkipResult> {
+  const state = await getOrCreateFunGameState(guildId);
+  const readyAt = (state.emojiRiddleStartedAt?.getTime() ?? 0) + RIDDLE_SKIP_DELAY_MS;
+  if (readyAt > Date.now()) return { ok: false, readyAt };
+  const next = await resetEmojiRiddle(guildId, discordLocale);
+  return {
+    ok: true,
+    clue: state.emojiRiddleEmojis ?? '',
+    answer: riddleAnswers(state.emojiRiddleAnswer)[0] ?? '',
+    next: next.emojiRiddleEmojis ?? '',
+  };
 }
 
 /**
@@ -442,7 +505,7 @@ export async function announceEmojiRiddle(client: Client, channelId: string, emo
   if (!channel?.isSendable()) return;
   const guild = 'guild' in channel ? channel.guild : null;
   const lang = locale ?? (await resolveGuildLocale(guild?.id, guild?.preferredLocale));
-  await channel.send(m.y1_fun_riddle_new({ emojis }, { locale: lang })).catch(() => null);
+  await channel.send({ content: m.y1_fun_riddle_new({ emojis }, { locale: lang }), components: [riddleButtons(lang)] }).catch(() => null);
 }
 
 /**
@@ -450,25 +513,20 @@ export async function announceEmojiRiddle(client: Client, channelId: string, emo
  * d'erreur : on laisse le salon deviner librement, comme pour le nombre
  * mystère.
  */
-export async function handleEmojiRiddleMessage(message: Message, guildId: string) {
+export async function handleEmojiRiddleMessage(message: Message, guildId: string, reward: FunReward) {
   const content = message.content.trim();
   if (!content) return;
 
   let gameState = await getOrCreateFunGameState(guildId);
   if (!gameState.emojiRiddleEmojis || !gameState.emojiRiddleAnswer) {
-    gameState = await resetEmojiRiddle(guildId);
+    gameState = await resetEmojiRiddle(guildId, message.guild?.preferredLocale);
     if (gameState.emojiRiddleEmojis) {
       await announceEmojiRiddle(message.client, message.channelId, gameState.emojiRiddleEmojis);
     }
     return;
   }
 
-  let answers: string[];
-  try {
-    answers = JSON.parse(gameState.emojiRiddleAnswer ?? '[]');
-  } catch {
-    answers = [];
-  }
+  const answers = riddleAnswers(gameState.emojiRiddleAnswer);
   if (answers.length === 0) return;
 
   const guess = normalizeAnswer(content);
@@ -476,26 +534,27 @@ export async function handleEmojiRiddleMessage(message: Message, guildId: string
   if (!isCorrect) return;
 
   const previousClue = gameState.emojiRiddleEmojis;
-  const nextState = await resetEmojiRiddle(guildId);
+  const nextState = await resetEmojiRiddle(guildId, message.guild?.preferredLocale);
   await message.react('🎉').catch(() => null);
   const locale = await messageLocale(message);
-  await message.reply(m.y1_fun_riddle_won({ user: `${message.author}`, clue: previousClue, answer: answers[0], next: nextState.emojiRiddleEmojis ?? '' }, { locale })).catch(() => null);
+  const gains = await rewardGameWin(message, guildId, 'emoji_riddle', reward, locale);
+  const won = m.y1_fun_riddle_won({ user: `${message.author}`, clue: previousClue, answer: answers[0], next: nextState.emojiRiddleEmojis ?? '' }, { locale });
+  await message.reply({ content: `${won}${gains}`, components: [riddleButtons(locale)] }).catch(() => null);
   publishGameWon(message, guildId, 'emoji_riddle', answers[0]);
 }
 
-const NEVER_SAY_PATTERN = /\b(oui|non)\b/i;
-
 /**
  * Handles messages in the Never Say Yes/No channel : tout message contenant
- * « oui » ou « non » est supprimé, sans état à conserver.
+ * « oui », « non » ou une variante est supprimé, et compté à son auteur.
  */
-export async function handleNeverSayMessage(message: Message) {
-  if (!NEVER_SAY_PATTERN.test(message.content)) return;
+export async function handleNeverSayMessage(message: Message, guildId: string) {
+  const locale = await messageLocale(message);
+  if (!saysYesOrNo(message.content, locale)) return;
 
   await message.delete().catch(() => null);
+  const count = await recordGamePoint(guildId, message.author.id, 'never_say');
   if (!message.channel.isSendable()) return;
-  const locale = await messageLocale(message);
-  const warnMsg = await message.channel.send(m.y1_fun_never_say({ user: `${message.author}` }, { locale })).catch(() => null);
+  const warnMsg = await message.channel.send(m.y1_fun_never_say({ user: `${message.author}`, count }, { locale })).catch(() => null);
   if (warnMsg) {
     setTimeout(() => {
       warnMsg.delete().catch(() => null);

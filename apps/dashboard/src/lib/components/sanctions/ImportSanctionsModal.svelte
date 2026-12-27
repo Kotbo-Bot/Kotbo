@@ -157,7 +157,7 @@
       </div>
 
       {#if parseError}
-        <div class="rounded-lg bg-error/10 text-on-error-container text-xs font-medium p-3">{parseError}</div>
+        <div role="alert" class="rounded-lg bg-error/10 text-on-error-container text-xs font-medium p-3">{parseError}</div>
       {/if}
     </div>
 
@@ -201,15 +201,15 @@
           </div>
         {:else}
           <div class="overflow-x-auto rounded-lg border border-outline-variant/10">
-            <table class="w-full text-xs">
+            <table aria-label={m.a11y_tbl_import_preview()} class="w-full text-xs">
               <thead class="bg-surface-container-high">
                 <tr>
-                  <th class="px-3 py-2 text-left font-semibold text-on-surface-variant">{m.sc_import_row_type()}</th>
-                  <th class="px-3 py-2 text-left font-semibold text-on-surface-variant">{m.sc_import_row_target()}</th>
-                  <th class="px-3 py-2 text-left font-semibold text-on-surface-variant">{m.sc_import_row_moderator()}</th>
-                  <th class="px-3 py-2 text-left font-semibold text-on-surface-variant">{m.sc_import_row_reason()}</th>
-                  <th class="px-3 py-2 text-left font-semibold text-on-surface-variant">{m.sc_import_row_date()}</th>
-                  <th class="px-3 py-2 text-left font-semibold text-on-surface-variant">{m.sc_import_row_duration()}</th>
+                  <th scope="col" class="px-3 py-2 text-left font-semibold text-on-surface-variant">{m.sc_import_row_type()}</th>
+                  <th scope="col" class="px-3 py-2 text-left font-semibold text-on-surface-variant">{m.sc_import_row_target()}</th>
+                  <th scope="col" class="px-3 py-2 text-left font-semibold text-on-surface-variant">{m.sc_import_row_moderator()}</th>
+                  <th scope="col" class="px-3 py-2 text-left font-semibold text-on-surface-variant">{m.sc_import_row_reason()}</th>
+                  <th scope="col" class="px-3 py-2 text-left font-semibold text-on-surface-variant">{m.sc_import_row_date()}</th>
+                  <th scope="col" class="px-3 py-2 text-left font-semibold text-on-surface-variant">{m.sc_import_row_duration()}</th>
                 </tr>
               </thead>
               <tbody>

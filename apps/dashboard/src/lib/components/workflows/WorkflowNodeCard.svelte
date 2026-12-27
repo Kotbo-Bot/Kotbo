@@ -120,7 +120,7 @@
     {#if data.replayOrder != null}
       <span
         class="ml-auto text-2xs font-bold px-1.5 py-0.5 rounded shadow-sm {data.replayStatus === 'ERROR'
-          ? 'bg-red-500 text-white'
+          ? 'bg-red-700 text-white'
           : data.replayStatus === 'SKIPPED'
             ? 'bg-surface-container-highest text-on-surface-variant'
             : 'bg-amber-400 text-black'}"
@@ -182,7 +182,7 @@
       <div class="px-2 py-2 my-1 rounded-lg bg-surface-container-highest/40 border border-outline-variant/15 space-y-1.5 nodrag">
         {#each def.config as field}
           <div class="space-y-1">
-            <label for="node-cfg-{id}-{field.key}" class="text-xs font-semibold text-on-surface-variant/80 block">
+            <label for="node-cfg-{id}-{field.key}" class="text-xs font-semibold text-on-surface-variant block">
               {field.label}
             </label>
 

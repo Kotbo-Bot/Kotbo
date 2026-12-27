@@ -601,6 +601,7 @@
             </Callout>
           {/if}
 
+          <h2 class="sr-only">{m.a11y_page_content()}</h2>
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <SectionCard title={m.pf_identity_seniority()} description={m.pf_staff_career()}>
               <dl class="grid grid-cols-2 gap-x-6 gap-y-5">

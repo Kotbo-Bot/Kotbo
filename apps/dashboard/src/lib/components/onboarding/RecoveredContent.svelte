@@ -54,7 +54,7 @@
       {#if payload.kind === 'welcome'}
         <!-- `whitespace-pre-wrap` : les retours a la ligne du message d'origine
              font partie de ce qui est repris, les masquer changerait le texte. -->
-        <p class="whitespace-pre-wrap break-words font-mono text-2xs leading-relaxed text-on-surface-variant/85">
+        <p class="whitespace-pre-wrap break-words font-mono text-2xs leading-relaxed text-on-surface-variant">
           {payload.message}
         </p>
         <p class="mt-2 text-2xs text-on-surface-variant">
@@ -66,7 +66,7 @@
         <ol class="space-y-2">
           {#each payload.articles as article, index (article.title + index)}
             <li class="flex gap-2">
-              <span class="shrink-0 text-2xs text-on-surface-variant/40 tabular-nums">
+              <span class="shrink-0 text-2xs text-on-surface-variant tabular-nums">
                 {index + 1}.
               </span>
               <div class="min-w-0">
@@ -101,7 +101,7 @@
           <ul class="mt-2.5 flex flex-wrap gap-1.5">
             {#each payload.types as type (type.id)}
               <li
-                class="rounded-md bg-surface-container/70 px-1.5 py-0.5 text-2xs text-on-surface-variant/75"
+                class="rounded-md bg-surface-container/70 px-1.5 py-0.5 text-2xs text-on-surface-variant"
                 title={type.description || undefined}
               >
                 <EmojiText value={type.emoji} /> {type.label}
@@ -118,9 +118,9 @@
         <p class="text-xs font-medium text-on-surface">{payload.title}</p>
         <ul class="mt-1.5 space-y-1">
           {#each payload.options as option (option.roleId)}
-            <li class="flex items-center gap-2 text-xs text-on-surface-variant/75">
+            <li class="flex items-center gap-2 text-xs text-on-surface-variant">
               <span class="w-5 text-center"><EmojiText value={option.emoji} /></span>
-              <span class="text-on-surface-variant/40">→</span>
+              <span class="text-on-surface-variant">→</span>
               <span class="truncate">{option.label}</span>
             </li>
           {/each}

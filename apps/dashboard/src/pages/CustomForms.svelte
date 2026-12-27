@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialogFocus } from '../lib/actions/dialogFocus';
   import { explainDisabled } from '../lib/actions/explainDisabled';
   import { onMount } from 'svelte';
   import { DEMO_BASE } from '../lib/demo/mode';
@@ -295,12 +296,12 @@
         <p class="text-xl font-bold text-error">{error}</p>
       </div>
     {:else if forms.length === 0}
-      <div class="flex flex-col items-center justify-center py-32 text-on-surface-variant/30 border-2 border-dashed border-outline-variant/10 rounded-[4rem] bg-surface-container-low/20">
+      <div class="flex flex-col items-center justify-center py-32 text-on-surface-variant border-2 border-dashed border-outline-variant/10 rounded-[4rem] bg-surface-container-low/20">
         <div class="w-24 h-24 rounded-xl bg-surface-container flex items-center justify-center mb-6 shadow-inner text-purple-400">
           <Papicon icon="description" size={48} />
         </div>
-        <h3 class="text-2xl font-semibold tracking-tight text-on-surface/50 font-sans">{m.cf_no_form_title()}</h3>
-        <p class="mt-3 text-sm max-w-sm text-center opacity-60 font-sans">
+        <h3 class="text-2xl font-semibold tracking-tight text-on-surface font-sans">{m.cf_no_form_title()}</h3>
+        <p class="mt-3 text-sm max-w-sm text-center font-sans">
           {m.cf_no_form_desc()}
         </p>
       </div>
@@ -313,7 +314,7 @@
                 <div class="flex-1 min-w-0">
                   <h3 class="text-lg font-semibold text-on-surface truncate font-sans">{form.name}</h3>
                   {#if form.description}
-                    <p class="text-sm text-on-surface-variant/75 mt-1 line-clamp-2 font-sans">{form.description}</p>
+                    <p class="text-sm text-on-surface-variant mt-1 line-clamp-2 font-sans">{form.description}</p>
                   {/if}
                 </div>
               </div>
@@ -402,7 +403,7 @@
                     class="min-w-0 bg-surface-container rounded-lg px-2 py-1 text-2xs font-semibold outline-none border border-field-border focus:border-primary" />
                 </label>
                 {#if form.isRecruitment}
-                  <p class="text-2xs text-on-surface-variant/40 font-sans -mt-2">
+                  <p class="text-2xs text-on-surface-variant font-sans -mt-2">
                     {m.cf_discord_auth_always()}
                   </p>
 
@@ -423,7 +424,7 @@
                     </select>
                   </div>
                   {#if hierarchies.length > 0}
-                    <p class="text-2xs text-on-surface-variant/40 font-sans -mt-2">
+                    <p class="text-2xs text-on-surface-variant font-sans -mt-2">
                       {m.cf_hierarchy_hint()}
                     </p>
                   {/if}
@@ -529,13 +530,13 @@
 <!-- Create Form Modal -->
 {#if showCreateModal}
   <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
-    <div class="bg-surface border border-outline-variant/30 rounded-xl w-full max-w-xl shadow-sm overflow-hidden animate-in zoom-in-95 duration-200">
+    <div use:dialogFocus={{ onEscape: () => { showCreateModal = false; } }} role="dialog" aria-modal="true" aria-labelledby="cf-create-title" tabindex="-1" class="bg-surface border border-outline-variant/30 rounded-xl w-full max-w-xl shadow-sm overflow-hidden animate-in zoom-in-95 duration-200">
       <div class="p-8 border-b border-outline-variant/20 flex items-center justify-between">
         <div>
-          <h3 class="text-xl font-semibold text-on-surface font-sans">{m.cf_create_modal_title()}</h3>
+          <h3 id="cf-create-title" class="text-xl font-semibold text-on-surface font-sans">{m.cf_create_modal_title()}</h3>
           <p class="text-on-surface-variant text-sm font-sans">{m.cf_create_modal_subtitle()}</p>
         </div>
-        <button onclick={() => showCreateModal = false} class="w-10 h-10 rounded-full flex items-center justify-center hover:bg-surface-hover transition-colors">
+        <button aria-label={m.common_close()} onclick={() => showCreateModal = false} class="w-10 h-10 rounded-full flex items-center justify-center hover:bg-surface-hover transition-colors">
           <Papicon icon="close" size={20} />
         </button>
       </div>

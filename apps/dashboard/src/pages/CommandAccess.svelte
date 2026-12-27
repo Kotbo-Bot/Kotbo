@@ -321,7 +321,7 @@
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div class="flex flex-wrap items-center gap-1.5">
         {#each categories as cat (cat.id)}
-          <button
+          <button aria-pressed={catalogFilter === cat.id}
             type="button"
             onclick={() => { catalogFilter = cat.id; }}
             class="cmd-chip {catalogFilter === cat.id ? 'cmd-chip--active' : ''}"
@@ -394,7 +394,7 @@
                     <span class="badge badge-danger !text-2xs">{m.commands_badge_disabled()}</span>
                   {/if}
                 </div>
-                <p class="mt-1.5 text-sm text-on-surface-variant/80">
+                <p class="mt-1.5 text-sm text-on-surface-variant">
                   {command.description || command.label || m.commands_no_desc()}
                 </p>
               </div>
@@ -445,7 +445,7 @@
                   <div class="cmd-accordion-body">
                     <div class="cmd-picker custom-scrollbar">
                       {#each availableRoles as role (role.id)}
-                        <button
+                        <button aria-pressed={rule.allowedRoleIds.includes(role.id)}
                           type="button"
                           use:explainDisabled={(!canManageSettings) ? m.common_reason_no_permission() : ''}
                           onclick={() => toggleId(command.name, 'allowedRoleIds', role.id)}
@@ -505,7 +505,7 @@
                         <p class="section-label mb-1.5">{m.commands_channels_allowed()}</p>
                         <div class="cmd-picker custom-scrollbar">
                           {#each availableChannels as channel (channel.id)}
-                            <button
+                            <button aria-pressed={rule.allowedChannelIds.includes(channel.id)}
                               type="button"
                               use:explainDisabled={(!canManageSettings) ? m.common_reason_no_permission() : ''}
                               onclick={() => toggleId(command.name, 'allowedChannelIds', channel.id)}
@@ -526,7 +526,7 @@
                         <p class="section-label mb-1.5">{m.commands_roles_blocked()}</p>
                         <div class="cmd-picker custom-scrollbar">
                           {#each availableRoles as role (role.id)}
-                            <button
+                            <button aria-pressed={rule.blockedRoleIds.includes(role.id)}
                               type="button"
                               use:explainDisabled={(!canManageSettings) ? m.common_reason_no_permission() : ''}
                               onclick={() => toggleId(command.name, 'blockedRoleIds', role.id)}

@@ -27,6 +27,8 @@ interface UserPrefs {
   dateFormat: DateFormat;
   accentColor: AccentColor;
   animationsEnabled: boolean;
+  /** Raccourcis sans touche de modification, a couper pour la dictee vocale (RGAA 12.10). */
+  singleKeyShortcuts: boolean;
   showOnlineStatus: boolean;
   /** Couronnes Plus/freemium du menu, masquables sur un serveur déjà abonné. */
   showPlanCrowns: boolean;
@@ -51,6 +53,7 @@ const DEFAULT_PREFS: UserPrefs = {
   dateFormat: 'relative',
   accentColor: 'violet',
   animationsEnabled: true,
+  singleKeyShortcuts: true,
   showOnlineStatus: true,
   showPlanCrowns: true,
   seasonalSkin: true,

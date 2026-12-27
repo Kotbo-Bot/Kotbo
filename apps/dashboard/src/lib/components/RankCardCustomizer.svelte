@@ -364,7 +364,7 @@
             aria-pressed={badges.includes(achievement.id)}
             class="flex items-start gap-3 rounded-lg border px-3 py-2.5 text-left transition-all disabled:cursor-not-allowed {badges.includes(achievement.id) ? 'border-primary bg-primary/10 ring-2 ring-primary/40' : 'border-outline-variant enabled:hover:border-primary/50'}"
           >
-            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-black/70 {isUnlocked ? '' : 'opacity-40 grayscale'}">
+            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-black/70 {isUnlocked ? '' : 'opacity-80 grayscale'}">
               {@render badgeIcon(achievement, 20)}
             </span>
             <span class="min-w-0 flex-1">

@@ -8,6 +8,10 @@ export type ArchipelagoSeaSize = (typeof ARCHIPELAGO_SEA_SIZES)[number];
 export const ARCHIPELAGO_SEA_THEMES = ['SUNNY', 'ICE', 'MIST', 'CORAL', 'FIRE'] as const;
 export type ArchipelagoSeaTheme = (typeof ARCHIPELAGO_SEA_THEMES)[number];
 
+/** Ce qui rôde en mer et change de case avec le temps : les corsaires partout, un monstre par ambiance. */
+export const ARCHIPELAGO_FOE_KINDS = ['CORSAIR', 'GHOST_SHIP', 'LAVA_SERPENT', 'ICE_GIANT', 'GIANT_CRAB'] as const;
+export type ArchipelagoFoeKind = (typeof ARCHIPELAGO_FOE_KINDS)[number];
+
 export interface ArchipelagoSettings {
   /** Taille des prochaines mers : celle en cours garde la sienne. */
   seaSize: ArchipelagoSeaSize;
@@ -89,6 +93,8 @@ export interface ArchipelagoLife {
   /** `more` : bateaux de plus sur la même case, `null` pour ceux que l'étiquette du premier compte déjà. */
   boats: (ChartPoint & { userId: string; name: string; colors: readonly [string, string]; pet: Pet | null; decor: WornDecors; more: number | null })[];
   krakens: (ChartPoint & { left: number; total: number })[];
+  /** Corsaires et monstre du jour, sur les cases découvertes. Le vaisseau fantôme ne se voit que de près : jamais ici. */
+  foes: (ChartPoint & { kind: ArchipelagoFoeKind })[];
   /** La baleine blanche du jour, `null` tant que sa case est cachée. */
   whale: ChartPoint | null;
   storms: ChartPoint[];

@@ -186,7 +186,7 @@
         <EmptyState icon="shield-check" title={m.ste_admin_no_reports()} description="" reason="all-clear" />
       </div>
     {:else}
-      <AdminTable columns={reportColumns} rows={reports} {loading} emptyTitle={m.ste_admin_no_reports()}>
+      <AdminTable label="Signalements" columns={reportColumns} rows={reports} {loading} emptyTitle={m.ste_admin_no_reports()}>
         {#snippet row(item, _index)}
           {@const report = item as AdminSiteReport}
           <tr class="border-b border-outline-variant/60 hover:bg-on-surface/3 transition-colors">
@@ -266,7 +266,7 @@
       {/snippet}
     </AdminToolbar>
 
-    <AdminTable columns={siteColumns} rows={sites} {loading} emptyTitle={m.ste_admin_sites()}>
+    <AdminTable label="Sites" columns={siteColumns} rows={sites} {loading} emptyTitle={m.ste_admin_sites()}>
       {#snippet row(item, _index)}
         {@const site = item as AdminSiteRow}
         <tr class="border-b border-outline-variant/60 hover:bg-on-surface/3 transition-colors">

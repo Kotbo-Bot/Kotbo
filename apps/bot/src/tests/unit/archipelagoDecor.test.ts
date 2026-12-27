@@ -5,7 +5,7 @@ import { DECORS, DECORS_BY_SLOT, DECOR_PRICES, DECOR_SLOTS, NEW_SHIP, type Decor
 import { SeededRng } from '../../utils/seededRng.js';
 
 const sea = generateSea(11, 'SMALL');
-const context = () => ({ now: 0, dayKey: '2026-12-23', rng: new SeededRng(1) });
+const context = () => ({ now: 0, dayKey: '2026-12-23', rng: new SeededRng(1), sailorId: 'me' });
 const rich = (): Sailor => ({ ...createSailor(sea, 0), doubloons: 10_000 });
 const wear = (from: Sailor, decor: Decor) => resolveAction(sea, createProgress(sea), from, { kind: 'DECOR', decor }, context());
 

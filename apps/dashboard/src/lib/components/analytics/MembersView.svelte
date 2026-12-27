@@ -269,7 +269,7 @@
           <p class="px-5 py-6 text-body-sm text-on-surface-variant">{m.anx_mem_links_empty()}</p>
         {:else}
           <div class="table-wrap">
-            <table class="data-table">
+            <table aria-label={m.anx_mem_links_title()} class="data-table">
               <thead>
                 <tr>
                   <th scope="col">{m.anx_mem_link()}</th>

@@ -11,7 +11,7 @@
  * a charge de l'appelant de l'habiller.
  */
 import { Prisma } from '@prisma/client';
-import { DiscordAPIError } from 'discord.js';
+import { DiscordAPIError, HTTPError } from 'discord.js';
 import { errorCode } from './errors.js';
 
 /** Code applicatif rendu au dashboard, en plus du statut HTTP. */
@@ -49,8 +49,8 @@ const PRISMA_UNREACHABLE = new Set(['P1000', 'P1001', 'P1002', 'P1010', 'P1011',
 const PRISMA_TIMEOUT = new Set(['P1008', 'P2024']);
 
 /** Codes systeme d'une dependance qui n'accepte pas la connexion. */
-const NETWORK_DOWN = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'ENETUNREACH', 'ECONNRESET', 'EPIPE']);
-const NETWORK_TIMEOUT = new Set(['ETIMEDOUT', 'ESOCKETTIMEDOUT']);
+const NETWORK_DOWN = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'ENETUNREACH', 'ECONNRESET', 'EPIPE', 'EAI_AGAIN', 'UND_ERR_SOCKET', 'ConnectionRefused', 'ConnectionClosed', 'FailedToOpenSocket']);
+const NETWORK_TIMEOUT = new Set(['ETIMEDOUT', 'ESOCKETTIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT']);
 
 /**
  * Codes Discord qui decrivent une ressource disparue.
@@ -185,7 +185,8 @@ function classifyDiscord(err: unknown): Classification | null {
   // et TOUTE la classification Discord — droits, ressource absente, quota,
   // panne amont — retombait en silence sur « erreur interne ». C'est la forme
   // que prennent les cinq autres sites du depot qui attrapent cette erreur.
-  if (!(err instanceof DiscordAPIError)) return null;
+  // `HTTPError` : reponse 5xx sans corps exploitable, apres les essais de la bibliotheque.
+  if (!(err instanceof DiscordAPIError) && !(err instanceof HTTPError)) return null;
 
   const code = errorCode(err);
   if (typeof code === 'number') {
@@ -239,6 +240,13 @@ export function classifyFailure(err: unknown): Classification {
     classifyDiscord(err) ??
     { status: 500, code: 'internal_error' }
   );
+}
+
+/** Vrai pour une panne passagere : la meme action a une chance de passer plus tard. */
+export function isTransientFailure(err: unknown): boolean {
+  if ([429, 503, 504].includes(classifyFailure(err).status)) return true;
+  // `fetch` range la panne reseau dans `cause`.
+  return err instanceof Error && err.cause !== undefined && isTransientFailure(err.cause);
 }
 
 /** Message adresse a un utilisateur Discord pour un echec de commande. */

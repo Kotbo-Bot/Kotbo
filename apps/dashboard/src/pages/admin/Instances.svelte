@@ -220,7 +220,7 @@
         reason="accumulating"
       />
     {:else}
-      <AdminTable
+      <AdminTable label="Instances du bot"
         {columns}
         rows={visible}
         {loading}

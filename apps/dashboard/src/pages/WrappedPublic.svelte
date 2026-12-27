@@ -59,7 +59,7 @@
     {/if}
   </PublicShell>
 {:else}
-  <div class="grid min-h-screen place-items-center bg-background px-4 text-center text-on-surface">
+  <main class="grid min-h-screen place-items-center bg-background px-4 text-center text-on-surface">
     <section class="grid max-w-md justify-items-center gap-3" aria-live="polite">
       {#if status === 'loading'}
         <p class="text-on-surface-variant">{m.wr_loading()}</p>
@@ -75,5 +75,5 @@
         <Button variant="primary" onclick={load}>{m.wr_retry()}</Button>
       {/if}
     </section>
-  </div>
+  </main>
 {/if}

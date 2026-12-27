@@ -9,11 +9,11 @@ import {
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
-  type ButtonInteraction,
   type ModalSubmitInteraction,
 } from 'discord.js';
 import { TOURNAMENT_ENTRANT_NAME_MAX } from '@kotbo/shared';
 import prisma from '../../../utils/db.js';
+import type { ActionInteraction } from '../../../utils/actionMenu.js';
 import { resolveGuildLocale, type BotLocale } from '../../../utils/i18n.js';
 import { isModuleEnabled } from '../../core/moduleGate.js';
 import * as m from '../../../lib/paraglide/messages.js';
@@ -100,11 +100,11 @@ async function submit(action: string, tournamentId: string, guildId: string, app
   return { text: JOINED[result.outcome](result, locale), written: result.outcome === 'joined' };
 }
 
-export async function handleTourneyTeam(interaction: ButtonInteraction | ModalSubmitInteraction): Promise<void> {
+export async function handleTourneyTeam(interaction: ActionInteraction | ModalSubmitInteraction): Promise<void> {
   const { customId } = interaction;
   const guildId = interaction.guildId ?? '';
   const [action, tournamentId = ''] = customId.slice(TOURNEY_PREFIX.length).split(':');
-  if (interaction.isButton() && action !== TEAM_MINE_ACTION) {
+  if (!interaction.isModalSubmit() && action !== TEAM_MINE_ACTION) {
     // Tout le reste se vérifie à l'envoi : Discord n'attend que trois secondes pour l'ouvrir.
     await interaction.showModal(teamModal(customId, action === TEAM_NEW_ACTION, await resolveGuildLocale(guildId)));
     return;
@@ -121,7 +121,7 @@ export async function handleTourneyTeam(interaction: ButtonInteraction | ModalSu
     await reply(m.tourney_join_closed({}, { locale }));
     return;
   }
-  if (interaction.isButton()) {
+  if (!interaction.isModalSubmit()) {
     await reply(await myTeamText(tournamentId, interaction.user.id, locale));
     return;
   }

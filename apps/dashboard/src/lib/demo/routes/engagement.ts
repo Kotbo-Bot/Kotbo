@@ -120,28 +120,44 @@ const funSeed = () => ({
     funNeverSayChannelId: '900000000000000365',
     funEmojiOnlyChannelId: '900000000000000366',
     funImageOfDayChannelId: '900000000000000367',
-    funConfessionChannelId: '900000000000000368',
-    funConfessionLogChannelId: channelByName('logs').id,
-    funConfessionCooldownSeconds: 600,
     funPunitiveMode: true,
     funEmojiRiddleUseDefaults: true,
+    funRewardCoins: 50,
+    funRewardXp: 20,
   },
+  rewardsPerDay: 5,
   gameState: {
     countingCurrent: 1_284,
     countingLastUserId: PEOPLE[6].id,
     oneWordStoryLastUserId: PEOPLE[7].id,
+    oneWordStoryText: 'Un matin, le dragon du serveur',
     guessNumberTarget: 417,
     wordChainLastWord: 'éléphant',
     wordChainLastUserId: PEOPLE[8].id,
+    wordChainLength: 37,
+    wordChainRecord: 112,
     emojiRiddleEmojis: '🦁👑',
   },
 });
 
 const confessions = () => [
-  { number: 42, content: 'Je fais semblant d’être nul à Valorant pour ne pas devoir carry mes potes.', createdAt: ago(3 * HOUR), revealedAt: null, deletedAt: null },
-  { number: 41, content: 'J’ai rejoint le serveur pour une seule personne et elle ne le sait pas 🙈', createdAt: ago(DAY), revealedAt: null, deletedAt: null },
-  { number: 40, content: 'Ce serveur m’a vraiment aidé cette année, merci à tous.', createdAt: ago(2 * DAY), revealedAt: null, deletedAt: null },
-  { number: 39, content: 'Message supprimé par le staff.', createdAt: ago(3 * DAY), revealedAt: null, deletedAt: ago(3 * DAY) },
+  { number: 42, content: 'Je fais semblant d’être nul à Valorant pour ne pas devoir carry mes potes.', createdAt: ago(3 * HOUR), deletedAt: null, status: 'PENDING', replies: 0 },
+  { number: 41, content: 'J’ai rejoint le serveur pour une seule personne et elle ne le sait pas 🙈', createdAt: ago(DAY), deletedAt: null, status: 'PUBLISHED', replies: 3 },
+  { number: 40, content: 'Ce serveur m’a vraiment aidé cette année, merci à tous.', createdAt: ago(2 * DAY), deletedAt: null, status: 'PUBLISHED', replies: 0 },
+  { number: 39, content: 'Message supprimé par le staff.', createdAt: ago(3 * DAY), deletedAt: ago(3 * DAY), status: 'PUBLISHED', replies: 0 },
+];
+
+const confessionConfigSeed = () => ({
+  channelId: '900000000000000368' as string | null,
+  logChannelId: channelByName('logs').id as string | null,
+  cooldownSeconds: 600,
+  replyCooldownSeconds: 60,
+  showAuthor: false,
+  reviewEnabled: true,
+});
+
+const confessionReveals = () => [
+  { id: 'reveal-1', number: 37, isReply: false, revealedBy: PEOPLE[1].id, revealedByName: PEOPLE[1].displayName, reason: 'Menace envers un membre', createdAt: ago(5 * DAY) },
 ];
 
 export function registerEngagementRoutes(): void {
@@ -234,12 +250,17 @@ export function registerEngagementRoutes(): void {
     const next = demoDb.update('fun', funSeed, (f) => ({ ...f, config: { ...f.config, ...(body ?? {}) } }));
     return { success: true, ...next };
   });
-  route('GET', `${G}/fun/confessions`, () => ({ confessions: confessions() }));
+  const confessionConfig = () => demoDb.get('confessionConfig', confessionConfigSeed);
+  route('GET', `${G}/confessions`, () => ({ config: confessionConfig(), confessions: confessions(), reveals: confessionReveals() }));
+  route('PATCH', `${G}/confessions/config`, ({ body }) => ({
+    config: demoDb.update('confessionConfig', confessionConfigSeed, (current) => ({ ...current, ...(body ?? {}) })),
+  }));
+  route('POST', `${G}/confessions/panel`, () => ({ ok: true }));
   for (const game of ['counting', 'guess-number', 'word-chain', 'emoji-riddle']) {
     route('POST', `${G}/fun/${game}/reset`, () => {
       demoDb.update('fun', funSeed, (f) => ({
         ...f,
-        gameState: { ...f.gameState, ...(game === 'counting' ? { countingCurrent: 0, countingLastUserId: null } : game === 'guess-number' ? { guessNumberTarget: 1 + Math.floor(Math.random() * 1000) } : game === 'word-chain' ? { wordChainLastWord: null, wordChainLastUserId: null } : { emojiRiddleEmojis: '🍕🗼' }) },
+        gameState: { ...f.gameState, ...(game === 'counting' ? { countingCurrent: 0, countingLastUserId: null } : game === 'guess-number' ? { guessNumberTarget: 1 + Math.floor(Math.random() * 1000) } : game === 'word-chain' ? { wordChainLastWord: null, wordChainLastUserId: null, wordChainLength: 0 } : { emojiRiddleEmojis: '🍕🗼' }) },
       }));
       return { success: true };
     });

@@ -309,7 +309,9 @@ export async function releaseJail(
     const sanction = await prisma.sanction.findUnique({ where: { id: jail.sanctionId }, select: { groupId: true } });
     if (sanction?.groupId) {
       const { liftSanctionGroup } = await import('./linkedSanctionService.js');
-      await liftSanctionGroup(client, guildId, sanction.groupId, opts.note).catch(() => null);
+      await liftSanctionGroup(client, guildId, sanction.groupId, opts.note).catch((err) =>
+        logger.warn('Jail', `Levée du groupe ${sanction.groupId} impossible: ${String(err)}`)
+      );
     }
   }
   return true;

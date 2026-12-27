@@ -127,7 +127,7 @@
             {#each permissions as perm}
               <button
                 onclick={() => entry[perm.key] = !entry[perm.key]}
-                class="flex items-center gap-2 px-3 py-1.5 rounded-lg border transition-all {entry[perm.key] ? 'bg-primary/10 border-primary/20 text-primary shadow-sm' : 'bg-transparent border-outline-variant/10 text-on-surface-variant/40 hover:border-outline-variant/30'}"
+                class="flex items-center gap-2 px-3 py-1.5 rounded-lg border transition-all {entry[perm.key] ? 'bg-primary/10 border-primary/20 text-primary shadow-sm' : 'bg-transparent border-outline-variant/10 text-on-surface-variant hover:border-outline-variant/30'}"
               >
                 <Papicon icon={perm.icon} size={14} />
                 <span class="text-xs font-semibold">{perm.label}</span>
@@ -137,7 +137,7 @@
 
           <button 
             onclick={() => removeRole(i)}
-            class="p-2.5 text-on-surface-variant/40 hover:text-error hover:bg-error/10 rounded-xl transition-all"
+            class="p-2.5 text-on-surface-variant hover:text-error hover:bg-error/10 rounded-xl transition-all"
             title={m.rp_delete_rule_title()}
           >
             <Papicon icon="x" size={18} />

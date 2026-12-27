@@ -289,7 +289,7 @@
             icon="layers"
           >
             {#snippet actions()}
-              <button
+              <button aria-expanded={templateOpen}
                 type="button"
                 onclick={() => (templateOpen = !templateOpen)}
                 class="btn btn-tonal btn-sm"

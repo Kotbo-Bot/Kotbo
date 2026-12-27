@@ -1815,7 +1815,7 @@
                         { id: 'tag', label: m.mcm_history_tag(), icon: 'tag', count: historyCounts.tag },
                         { id: 'pronouns', label: m.mcm_history_pronouns(), icon: 'heart', count: historyCounts.pronouns },
                       ] as filter (filter.id)}
-                        <button
+                        <button aria-pressed={historyFilter === filter.id}
                           type="button"
                           class="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors {historyFilter === filter.id ? 'bg-primary text-on-primary' : 'bg-surface-container text-on-surface hover:bg-surface-container-high'}"
                           onclick={() => (historyFilter = filter.id)}
@@ -2024,7 +2024,7 @@
               {:else}
                 <div class="section-card overflow-hidden">
                   <div class="overflow-x-auto">
-                    <table class="mc-table">
+                    <table aria-label={m.mcm_tab_sanctions()} class="mc-table">
                       <thead>
                         <tr>
                           <th scope="col">{m.mcm_col_date()}</th>
@@ -2091,16 +2091,16 @@
               >
                 {#if created.length}
                   <div class="overflow-x-auto">
-                    <table class="w-full min-w-[640px] text-sm">
+                    <table aria-label={m.mcm_created_invites()} class="w-full min-w-[640px] text-sm">
                       <thead>
                         <tr class="text-left text-xs font-medium text-on-surface-variant border-b border-outline-variant/10">
-                          <th class="px-4 py-3">{m.iv_col_code()}</th>
-                          <th class="px-4 py-3">{m.iv_col_source()}</th>
-                          <th class="px-4 py-3">{m.iv_col_status()}</th>
-                          <th class="px-4 py-3 text-right">{m.iv_col_joins()}</th>
-                          <th class="px-4 py-3 text-right">{m.mcm_col_left()}</th>
-                          <th class="px-4 py-3 text-right">{m.iv_col_uses()}</th>
-                          <th class="px-4 py-3">{m.iv_col_creation()}</th>
+                          <th scope="col" class="px-4 py-3">{m.iv_col_code()}</th>
+                          <th scope="col" class="px-4 py-3">{m.iv_col_source()}</th>
+                          <th scope="col" class="px-4 py-3">{m.iv_col_status()}</th>
+                          <th scope="col" class="px-4 py-3 text-right">{m.iv_col_joins()}</th>
+                          <th scope="col" class="px-4 py-3 text-right">{m.mcm_col_left()}</th>
+                          <th scope="col" class="px-4 py-3 text-right">{m.iv_col_uses()}</th>
+                          <th scope="col" class="px-4 py-3">{m.iv_col_creation()}</th>
                         </tr>
                       </thead>
                       <tbody>

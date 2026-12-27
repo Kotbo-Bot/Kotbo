@@ -111,6 +111,81 @@ describe("garde-fou d'accessibilite", () => {
     expect(offenders).toEqual([]);
   });
 
+  test('un voile plein ecran contient une vraie fenetre (RGAA 7.1, 12.8)', () => {
+    // Sans role="dialog" ni focus, le lecteur d'ecran reste sur la page cachee.
+    // La navigation mobile est un tiroir, rendu inerte quand il est ferme.
+    const offenders = sources
+      .filter(({ file }) => !file.endsWith('components/Sidebar.svelte'))
+      .filter(({ text }) => {
+        const divs = openingTags(text, 'div');
+        const veils = divs.filter((tag) => /fixed inset-0/.test(tag) && /bg-black/.test(tag) && !/role="(dialog|alertdialog)"/.test(tag));
+        const dialogs = divs.filter((tag) => /role="(dialog|alertdialog)"/.test(tag));
+        return veils.length > dialogs.length;
+      })
+      .map(({ file }) => file);
+    expect(offenders).toEqual([]);
+  });
+
+  test('une page affichee hors de MainLayout a un titre et une zone principale (RGAA 8.5, 9.2)', () => {
+    const app = readFileSync(join(SRC, 'App.svelte'), 'utf8');
+    const publicRoutes = app.slice(app.indexOf('<LegacySiteGate'), app.indexOf('</LegacySiteGate>'));
+    const names = [...publicRoutes.matchAll(/pages\/(\w+)\.svelte/g)].map(([, name]) => name);
+    const pages = new Set([...names, 'Login', 'Servers', 'Wrapped', 'MemberSpace']);
+    const missing = [...pages].flatMap((name) => {
+      const text = readFileSync(join(SRC, 'pages', `${name}.svelte`), 'utf8');
+      return [
+        ...(/<main\b|'main'|<PublicShell\b/.test(text) ? [] : [`${name} sans <main>`]),
+        ...(/<title>/.test(text) ? [] : [`${name} sans titre`]),
+      ];
+    });
+    expect(names.length).toBeGreaterThan(15);
+    expect(missing).toEqual([]);
+  });
+
+  test('un bouton ne depend pas du seul pointeur (RGAA 7.3)', () => {
+    // onpointerdown sans onclick : Entree et Espace ne declenchent rien.
+    const offenders = sources.flatMap(({ file, text }) =>
+      openingTags(text, 'button')
+        .filter((tag) => /\bon(pointer|mouse)down=/.test(tag) && !/\bonclick\b|\bonkeydown\b/.test(tag))
+        .map(() => file),
+    );
+    expect(offenders).toEqual([]);
+  });
+
+  test('une recherche pilotee aux fleches annonce la suggestion active (RGAA 7.1)', () => {
+    for (const file of ['MemberSearchSelect.svelte', 'CommandPalette.svelte', 'analytics/StatsSearch.svelte']) {
+      const search = fileText(file);
+      expect(search).toContain('role="combobox"');
+      expect(search).toContain('aria-activedescendant=');
+      expect(search).toContain('role="option"');
+    }
+  });
+
+  test('la carte de la tour se modifie au clavier (RGAA 7.3)', () => {
+    const map = readFileSync(join(SRC, 'lib/components/economy/RpgTowerMapEditor.svelte'), 'utf8');
+    expect(map).toContain('onkeydown={onMapKeydown}');
+    expect(map).not.toContain('role="gridcell"');
+  });
+
+  test('un bouton de choix annonce s il est actif, pas seulement par sa couleur (RGAA 3.1, 7.1)', () => {
+    // onclick={() => (mode = 'a')} + class {mode === 'a' ? ...} : la couleur seule disait le choix.
+    const offenders = sources.flatMap(({ file, text }) =>
+      openingTags(text, 'button')
+        .filter((tag) => !/aria-(pressed|selected|current|checked)/.test(tag))
+        .filter((tag) => {
+          const [, state, value] = /onclick=\{\(\) => \(?([\w.]+) = ('[^']*'|[\w.]+)/.exec(tag) ?? [];
+          return Boolean(state) && tag.includes(`{${state} === ${value} ?`);
+        })
+        .map(() => file),
+    );
+    expect(offenders).toEqual([]);
+  });
+
+  test('le focus ne repose pas sur une variable CSS inexistante (RGAA 10.7)', () => {
+    // var(--primary) n'est definie nulle part : la bordure de focus disparaissait.
+    expect(sources.filter(({ text }) => text.includes('var(--primary)')).map(({ file }) => file)).toEqual([]);
+  });
+
   test('les graphiques donnent leurs donnees en tableau (RGAA 1.1, 1.10)', () => {
     // Un canvas Chart.js est muet pour un lecteur d'ecran : il est masque, et
     // le tableau des memes donnees prend le relais.
@@ -246,13 +321,24 @@ describe("garde-fou d'accessibilite", () => {
       'lib/components/MainLayout.svelte',
       'lib/components/admin/AdminShell.svelte',
       'lib/components/onboarding/WizardShell.svelte',
+      // App.svelte : la 404 publique et l'editeur de site hors de MainLayout.
+      'App.svelte',
       'pages/Login.svelte',
       'pages/MemberSpace.svelte',
+      'pages/PublicAppeal.svelte',
+      'pages/PublicForm.svelte',
+      'pages/PublicProfile.svelte',
       'pages/PublicShop.svelte',
       'pages/PublicTicketForm.svelte',
+      'pages/QuizPublic.svelte',
       'pages/SanctionEvidenceFile.svelte',
+      'pages/Servers.svelte',
+      'pages/TournamentPublic.svelte',
+      'pages/TranscriptDetail.svelte',
       'pages/TranscriptPublic.svelte',
       'pages/Verify.svelte',
+      'pages/Wrapped.svelte',
+      'pages/WrappedPublic.svelte',
     ];
     const offenders = sources
       .filter(({ file, text }) => !OWN_MAIN.includes(file) && openingTags(text, 'main').length > 0)
@@ -305,9 +391,7 @@ describe("garde-fou d'accessibilite", () => {
     expect(profile).toContain('m.nbx_open_profile_named(');
   });
 
-  test('les tableaux de donnees ont un titre (RGAA 5.4) : cliquet', () => {
-    // Plafond : il ne remonte jamais, le baisser quand un tableau recoit son titre.
-    const CEILING = 63;
+  test('les tableaux de donnees ont un titre (RGAA 5.4)', () => {
     const untitled = sources.flatMap(({ file, text }) => {
       let from = 0;
       return openingTags(text, 'table').flatMap((tag) => {
@@ -318,8 +402,15 @@ describe("garde-fou d'accessibilite", () => {
         return titled ? [] : [`${file}:${text.slice(0, index).split('\n').length}`];
       });
     });
-    expect(untitled.length).toBeLessThanOrEqual(CEILING);
-    expect(untitled.some((at) => at.startsWith('pages/Sanctions.svelte'))).toBe(false);
+    expect(untitled).toEqual([]);
+  });
+
+  test('les en-tetes de tableau indiquent leur portee et ne sont pas vides (RGAA 5.6, 5.7)', () => {
+    const offenders = sources.flatMap(({ file, text }) => [
+      ...openingTags(text, 'th').filter((tag) => !/\bscope=/.test(tag)).map(() => file),
+      ...(/<th\b[^>]*><\/th>/.test(text) ? [`${file} : en-tete vide`] : []),
+    ]);
+    expect(offenders).toEqual([]);
   });
 
   test('la bordure des champs contraste a 3:1 avec le fond (RGAA 3.3)', () => {
@@ -336,6 +427,63 @@ describe("garde-fou d'accessibilite", () => {
         .map(() => file),
     );
     expect(offenders).toEqual([]);
+  });
+
+  test('les pages ne sautent pas de niveau de titre (RGAA 9.1)', () => {
+    // SectionCard (@kotbo/ui) rend un h3 : l'en-tete de page pose donc un h2.
+    for (const file of ['ModulePage', 'security/SecurityPage']) {
+      expect(sources.find((source) => source.file === `lib/components/${file}.svelte`)?.text).toContain('<h2 class="sr-only">');
+    }
+    // Leur premier h4 vit dans un snippet, affiche sous le h3 d'une carte.
+    const SNIPPETS = new Set(['pages/Drops.svelte', 'pages/Lottery.svelte', 'pages/News.svelte']);
+    const offenders = sources
+      .filter(({ file }) => file.startsWith('pages/'))
+      .flatMap(({ file, text }) => {
+        const levels = [...text.matchAll(/<h([1-6])\b|<SectionCard\b/g)].map((match) => Number(match[1] ?? 3));
+        const jumps = levels.some((level, index) => index > 0 && level > levels[index - 1] + 1);
+        const lateStart = !SNIPPETS.has(file) && levels[0] > 3;
+        return jumps || lateStart ? [`${file} : ${levels.join(' ')}`] : [];
+      });
+    expect(offenders).toEqual([]);
+  });
+
+  test('une ligne de tableau cliquable s\'ouvre aussi au clavier (RGAA 7.3)', () => {
+    const offenders = sources.flatMap(({ file, text }) => {
+      let from = 0;
+      return openingTags(text, 'tr').flatMap((tag) => {
+        const index = text.indexOf(tag, from);
+        from = index + tag.length;
+        if (!/\bonclick=/.test(tag) || /\btabindex=/.test(tag)) return [];
+        return text.slice(from, text.indexOf('</tr>', from)).includes('<button') ? [] : [`${file}:${text.slice(0, index).split('\n').length}`];
+      });
+    });
+    expect(offenders).toEqual([]);
+  });
+
+  test('un bouton a icone seule a un nom (RGAA 11.9)', () => {
+    const offenders = sources.flatMap(({ file, text }) => {
+      let from = 0;
+      return openingTags(text, 'button').flatMap((tag) => {
+        const index = text.indexOf(tag, from);
+        from = index + tag.length;
+        if (/aria-label|title=|aria-hidden="true"|\{\.\.\./.test(tag)) return [];
+        const body = text.slice(from, text.indexOf('</button>', from)).trim();
+        const iconOnly = /^(<Papicon\b[^>]*\/>\s*)+$/.test(body);
+        return iconOnly ? [`${file}:${text.slice(0, index).split('\n').length}`] : [];
+      });
+    });
+    expect(offenders).toEqual([]);
+  });
+
+  test('les raccourcis a une seule touche se coupent dans les parametres (RGAA 12.10)', () => {
+    const offenders = sources
+      .filter(({ text }) => /\bwbShortcut\(|\b(e|event)\.key(\.toLowerCase\(\))? === '[a-z/?]'(?! &&[^;]*\bmod\b)/.test(text))
+      .filter(({ text }) => !/singleKeyShortcuts/.test(text) && !/(ctrlKey|metaKey)/.test(text))
+      .map(({ file }) => file);
+    expect(offenders).toEqual([]);
+    for (const file of ['App.svelte', 'pages/Recruitment.svelte', 'pages/Wellbeing.svelte', 'lib/components/CommandPalette.svelte', 'lib/components/tickets/TicketInboxList.svelte']) {
+      expect(sources.find((source) => source.file === file)?.text).toContain('userPrefs.prefs.singleKeyShortcuts');
+    }
   });
 
   test('pas d\'aria-labelledby vers un id "modal-title" partage', () => {

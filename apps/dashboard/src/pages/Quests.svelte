@@ -97,6 +97,9 @@
     COINS_SPENT: m.eco_quest_obj_coins_spent, ADVENTURES_COMPLETED: m.eco_quest_obj_adventures,
     DAILY_CLAIMS: m.eco_quest_obj_daily, TOWER_FLOORS: m.eco_quest_obj_tower_floors,
     TOWER_MONSTER_KILLS: m.eco_quest_obj_tower_monsters, TOWER_BOSS_KILLS: m.eco_quest_obj_tower_bosses,
+    ARCHIPELAGO_CELLS: m.eco_quest_obj_sea_cells, ARCHIPELAGO_ISLANDS: m.eco_quest_obj_sea_islands,
+    ARCHIPELAGO_KRAKEN_HITS: m.eco_quest_obj_sea_kraken, ARCHIPELAGO_FOES: m.eco_quest_obj_sea_foes,
+    ARCHIPELAGO_RAIDERS: m.eco_quest_obj_sea_raiders,
   };
   const objectiveLabel = (o: string) => OBJECTIVE_LABELS[o]?.() ?? o;
 
@@ -106,6 +109,7 @@
     { label: m.quz_group_community(), items: ['INVITES', 'TICKETS_OPENED', 'SUGGESTIONS_SENT'] },
     { label: m.quz_group_meta(), items: ['QUESTS_COMPLETED'] },
     { label: m.quz_group_rpg(), items: ['MONSTER_KILLS', 'BOSS_KILLS', 'RAID_ASSAULTS', 'RAID_DAMAGE', 'ITEMS_LOOTED', 'FISH_CAUGHT', 'ITEMS_CRAFTED', 'UPGRADES_SUCCEEDED', 'SHOP_PURCHASES', 'BLACK_MARKET_PURCHASES', 'COINS_SPENT', 'ADVENTURES_COMPLETED', 'DAILY_CLAIMS', 'TOWER_FLOORS', 'TOWER_MONSTER_KILLS', 'TOWER_BOSS_KILLS'] },
+    { label: m.eco_quest_group_sea(), items: ['ARCHIPELAGO_CELLS', 'ARCHIPELAGO_ISLANDS', 'ARCHIPELAGO_KRAKEN_HITS', 'ARCHIPELAGO_FOES', 'ARCHIPELAGO_RAIDERS'] },
   ]);
 
   const questTemplates = $derived([
@@ -534,10 +538,10 @@
     <div class="space-y-3">
       {#each data.definitions as quest (quest.id)}
         {@const prereq = quest.prerequisiteQuestId ? data.definitions.find((q) => q.id === quest.prerequisiteQuestId) : null}
-        <div class="bg-surface-container-low/30 border border-outline-variant/10 rounded-xl p-5 space-y-3 transition-all border-l-3 {quest.windowHours >= 168 ? 'border-l-pink-500' : 'border-l-primary'} {!quest.enabled ? 'opacity-50' : ''}">
+        <div class="bg-surface-container-low/30 border border-outline-variant/10 rounded-xl p-5 space-y-3 transition-all border-l-3 {quest.windowHours >= 168 ? 'border-l-pink-500' : 'border-l-primary'} {!quest.enabled ? 'opacity-80' : ''}">
           <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
             <div>
-              <h4 class="text-sm font-semibold text-on-surface">{quest.emoji} {quest.name}</h4>
+              <h3 class="text-sm font-semibold text-on-surface">{quest.emoji} {quest.name}</h3>
               <p class="text-xs text-on-surface-variant mt-0.5">{quest.description}</p>
             </div>
             <div class="flex flex-wrap items-center gap-2 shrink-0">

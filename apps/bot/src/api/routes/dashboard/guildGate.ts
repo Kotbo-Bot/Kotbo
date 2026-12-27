@@ -239,6 +239,13 @@ export async function evaluateGuildGate(
     && (parts[7] === 'block' || parts[7] === 'unblock')
     && method === 'POST';
 
+  // Retirer une annonce du marché : geste de modération, revérifié dans marketplace.ts.
+  const isMarketModerationAction = parts[4] === 'marketplace'
+    && parts.length === 8
+    && parts[5] === 'listings'
+    && parts[7] === 'withdraw'
+    && method === 'POST';
+
   const isMemberModerationAction = parts.length === 7
     && parts[4] === 'members'
     && ((parts[6] === 'note' && method === 'PATCH') || (parts[6] === 'actions' && method === 'POST'));
@@ -352,7 +359,7 @@ export async function evaluateGuildGate(
     ? { ...access, canManageSettings: true }
     : access;
 
-  if (!access.canManageSettings && method !== 'GET' && !hasFeatureWriteRight && !isSanctionAction && !isStaffAbsenceAction && !isStaffResignationAction && !isNotificationAction && !isMeetingAction && !isNewsAction && !isMemberModerationAction && !isGiveawayManagerAction && !isAnalyticsAnnotationAction && !isLogViewAction && !isAegisReviewAction && !isDoingListAction && !isTutoringAction && !isWellbeingAction && !isSuggestionDecisionAction && !isStarboardModerationAction && !isBanAppealModerationAction && !isStaffAbsenceItemAction && !isCallCreationAction && !isDatePollAction && !isAvailabilityAction && !isReminderAction && !isPersonalPreferenceAction && !isOwnWidgetAction && !isSatisfactionDeleteRequest) {
+  if (!access.canManageSettings && method !== 'GET' && !hasFeatureWriteRight && !isSanctionAction && !isStaffAbsenceAction && !isStaffResignationAction && !isNotificationAction && !isMeetingAction && !isNewsAction && !isMemberModerationAction && !isGiveawayManagerAction && !isAnalyticsAnnotationAction && !isLogViewAction && !isAegisReviewAction && !isDoingListAction && !isTutoringAction && !isWellbeingAction && !isSuggestionDecisionAction && !isStarboardModerationAction && !isMarketModerationAction && !isBanAppealModerationAction && !isStaffAbsenceItemAction && !isCallCreationAction && !isDatePollAction && !isAvailabilityAction && !isReminderAction && !isPersonalPreferenceAction && !isOwnWidgetAction && !isSatisfactionDeleteRequest) {
     return deny(403, { error: 'Action réservée aux administrateurs du dashboard.' });
   }
 

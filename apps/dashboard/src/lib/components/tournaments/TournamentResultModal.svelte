@@ -90,7 +90,7 @@
             <TournamentEntrantLabel entrant={slot} avatarUrl={slot ? avatarOf(slot.id) : null} empty={m.trn_tbd()} />
           </span>
           {#if match.bestOf === 1}
-            <Button size="sm" variant={match.winner === index ? 'primary' : 'secondary'} icon="Crown" loading={busy} onclick={() => winner(index)}>{m.trn_result_wins()}</Button>
+            <Button aria-pressed={match.winner === index} size="sm" variant={match.winner === index ? 'primary' : 'secondary'} icon="Crown" loading={busy} onclick={() => winner(index)}>{m.trn_result_wins()}</Button>
           {:else}
             <input
               type="number"

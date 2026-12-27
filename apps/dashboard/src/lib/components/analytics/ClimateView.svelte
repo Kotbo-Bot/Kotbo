@@ -243,7 +243,7 @@
 
       <SectionCard title={m.aegis_channels_title()} description={m.aegis_channels_desc()} flush>
         <div class="table-wrap">
-          <table class="data-table">
+          <table aria-label={m.aegis_channels_title()} class="data-table">
             <thead>
               <tr>
                 <th scope="col">{m.aegis_col_channel()}</th>

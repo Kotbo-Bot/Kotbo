@@ -29,6 +29,8 @@
   import type { Snippet } from 'svelte';
   import { fly } from 'svelte/transition';
   import { m } from '../../i18n';
+  import { brandingStore } from '../../stores/branding.svelte';
+  import { pageTitle } from '../../pageFocus';
   import { authStore } from '../../stores/auth.svelte';
   import { wizard } from '../../stores/onboardingWizard.svelte';
   import { PHASES, phaseOf, stepDefinition, sound } from '../../onboarding';
@@ -154,6 +156,8 @@
 </script>
 
 <svelte:window {onkeydown} />
+
+<svelte:head><title>{pageTitle(title ?? '', brandingStore.brandName)}</title></svelte:head>
 
 <div class="min-h-screen bg-background text-on-background flex flex-col">
   <!-- ── En-tête : identité, serveur, sortie ──────────────────────────────── -->

@@ -370,7 +370,7 @@
         resultCount={filteredPages.length}
         resultLabel="page"
       />
-      <AdminTable
+      <AdminTable label="Onglets les plus ouverts"
         columns={pageColumns}
         rows={visiblePages}
         bind:sortKey
@@ -461,7 +461,7 @@
       </AdminCard>
     </div>
 
-    <AdminTable
+    <AdminTable label="Santé des pages"
       columns={healthColumns}
       rows={data.health ?? []}
       emptyTitle="Aucune mesure de santé sur la période"

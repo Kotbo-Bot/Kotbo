@@ -345,12 +345,11 @@
         <div
           class="wk-col"
           data-day-index={i}
-          role="button"
-          tabindex="0"
+          role="group"
           aria-label={longDay(column.day)}
           onpointerdown={(e) => startSelection(i, e)}
-          onkeydown={(e) => columnKey(column.day, e)}
         >
+          <button type="button" class="wk-add" aria-label={m.a11y_add_slot({ day: longDay(column.day) })} onclick={(e) => selectMorning(column.day, e.currentTarget)}></button>
           {#each hours as hour (hour)}
             <div class="wk-cell"></div>
           {/each}
@@ -638,6 +637,13 @@
     cursor: cell;
     user-select: none;
     touch-action: pan-y;
+  }
+
+  /* Acces clavier a la colonne ; la souris vise la colonne elle-meme. */
+  .wk-add {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
   }
 
   .wk-cell {

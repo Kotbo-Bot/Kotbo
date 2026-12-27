@@ -167,7 +167,7 @@ export function registerRpgRoutes(): void {
     recommendations: { boss: null, monster: null },
   }));
   editable('quests', 'quests', questsSeed, () => ({
-    objectives: ['MONSTER_KILLS', 'BOSS_KILLS', 'RAID_ASSAULTS', 'RAID_DAMAGE', 'ITEMS_LOOTED', 'FISH_CAUGHT', 'ITEMS_CRAFTED', 'UPGRADES_SUCCEEDED', 'SHOP_PURCHASES', 'BLACK_MARKET_PURCHASES', 'COINS_SPENT', 'ADVENTURES_COMPLETED', 'DAILY_CLAIMS', 'TOWER_FLOORS', 'TOWER_MONSTER_KILLS', 'TOWER_BOSS_KILLS'],
+    objectives: ['MONSTER_KILLS', 'BOSS_KILLS', 'RAID_ASSAULTS', 'RAID_DAMAGE', 'ITEMS_LOOTED', 'FISH_CAUGHT', 'ITEMS_CRAFTED', 'UPGRADES_SUCCEEDED', 'SHOP_PURCHASES', 'BLACK_MARKET_PURCHASES', 'COINS_SPENT', 'ADVENTURES_COMPLETED', 'DAILY_CLAIMS', 'TOWER_FLOORS', 'TOWER_MONSTER_KILLS', 'TOWER_BOSS_KILLS', 'ARCHIPELAGO_CELLS', 'ARCHIPELAGO_ISLANDS', 'ARCHIPELAGO_KRAKEN_HITS', 'ARCHIPELAGO_FOES', 'ARCHIPELAGO_RAIDERS'],
     scopes: ['MEMBER', 'TEAM'],
   }));
   route('GET', `${E}/fish`, () => ({ rarityWeights: { COMMON: 60, UNCOMMON: 25, RARE: 10, EPIC: 4, LEGENDARY: 1 }, species: demoDb.get('rpg/fish', fishSeed), rewards: [{ tier: 5, coins: 500, itemName: null }, { tier: 10, coins: 2_000, itemName: 'Canne dorée' }] }));

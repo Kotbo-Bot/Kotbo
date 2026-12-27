@@ -418,7 +418,7 @@
       </div>
 
   {#if summary && summary.signals.length > 0}
-    <div class="flex flex-wrap gap-2" aria-label={m.mp_signals()}>
+    <div role="group" class="flex flex-wrap gap-2" aria-label={m.mp_signals()}>
       {#each summary.signals as signal (signal.key + signal.label)}
         <span class="mp-chip {SIGNAL_CLASS[signal.tone]}">
           <Papicon icon={signal.tone === 'info' ? 'info' : 'alert-triangle'} size={12} />

@@ -655,7 +655,7 @@
     COMPLETED: { label: () => m.wf_exec_status_completed(), color: 'bg-success/15 text-on-success-container' },
     FAILED: { label: () => m.wf_exec_status_failed(), color: 'bg-error/15 text-on-error-container' },
     WAITING: { label: () => m.wf_exec_status_waiting(), color: 'bg-warning/15 text-on-warning-container' },
-    RUNNING: { label: () => m.wf_exec_status_running(), color: 'bg-sky-500/15 text-sky-700 dark:text-sky-300' },
+    RUNNING: { label: () => m.wf_exec_status_running(), color: 'bg-sky-500/15 text-on-info-container' },
     CANCELLED: { label: () => m.wf_exec_status_cancelled(), color: 'bg-surface-container-highest text-on-surface-variant' },
   };
 </script>
@@ -843,7 +843,7 @@
           {/if}
         </div>
         {#if replay.status === 'WAITING'}
-          <div class="flex items-start gap-2.5 p-3 rounded-2xl bg-warning/10 border border-warning/20 text-xs text-amber-800">
+          <div class="flex items-start gap-2.5 p-3 rounded-2xl bg-warning/10 border border-warning/20 text-xs text-on-warning-container">
             <Papicon icon="Warning" size={14} class="shrink-0 mt-0.5" />
             <span>{m.wf_test_suspended()}</span>
           </div>
@@ -935,14 +935,14 @@
         </label>
 
         <div class="flex items-center gap-1 p-1 rounded-xl bg-surface-container-highest/60 border border-outline-variant/15">
-          <button
+          <button aria-pressed={tab === 'steps'}
             onclick={() => (tab = 'steps')}
             disabled={advancedOnly}
             class="px-3 py-1.5 rounded-lg text-xs font-medium transition-all disabled:opacity-30 {tab === 'steps'
               ? 'bg-primary text-on-primary'
               : 'text-on-surface-variant hover:text-on-surface'}"
           >{m.wf_tab_steps()}</button>
-          <button
+          <button aria-pressed={tab === 'graph'}
             onclick={() => (tab = 'graph')}
             class="px-3 py-1.5 rounded-lg text-xs font-medium transition-all {tab === 'graph'
               ? 'bg-primary text-on-primary'
@@ -952,7 +952,7 @@
       </div>
 
       {#if advancedOnly}
-        <p class="flex items-start gap-2 px-4 py-3 rounded-xl bg-warning/10 border border-warning/20 text-2xs text-amber-800">
+        <p class="flex items-start gap-2 px-4 py-3 rounded-xl bg-warning/10 border border-warning/20 text-2xs text-on-warning-container">
           <Papicon icon="Warning" size={13} class="mt-0.5 shrink-0" />
           <span>
             {m.wf_advanced_notice()}
@@ -961,7 +961,7 @@
       {/if}
 
       {#if blocking.length > 0}
-        <p class="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-warning/10 border border-warning/20 text-2xs text-amber-800">
+        <p class="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-warning/10 border border-warning/20 text-2xs text-on-warning-container">
           <Papicon icon="Warning" size={13} />
           {m.wf_incomplete({ n: blocking.length })}
         </p>
@@ -969,7 +969,7 @@
 
       {#if saveWarnings.length > 0}
         <div class="p-3 rounded-2xl bg-warning/10 border border-warning/20 space-y-2">
-          <p class="flex items-center gap-2 text-xs font-semibold text-amber-800">
+          <p class="flex items-center gap-2 text-xs font-semibold text-on-warning-container">
             <Papicon icon="Warning" size={13} />
             {m.wf_save_warnings_title()}
           </p>
@@ -1071,7 +1071,7 @@
                 </div>
                 {#if orphaned}
                   <span
-                    class="px-2.5 py-1 rounded-full text-2xs font-bold shrink-0 bg-warning/15 text-amber-800 border border-warning/30"
+                    class="px-2.5 py-1 rounded-full text-2xs font-bold shrink-0 bg-warning/15 text-on-warning-container border border-warning/30"
                   >{m.wf_status_module_paused()}</span>
                 {:else}
                   <span
@@ -1084,14 +1084,14 @@
 
               {#if orphaned}
                 <p
-                  class="flex items-start gap-2 px-2.5 py-1.5 rounded-lg bg-warning/10 border border-warning/20 text-2xs text-amber-800"
+                  class="flex items-start gap-2 px-2.5 py-1.5 rounded-lg bg-warning/10 border border-warning/20 text-2xs text-on-warning-container"
                 >
                   <Papicon icon="Warning" size={11} class="mt-0.5 shrink-0" />
                   <span>{m.wf_module_paused_hint()}</span>
                 </p>
               {:else if isSilent(workflow)}
                 <p
-                  class="flex items-start gap-2 px-2.5 py-1.5 rounded-lg bg-warning/10 border border-warning/20 text-2xs text-amber-800"
+                  class="flex items-start gap-2 px-2.5 py-1.5 rounded-lg bg-warning/10 border border-warning/20 text-2xs text-on-warning-container"
                 >
                   <Papicon icon="Warning" size={11} class="mt-0.5 shrink-0" />
                   <span><strong>{m.wf_never_started()}</strong> {m.wf_never_started_hint()}</span>
@@ -1129,12 +1129,12 @@
                     </button>
                     <button
                       onclick={() => duplicate(workflow)}
-                      class="px-3 py-1.5 rounded-xl text-xs font-medium bg-surface-container-highest text-on-surface-variant/80 hover:text-on-surface transition-all"
+                      class="px-3 py-1.5 rounded-xl text-xs font-medium bg-surface-container-highest text-on-surface-variant hover:text-on-surface transition-all"
                     >{m.wf_duplicate()}</button>
                     <button
                       onclick={() => share(workflow)}
                       title={m.wf_share_hint()}
-                      class="px-3 py-1.5 rounded-xl text-xs font-medium bg-surface-container-highest text-on-surface-variant/80 hover:text-on-surface transition-all"
+                      class="px-3 py-1.5 rounded-xl text-xs font-medium bg-surface-container-highest text-on-surface-variant hover:text-on-surface transition-all"
                     >{m.wf_share()}</button>
                     <button
                       onclick={() => toggle(workflow)}

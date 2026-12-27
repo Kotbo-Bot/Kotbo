@@ -156,7 +156,7 @@
         <li class="flex items-center gap-3 rounded-lg bg-surface-container-high/20 px-3 py-2">
           <input
             type="checkbox"
-            class="h-4 w-4 shrink-0 accent-[var(--primary)]"
+            class="h-4 w-4 shrink-0 accent-[var(--color-primary)]"
             checked={!!task.doneAt}
             disabled={!canWrite || busyId !== null}
             aria-label={hidden ? m.wb_tasks_toggle_hidden() : m.wb_tasks_toggle({ label: task.label })}

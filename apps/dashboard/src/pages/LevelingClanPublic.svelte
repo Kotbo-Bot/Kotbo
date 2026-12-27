@@ -383,9 +383,9 @@
 
   function getRankBadgeColor(rank: number | null) {
     if (rank === null) return 'bg-surface-container-high text-on-surface-variant';
-    if (rank === 1) return 'bg-amber-500/10 text-amber-500 border border-amber-500/20';
+    if (rank === 1) return 'bg-amber-500/10 text-on-warning-container border border-amber-500/20';
     if (rank === 2) return 'bg-outline/10 text-on-surface-variant border border-outline-variant/20';
-    if (rank === 3) return 'bg-amber-700/10 text-amber-700 border border-amber-700/20';
+    if (rank === 3) return 'bg-amber-700/10 text-on-warning-container border border-amber-700/20';
     return 'bg-surface-container-high text-on-surface-variant';
   }
 </script>
@@ -429,7 +429,7 @@
     {:else if errorMsg}
       <!-- Error Message -->
       <div class="bg-surface-container-low border border-red-200 dark:border-red-950 p-12 rounded-lg text-center space-y-4 shadow-sm">
-        <div class="w-12 h-12 bg-red-50 dark:bg-red-950/35 rounded-full flex items-center justify-center text-red-500 dark:text-red-400 mx-auto">
+        <div class="w-12 h-12 bg-red-50 dark:bg-red-950/35 rounded-full flex items-center justify-center text-on-error-container mx-auto">
           <Papicon icon="AlertTriangle" size={20} />
         </div>
         <div class="space-y-1.5">
@@ -474,15 +474,15 @@
 
       {#if betsEnabled || debts}
         <div class="flex flex-wrap justify-center gap-2 relative z-10">
-          <button
+          <button aria-pressed={activeTab === 'ranking'}
             type="button"
             onclick={() => activeTab = 'ranking'}
-            class="px-5 py-2.5 rounded-lg text-xs font-bold uppercase tracking-widest transition-all cursor-pointer border {activeTab === 'ranking' ? 'bg-amber-500/10 border-amber-500/40 text-amber-600 dark:text-amber-400' : 'bg-surface-container-low border-outline-variant text-on-surface-variant hover:text-on-surface'}"
+            class="px-5 py-2.5 rounded-lg text-xs font-bold uppercase tracking-widest transition-all cursor-pointer border {activeTab === 'ranking' ? 'bg-amber-500/10 border-amber-500/40 text-on-warning-container' : 'bg-surface-container-low border-outline-variant text-on-surface-variant hover:text-on-surface'}"
           >
             {m.clan_public_tab_ranking()}
           </button>
           {#if betsEnabled}
-            <button
+            <button aria-pressed={activeTab === 'bets'}
               type="button"
               onclick={() => activeTab = 'bets'}
               class="px-5 py-2.5 rounded-lg text-xs font-bold uppercase tracking-widest transition-all cursor-pointer border {activeTab === 'bets' ? 'bg-primary/10 border-primary/40 text-primary' : 'bg-surface-container-low border-outline-variant text-on-surface-variant hover:text-on-surface'}"
@@ -491,10 +491,10 @@
             </button>
           {/if}
           {#if debts}
-            <button
+            <button aria-pressed={activeTab === 'debts'}
               type="button"
               onclick={() => activeTab = 'debts'}
-              class="px-5 py-2.5 rounded-lg text-xs font-bold uppercase tracking-widest transition-all cursor-pointer border {activeTab === 'debts' ? 'bg-rose-500/10 border-rose-500/40 text-rose-600 dark:text-rose-400' : 'bg-surface-container-low border-outline-variant text-on-surface-variant hover:text-on-surface'}"
+              class="px-5 py-2.5 rounded-lg text-xs font-bold uppercase tracking-widest transition-all cursor-pointer border {activeTab === 'debts' ? 'bg-rose-500/10 border-rose-500/40 text-on-error-container' : 'bg-surface-container-low border-outline-variant text-on-surface-variant hover:text-on-surface'}"
             >
               {m.clan_public_tab_debts()}
             </button>
@@ -534,13 +534,13 @@
                 <div class="flex items-center gap-2">
                   {#if debtOwed > 0}
                     <span
-                      class="text-xs font-semibold px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-500 border border-rose-500/20"
+                      class="text-xs font-semibold px-2 py-0.5 rounded-full bg-rose-500/10 text-on-error-container border border-rose-500/20"
                       title={m.clan_public_credit_badge_hint()}
                     >
                       {m.clan_public_credit_badge({ amount: debtOwed.toLocaleString(dateLocale()) })}
                     </span>
                   {/if}
-                  <span class="text-lg font-black text-amber-500 tracking-tight">
+                  <span class="text-lg font-black text-on-warning-container tracking-tight">
                     {clan.totalXp.toLocaleString(dateLocale())} XP
                   </span>
                 </div>
@@ -587,7 +587,7 @@
                           {m.clan_public_no_points_yet()}
                         </span>
                       {:else}
-                        <span class="text-xs font-extrabold text-amber-500 tracking-tight shrink-0 pl-2">
+                        <span class="text-xs font-extrabold text-on-warning-container tracking-tight shrink-0 pl-2">
                           {p.xp.toLocaleString(dateLocale())} XP
                         </span>
                       {/if}
@@ -646,16 +646,16 @@
               </div>
 
               <div class="overflow-x-auto">
-                <table class="w-full text-left border-collapse">
+                <table aria-label={m.clan_public_bettors_title()} class="w-full text-left border-collapse">
                   <thead>
                     <tr class="text-xs font-semibold text-on-surface-variant">
-                      <th class="px-6 py-3">#</th>
-                      <th class="px-6 py-3">{m.clan_public_col_user()}</th>
-                      <th class="px-6 py-3 text-center">{m.clan_public_bettors_col_record()}</th>
-                      <th class="px-6 py-3 text-center">{m.clan_public_bettors_col_streak()}</th>
-                      <th class="px-6 py-3 text-right">{m.clan_public_bettors_col_net()}</th>
+                      <th scope="col" class="px-6 py-3">#</th>
+                      <th scope="col" class="px-6 py-3">{m.clan_public_col_user()}</th>
+                      <th scope="col" class="px-6 py-3 text-center">{m.clan_public_bettors_col_record()}</th>
+                      <th scope="col" class="px-6 py-3 text-center">{m.clan_public_bettors_col_streak()}</th>
+                      <th scope="col" class="px-6 py-3 text-right">{m.clan_public_bettors_col_net()}</th>
                       {#if showBettorRewards}
-                        <th class="px-6 py-3 text-right">{m.clan_public_bettors_col_reward()}</th>
+                        <th scope="col" class="px-6 py-3 text-right">{m.clan_public_bettors_col_reward()}</th>
                       {/if}
                     </tr>
                   </thead>
@@ -676,13 +676,13 @@
                           </div>
                         </td>
                         <td class="px-6 py-3 text-center whitespace-nowrap text-xs font-bold">
-                          <span class="text-emerald-600 dark:text-emerald-400">{bettor.wins}</span>
+                          <span class="text-on-success-container">{bettor.wins}</span>
                           <span class="text-on-surface-variant px-0.5">/</span>
-                          <span class="text-red-500">{bettor.losses}</span>
+                          <span class="text-on-error-container">{bettor.losses}</span>
                         </td>
                         <td class="px-6 py-3 text-center whitespace-nowrap">
                           {#if bettor.bestStreak > 1}
-                            <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-500 border border-amber-500/20">
+                            <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-500/10 text-on-warning-container border border-amber-500/20">
                               {m.clan_public_bettors_streak({ n: bettor.bestStreak })}
                             </span>
                           {:else}
@@ -690,7 +690,7 @@
                           {/if}
                         </td>
                         <td class="px-6 py-3 text-right whitespace-nowrap">
-                          <span class="font-black tracking-tight {bettor.netGain >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500'}">
+                          <span class="font-black tracking-tight {bettor.netGain >= 0 ? 'text-on-success-container' : 'text-on-error-container'}">
                             {bettor.netGain >= 0 ? '+' : ''}{bettor.netGain.toLocaleString(dateLocale())}
                           </span>
                         </td>
@@ -714,7 +714,7 @@
                                     {m.clan_public_bettors_top1()}
                                   </span>
                                 {/if}
-                                <span class="text-2xs font-black tabular-nums px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-500 border border-amber-500/20">
+                                <span class="text-2xs font-black tabular-nums px-2 py-0.5 rounded-md bg-amber-500/10 text-on-warning-container border border-amber-500/20">
                                   {m.clan_public_bettors_reward_amount({ amount: bettor.reward.toLocaleString(dateLocale()) })}
                                 </span>
                               </div>
@@ -751,7 +751,7 @@
                     </div>
 
                     <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
-                      <span class="inline-flex items-center gap-1.5 font-bold text-emerald-600 dark:text-emerald-400 min-w-0">
+                      <span class="inline-flex items-center gap-1.5 font-bold text-on-success-container min-w-0">
                         <Papicon icon="Crown" size={14} />
                         <span class="truncate">{betSideLabel(bet.winners)}</span>
                         {#if bet.winningSideLabel && (bet.winners?.length ?? 0) > 1}
@@ -762,11 +762,11 @@
                       <span class="inline-flex items-center gap-1.5 font-semibold text-on-surface-variant min-w-0">
                         <span class="truncate">{betSideLabel(bet.losers)}</span>
                       </span>
-                      <span class="ml-auto font-black tracking-tight text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+                      <span class="ml-auto font-black tracking-tight text-on-success-container whitespace-nowrap">
                         +{betNetGain(bet).toLocaleString(dateLocale())}
                       </span>
                       {#if bet.creditUsed > 0}
-                        <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-500 border border-rose-500/20 whitespace-nowrap">
+                        <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-rose-500/10 text-on-error-container border border-rose-500/20 whitespace-nowrap">
                           {m.clan_public_bets_on_credit({ amount: bet.creditUsed.toLocaleString(dateLocale()) })}
                         </span>
                       {/if}
@@ -782,7 +782,7 @@
         <div class="grid gap-4 sm:grid-cols-3 relative z-10">
           <div class="pub-card bg-surface-container-low border border-outline-variant rounded-2xl p-5">
             <p class="text-xs font-semibold text-on-surface-variant">{m.clan_public_debt_total_label()}</p>
-            <p class="text-2xl font-black text-rose-500 tracking-tight mt-1">{debtTotals.owed.toLocaleString(dateLocale())}</p>
+            <p class="text-2xl font-black text-on-error-container tracking-tight mt-1">{debtTotals.owed.toLocaleString(dateLocale())}</p>
             {#if debtTotals.engaged > 0}
               <p class="text-2xs text-on-surface-variant mt-1 leading-snug" title={m.clan_public_debt_engaged_desc()}>
                 {m.clan_public_debt_engaged_hint({ amount: debtTotals.engaged.toLocaleString(dateLocale()) })}
@@ -798,7 +798,7 @@
           </div>
           <div class="pub-card bg-surface-container-low border border-outline-variant rounded-2xl p-5">
             <p class="text-xs font-semibold text-on-surface-variant">{m.clan_public_debt_average_label()}</p>
-            <p class="text-2xl font-black text-amber-500 tracking-tight mt-1">{debtAverage.toLocaleString(dateLocale())}</p>
+            <p class="text-2xl font-black text-on-warning-container tracking-tight mt-1">{debtAverage.toLocaleString(dateLocale())}</p>
             <p class="text-2xs text-on-surface-variant mt-1 leading-snug">{m.clan_public_debt_average_hint()}</p>
           </div>
         </div>
@@ -836,7 +836,7 @@
                   <div class="flex items-center justify-between p-3.5 rounded-xl bg-surface-container/50 border border-outline-variant/10">
                     <span class="text-xs font-semibold text-on-surface-variant">{m.clan_public_debt_clan_total()}</span>
                     <span class="text-right">
-                      <span class="block text-lg font-black text-rose-500 tracking-tight">
+                      <span class="block text-lg font-black text-on-error-container tracking-tight">
                         {clan.totalDebt.toLocaleString(dateLocale())}
                       </span>
                       {#if clan.totalEngaged > 0}
@@ -858,7 +858,7 @@
                       {#each clan.debtors as debtor, i}
                         <div class="flex items-center justify-between p-2.5 hover:bg-surface-container/50 rounded-xl transition-all duration-200">
                           <div class="flex items-center gap-3 min-w-0">
-                            <span class="min-w-6 h-6 px-1.5 rounded-md flex items-center justify-center text-xs font-black shrink-0 tabular-nums bg-rose-500/10 text-rose-500">
+                            <span class="min-w-6 h-6 px-1.5 rounded-md flex items-center justify-center text-xs font-black shrink-0 tabular-nums bg-rose-500/10 text-on-error-container">
                               {i + 1}
                             </span>
                             {#if debtor.avatarUrl}
@@ -873,7 +873,7 @@
                             </span>
                           </div>
                           <span class="shrink-0 pl-2 text-right">
-                            <span class="block text-xs font-extrabold text-rose-500 tracking-tight">
+                            <span class="block text-xs font-extrabold text-on-error-container tracking-tight">
                               -{debtor.amount.toLocaleString(dateLocale())}
                             </span>
                             {#if debtor.engaged > 0}
@@ -907,7 +907,7 @@
                   <div class="flex items-center justify-between p-2.5 rounded-xl">
                     <span class="text-sm font-bold text-on-surface truncate">{debtor.displayName}</span>
                     <span class="shrink-0 pl-2 text-right">
-                      <span class="block text-xs font-extrabold text-rose-500 tracking-tight">-{debtor.amount.toLocaleString(dateLocale())}</span>
+                      <span class="block text-xs font-extrabold text-on-error-container tracking-tight">-{debtor.amount.toLocaleString(dateLocale())}</span>
                       {#if debtor.engaged > 0}
                         <span class="block text-2xs text-on-surface-variant leading-snug">
                           {m.clan_public_debt_engaged_hint({ amount: debtor.engaged.toLocaleString(dateLocale()) })}
@@ -938,13 +938,13 @@
           </div>
         {:else}
           <div class="overflow-x-auto">
-            <table class="w-full text-left border-collapse">
+            <table aria-label={m.clan_public_recent_scores_title()} class="w-full text-left border-collapse">
               <thead>
                 <tr class="text-xs font-semibold text-on-surface-variant">
-                  <th class="px-6 py-3">{m.clan_public_col_date()}</th>
-                  <th class="px-6 py-3">{m.clan_public_col_user()}</th>
-                  <th class="px-6 py-3">{m.clan_public_col_source()}</th>
-                  <th class="px-6 py-3 text-right">{m.clan_public_col_score()}</th>
+                  <th scope="col" class="px-6 py-3">{m.clan_public_col_date()}</th>
+                  <th scope="col" class="px-6 py-3">{m.clan_public_col_user()}</th>
+                  <th scope="col" class="px-6 py-3">{m.clan_public_col_source()}</th>
+                  <th scope="col" class="px-6 py-3 text-right">{m.clan_public_col_score()}</th>
                 </tr>
               </thead>
               <tbody>
@@ -963,15 +963,15 @@
                           {:else}
                             <div class="w-6 h-6 rounded-full bg-surface-container-high flex items-center justify-center text-[9px] font-bold text-on-surface-variant uppercase shrink-0">{s.displayName.slice(0, 2)}</div>
                           {/if}
-                          <span class="font-semibold text-orange-500 dark:text-orange-400 truncate">{s.displayName}</span>
+                          <span class="font-semibold text-on-warning-container truncate">{s.displayName}</span>
                         {/if}
                       </div>
                     </td>
                     <td class="px-6 py-3">
                       {#if s.source === 'ADMIN'}
-                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-violet-500/10 text-violet-500 border border-violet-500/20">{m.clan_public_admin_badge()}</span>
+                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-violet-500/10 text-violet-800 dark:text-violet-300 border border-violet-500/20">{m.clan_public_admin_badge()}</span>
                       {:else if s.source === 'BOOST'}
-                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-pink-500/10 text-pink-500 border border-pink-500/20">{m.clan_public_source_boost()}</span>
+                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-pink-500/10 text-pink-800 dark:text-pink-300 border border-pink-500/20">{m.clan_public_source_boost()}</span>
                       {:else if s.source === 'BET'}
                         <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">{m.clan_public_source_bet()}</span>
                       {:else if s.source === 'BET_TOP1'}
@@ -981,41 +981,41 @@
                       {:else if s.source === 'BET_TOP3'}
                         <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">{m.clan_public_source_bet_top3()}</span>
                       {:else if s.source === 'DEBT'}
-                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-500 border border-rose-500/20">{m.clan_public_source_debt()}</span>
+                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-rose-500/10 text-on-error-container border border-rose-500/20">{m.clan_public_source_debt()}</span>
                       {:else if s.source === 'DROP'}
-                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-teal-500/10 text-teal-500 border border-teal-500/20">{m.clan_public_source_drop()}</span>
+                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-teal-500/10 text-teal-800 dark:text-teal-300 border border-teal-500/20">{m.clan_public_source_drop()}</span>
                       {:else if s.source === 'RPG_BOSS'}
-                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-fuchsia-500/10 text-fuchsia-500 border border-fuchsia-500/20">{m.clan_public_source_rpg_boss()}</span>
+                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-fuchsia-500/10 text-fuchsia-800 dark:text-fuchsia-300 border border-fuchsia-500/20">{m.clan_public_source_rpg_boss()}</span>
                       {:else if s.source === 'RPG_MOB'}
-                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-fuchsia-500/10 text-fuchsia-500 border border-fuchsia-500/20">{m.clan_public_source_rpg_mob()}</span>
+                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-fuchsia-500/10 text-fuchsia-800 dark:text-fuchsia-300 border border-fuchsia-500/20">{m.clan_public_source_rpg_mob()}</span>
                       {:else if s.source === 'RPG_QUEST'}
-                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-fuchsia-500/10 text-fuchsia-500 border border-fuchsia-500/20">{m.clan_public_source_rpg_quest()}</span>
+                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-fuchsia-500/10 text-fuchsia-800 dark:text-fuchsia-300 border border-fuchsia-500/20">{m.clan_public_source_rpg_quest()}</span>
                       {:else if s.source === 'RPG_RAID'}
-                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-fuchsia-500/10 text-fuchsia-500 border border-fuchsia-500/20">{m.clan_public_source_rpg_raid()}</span>
+                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-fuchsia-500/10 text-fuchsia-800 dark:text-fuchsia-300 border border-fuchsia-500/20">{m.clan_public_source_rpg_raid()}</span>
                       {:else if s.source === 'RPG_ITEM'}
-                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-fuchsia-500/10 text-fuchsia-500 border border-fuchsia-500/20">{m.clan_public_source_rpg_item()}</span>
+                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-fuchsia-500/10 text-fuchsia-800 dark:text-fuchsia-300 border border-fuchsia-500/20">{m.clan_public_source_rpg_item()}</span>
                       {:else if s.source === 'RPG_FIRST_KILL'}
                         <!-- Or : un exploit unique, qui se détache des gains RPG ordinaires. -->
-                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-yellow-500/10 text-yellow-500 border border-yellow-500/30"><Papicon icon="award" size={10} /> {m.clan_public_source_rpg_first_kill()}</span>
+                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-yellow-500/10 text-on-warning-container border border-yellow-500/30"><Papicon icon="award" size={10} /> {m.clan_public_source_rpg_first_kill()}</span>
                       {:else if s.source === 'RPG_FISHBOOK'}
-                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-500 border border-cyan-500/20"><Papicon icon="Fish" size={10} /> {m.clan_public_source_rpg_fishbook()}</span>
+                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-cyan-500/10 text-on-info-container border border-cyan-500/20"><Papicon icon="Fish" size={10} /> {m.clan_public_source_rpg_fishbook()}</span>
                       {:else if s.source === 'RPG_TOWER'}
-                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-fuchsia-500/10 text-fuchsia-500 border border-fuchsia-500/20">{m.clan_public_source_rpg_tower()}</span>
+                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-fuchsia-500/10 text-fuchsia-800 dark:text-fuchsia-300 border border-fuchsia-500/20">{m.clan_public_source_rpg_tower()}</span>
                       {:else if s.source === 'RPG_TOWER_CLAN'}
-                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-fuchsia-500/10 text-fuchsia-500 border border-fuchsia-500/20">{m.clan_public_source_rpg_tower_clan()}</span>
+                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-fuchsia-500/10 text-fuchsia-800 dark:text-fuchsia-300 border border-fuchsia-500/20">{m.clan_public_source_rpg_tower_clan()}</span>
                       {:else if s.source === 'RPG'}
                         <!-- Gains enregistres avant la separation des trois origines. -->
-                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-fuchsia-500/10 text-fuchsia-500 border border-fuchsia-500/20">{m.clan_public_source_rpg()}</span>
+                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-fuchsia-500/10 text-fuchsia-800 dark:text-fuchsia-300 border border-fuchsia-500/20">{m.clan_public_source_rpg()}</span>
                       {:else if s.source === 'DAILY_ALGO'}
                         <!-- Ambre : ni le violet, ni le rose, ni le bleu ciel ne sont pris,
                              et l'orange sert déjà aux pseudos dans ce même tableau. -->
-                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-500 border border-amber-500/20">{m.clan_public_source_daily_algo()}</span>
+                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-500/10 text-on-warning-container border border-amber-500/20">{m.clan_public_source_daily_algo()}</span>
                       {:else}
-                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-500 border border-sky-500/20">{m.clan_public_source_xp()}</span>
+                        <span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-sky-500/10 text-on-info-container border border-sky-500/20">{m.clan_public_source_xp()}</span>
                       {/if}
                     </td>
                     <td class="px-6 py-3 text-right whitespace-nowrap">
-                      <span class="font-black tracking-tight {s.amount > 0 ? 'text-emerald-600 dark:text-emerald-400' : s.amount < 0 ? 'text-red-500' : 'text-on-surface-variant'}">
+                      <span class="font-black tracking-tight {s.amount > 0 ? 'text-on-success-container' : s.amount < 0 ? 'text-on-error-container' : 'text-on-surface-variant'}">
                         {s.amount > 0 ? '+' : ''}{s.amount.toLocaleString(dateLocale())}
                       </span>
                       {#if s.credit > 0}

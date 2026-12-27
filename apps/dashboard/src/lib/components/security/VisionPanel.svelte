@@ -322,7 +322,7 @@
     icon="ImageOff"
   >
     <div class="space-y-2">
-      <button
+      <button aria-pressed={openedList === null}
         type="button"
         class="w-full flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition-colors {openedList === null ? 'border-primary/50 bg-primary/5' : 'border-outline-variant/30 hover:border-outline-variant'}"
         onclick={() => openList(null)}
@@ -437,7 +437,7 @@
         {:else}
           <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
             {#each images as image (image.id)}
-              <div class="rounded-xl border overflow-hidden {image.status === 'ALLOWED' ? 'border-outline-variant/30 opacity-60' : 'border-outline-variant/30'}">
+              <div class="rounded-xl border overflow-hidden {image.status === 'ALLOWED' ? 'border-outline-variant/30 opacity-80' : 'border-outline-variant/30'}">
                 {#if image.thumb}
                   <img src={image.thumb} alt={image.filename ?? m.vis_banned_image()} class="w-full h-24 object-contain bg-surface-container" />
                 {:else}

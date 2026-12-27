@@ -700,6 +700,12 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "createdAt": "__NOW__",
     "updatedAt": "__NOW__"
   },
+  "ArchipelagoBestiary": {
+    "guildId": "",
+    "userId": "",
+    "kills": {},
+    "updatedAt": "__NOW__"
+  },
   "ArchipelagoPurse": {
     "guildId": "",
     "userId": "",
@@ -718,6 +724,8 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "townGifts": 0,
     "whalePhotoDay": null,
     "milestone": 0,
+    "raidNotice": null,
+    "pillagedOn": null,
     "startedAt": "__NOW__",
     "completedAt": null
   },
@@ -738,6 +746,8 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "sosAt": null,
     "sosOpen": false,
     "photoDay": null,
+    "hunts": {},
+    "contracts": {},
     "riddleFound": false,
     "bonusPaid": 0,
     "version": 0,
@@ -748,6 +758,20 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "id": "",
     "seaId": "",
     "islandId": 0,
+    "userId": "",
+    "createdAt": "__NOW__"
+  },
+  "ArchipelagoKrakenHit": {
+    "id": "",
+    "seaId": "",
+    "kraken": 0,
+    "userId": "",
+    "createdAt": "__NOW__"
+  },
+  "ArchipelagoRaidHit": {
+    "id": "",
+    "seaId": "",
+    "day": "",
     "userId": "",
     "createdAt": "__NOW__"
   },
@@ -971,8 +995,8 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "adminLockEnabled": false,
     "adminLockAction": "BLOCK",
     "adminLockSecurityRoleIds": [],
-    "adminLockStaffGrantAdmin": false,
     "adminLockNotifyChannelId": null,
+    "adminLockStaffGrantAdmin": false,
     "burstSuspendEnabled": false,
     "burstSuspendFastLimit": 5,
     "burstSuspendFastWindowSec": 1,
@@ -1383,6 +1407,14 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "content": "",
     "createdAt": "__NOW__"
   },
+  "FeedbackAttachment": {
+    "id": "",
+    "feedbackId": "",
+    "fileName": "",
+    "sizeBytes": 0,
+    "data": "",
+    "createdAt": "__NOW__"
+  },
   "BumpState": {
     "guildId": "",
     "provider": "",
@@ -1692,12 +1724,18 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "countingRecord": 0,
     "countingUpdatedAt": null,
     "countingStatusMessageId": null,
+    "countingLastMessageId": null,
     "oneWordStoryLastUserId": null,
+    "oneWordStoryText": "",
+    "oneWordStoryAuthorIds": [],
     "guessNumberTarget": 0,
     "wordChainLastWord": null,
     "wordChainLastUserId": null,
+    "wordChainLength": 0,
+    "wordChainRecord": 0,
     "emojiRiddleEmojis": null,
-    "emojiRiddleAnswer": null
+    "emojiRiddleAnswer": null,
+    "emojiRiddleStartedAt": null
   },
   "FunCountingPlayer": {
     "guildId": "",
@@ -1705,6 +1743,18 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "correct": 0,
     "failed": 0,
     "score": 0
+  },
+  "FunWordChainWord": {
+    "guildId": "",
+    "word": ""
+  },
+  "FunGamePlayer": {
+    "guildId": "",
+    "userId": "",
+    "game": "",
+    "score": 0,
+    "rewardedDay": null,
+    "rewardedToday": 0
   },
   "FunEmojiRiddle": {
     "id": "",
@@ -1854,6 +1904,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "rewardCoins": 0,
     "categories": [],
     "showVoters": false,
+    "votersForModerators": false,
     "createdAt": "__NOW__",
     "updatedAt": "__NOW__"
   },
@@ -1878,10 +1929,47 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "content": "",
     "channelId": null,
     "messageId": null,
+    "status": "PUBLISHED",
+    "repliesOpen": true,
+    "sensitive": false,
+    "authorNotified": false,
+    "notifyReplies": false,
+    "replyNotifiedAt": null,
     "revealedAt": null,
     "revealedBy": null,
     "deletedAt": null,
     "deletedBy": null,
+    "createdAt": "__NOW__"
+  },
+  "ConfessionReply": {
+    "id": "",
+    "guildId": "",
+    "confessionId": "",
+    "authorId": "",
+    "mask": null,
+    "content": "",
+    "messageId": null,
+    "deletedAt": null,
+    "deletedBy": null,
+    "createdAt": "__NOW__"
+  },
+  "ConfessionReport": {
+    "id": "",
+    "guildId": "",
+    "confessionId": "",
+    "replyId": null,
+    "targetId": "",
+    "reporterId": "",
+    "reason": "",
+    "createdAt": "__NOW__"
+  },
+  "ConfessionReveal": {
+    "id": "",
+    "guildId": "",
+    "confessionId": "",
+    "replyId": null,
+    "revealedBy": "",
+    "reason": null,
     "createdAt": "__NOW__"
   },
   "NewsArticle": {
@@ -2480,6 +2568,18 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "maxTransferAmount": 5000,
     "transferCooldownMin": 15,
     "marketplaceTaxPercent": 5,
+    "marketMaxDurationHours": 168,
+    "marketMaxListings": 0,
+    "marketMinUnitPrice": 1,
+    "marketMaxUnitPrice": 100000000,
+    "marketBlockedItemIds": [],
+    "marketLockBidAuctions": true,
+    "marketBidStepPercent": 5,
+    "marketAntiSnipeMin": 5,
+    "marketDmEnabled": true,
+    "marketAnnounceChannelId": null,
+    "marketAnnounceListings": true,
+    "marketBigSalePrice": 0,
     "blackMarketEnabled": false,
     "blackMarketIntervalDays": 7,
     "blackMarketDurationMin": 120,
@@ -2567,6 +2667,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "lastBattle": null,
     "lastBossBattle": null,
     "favoriteItemIds": [],
+    "marketDmEnabled": true,
     "trackedMonsterId": null,
     "activeTitleId": null,
     "heroCape": null,
@@ -3509,11 +3610,17 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "funNeverSayChannelId": null,
     "funEmojiOnlyChannelId": null,
     "funImageOfDayChannelId": null,
+    "confessionEnabled": false,
+    "confessionShowAuthor": false,
+    "confessionReviewEnabled": false,
     "funConfessionChannelId": null,
     "funConfessionLogChannelId": null,
     "funConfessionCooldownSeconds": 60,
+    "confessionReplyCooldownSeconds": 60,
     "funPunitiveMode": true,
     "funEmojiRiddleUseDefaults": true,
+    "funRewardCoins": 0,
+    "funRewardXp": 0,
     "economyEnabled": false,
     "economyChannelId": null,
     "verificationEnabled": false,
@@ -3915,6 +4022,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "price": 0,
     "currentBid": null,
     "bidderId": null,
+    "buyoutPrice": null,
     "expiresAt": "__NOW__",
     "createdAt": "__NOW__",
     "updatedAt": "__NOW__"
@@ -3928,6 +4036,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "itemId": "",
     "quantity": 0,
     "price": 0,
+    "tax": null,
     "upgrade": 0,
     "createdAt": "__NOW__"
   },
@@ -5560,7 +5669,6 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "pollId": "",
     "optionId": "",
     "staffUserId": "",
-    "weight": 1,
     "createdAt": "__NOW__"
   },
   "StaffProcedure": {
@@ -6768,7 +6876,8 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "guildId": "",
     "role": "MEMBER",
     "addedById": "",
-    "addedAt": "__NOW__"
+    "addedAt": "__NOW__",
+    "localGroups": []
   },
   "WhiteLabelInstance": {
     "id": "",

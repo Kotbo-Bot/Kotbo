@@ -85,6 +85,7 @@ export const SEGMENT_FEATURE_KEYS: Record<string, string | string[]> = {
   quests: 'quests',
   economy: 'economy',
   fun: 'fun',
+  confessions: 'confessions',
   birthdays: 'birthdays',
   archipelago: 'archipelago',
   giveaways: 'giveaways',

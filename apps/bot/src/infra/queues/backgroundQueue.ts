@@ -15,7 +15,6 @@ export type BackgroundJobName =
   | 'huggingface'
   | 'digest'
   | 'weekly-recap'
-  | 'sanctions'
   | 'staff-warnings-expiration'
   | 'staff-blacklist-expiration'
   | 'activity-10min-snapshot'
@@ -110,7 +109,7 @@ type BackgroundJobPayload = {
 };
 
 // Un bot perso a sa propre file : son worker ne voit que son serveur, il ne doit
-// pas prendre les jobs (sanctions, giveaways…) du bot principal.
+// pas prendre les jobs (giveaways, saisons…) du bot principal.
 // Lu au démarrage de la file, une fois l'instance courante connue.
 function queueName(): string {
   const instance = getCurrentInstance();

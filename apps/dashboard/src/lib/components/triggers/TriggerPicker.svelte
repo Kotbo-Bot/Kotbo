@@ -53,7 +53,7 @@
       </h4>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
         {#each triggers.filter((trigger) => trigger.group === group) as trigger (trigger.type)}
-          <button
+          <button aria-pressed={selected === trigger.type}
             type="button"
             onclick={() => onPick(trigger.type)}
             class="flex items-start gap-3 p-3.5 rounded-2xl text-left border transition-all {selected === trigger.type

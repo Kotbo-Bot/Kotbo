@@ -169,7 +169,7 @@
   const toneChip: Record<AdminTone, string> = {
     danger: 'bg-error/12 text-on-error-container',
     warning: 'bg-warning/12 text-on-warning-container',
-    info: 'bg-sky-500/12 text-sky-500',
+    info: 'bg-sky-500/12 text-on-info-container',
     success: 'bg-success/12 text-on-success-container',
     primary: 'bg-primary/12 text-primary',
     neutral: 'bg-on-surface/8 text-on-surface-variant',

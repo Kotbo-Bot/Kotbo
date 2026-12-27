@@ -1,7 +1,8 @@
-import { Client, Events, Message } from 'discord.js';
+import { Client, Events, type Message, type PartialMessage } from 'discord.js';
 import { getCachedGuild } from '../utils/cache.js';
 import {
   handleCountingMessage,
+  handleCountingTampered,
   handleOneWordStoryMessage,
   handleGuessNumberMessage,
   handleWordChainMessage,
@@ -9,27 +10,10 @@ import {
   handleNeverSayMessage,
   handleEmojiOnlyMessage
 } from '../services/features/funService.js';
+import { runInChannelOrder } from '../services/features/funChannelQueue.js';
 import { handleImageOfDayMessage } from '../services/features/imageOfDayService.js';
 import { logger } from '../utils/logger.js';
 import { isModuleEnabled } from '../services/core/moduleGate.js';
-
-/**
- * File par salon. Chaque jeu lit son état en base puis l'écrit : deux messages
- * traités en parallèle lisaient le même état, et un « 6 » envoyé juste après un
- * « 5 » était jugé faux, ce qui remettait le comptage à zéro en mode punitif.
- */
-const channelQueues = new Map<string, Promise<void>>();
-
-function runInChannelOrder(channelId: string, task: () => Promise<void>): Promise<void> {
-  const run = (channelQueues.get(channelId) ?? Promise.resolve())
-    .catch(() => undefined)
-    .then(task)
-    .finally(() => {
-      if (channelQueues.get(channelId) === run) channelQueues.delete(channelId);
-    });
-  channelQueues.set(channelId, run);
-  return run;
-}
 
 /**
  * Registers the message listener for Fun Channels.
@@ -46,7 +30,24 @@ export function registerFunEventsListener(client: Client) {
     void runInChannelOrder(message.channelId, () => handleFunMessage(message, guildId));
   });
 
+  client.on(Events.MessageDelete, (message) => watchLastCount(message, null));
+  client.on(Events.MessageUpdate, (_before, after) => {
+    if (after.content !== null) watchLastCount(after, after.content);
+  });
+
   logger.info('System', 'Écouteur des Salons Fun enregistré.');
+}
+
+/** `content` : texte après modification, null pour une suppression. */
+function watchLastCount(message: Message | PartialMessage, content: string | null) {
+  const { guildId } = message;
+  if (!guildId) return;
+  void (async () => {
+    const guild = await getCachedGuild(guildId);
+    if (!guild?.funEnabled || guild.funCountingChannelId !== message.channelId) return;
+    if (!(await isModuleEnabled(guildId, 'fun'))) return;
+    await runInChannelOrder(message.channelId, () => handleCountingTampered(message, guildId, content));
+  })().catch((error) => logger.error('FunEvents', 'Suivi du dernier nombre impossible :', error));
 }
 
 async function handleFunMessage(message: Message, guildId: string) {
@@ -59,19 +60,20 @@ async function handleFunMessage(message: Message, guildId: string) {
     if (!guild || !guild.funEnabled) return;
 
     const channelId = message.channelId;
+    const reward = { coins: guild.funRewardCoins ?? 0, xp: guild.funRewardXp ?? 0 };
 
     if (guild.funCountingChannelId && channelId === guild.funCountingChannelId) {
       await handleCountingMessage(message, guildId, guild.funPunitiveMode);
     } else if (guild.funOneWordStoryChannelId && channelId === guild.funOneWordStoryChannelId) {
       await handleOneWordStoryMessage(message, guildId);
     } else if (guild.funGuessNumberChannelId && channelId === guild.funGuessNumberChannelId) {
-      await handleGuessNumberMessage(message, guildId);
+      await handleGuessNumberMessage(message, guildId, reward);
     } else if (guild.funWordChainChannelId && channelId === guild.funWordChainChannelId) {
       await handleWordChainMessage(message, guildId, guild.funPunitiveMode);
     } else if (guild.funEmojiRiddleChannelId && channelId === guild.funEmojiRiddleChannelId) {
-      await handleEmojiRiddleMessage(message, guildId);
+      await handleEmojiRiddleMessage(message, guildId, reward);
     } else if (guild.funNeverSayChannelId && channelId === guild.funNeverSayChannelId) {
-      await handleNeverSayMessage(message);
+      await handleNeverSayMessage(message, guildId);
     } else if (guild.funEmojiOnlyChannelId && channelId === guild.funEmojiOnlyChannelId) {
       await handleEmojiOnlyMessage(message);
     } else if (guild.funImageOfDayChannelId && channelId === guild.funImageOfDayChannelId) {

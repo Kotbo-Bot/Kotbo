@@ -45,7 +45,7 @@
   } = $props();
 </script>
 
-<article class="library-card group flex flex-col rounded-xl border border-outline-variant/20 bg-surface-container-low/40 p-4 {enabled ? '' : 'opacity-65'}">
+<article class="library-card group flex flex-col rounded-xl border border-outline-variant/20 bg-surface-container-low/40 p-4 {enabled ? '' : 'opacity-80'}">
   <div class="flex items-start gap-3">
     <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-surface-container text-xl" aria-hidden="true">
       {@render icon()}

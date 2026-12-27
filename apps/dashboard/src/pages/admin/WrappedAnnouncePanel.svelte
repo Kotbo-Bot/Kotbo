@@ -146,7 +146,7 @@
       {#if status.entries.length}
         <div class="overflow-x-auto">
           <table class="w-full text-sm" aria-label="Journal des annonces par serveur">
-            <thead><tr class="text-left text-on-surface-variant"><th class="py-2 pr-4 font-semibold">Serveur</th><th class="pr-4 font-semibold">Statut</th><th class="pr-4 font-semibold">Essais</th><th class="pr-4 font-semibold">Raison</th><th class="font-semibold">Date</th></tr></thead>
+            <thead><tr class="text-left text-on-surface-variant"><th scope="col" class="py-2 pr-4 font-semibold">Serveur</th><th scope="col" class="pr-4 font-semibold">Statut</th><th scope="col" class="pr-4 font-semibold">Essais</th><th scope="col" class="pr-4 font-semibold">Raison</th><th scope="col" class="font-semibold">Date</th></tr></thead>
             <tbody>
               {#each status.entries as entry (`${entry.guildId}-${entry.at}`)}
                 <tr class="border-t border-outline-variant">

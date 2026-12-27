@@ -237,14 +237,14 @@
             class="cursor-default px-4 py-3 transition-colors {on ? 'bg-primary/10 shadow-[inset_3px_0_0_0_var(--color-primary)]' : anchorId === entry.id ? 'bg-primary/5' : 'hover:bg-surface-container/50'} {focused && selection.cursor === entry.id ? 'outline outline-1 -outline-offset-2 outline-primary/60' : ''}"
             onclick={(e) => onrowclick(e, entry.id)}
           >
-            <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs text-on-surface-variant {gone ? 'opacity-60' : ''}">
+            <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs text-on-surface-variant {gone ? 'opacity-80' : ''}">
               <time class="tabular-nums" datetime={entry.at}>{time(entry.at)}</time>
               <span class="badge badge-neutral">{entry.type}</span>
               {#if entry.deleted}<span class="badge badge-warning">{m.tl_deleted_badge()}</span>{/if}
               {#if anchorId === entry.id}<span class="badge badge-info">{m.tl_anchor_badge()}</span>{/if}
               {#if gone}<span class="badge badge-danger">{m.tl_removed_badge()}</span>{/if}
             </div>
-            <p class="mt-1 text-sm text-on-surface {gone ? 'line-through opacity-60' : ''}">
+            <p class="mt-1 text-sm text-on-surface {gone ? 'line-through' : ''}">
               {#if actor}<span class="font-semibold">{@render marked(actor)}</span>{/if}
               {#if actor && target}<span class="text-on-surface-variant"> → </span>{/if}
               {#if target}<span class="font-semibold">{@render marked(target)}</span>{/if}
@@ -252,7 +252,7 @@
               {@render marked(text(entry, 'summary', entry.summary))}
             </p>
             {#if entry.content}
-              <p class="mt-1 whitespace-pre-wrap break-words rounded-lg bg-surface-container px-3 py-2 text-sm text-on-surface {gone ? 'line-through opacity-60' : ''}">{@render marked(text(entry, 'content', entry.content))}</p>
+              <p class="mt-1 whitespace-pre-wrap break-words rounded-lg bg-surface-container px-3 py-2 text-sm text-on-surface {gone ? 'line-through' : ''}">{@render marked(text(entry, 'content', entry.content))}</p>
             {/if}
             {#if roles.length > 0}
               <p class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs">
@@ -264,7 +264,7 @@
               </p>
             {/if}
             {#if entry.fields && Object.keys(entry.fields).length > 0}
-              <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs {gone ? 'opacity-60' : ''}">
+              <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs {gone ? 'opacity-80' : ''}">
                 {#each Object.entries(entry.fields) as [key, value] (key)}
                   <dt class="text-on-surface-variant">{key}</dt>
                   <dd class="break-words text-on-surface">{@render marked(text(entry, `fields.${key}`, value))}</dd>

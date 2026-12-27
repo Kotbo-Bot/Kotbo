@@ -178,6 +178,11 @@ const MODULE_SEO: Record<string, { slug: { fr: string; en: string }; nameFr?: st
     nameEn: 'Fun channels',
     descriptionEn: 'Counting, one-word story, mystery number and channel mini-games.',
   },
+  confessions: {
+    slug: { fr: 'confessions-discord', en: 'discord-confessions' },
+    nameEn: 'Confessions',
+    descriptionEn: 'Anonymous messages posted from a button, masked replies in a thread and staff oversight.',
+  },
   tickets: {
     slug: { fr: 'tickets-discord', en: 'discord-tickets' },
     nameEn: 'Support tickets',

@@ -113,7 +113,7 @@
           <input id="cmd-search" type="search" class="input w-full sm:w-72" placeholder={m.anx_cmd_search()} bind:value={search} />
         </div>
         <div class="table-wrap">
-          <table class="data-table">
+          <table aria-label={m.anx_cmd_table()} class="data-table">
             <thead>
               <tr>
                 <th scope="col">{m.anx_cmd_command()}</th>

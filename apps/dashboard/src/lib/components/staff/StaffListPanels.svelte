@@ -115,16 +115,16 @@
 <Modal bind:open={modalOpen} title={editingId ? m.slp_edit() : m.slp_new()} size="md" closeOnBackdropClick={!saving}>
   <div class="space-y-4">
     <label class="block">
-      <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.rpan_field_title()}</span>
+      <span class="text-xs font-bold text-on-surface-variant ml-1 mb-2 block">{m.rpan_field_title()}</span>
       <FormInput type="text" bind:value={draft.title} className="w-full" />
     </label>
     <div>
-      <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.rpan_field_channel()}</span>
+      <span class="text-xs font-bold text-on-surface-variant ml-1 mb-2 block">{m.rpan_field_channel()}</span>
       <SearchableSelect bind:value={draft.channelId} options={channels} placeholder={m.rpan_field_channel()} />
     </div>
     {#if hierarchies.length > 0}
       <div>
-        <span class="text-xs font-bold text-on-surface-variant/80 ml-1 mb-2 block">{m.slp_field_hierarchy()}</span>
+        <span class="text-xs font-bold text-on-surface-variant ml-1 mb-2 block">{m.slp_field_hierarchy()}</span>
         <SearchableSelect bind:value={draft.hierarchyId} options={hierarchies} placeholder={m.slp_all_grades()} showId={false} />
       </div>
     {/if}

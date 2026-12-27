@@ -124,6 +124,9 @@
     background: var(--surface-container-lowest);
     color: var(--on-surface-variant);
   }
+  .focus__field:focus-within {
+    box-shadow: 0 0 0 1px var(--primary-color);
+  }
   .focus__field input {
     min-width: 0;
     flex: 1;

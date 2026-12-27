@@ -17,8 +17,12 @@
   }
 </script>
 
+<svelte:window onkeydown={(event) => { if (open && event.key === 'Escape') open = false; }} />
+
 <div class="relative">
   <button
+    aria-expanded={open}
+    aria-label={m.an_export_button()}
     onclick={() => open = !open}
     class="p-2 rounded-lg bg-surface-container-high/40 hover:bg-surface-container-high border border-outline-variant/10 text-on-surface-variant hover:text-on-surface transition-all"
     title={m.an_export_button()}

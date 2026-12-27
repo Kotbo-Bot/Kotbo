@@ -31,6 +31,6 @@
     </DiscordScope>
   </div>
   {#if more > 0}
-    <p class="pointer-events-none px-4 pb-2.5 text-xs {themeStore.mode === 'light' ? 'text-black/55' : 'text-white/55'}">{m.tkr2_hit_more({ count: more })}</p>
+    <p class="pointer-events-none px-4 pb-2.5 text-xs {themeStore.mode === 'light' ? 'text-black/70' : 'text-white/70'}">{m.tkr2_hit_more({ count: more })}</p>
   {/if}
 </div>

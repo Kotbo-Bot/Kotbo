@@ -372,7 +372,7 @@ export const COMMAND_MODULES = new Map<ApplicationCommandDefinition, string>([
   [workCommand, 'economy'],
   [excuseCommand, 'fun'],
   [countingStatsCommand, 'fun'],
-  [confessionCommand, 'fun'],
+  [confessionCommand, 'confessions'],
 
   // Contenu & intégrations
   // `/channel` reste hors module : `/channel info` est un outil de sécurité,

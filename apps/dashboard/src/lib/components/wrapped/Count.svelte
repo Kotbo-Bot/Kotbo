@@ -26,4 +26,4 @@
   });
 </script>
 
-<span aria-label={compact(value, dateLocale())}><span aria-hidden="true">{text}</span></span>
+<span class="sr-only">{compact(value, dateLocale())}</span><span aria-hidden="true">{text}</span>

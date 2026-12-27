@@ -264,6 +264,7 @@
     font-size: 0.6875rem;
   }
   .tp-tag-input:focus {
-    border-color: var(--primary);
+    border: 1px solid var(--color-primary);
+    box-shadow: 0 0 0 1px var(--color-primary);
   }
 </style>

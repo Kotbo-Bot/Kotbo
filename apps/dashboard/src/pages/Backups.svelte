@@ -364,7 +364,7 @@
             </div>
 
             {#if creatingBackup.description}
-              <p class="text-xs text-on-surface-variant/80 font-medium leading-relaxed mb-4 line-clamp-2">{creatingBackup.description}</p>
+              <p class="text-xs text-on-surface-variant font-medium leading-relaxed mb-4 line-clamp-2">{creatingBackup.description}</p>
             {/if}
 
             <div class="space-y-2.5 bg-surface-container-high/10 border border-outline-variant/5 p-4 rounded-lg">
@@ -415,7 +415,7 @@
             </div>
 
             {#if backup.description}
-              <p class="text-xs text-on-surface-variant/80 font-medium leading-relaxed mb-4 line-clamp-2">{backup.description}</p>
+              <p class="text-xs text-on-surface-variant font-medium leading-relaxed mb-4 line-clamp-2">{backup.description}</p>
             {/if}
 
             <!-- Statistics Grid -->

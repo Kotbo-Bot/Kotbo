@@ -1,17 +1,24 @@
 <!--
-  Ce qui vit sur la carte : bateaux, krakens, baleine blanche, orages, phares et noms. Tout est placé en fractions
+  Ce qui vit sur la carte : bateaux, krakens, baleine blanche, ce qui rôde, orages, phares et noms. Tout est placé en fractions
   du calque, qui grandit avec le zoom : rien ne devient flou.
 -->
 <script lang="ts">
-  import type { ArchipelagoLife } from '@kotbo/shared';
+  import type { ArchipelagoFoeKind, ArchipelagoLife } from '@kotbo/shared';
   import { m } from '../../i18n';
-  import { BOAT_ANCHOR, KRAKEN_ANCHOR, WHALE_ANCHOR, boatImage, krakenImage, whaleImage } from './spriteImages';
+  import { BOAT_ANCHOR, KRAKEN_ANCHOR, WHALE_ANCHOR, boatImage, foeAnchor, foeImage, krakenImage, whaleImage } from './spriteImages';
 
   const { life }: { life: ArchipelagoLife } = $props();
 
   const at = ({ x, y }: { x: number; y: number }) => `left:${x * 100}%;top:${y * 100}%`;
   /** Décale les animations entre elles : une mer où tout bouge d'un bloc ferait mécanique. */
   const offbeat = (index: number, seconds: number) => `animation-delay:${-((index * 0.618) % 1) * seconds}s`;
+  const FOE_NAMES: Record<ArchipelagoFoeKind, () => string> = {
+    CORSAIR: m.arcp_foe_corsair,
+    GHOST_SHIP: m.arcp_foe_ghost_ship,
+    LAVA_SERPENT: m.arcp_foe_lava_serpent,
+    ICE_GIANT: m.arcp_foe_ice_giant,
+    GIANT_CRAB: m.arcp_foe_giant_crab,
+  };
 </script>
 
 <div class="life" style="--cell:{life.cell * 100}cqw" aria-hidden="true">
@@ -33,6 +40,12 @@
       <span class="label label--whale">{m.arcp_whale()}</span>
     </span>
   {/if}
+  {#each life.foes ?? [] as foe, index (`${foe.kind}:${foe.x}:${foe.y}`)}
+    <span class="spot" style={at(foe)}>
+      <span class="anchor" style:transform={foeAnchor(foe.kind)}><img class="foe" src={foeImage(foe.kind)} alt="" draggable="false" style={offbeat(index, 4.2)} /></span>
+      <span class="label label--foe">{FOE_NAMES[foe.kind]()}</span>
+    </span>
+  {/each}
   {#each life.islands as island (`${island.x}:${island.y}`)}
     <span class="spot" style={at(island)}><span class="label label--island">{island.name}</span></span>
   {/each}
@@ -86,6 +99,11 @@
     transform-origin: 55% 80%;
     animation: bob 4.8s ease-in-out infinite;
   }
+  .foe {
+    width: max(2.4rem, calc(var(--cell) * 1.4));
+    transform-origin: 50% 80%;
+    animation: bob 4.2s ease-in-out infinite;
+  }
   .label {
     position: absolute;
     transform: translateX(-50%);
@@ -116,6 +134,12 @@
   .label--whale {
     top: max(0.5rem, calc(var(--cell) * 0.16));
     font-size: clamp(0.56rem, calc(var(--cell) * 0.17), 0.8rem);
+  }
+  .label--foe {
+    top: max(0.5rem, calc(var(--cell) * 0.16));
+    font-size: clamp(0.56rem, calc(var(--cell) * 0.17), 0.8rem);
+    background: #4d3a35;
+    color: #fff;
   }
   .label--kraken {
     top: max(0.5rem, calc(var(--cell) * 0.2));
@@ -159,7 +183,7 @@
     96% { opacity: 0.75; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .boat, .kraken, .whale, .beacon, .flash { animation: none; }
+    .boat, .kraken, .whale, .foe, .beacon, .flash { animation: none; }
     .beacon { opacity: 0.5; }
     .sailing { transition: none; }
   }

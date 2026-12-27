@@ -88,6 +88,9 @@
     results = [];
   }
 
+  const listId = $props.id();
+  const showResults = $derived(open && !disabled && !loading && results.length > 0);
+
   function handleKeydown(e: KeyboardEvent) {
     if (disabled) return;
     if (e.key === 'ArrowDown') {
@@ -111,6 +114,11 @@
     {id}
     aria-describedby={describedBy}
     type="text"
+    role="combobox"
+    aria-expanded={showResults}
+    aria-controls={showResults ? listId : undefined}
+    aria-autocomplete="list"
+    aria-activedescendant={showResults && results[highlighted] ? `${listId}-${highlighted}` : undefined}
     placeholder={placeholder || m.member_search_placeholder()}
     bind:value={query}
     oninput={handleInput}
@@ -126,7 +134,8 @@
     <button
       type="button"
       class="absolute right-3 top-1/2 -translate-y-1/2 inline-flex items-center justify-center text-on-surface-variant hover:text-error transition-colors"
-      onmousedown={(e) => { e.preventDefault(); clear(); }}
+      onmousedown={(e) => e.preventDefault()}
+      onclick={clear}
       aria-label={m.member_search_clear()}
     ><Papicon icon="x" size={14} /></button>
   {/if}
@@ -134,27 +143,33 @@
   {#if open && !disabled}
     <div class="absolute left-0 right-0 mt-2 z-30 rounded-lg border border-outline-variant/20 bg-surface-container-high text-on-surface p-1.5 shadow-lg max-h-64 overflow-auto">
       {#if loading}
-        <div class="px-4 py-3 text-xs text-on-surface-variant flex items-center gap-2">
-          <svg class="animate-spin h-3.5 w-3.5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+        <div role="status" class="px-4 py-3 text-xs text-on-surface-variant flex items-center gap-2">
+          <svg aria-hidden="true" class="animate-spin h-3.5 w-3.5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
             <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
             <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
           </svg>
           {m.member_search_loading()}
         </div>
       {:else if query.trim() && results.length === 0}
-        <div class="px-4 py-3 text-xs text-on-surface-variant">{m.member_search_no_results()}</div>
+        <div role="status" class="px-4 py-3 text-xs text-on-surface-variant">{m.member_search_no_results()}</div>
       {:else if !query.trim()}
         <div class="px-4 py-3 text-xs text-on-surface-variant">{m.member_search_prompt()}</div>
       {:else}
+        <div id={listId} role="listbox" aria-label={m.member_search_placeholder()}>
         {#each results as member, i (member.id)}
           <button
             type="button"
             class="w-full text-left px-3 py-2 rounded-lg hover:bg-surface-container-low transition-colors flex items-center gap-3 {i === highlighted ? 'ring-1 ring-inset ring-primary bg-surface-container-low' : ''}"
-            onmousedown={(e) => { e.preventDefault(); select(member); }}
+            id="{listId}-{i}"
+            role="option"
+            aria-selected={i === highlighted}
+            tabindex="-1"
+            onmousedown={(e) => e.preventDefault()}
+            onclick={() => select(member)}
             onmouseenter={() => (highlighted = i)}
           >
             {#if member.avatarUrl}
-              <img src={member.avatarUrl} alt={member.displayName} class="w-7 h-7 rounded-full shrink-0 object-cover" />
+              <img src={member.avatarUrl} alt="" class="w-7 h-7 rounded-full shrink-0 object-cover" />
             {:else}
               <div class="w-7 h-7 rounded-full bg-surface-container-low flex items-center justify-center text-2xs font-bold text-on-surface-variant uppercase shrink-0">
                 {(member.displayName || member.username || '?').slice(0, 2)}
@@ -171,6 +186,7 @@
             {/if}
           </button>
         {/each}
+        </div>
       {/if}
     </div>
   {/if}

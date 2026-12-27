@@ -122,7 +122,7 @@
   <div class="flex flex-col gap-1 min-w-0 rounded-xl border border-outline-variant bg-surface-container-low px-4 py-3.5">
     <span class="text-body-sm text-on-surface-variant flex items-center gap-1.5"><Papicon {icon} size={13} /> {label}</span>
     <span class="font-headline text-2xl font-semibold tabular-nums truncate">{value}</span>
-    {#if sub}<span class="text-2xs text-on-surface-variant/80 truncate">{sub}</span>{/if}
+    {#if sub}<span class="text-2xs text-on-surface-variant truncate">{sub}</span>{/if}
   </div>
 {/snippet}
 

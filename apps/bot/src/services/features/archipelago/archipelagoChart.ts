@@ -13,13 +13,14 @@ import { AMBER, box, oval } from '@kotbo/shared/archipelago/sprites';
 import { encodeCanvas } from '../../../utils/canvasEncode.js';
 import { createRenderGate } from '../../../utils/renderGate.js';
 import { ensureFonts, font } from '../../system/ogImageService.js';
+import type { Foe } from './archipelagoFoes.js';
 import { SEA_RADIUS, cellKey, type Sea } from './archipelagoMap.js';
 import { SEA_PALETTES } from './archipelagoPalette.js';
 import {
   HEX, INK, INK_SOFT, TILT,
   beaconPoint, cellPoint, drawClouds, drawEvents, drawIslandNames, drawKrakenNames, drawKrakenWaters, drawKrakens, drawSeabed,
   islandExtent, islandNamePoint, knownLayers, krakenPoint, moorCrew, paintIslandCanvas, shorten, shownKrakens, write,
-  whalePoint,
+  afloatPoint,
   type Point, type SeaImageInput, type SeaLayers,
 } from './archipelagoRender.js';
 
@@ -104,8 +105,11 @@ export function renderChartImage(input: ChartInput, area: ArchipelagoChartArea =
   return gate(async () => encodeCanvas(await drawChart(input, width, area, (ctx) => drawKrakenWaters(ctx, input)), 'webp', 88));
 }
 
-/** Ce qui bouge ou s'écrit sur la carte, et rien que l'équipage n'ait découvert. `whale` : la case de la baleine blanche. */
-export function chartLife(input: ChartInput, crew: readonly (SeaImageInput['others'][number] & { userId: string })[], whale: string): ArchipelagoLife {
+/**
+ * Ce qui bouge ou s'écrit sur la carte, et rien que l'équipage n'ait découvert. `whale` : la case
+ * de la baleine blanche, `foes` : ce qui rôde. Le vaisseau fantôme ne se voit que de près : jamais d'ici.
+ */
+export function chartLife(input: ChartInput, crew: readonly (SeaImageInput['others'][number] & { userId: string })[], whale: string, foes: readonly Foe[]): ArchipelagoLife {
   const { sea, discovered, lit, looted, scene } = input;
   const { width, height } = chartSize(sea);
   const place = ({ x, y }: Point): Point => ({ x: x / width + 0.5, y: y / height + 0.5 });
@@ -127,7 +131,8 @@ export function chartLife(input: ChartInput, crew: readonly (SeaImageInput['othe
       ...place(mate),
     })),
     krakens: alive.map(({ lair, left, total }) => ({ left, total, ...place(krakenPoint(lair)) })),
-    whale: discovered.has(whale) ? place(whalePoint(whale)) : null,
+    whale: discovered.has(whale) ? place(afloatPoint(whale)) : null,
+    foes: foes.filter(({ kind, cell }) => kind !== 'GHOST_SHIP' && discovered.has(cell)).map(({ kind, cell }) => ({ kind, ...place(afloatPoint(cell)) })),
     storms: water.filter((key) => sea.cells.get(key)!.kind === 'STORM').map((key) => place(cellPoint(key))),
     beacons: islands.filter((island) => lit.has(island.id)).map((island) => place(beaconPoint(island))),
   };

@@ -310,7 +310,7 @@
       <input class="input w-32" type="number" min="1" max="336" bind:value={form.cooldownHours} />
       <span class="field__hint">{m.anx_alert_f_cooldown_hint()}</span>
     </label>
-    {#if formError}<p class="text-body-sm text-error">{formError}</p>{/if}
+    {#if formError}<p role="alert" class="text-body-sm text-error">{formError}</p>{/if}
     <div class="flex justify-end gap-2">
       <Button variant="ghost" onclick={() => (open = false)}>{m.anx_note_cancel()}</Button>
       <Button variant="primary" type="submit" loading={saving} disabled={Boolean(formError)} disabledReason={formError}>{m.anx_alert_save()}</Button>

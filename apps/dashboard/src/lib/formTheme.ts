@@ -1,6 +1,8 @@
 // Thème visuel des formulaires publics (partagé builder / rendu public).
 // Le serveur sanitize theme + customCss ; ici on ne fait que du rendu.
 
+import { contrastRatio } from '@kotbo/shared';
+
 export interface FormTheme {
   bannerUrl?: string;
   logoUrl?: string;
@@ -52,10 +54,16 @@ export function themeBaseCss(theme: FormTheme | null | undefined): string {
   return rules.join('\n');
 }
 
+/** Blanc tant qu'il atteint 4,5:1 sur la couleur choisie par le serveur, noir sinon. */
+export function textOnAccent(accent: string): string {
+  return contrastRatio('#ffffff', accent) >= 4.5 ? '#ffffff' : '#000000';
+}
+
 /** Variables CSS appliquées au conteneur racine de la page publique. */
 export function themeStyleVars(theme: FormTheme | null | undefined, fallbackAccent = '#6366f1'): string {
   const t = theme || {};
-  const vars: string[] = [`--form-color:${t.accentColor || fallbackAccent}`];
+  const accent = t.accentColor || fallbackAccent;
+  const vars: string[] = [`--form-color:${accent}`, `--form-on-color:${textOnAccent(accent)}`];
   if (t.backgroundColor) vars.push(`--form-bg:${t.backgroundColor}`);
   if (t.cardColor) vars.push(`--form-card:${t.cardColor}`);
   if (t.textColor) vars.push(`--form-text:${t.textColor}`);

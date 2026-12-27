@@ -539,7 +539,7 @@
             >
               <span class="flex items-center gap-2 min-w-0">
                 {#if rule.emoji}<EmojiText value={rule.emoji} class="shrink-0" />{/if}
-                <span class="text-body-sm font-semibold text-on-surface truncate {rule.enabled ? '' : 'opacity-60'}"><EmojiText value={rule.title} /></span>
+                <span class="text-body-sm font-semibold text-on-surface truncate {rule.enabled ? '' : 'opacity-80'}"><EmojiText value={rule.title} /></span>
               </span>
               <span class="block mt-1 text-xs text-on-surface-variant leading-relaxed line-clamp-2 whitespace-pre-wrap"><EmojiText value={rule.description} /></span>
             </button>

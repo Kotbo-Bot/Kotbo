@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, type FunGameState } from '@prisma/client';
 import { Hono } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import { AttachmentBuilder, Client, EmbedBuilder, PermissionFlagsBits, type ColorResolvable } from 'discord.js';
@@ -62,8 +62,8 @@ import { createReactionRoleMenu, deleteReactionRoleMenu, updateReactionRoleMenu,
 import { hasNewRoles, materializeNewRoles, previewReactionRolePreset, type ReactionRoleOptionInput } from '../../../services/features/reactionRolePresets.js';
 import { REACTION_ROLE_PRESET_KEYS, type ReactionRolePresetKey } from '@kotbo/contracts';
 import { invalidateAutoResponseCacheAcrossShards } from '../../../services/features/autoResponseService.js';
-import { normalizeAnswer } from '../../../services/features/funService.js';
-import { normalizeConfessionCooldown } from '../../../services/features/confessionPolicy.js';
+import { defaultRiddles, normalizeAnswer } from '../../../services/features/funRules.js';
+import { FUN_REWARDS_PER_DAY } from '../../../services/features/funScoreService.js';
 import { checkRateLimit, getGuildName, pushAudit, resolveMemberFeatureAccess } from '../../shared.js';
 import { acquireProvisionLock, ensureTextChannel, missingProvisionPermissions, provisionCooldown, provisionCooldownMessage, releaseProvisionLock, startProvisionCooldown } from '../../../services/core/channelProvisioningService.js';
 import { fetchAllMembers } from '../../../utils/discord.js';
@@ -116,6 +116,28 @@ async function withMemberIdentity(
 }
 
 const MAX_EMOJI_RIDDLES = 200;
+const MAX_FUN_REWARD = 100_000;
+
+/** Gain saisi par le staff ; undefined laisse le réglage en place. */
+function parseFunReward(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  return Math.min(MAX_FUN_REWARD, Math.max(0, Math.round(value)));
+}
+
+function funGameView(state: FunGameState | null) {
+  return {
+    countingCurrent: state?.countingCurrent ?? 0,
+    countingLastUserId: state?.countingLastUserId ?? null,
+    oneWordStoryLastUserId: state?.oneWordStoryLastUserId ?? null,
+    oneWordStoryText: state?.oneWordStoryText ?? '',
+    guessNumberTarget: state?.guessNumberTarget ?? 0,
+    wordChainLastWord: state?.wordChainLastWord ?? null,
+    wordChainLastUserId: state?.wordChainLastUserId ?? null,
+    wordChainLength: state?.wordChainLength ?? 0,
+    wordChainRecord: state?.wordChainRecord ?? 0,
+    emojiRiddleEmojis: state?.emojiRiddleEmojis ?? null,
+  };
+}
 const MAX_EMOJI_RIDDLE_ANSWERS = 10;
 
 function parseEmojiRiddleInput(
@@ -279,15 +301,13 @@ export function createGeneralistModulesRouter(client: Client) {
     const user = c.var.dashboardUser;
     const auditUser = `${user.username ?? 'Utilisateur'} (${user.userId})`;
     try {
-      const { DEFAULT_EMOJI_RIDDLES } = await import('../../../services/features/funService.js');
-
       if (!riddleId && method === 'GET') {
         const riddles = await prisma.funEmojiRiddle.findMany({
           where: { guildId },
           orderBy: { createdAt: 'asc' },
           select: { id: true, emojis: true, answers: true },
         });
-        return send(c, { riddles, defaults: DEFAULT_EMOJI_RIDDLES });
+        return send(c, { riddles, defaults: defaultRiddles(await resolveGuildLocale(guildId, client.guilds.cache.get(guildId)?.preferredLocale)) });
       }
 
       if ((!riddleId && method === 'POST') || (riddleId && method === 'PATCH')) {
@@ -2978,11 +2998,10 @@ export function createGeneralistModulesRouter(client: Client) {
           funNeverSayChannelId: true,
           funEmojiOnlyChannelId: true,
           funImageOfDayChannelId: true,
-          funConfessionChannelId: true,
-          funConfessionLogChannelId: true,
-          funConfessionCooldownSeconds: true,
           funPunitiveMode: true,
           funEmojiRiddleUseDefaults: true,
+          funRewardCoins: true,
+          funRewardXp: true,
         }
       });
 
@@ -2995,15 +3014,8 @@ export function createGeneralistModulesRouter(client: Client) {
 
       return send(c, {
         config: guild,
-        gameState: {
-          countingCurrent: gameState.countingCurrent,
-          countingLastUserId: gameState.countingLastUserId,
-          oneWordStoryLastUserId: gameState.oneWordStoryLastUserId,
-          guessNumberTarget: gameState.guessNumberTarget,
-          wordChainLastWord: gameState.wordChainLastWord,
-          wordChainLastUserId: gameState.wordChainLastUserId,
-          emojiRiddleEmojis: gameState.emojiRiddleEmojis,
-        }
+        rewardsPerDay: FUN_REWARDS_PER_DAY,
+        gameState: funGameView(gameState)
       });
     } catch (err) {
       logger.error('FunAPI', 'Error fetching fun config:', err);
@@ -3025,22 +3037,14 @@ export function createGeneralistModulesRouter(client: Client) {
         funNeverSayChannelId?: string | null;
         funEmojiOnlyChannelId?: string | null;
         funImageOfDayChannelId?: string | null;
-        funConfessionChannelId?: string | null;
-        funConfessionLogChannelId?: string | null;
-        funConfessionCooldownSeconds?: number;
         funPunitiveMode?: boolean;
         funEmojiRiddleUseDefaults?: boolean;
+        funRewardCoins?: number;
+        funRewardXp?: number;
       }>(c);
 
       if (!body) {
         return send(c, { error: 'Corps de requête manquant' }, 400);
-      }
-
-      const confessionCooldown = body.funConfessionCooldownSeconds === undefined
-        ? undefined
-        : normalizeConfessionCooldown(body.funConfessionCooldownSeconds);
-      if (confessionCooldown === null) {
-        return send(c, { error: 'Le délai entre deux confessions doit être un nombre de secondes' }, 400);
       }
 
       const previousFun = await prisma.guild.findUnique({
@@ -3065,13 +3069,12 @@ export function createGeneralistModulesRouter(client: Client) {
           funNeverSayChannelId: body.funNeverSayChannelId,
           funEmojiOnlyChannelId: body.funEmojiOnlyChannelId,
           funImageOfDayChannelId: body.funImageOfDayChannelId,
-          funConfessionChannelId: body.funConfessionChannelId,
-          funConfessionLogChannelId: body.funConfessionLogChannelId,
-          funConfessionCooldownSeconds: confessionCooldown,
           funPunitiveMode: body.funPunitiveMode,
           funEmojiRiddleUseDefaults: typeof body.funEmojiRiddleUseDefaults === 'boolean'
             ? body.funEmojiRiddleUseDefaults
             : undefined,
+          funRewardCoins: parseFunReward(body.funRewardCoins),
+          funRewardXp: parseFunReward(body.funRewardXp),
         },
       });
 
@@ -3088,7 +3091,7 @@ export function createGeneralistModulesRouter(client: Client) {
       const riddleChannelId = updatedGuild.funEmojiRiddleChannelId;
       if (riddleChannelId) {
         let clue = gameState.emojiRiddleEmojis;
-        if (!clue) clue = (await resetEmojiRiddle(guildId)).emojiRiddleEmojis;
+        if (!clue) clue = (await resetEmojiRiddle(guildId, client.guilds.cache.get(guildId)?.preferredLocale)).emojiRiddleEmojis;
         if (clue && (clue !== gameState.emojiRiddleEmojis || riddleChannelId !== previousFun?.funEmojiRiddleChannelId)) {
           await announceEmojiRiddle(client, riddleChannelId, clue);
         }
@@ -3117,42 +3120,16 @@ export function createGeneralistModulesRouter(client: Client) {
           funNeverSayChannelId: updatedGuild.funNeverSayChannelId,
           funEmojiOnlyChannelId: updatedGuild.funEmojiOnlyChannelId,
           funImageOfDayChannelId: updatedGuild.funImageOfDayChannelId,
-          funConfessionChannelId: updatedGuild.funConfessionChannelId,
-          funConfessionLogChannelId: updatedGuild.funConfessionLogChannelId,
-          funConfessionCooldownSeconds: updatedGuild.funConfessionCooldownSeconds,
           funPunitiveMode: updatedGuild.funPunitiveMode,
           funEmojiRiddleUseDefaults: updatedGuild.funEmojiRiddleUseDefaults,
+          funRewardCoins: updatedGuild.funRewardCoins,
+          funRewardXp: updatedGuild.funRewardXp,
         },
-        gameState: {
-          countingCurrent: latestState?.countingCurrent ?? 0,
-          countingLastUserId: latestState?.countingLastUserId ?? null,
-          oneWordStoryLastUserId: latestState?.oneWordStoryLastUserId ?? null,
-          guessNumberTarget: latestState?.guessNumberTarget ?? 0,
-          wordChainLastWord: latestState?.wordChainLastWord ?? null,
-          wordChainLastUserId: latestState?.wordChainLastUserId ?? null,
-          emojiRiddleEmojis: latestState?.emojiRiddleEmojis ?? null,
-        }
+        gameState: funGameView(latestState)
       });
     } catch (err) {
       logger.error('FunAPI', 'Error updating fun config:', err);
       return fail(c, err, 'Erreur lors de la mise à jour de la configuration fun', 'FunAPI');
-    }
-  });
-
-  // L'auteur n'est jamais renvoyé : seule la commande /confession reveler le montre.
-  router.get(`${base}/fun/confessions`, ...funGate, async (c) => {
-    const guildId = c.req.param('guildId');
-    try {
-      const confessions = await prisma.confession.findMany({
-        where: { guildId },
-        orderBy: { number: 'desc' },
-        take: 50,
-        select: { number: true, content: true, createdAt: true, revealedAt: true, deletedAt: true },
-      });
-      return send(c, { confessions });
-    } catch (err) {
-      logger.error('FunAPI', 'Error fetching confessions:', err);
-      return fail(c, err, 'Erreur lors de la récupération des confessions', 'FunAPI');
     }
   });
 
@@ -3176,15 +3153,7 @@ export function createGeneralistModulesRouter(client: Client) {
 
       return send(c, {
         success: true,
-        gameState: {
-          countingCurrent: state.countingCurrent,
-          countingLastUserId: state.countingLastUserId,
-          oneWordStoryLastUserId: state.oneWordStoryLastUserId,
-          guessNumberTarget: state.guessNumberTarget,
-          wordChainLastWord: state.wordChainLastWord,
-          wordChainLastUserId: state.wordChainLastUserId,
-          emojiRiddleEmojis: state.emojiRiddleEmojis,
-        }
+        gameState: funGameView(state)
       });
     } catch (err) {
       logger.error('FunAPI', 'Error resetting counting:', err);
@@ -3212,15 +3181,7 @@ export function createGeneralistModulesRouter(client: Client) {
 
       return send(c, {
         success: true,
-        gameState: {
-          countingCurrent: state.countingCurrent,
-          countingLastUserId: state.countingLastUserId,
-          oneWordStoryLastUserId: state.oneWordStoryLastUserId,
-          guessNumberTarget: state.guessNumberTarget,
-          wordChainLastWord: state.wordChainLastWord,
-          wordChainLastUserId: state.wordChainLastUserId,
-          emojiRiddleEmojis: state.emojiRiddleEmojis,
-        }
+        gameState: funGameView(state)
       });
     } catch (err) {
       logger.error('FunAPI', 'Error resetting guess target:', err);
@@ -3248,15 +3209,7 @@ export function createGeneralistModulesRouter(client: Client) {
 
       return send(c, {
         success: true,
-        gameState: {
-          countingCurrent: state.countingCurrent,
-          countingLastUserId: state.countingLastUserId,
-          oneWordStoryLastUserId: state.oneWordStoryLastUserId,
-          guessNumberTarget: state.guessNumberTarget,
-          wordChainLastWord: state.wordChainLastWord,
-          wordChainLastUserId: state.wordChainLastUserId,
-          emojiRiddleEmojis: state.emojiRiddleEmojis,
-        }
+        gameState: funGameView(state)
       });
     } catch (err) {
       logger.error('FunAPI', 'Error resetting word chain:', err);
@@ -3270,7 +3223,7 @@ export function createGeneralistModulesRouter(client: Client) {
     const auditUser = `${user.username ?? 'Utilisateur'} (${user.userId})`;
     try {
       const { resetEmojiRiddle, announceEmojiRiddle } = await import('../../../services/features/funService.js');
-      const state = await resetEmojiRiddle(guildId);
+      const state = await resetEmojiRiddle(guildId, client.guilds.cache.get(guildId)?.preferredLocale);
       const funGuild = await prisma.guild.findUnique({
         where: { id: guildId },
         select: { funEmojiRiddleChannelId: true },
@@ -3291,15 +3244,7 @@ export function createGeneralistModulesRouter(client: Client) {
 
       return send(c, {
         success: true,
-        gameState: {
-          countingCurrent: state.countingCurrent,
-          countingLastUserId: state.countingLastUserId,
-          oneWordStoryLastUserId: state.oneWordStoryLastUserId,
-          guessNumberTarget: state.guessNumberTarget,
-          wordChainLastWord: state.wordChainLastWord,
-          wordChainLastUserId: state.wordChainLastUserId,
-          emojiRiddleEmojis: state.emojiRiddleEmojis,
-        }
+        gameState: funGameView(state)
       });
     } catch (err) {
       logger.error('FunAPI', 'Error resetting emoji riddle:', err);

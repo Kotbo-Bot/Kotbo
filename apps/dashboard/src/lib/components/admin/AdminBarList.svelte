@@ -58,7 +58,7 @@
     {/each}
   </ol>
   {#if items.length > limit}
-    <button
+    <button aria-expanded={expanded}
       type="button"
       onclick={() => (expanded = !expanded)}
       class="mt-2 text-body-sm font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary rounded"

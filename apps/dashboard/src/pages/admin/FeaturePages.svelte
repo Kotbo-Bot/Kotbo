@@ -306,7 +306,7 @@
     resultLabel="page"
   />
 
-  <AdminTable
+  <AdminTable label="Pages du tableau de bord"
     columns={pageColumns}
     rows={visible}
     {loading}
@@ -392,11 +392,11 @@
         {/if}
       </section>
 
-      <div class="flex gap-1 p-1 rounded-xl bg-surface-container-low/60 border border-outline-variant/10 w-fit" role="tablist" aria-label="Langue">
+      <div class="flex gap-1 p-1 rounded-xl bg-surface-container-low/60 border border-outline-variant/10 w-fit" role="group" aria-label="Langue">
         {#each LOCALES as lang (lang.key)}
           <button
-            role="tab"
-            aria-selected={locale === lang.key}
+            type="button"
+            aria-pressed={locale === lang.key}
             onclick={() => (locale = lang.key)}
             class="px-4 py-1.5 rounded-lg text-sm font-semibold transition-colors {locale === lang.key ? 'bg-primary/15 text-primary' : 'text-on-surface-variant hover:text-on-surface'}"
           >

@@ -1016,7 +1016,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
       }
     }
 
-    else if (interaction.isButton()) {
+    else if (interaction.isButton() || interaction.isMenuActionItem()) {
       await handleButton(interaction, client);
       if (interaction.guildId) await cache.invalidateGuild(interaction.guildId);
     }
