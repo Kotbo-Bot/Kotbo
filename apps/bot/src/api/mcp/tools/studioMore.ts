@@ -4,9 +4,9 @@ import { z } from 'zod';
 import { BANNER_SIZES, styleChannelName, type BannerSize, type ChannelFont } from '@kotbo/shared/studio';
 import { type McpToolContext, err, ok, toolError } from '../toolkit.js';
 import { STUDIO_FONTS } from '../../../services/studio/studioRender.js';
-import { fetchStudioImage, renderBanner, renderGif, renderPoster, renderSticker, type StickerInput } from '../../../services/studio/studioExtras.js';
+import { fetchStudioImage, imageBudget, renderBanner, renderGif, renderPoster, renderSticker, type StickerInput } from '../../../services/studio/studioExtras.js';
 import { getPlanningExtras } from '../../../services/staff/planningExtrasService.js';
-import { color, SLOTS } from './studio.js';
+import { color, EXPRESSION_PERMISSIONS, SLOTS } from './studio.js';
 
 const picture = (data: Buffer, mimeType: 'image/png' | 'image/gif') => ({ type: 'image' as const, data: data.toString('base64'), mimeType });
 const preview = z.boolean().default(true);
@@ -18,8 +18,8 @@ const notYet = (data: Buffer, mimeType: 'image/png' | 'image/gif', next: string)
 function expressionsGuild(ctx: McpToolContext): Guild | string {
   const guild = ctx.client.guilds.cache.get(ctx.guildId);
   if (!guild) return 'Serveur Discord introuvable';
-  if (!guild.members.me?.permissions.has(PermissionFlagsBits.ManageGuildExpressions)) {
-    return "Le bot n'a pas la permission « Gérer les expressions » sur ce serveur.";
+  if (!guild.members.me?.permissions.any(EXPRESSION_PERMISSIONS)) {
+    return "Le bot n'a pas la permission « Créer des expressions » sur ce serveur.";
   }
   return guild;
 }
@@ -96,10 +96,11 @@ export function registerStudioAssets(ctx: McpToolContext) {
     guard('WRITE_MEMBERS', async ({ layers, preview: dry, name, tag, key_name }) => {
       try {
         const loaded: StickerInput[] = [];
+        const budget = imageBudget();
         for (const { image_url, ...l } of layers as Array<StickerInput & { image_url?: string }>) {
           if (l.type === 'image' && !image_url) return err('Un calque image a besoin de image_url.');
           if (l.type === 'text' && !l.text?.trim()) return err('Un calque texte a besoin de text.');
-          loaded.push({ ...l, ...(l.type === 'image' ? { image: await fetchStudioImage(image_url!) } : {}) });
+          loaded.push({ ...l, ...(l.type === 'image' ? { image: await fetchStudioImage(image_url!, budget) } : {}) });
         }
         if (loaded.length === 0) return err('Donne au moins un calque.');
         const png = await renderSticker(loaded);
@@ -108,6 +109,8 @@ export function registerStudioAssets(ctx: McpToolContext) {
         if (!name || !tag) return err('Indique name et tag pour créer le sticker.');
         const guild = expressionsGuild(ctx);
         if (typeof guild === 'string') return err(guild);
+        // Emplacements de stickers selon le niveau de boost.
+        if ((await guild.stickers.fetch()).size >= ([5, 15, 30, 60][guild.premiumTier] ?? 5)) return err("Plus d'emplacement de sticker.");
         const sticker = await guild.stickers.create({ file: { attachment: png, name: 'sticker.png' }, name, tags: tag, reason: 'Studio via MCP' });
         await audit(key_name, 'Studio MCP - sticker', name, `ID: ${sticker.id}`);
         return ok({ ok: true, stickerId: sticker.id, name });
@@ -139,7 +142,7 @@ export function registerStudioAssets(ctx: McpToolContext) {
         const style = { emoji, separator, font: face as ChannelFont };
         const changes: Array<{ id: string; old: string; name: string }> = [];
         const failed: string[] = [];
-        for (const id of channel_ids as string[]) {
+        for (const id of new Set(channel_ids as string[])) {
           // Le cache du serveur borne le renommage à ses propres salons.
           const channel = guild.channels.cache.get(id);
           if (!channel || channel.isThread()) failed.push(id);
@@ -152,16 +155,21 @@ export function registerStudioAssets(ctx: McpToolContext) {
         if (!guild.members.me?.permissions.has(PermissionFlagsBits.ManageChannels)) {
           return err("Le bot n'a pas la permission « Gérer les salons » sur ce serveur.");
         }
-        for (const change of changes) {
-          // Au-delà de la limite, Discord fait patienter : on n'attend pas.
-          const renamed = await Promise.race([
-            guild.channels.cache.get(change.id)!.setName(change.name, 'Studio via MCP').then(() => true, () => false),
-            new Promise<boolean>((resolve) => setTimeout(resolve, 8000, false)),
-          ]);
-          if (!renamed) failed.push(change.id);
-        }
-        await audit(key_name, 'Studio MCP - noms de salons', `${changes.length} salon(s)`, changes.map((c) => `${c.old} → ${c.name}`).join(', '));
-        return ok({ ok: failed.length === 0, renamed: changes.filter((c) => !failed.includes(c.id)), failed });
+        // Discord.js patiente seul sur la limite de débit : au-delà de 8 s, le renommage
+        // reste « en attente » (il aboutira peut-être), et le journal attend le vrai résultat.
+        const attempts = changes.map((change) => ({
+          change,
+          done: guild.channels.cache.get(change.id)!.setName(change.name, 'Studio via MCP').then(() => true, () => false),
+        }));
+        const late = new Promise<undefined>((resolve) => setTimeout(resolve, 8000));
+        const results = await Promise.all(attempts.map(async ({ change, done }) => ({ change, result: await Promise.race([done, late]) })));
+        failed.push(...results.filter((r) => r.result === false).map((r) => r.change.id));
+        const log = Promise.all(attempts.map(async ({ change, done }) => `${change.old} → ${change.name}${(await done) ? '' : ' (échec)'}`))
+          .then((lines) => audit(key_name, 'Studio MCP - noms de salons', `${lines.length} salon(s)`, lines.join(', ')));
+        const pending = results.filter((r) => r.result === undefined).map((r) => r.change);
+        if (pending.length === 0) await log;
+        else void log.catch(() => undefined);
+        return ok({ ok: failed.length === 0 && pending.length === 0, renamed: results.filter((r) => r.result).map((r) => r.change), pending, failed });
       } catch (e) {
         return toolError(e, 'Studio');
       }
@@ -177,6 +185,9 @@ export function registerStudioPosts(ctx: McpToolContext) {
     if (!channelId) return err('Indique channel_id pour publier.');
     const channel = client.guilds.cache.get(guildId)?.channels.cache.get(channelId);
     if (!channel?.isTextBased()) return err('Salon textuel introuvable.');
+    const me = client.guilds.cache.get(guildId)!.members.me;
+    const needed = [PermissionFlagsBits.ViewChannel, channel.isThread() ? PermissionFlagsBits.SendMessagesInThreads : PermissionFlagsBits.SendMessages, PermissionFlagsBits.AttachFiles];
+    if (!me || !channel.permissionsFor(me)?.has(needed)) return err("Le bot ne peut pas envoyer de fichier dans ce salon.");
     const message = await channel.send({ files: [{ attachment: png, name: file }] });
     await audit(keyName, 'Studio MCP - image publiée', file, `#${channel.name}`);
     return ok({ ok: true, messageId: message.id, url: message.url });
@@ -219,7 +230,7 @@ export function registerStudioPosts(ctx: McpToolContext) {
     'create_studio_poster',
     {
       description:
-        "Studio : affiche mensuelle des évènements du serveur (les brouillons en sont exclus). preview=true rend seulement l'image ; preview=false la publie dans channel_id. Requiert WRITE_MESSAGES.",
+        "Studio : affiche mensuelle des évènements du serveur (les brouillons en sont exclus). preview=true rend seulement l'image ; preview=false la publie dans channel_id. Requiert WRITE_MESSAGES et READ_COMMUNITY.",
       inputSchema: {
         month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).describe('AAAA-MM'),
         title: z.string().max(80).optional(),
@@ -237,11 +248,19 @@ export function registerStudioPosts(ctx: McpToolContext) {
     },
     guard('WRITE_MESSAGES', async ({ month, title, giveaways, locale = 'fr', timezone = 'Europe/Paris', banner_url, background_url, colors, preview: dry, channel_id, key_name }) => {
       try {
+        // L'affiche lit les évènements : mêmes droits que les outils qui les listent.
+        if (!ctx.has('READ_COMMUNITY')) return err('Cette clé doit aussi avoir READ_COMMUNITY pour lire les évènements.');
+        const refusal = (await ctx.refusal('get_events')) ?? (giveaways ? await ctx.refusal('get_giveaways') : null);
+        if (refusal) return refusal;
+        // Le calendrier rend une liste vide quand Discord ne répond pas : on le vérifie avant.
+        const read = await client.guilds.cache.get(guildId)?.scheduledEvents.fetch().catch(() => null);
+        if (!read) return err('Évènements du serveur illisibles pour le moment : réessaie.');
         const [year, index] = (month as string).split('-').map(Number) as [number, number];
         const first = new Date(year, index - 1, 1);
         // Un jour de marge de chaque côté : le fuseau demandé n'est pas forcément celui du process.
         const { items } = await getPlanningExtras(guildId, new Date(year, index - 1, -7), new Date(year, index, 8), {
-          events: true, giveaways: !!giveaways, tournaments: true, lotteries: true, xpBoosts: false, schedules: false, tutoring: false, sanctions: false,
+          // Sans leurs calques : sinon leurs évènements Discord seraient écartés de l'affiche.
+          events: true, giveaways: !!giveaways, tournaments: false, lotteries: false, xpBoosts: false, schedules: false, tutoring: false, sanctions: false,
         });
         const events = items
           .filter((x) => (x.kind === 'server_event' && x.meta?.status !== 'DRAFT') || (x.kind === 'giveaway' && giveaways))
