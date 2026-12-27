@@ -58,7 +58,7 @@ export interface ActionCard {
   /** Paragraphes ; les vides sont ignorés. */
   body: string[];
   imageUrl?: string;
-  /** Ligne discrète sous le contenu, séparée par des points médians. */
+  /** Ligne discrète sous le contenu, séparée par des points médians ; absente si vide. */
   meta: string[];
   rows: ActionRowBuilder<MessageActionRowComponentBuilder>[];
   /** Texte au-dessus du cadre. */
@@ -74,7 +74,7 @@ export function actionCard({ color, title, body, imageUrl, meta, rows, content }
   if (imageUrl) {
     container.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder({ media: { url: imageUrl } })));
   }
-  container.addTextDisplayComponents(text(`-# ${meta.join(' · ')}`));
+  if (meta.length > 0) container.addTextDisplayComponents(text(`-# ${meta.join(' · ')}`));
   if (rows.length > 0) container.addActionRowComponents(...rows);
   return {
     ...v2(container),

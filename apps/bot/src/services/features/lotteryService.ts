@@ -15,12 +15,12 @@ import {
   AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
-  EmbedBuilder,
+  ComponentType,
   MessageFlags,
   PermissionFlagsBits,
-  type ButtonInteraction,
+  type APIMessageTopLevelComponent,
   type Client,
-  type HexColorString,
+  type Message,
 } from 'discord.js';
 import type { Prisma } from '@prisma/client';
 import {
@@ -36,7 +36,6 @@ import {
   readStoredLotteryAppearance,
   readStoredLotteryOffers,
   readStoredLotteryPrizes,
-  type DiscordButtonLook,
   type LotteryOffer,
   type LotteryPrize,
   type LotteryPublishBlocker,
@@ -44,12 +43,11 @@ import {
 import { kotboEventBus } from '@kotbo/core';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
-import { COLORS, joinFieldEntries } from '../../utils/embeds.js';
+import { actionCard, type ActionInteraction } from '../../utils/actionMenu.js';
+import { COLORS_RAW, joinFieldEntries } from '../../utils/embeds.js';
 import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { fetchGuildChannel } from '../../utils/panelMessage.js';
-import { resolveEmojiShortcodes } from '../../utils/emojis.js';
-import { toDiscordButtonStyle } from '../../utils/discordButtonStyle.js';
 import { botMember, roleBlockerOf } from '../../utils/botRoleAccess.js';
 import { memberRoleIds } from '../../utils/memberRoleIds.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
@@ -61,13 +59,19 @@ import { broadcastDashboardStateChange } from '../../api/shared/sharding.js';
 import { getOrCreateRpgProfile } from './economyService.js';
 import { addInventoryQuantity, lockRpgProfile, takeInventoryQuantity } from './rpg/rpgInventoryWrites.js';
 import { renderLotteryWheel, type WheelPerson } from './lotteryWheel.js';
+import {
+  ACCEPT_ACTION,
+  BUY_ACTION,
+  LOTTERY_PREFIX,
+  MINE_ACTION,
+  PICK_ACTION,
+  REJECT_ACTION,
+  lotteryActionId,
+  lotteryActionRows,
+  lotteryOfferRows,
+  type OfferButton,
+} from './lotteryActions.js';
 
-export const LOTTERY_PREFIX = 'lottery:';
-const BUY_ACTION = 'buy';
-const MINE_ACTION = 'mine';
-/** Boutons du salon des demandes : `lottery:accept:<loterie>:<demande>`. */
-const ACCEPT_ACTION = 'accept';
-const REJECT_ACTION = 'reject';
 /**
  * Délai avant de remettre à jour le compteur du message après un achat : les achats
  * rapprochés n'en déclenchent qu'une, pour ne pas buter sur les limites de Discord.
@@ -80,8 +84,6 @@ const DRAW_BATCH = 10;
 const PAYOUT_BATCH = 50;
 /** Délai entre deux tentatives de remise d'un même lot. */
 const PAYOUT_RETRY_MS = 5 * 60 * 1000;
-/** Une rangée de boutons Discord en tient cinq, autant que d'offres possibles. */
-const BUTTON_LABEL_MAX = 80;
 
 type LotteryRow = NonNullable<Awaited<ReturnType<typeof prisma.lottery.findUnique>>>;
 type WinnerRow = NonNullable<Awaited<ReturnType<typeof prisma.lotteryWinner.findFirst>>>;
@@ -184,79 +186,42 @@ function roleMentions(roleIds: readonly string[]): string {
   return roleIds.map((roleId) => `<@&${roleId}>`).join(', ');
 }
 
-function buyCustomId(lotteryId: string, offerIndex: number): string {
-  return `${LOTTERY_PREFIX}${BUY_ACTION}:${lotteryId}:${offerIndex}`;
-}
+const offerButtonsOf = (offers: readonly LotteryOffer[], labels: Labels, locale: BotLocale): OfferButton[] =>
+  offers.map((offer) => ({ label: offerLabel(offer, labels, locale), free: offer.kind === 'FREE', look: offer.button }));
 
-function mineCustomId(lotteryId: string): string {
-  return `${LOTTERY_PREFIX}${MINE_ACTION}:${lotteryId}`;
-}
-
-function decisionCustomId(action: typeof ACCEPT_ACTION | typeof REJECT_ACTION, lotteryId: string, requestId: string): string {
-  return `${LOTTERY_PREFIX}${action}:${lotteryId}:${requestId}`;
-}
+const block = (name: string, value: string): string => `**${name}**\n${value}`;
 
 /**
- * Bouton habillé par le staff : chaque réglage absent garde la valeur par défaut. Le texte
- * est coupé à la limite de Discord, qui refuserait sinon tout le message.
- */
-function lookedButton(customId: string, look: DiscordButtonLook | undefined, fallback: { label: string; style: ButtonStyle }): ButtonBuilder {
-  const button = new ButtonBuilder()
-    .setCustomId(customId)
-    .setLabel((look?.label ?? fallback.label).slice(0, BUTTON_LABEL_MAX))
-    .setStyle(look?.style ? toDiscordButtonStyle(look.style) : fallback.style);
-  if (look?.emoji) button.setEmoji(resolveEmojiShortcodes(look.emoji));
-  return button;
-}
-
-/**
- * Annonce d'une loterie ouverte : lots, offres, échéance et plafond, un bouton par offre.
- * Le champ des offres garde leurs conditions réelles, même quand un bouton a son propre texte.
+ * Annonce d'une loterie ouverte : lots, offres, échéance et plafond, puis ses actions.
+ * La liste des offres garde leurs conditions réelles, même quand un bouton a son propre texte.
  */
 function buildOpenMessage(lottery: LotteryRow, participants: number, labels: Labels, locale: BotLocale) {
-  const offers = readStoredLotteryOffers(lottery.offers);
+  const offers = offerButtonsOf(readStoredLotteryOffers(lottery.offers), labels, locale);
   const prizes = readStoredLotteryPrizes(lottery.prizes);
   const appearance = readStoredLotteryAppearance(lottery.appearance);
   const endsAt = Math.floor(lottery.endsAt.getTime() / 1000);
 
-  const embed = new EmbedBuilder()
-    .setTitle(lottery.title)
-    .setColor(appearance.embedColor ? (appearance.embedColor as HexColorString) : COLORS.primary)
-    .addFields(
-      { name: m.lottery_embed_prizes({}, { locale }), value: prizeList(prizes.map((prize) => lotteryPrizeLabel(prize, labels, locale)), locale) },
-      { name: m.lottery_embed_offers({}, { locale }), value: offers.map((offer) => offerLabel(offer, labels, locale)).join('\n') },
-      { name: m.lottery_embed_draw({}, { locale }), value: `<t:${endsAt}:F> (<t:${endsAt}:R>)`, inline: true },
-      { name: m.lottery_embed_pool({}, { locale }), value: poolValue(lottery, locale), inline: true },
-      { name: m.lottery_embed_participants({}, { locale }), value: formatNumber(participants, locale), inline: true },
-    );
-  // Une limite à 0 n'en pose aucune : le champ disparaît plutôt que d'annoncer « 0 ticket ».
-  if (lottery.maxTicketsPerMember > 0) {
-    embed.addFields({
-      name: m.lottery_embed_limit({}, { locale }),
-      value: m.lottery_embed_limit_value({ count: formatNumber(lottery.maxTicketsPerMember, locale) }, { locale }),
-      inline: true,
-    });
-  }
-  if (lottery.requiredRoleIds.length > 0) {
-    embed.addFields({ name: m.lottery_embed_roles({}, { locale }), value: roleMentions(lottery.requiredRoleIds), inline: true });
-  }
-  if (lottery.description) embed.setDescription(lottery.description);
-  if (appearance.imageUrl) embed.setImage(appearance.imageUrl);
-
-  const buyRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    offers.map((offer, index) => lookedButton(buyCustomId(lottery.id, index), offer.button, {
-      label: offerLabel(offer, labels, locale),
-      style: offer.kind === 'FREE' ? ButtonStyle.Success : ButtonStyle.Primary,
-    })),
-  );
-  const mineRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    lookedButton(mineCustomId(lottery.id), appearance.mineButton, {
-      label: m.lottery_button_mine({}, { locale }),
-      style: ButtonStyle.Secondary,
-    }),
-  );
-
-  return { embeds: [embed], components: [buyRow, mineRow] };
+  return actionCard({
+    color: appearance.embedColor ? Number.parseInt(appearance.embedColor.slice(1), 16) : COLORS_RAW.primary,
+    title: lottery.title,
+    body: [
+      lottery.description,
+      block(m.lottery_embed_prizes({}, { locale }), prizeList(prizes.map((prize) => lotteryPrizeLabel(prize, labels, locale)), locale)),
+      block(m.lottery_embed_offers({}, { locale }), offers.map((offer) => offer.label).join('\n')),
+      block(m.lottery_embed_draw({}, { locale }), `<t:${endsAt}:F> (<t:${endsAt}:R>)`),
+      lottery.requiredRoleIds.length > 0 ? block(m.lottery_embed_roles({}, { locale }), roleMentions(lottery.requiredRoleIds)) : '',
+    ],
+    imageUrl: appearance.imageUrl,
+    meta: [
+      `**${m.lottery_embed_pool({}, { locale })}** ${poolValue(lottery, locale)}`,
+      `**${m.lottery_embed_participants({}, { locale })}** ${formatNumber(participants, locale)}`,
+      // Une limite à 0 n'en pose aucune.
+      ...(lottery.maxTicketsPerMember > 0
+        ? [m.lottery_embed_limit_value({ count: formatNumber(lottery.maxTicketsPerMember, locale) }, { locale })]
+        : []),
+    ],
+    rows: lotteryActionRows(lottery.id, offers, appearance.mineButton, locale),
+  });
 }
 
 /** Bilan d'une loterie tirée : gagnants par rang, tickets vendus et participants. */
@@ -266,28 +231,28 @@ async function buildDrawnMessage(lottery: LotteryRow, labels: Labels, locale: Bo
     prisma.lotteryEntry.count({ where: { lotteryId: lottery.id, tickets: { gt: 0 } } }),
   ]);
 
-  const embed = new EmbedBuilder()
-    .setTitle(m.lottery_drawn_title({ title: lottery.title }, { locale }))
-    .setColor(winners.length > 0 ? COLORS.success : COLORS.dark)
-    .setDescription(winners.length > 0
+  return actionCard({
+    color: winners.length > 0 ? COLORS_RAW.success : COLORS_RAW.dark,
+    title: m.lottery_drawn_title({ title: lottery.title }, { locale }),
+    body: [winners.length > 0
       ? winners.map((winner) => resultLine(winner, labels, locale)).join('\n')
-      : m.lottery_drawn_none({}, { locale }))
-    .setFooter({
-      text: m.lottery_drawn_footer({
-        tickets: formatNumber(lottery.ticketCount, locale),
-        participants: formatNumber(participants, locale),
-      }, { locale }),
-    });
-
-  return { embeds: [embed], components: [] };
+      : m.lottery_drawn_none({}, { locale })],
+    meta: [m.lottery_drawn_footer({
+      tickets: formatNumber(lottery.ticketCount, locale),
+      participants: formatNumber(participants, locale),
+    }, { locale })],
+    rows: [],
+  });
 }
 
 function buildCancelledMessage(lottery: LotteryRow, locale: BotLocale) {
-  const embed = new EmbedBuilder()
-    .setTitle(m.lottery_cancelled_title({ title: lottery.title }, { locale }))
-    .setColor(COLORS.dark)
-    .setDescription(m.lottery_cancelled_desc({}, { locale }));
-  return { embeds: [embed], components: [] };
+  return actionCard({
+    color: COLORS_RAW.dark,
+    title: m.lottery_cancelled_title({ title: lottery.title }, { locale }),
+    body: [m.lottery_cancelled_desc({}, { locale })],
+    meta: [],
+    rows: [],
+  });
 }
 
 function resultLine(winner: WinnerRow, labels: Labels, locale: BotLocale): string {
@@ -327,6 +292,15 @@ export async function refreshLotteryMessage(client: Client, lotteryId: string): 
   });
 }
 
+/** Adresse, sur le CDN de Discord, de l'image posée dans le cadre de l'annonce. */
+function announcedImageUrl(message: Message): string | undefined {
+  const container = message.components
+    .map((component) => component.toJSON() as APIMessageTopLevelComponent)
+    .find((component) => component.type === ComponentType.Container);
+  const gallery = container?.components.find((component) => component.type === ComponentType.MediaGallery);
+  return gallery?.items[0]?.media.proxy_url;
+}
+
 /**
  * Image choisie par le staff, reprise de l'annonce : Discord l'y sert depuis son propre
  * CDN, le bot n'a donc jamais à contacter l'adresse saisie.
@@ -336,7 +310,7 @@ async function lotteryEventCover(client: Client, lottery: LotteryRow): Promise<B
   const channel = await fetchGuildChannel(client, lottery.guildId, lottery.channelId);
   if (!channel?.isTextBased()) return undefined;
   const message = await channel.messages.fetch(lottery.messageId).catch(() => null);
-  return loadEventCover(message?.embeds[0]?.image?.proxyURL);
+  return message ? loadEventCover(announcedImageUrl(message)) : undefined;
 }
 
 /** Accorde l'événement Discord de la loterie à son état en base : créé, déplacé ou retiré. */
@@ -402,7 +376,7 @@ export async function publishLottery(client: Client, lotteryId: string): Promise
 
   const locale = await resolveGuildLocale(lottery.guildId);
   // Le message est construit comme ouvert : c'est l'état qu'il aura une fois envoyé.
-  const message = await channel.send({ ...(await messageFor({ ...lottery, status: 'OPEN' }, locale)), allowedMentions: { parse: [] } })
+  const message = await channel.send(await messageFor({ ...lottery, status: 'OPEN' }, locale))
     .catch((error: unknown) => {
       logger.error('Lottery', `Publication de la loterie ${lottery.id} impossible:`, error);
       return null;
@@ -622,11 +596,11 @@ async function postRequestNotice(
   const locale = await resolveGuildLocale(lottery.guildId);
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
-      .setCustomId(decisionCustomId(ACCEPT_ACTION, lottery.id, requestId))
+      .setCustomId(lotteryActionId(ACCEPT_ACTION, lottery.id, requestId))
       .setLabel(m.lottery_request_button_accept({}, { locale }))
       .setStyle(ButtonStyle.Success),
     new ButtonBuilder()
-      .setCustomId(decisionCustomId(REJECT_ACTION, lottery.id, requestId))
+      .setCustomId(lotteryActionId(REJECT_ACTION, lottery.id, requestId))
       .setLabel(m.lottery_request_button_reject({}, { locale }))
       .setStyle(ButtonStyle.Danger),
   );
@@ -696,7 +670,7 @@ function refusalMessage(reason: PurchaseRefusal, lottery: LotteryRow, offer: Lot
   }
 }
 
-async function handleBuy(interaction: ButtonInteraction, lotteryId: string, offerIndex: number, locale: BotLocale): Promise<string> {
+async function handleBuy(interaction: ActionInteraction, lotteryId: string, offerIndex: number, locale: BotLocale): Promise<string> {
   const lottery = await prisma.lottery.findUnique({ where: { id: lotteryId } });
   if (!lottery || lottery.guildId !== interaction.guildId) return m.lottery_buy_gone({}, { locale });
   if (!lotteryRoleAllowed(memberRoleIds(interaction), lottery.requiredRoleIds)) {
@@ -730,7 +704,7 @@ async function handleBuy(interaction: ButtonInteraction, lotteryId: string, offe
   }
 }
 
-async function handleMine(interaction: ButtonInteraction, lotteryId: string, locale: BotLocale): Promise<string> {
+async function handleMine(interaction: ActionInteraction, lotteryId: string, locale: BotLocale): Promise<string> {
   const lottery = await prisma.lottery.findUnique({ where: { id: lotteryId }, select: { guildId: true, ticketCount: true } });
   if (!lottery || lottery.guildId !== interaction.guildId) return m.lottery_buy_gone({}, { locale });
 
@@ -754,8 +728,26 @@ async function handleMine(interaction: ButtonInteraction, lotteryId: string, loc
   return lines.join('\n');
 }
 
-/** Boutons du message d'une loterie : prendre une offre, ou voir ses tickets. */
-export async function handleLotteryInteraction(interaction: ButtonInteraction): Promise<void> {
+/** Offres d'une loterie qui en a trop pour les montrer toutes sous son message. */
+async function handlePick(interaction: ActionInteraction, lotteryId: string, locale: BotLocale) {
+  const lottery = await prisma.lottery.findUnique({ where: { id: lotteryId } });
+  if (!lottery || lottery.guildId !== interaction.guildId) return { content: m.lottery_buy_gone({}, { locale }) };
+  if (lottery.status !== 'OPEN' || lottery.endsAt <= new Date()) return { content: m.lottery_buy_closed({}, { locale }) };
+  if (!lotteryRoleAllowed(memberRoleIds(interaction), lottery.requiredRoleIds)) {
+    return { content: m.lottery_buy_role_missing({ roles: roleMentions(lottery.requiredRoleIds) }, { locale }) };
+  }
+
+  const offers = readStoredLotteryOffers(lottery.offers);
+  if (offers.length === 0) return { content: m.lottery_buy_gone({}, { locale }) };
+  const labels = await labelsFor(lottery.guildId, itemIdsOf(offers, []));
+  return {
+    content: m.lottery_pick_offer({}, { locale }),
+    components: lotteryOfferRows(lottery.id, offerButtonsOf(offers, labels, locale)),
+  };
+}
+
+/** Actions du message d'une loterie : prendre des tickets, ou voir les siens. */
+export async function handleLotteryInteraction(interaction: ActionInteraction): Promise<void> {
   await interaction.deferReply({ flags: [MessageFlags.Ephemeral] }).catch(() => null);
   const locale = await resolveGuildLocale(interaction.guildId ?? '');
   const reply = (content: string) => interaction.editReply({ content, allowedMentions: { parse: [] } }).catch(() => null);
@@ -770,6 +762,10 @@ export async function handleLotteryInteraction(interaction: ButtonInteraction): 
 
   if (action === MINE_ACTION) {
     await reply(await handleMine(interaction, lotteryId, locale));
+    return;
+  }
+  if (action === PICK_ACTION) {
+    await interaction.editReply({ ...(await handlePick(interaction, lotteryId, locale)), allowedMentions: { parse: [] } }).catch(() => null);
     return;
   }
   if (action === ACCEPT_ACTION || action === REJECT_ACTION) {
@@ -875,7 +871,7 @@ const DECISION_REPLIES: Record<LotteryRequestDecision, (locale: BotLocale) => st
 };
 
 /** Bouton du salon des demandes, réservé à qui peut gérer le serveur. */
-async function handleDecisionButton(interaction: ButtonInteraction, lotteryId: string, requestId: string, accept: boolean, locale: BotLocale): Promise<string> {
+async function handleDecisionButton(interaction: ActionInteraction, lotteryId: string, requestId: string, accept: boolean, locale: BotLocale): Promise<string> {
   if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return m.lottery_request_forbidden({}, { locale });
   const lottery = await prisma.lottery.findUnique({ where: { id: lotteryId }, select: { guildId: true } });
   if (!lottery || lottery.guildId !== interaction.guildId) return m.lottery_buy_gone({}, { locale });

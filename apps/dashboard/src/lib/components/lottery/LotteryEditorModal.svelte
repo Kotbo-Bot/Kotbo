@@ -257,6 +257,14 @@
     text: mineButton.label.trim() || m.lot_mine_button_default(),
     style: mineButton.style ?? 'secondary' as const,
   });
+  const pickPreview = { text: m.lot_pick_button_default(), style: 'primary' as const };
+  const menuPreview = { text: '...', style: 'secondary' as const };
+  /** Mêmes règles que le bot (`lotteryActionRows`) : deux boutons au plus, le reste ailleurs. */
+  const previewButtons = $derived(
+    offers.length > 2 ? [pickPreview, minePreview]
+      : offers.length === 2 ? [...offerPreview, menuPreview]
+        : [...offerPreview, minePreview],
+  );
   const previewFields = $derived([
     ...(prizes.length > 0 && 'prizes' in prizesCheck
       ? [{ name: m.lot_prizes_heading(), value: prizesCheck.prizes.map((prize, index) => `${index + 1}. ${prizeLabel(prize)}`).join('\n') }]
@@ -564,8 +572,11 @@
         fields={previewFields}
         imageUrl={'appearance' in appearanceCheck ? appearanceCheck.appearance.imageUrl : undefined}
         color={('appearance' in appearanceCheck ? appearanceCheck.appearance.embedColor : undefined) ?? DEFAULT_EMBED_COLOR}
-        buttonRows={[offerPreview, [minePreview]]}
+        buttons={previewButtons}
       />
+      {#if offers.length > 2}
+        <DiscordButtonMessagePreview compact title="" description={m.lot_pick_offer_preview()} buttons={offerPreview} />
+      {/if}
     </section>
 
     {#if usesEconomy && !economyEnabled}
