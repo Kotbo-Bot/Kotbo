@@ -10,8 +10,8 @@ import { contrastRatio } from '@kotbo/shared';
 type Vars = Record<string, string>;
 type Mode = 'light' | 'dark';
 
-const css = readFileSync(join(import.meta.dir, '..', 'app.css'), 'utf-8');
-const store = readFileSync(join(import.meta.dir, 'stores', 'theme.svelte.ts'), 'utf-8');
+const css = readFileSync(join(import.meta.dir, '..', 'app.css'), 'utf-8').replace(/\r\n/g, '\n');
+const store = readFileSync(join(import.meta.dir, 'stores', 'theme.svelte.ts'), 'utf-8').replace(/\r\n/g, '\n');
 
 const cssVars = (block: string): Vars =>
   Object.fromEntries([...block.matchAll(/(--[\w-]+): (#[0-9a-f]{6});/gi)].map(([, name, value]) => [name, value]));
