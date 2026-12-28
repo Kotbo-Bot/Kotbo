@@ -84,3 +84,14 @@ const app = mount(App, {
 })
 
 export default app
+
+// Une image introuvable (emoji supprimé, avatar périmé) laisse une vignette neutre, pas l'icône cassée du navigateur.
+const BROKEN_IMAGE = 'data:image/svg+xml,' + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#8884" /><path d="M7 16l3.5-4 2.5 2.5 1.5-1.5L17 16z" fill="#888" /><circle cx="9" cy="8.5" r="1.5" fill="#888" /></svg>',
+);
+// En capture : `error` ne remonte pas. Les `onerror` des composants passent après et gardent la main.
+document.addEventListener('error', ({ target }) => {
+  if (!(target instanceof HTMLImageElement) || target.src === BROKEN_IMAGE) return;
+  target.removeAttribute('srcset');
+  target.src = BROKEN_IMAGE;
+}, true);
