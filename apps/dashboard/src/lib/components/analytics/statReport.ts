@@ -6,7 +6,7 @@
 import {
   fetchActivityAnalytics, fetchActivityCohorts, fetchActivityRankings, fetchAlertRules, fetchBoostAnalytics,
   fetchChannelHealthReport, fetchClimateAnalytics, fetchCommandAnalytics, fetchConcentration, fetchContentAnalytics,
-  fetchConversationNetwork, fetchEngagement, fetchGhostOverview, fetchHeatmapComparison, fetchLifecycle,
+  fetchConversationNetwork, fetchEngagement, fetchGhostOverview, fetchHeatmapComparison, fetchLifecycle, fetchMentionImpact,
   fetchModerationTrends, fetchOnboardingFunnel, fetchPulseData, fetchReactionRoleAnalytics, fetchReportSchedules,
   fetchResponseTimes, fetchRisingWords, fetchServerTagAnalytics, fetchSiteAnalytics, fetchStaffInsights,
   fetchWeeklyComparison, type ActivityAnalytics, type ActivityRankings, type AnalyticsQuery,
@@ -318,6 +318,20 @@ async function networkReport({ query }: ReportRequest): Promise<StatReport> {
   };
 }
 
+async function mentionReport({ query }: ReportRequest): Promise<StatReport> {
+  const data = required(await fetchMentionImpact(query));
+  const t = data.total;
+  if (t.pings === 0) return empty(m.anx_mention_empty());
+  const one = (v: number | null) => (v === null ? '–' : fmtNumber(Math.round(v * 10) / 10));
+  const change = (before: number | null, after: number | null) => `${one(before)} → ${one(after)}`;
+  const kinds = { everyone: () => '@everyone', here: () => '@here', role: m.anx_mention_role };
+  return {
+    headline: t.compared ? fact(m.anx_mention_leaves_after(), t.leavesAfter, m.anx_mention_leaves_before({ value: num(t.leavesBefore) })) : undefined,
+    facts: [fact(m.anx_mention_count(), t.pings), fact(m.anx_mention_messages(), change(t.messagesBefore, t.messagesAfter), m.anx_mention_before_after()), fact(m.anx_mention_active(), change(t.activeBefore, t.activeAfter), m.anx_mention_before_after())],
+    lists: [list(m.anx_mention_leaves_by_kind(), data.byKind.filter((k) => k.compared).map((k) => item(k.kind, kinds[k.kind](), change(k.leavesBefore, k.leavesAfter), `${m.anx_mention_count()} : ${num(k.pings)}`)))],
+  };
+}
+
 type Builder = (request: ReportRequest) => Promise<StatReport>;
 
 const BUILDERS: Record<string, Builder> = {
@@ -408,7 +422,9 @@ const BUILDERS: Record<string, Builder> = {
     };
   },
 
-  responses: async ({ query }) => {
+  responses: async (request) => {
+    if (request.parsed.mentionImpact) return mentionReport(request);
+    const { query } = request;
     const data = required(await fetchResponseTimes(query));
     return {
       headline: { label: m.anx_resp_median(), value: fmtDuration(data.total.medianSec), sub: m.anx_previous_period({ value: fmtDuration(data.previous.medianSec) }) },

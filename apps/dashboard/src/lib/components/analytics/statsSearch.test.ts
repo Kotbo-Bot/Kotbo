@@ -15,6 +15,11 @@ const views: StatView[] = [
 const first = (q: string) => searchViews(q, views)[0]?.id;
 
 describe('parseStatQuery', () => {
+  it("reconnaît l'effet d'une mention", () => {
+    expect(targetView("départ à la suite d'une mention", [{ id: 'responses', title: 'Temps de réponse', section: 'Activité' }])).toBe('responses');
+    expect(parseStatQuery('qui mentionne qui').mentionImpact).toBe(false);
+  });
+
   test('repère la période, la mesure et le classement', () => {
     expect(parseStatQuery('Combien de messages cette semaine ?')).toMatchObject({ period: '7', metric: 'messages', top: null });
     expect(parseStatQuery('qui parle le plus sur 3 mois')).toMatchObject({ period: '90', metric: 'messages', top: 'members' });

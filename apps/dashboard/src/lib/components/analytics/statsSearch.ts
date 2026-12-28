@@ -46,6 +46,8 @@ export interface StatQuery {
   compare: boolean;
   /** « Top 20 », « les 5 meilleurs » : la taille du classement demandé, entre 1 et 25. */
   topN: number | null;
+  /** « Des départs après une mention ? » : l'effet des @everyone, @here, rôles. */
+  mentionImpact: boolean;
   /** Ce qui reste à chercher, mots vides et période retirés. */
   words: string[];
 }
@@ -308,7 +310,9 @@ export function parseStatQuery(text: string, titles: Set<string> = new Set(), no
   const topN = rankSize >= 1 ? Math.min(25, rankSize) : null;
   const top = asksRank || topN ? (asksChannel ? 'channels' : 'members') : null;
   const words = q.split(/[\s']+/).filter((w) => w.length > 1 && !STOP.has(w));
-  return { period, range: parseRange(raw, now), alert: parseAlert(raw), metric, top, topN, perDay, why, compare, words };
+  // Lu sur la phrase d'origine : la correction orthographique changerait « suite » en « site ».
+  const mentionImpact = /\b(mention\w*|pings?|everyone)\b/.test(raw) && /\b(apres|suite|effet|impact|after|effect|depart\w*|parti\w*|quitte\w*|leave\w*|left)\b/.test(raw);
+  return { mentionImpact, period, range: parseRange(raw, now), alert: parseAlert(raw), metric, top, topN, perDay, why, compare, words };
 }
 
 /** Les mots des noms de vues et de catégories. */
@@ -330,7 +334,8 @@ const GENERIC = /^(salons?|channels?|membres?|members?|messages?|vocal\w*|voice|
  * et le classement passent avant les simples synonymes.
  */
 export function targetView(text: string, views: StatView[]): string | null {
-  const { metric, top, period, range, perDay, why, compare, words } = parseStatQuery(text, titleWords(views));
+  const { metric, top, period, range, perDay, why, compare, words, mentionImpact } = parseStatQuery(text, titleWords(views));
+  if (mentionImpact && views.some((v) => v.id === 'responses')) return 'responses';
   const stems = words.filter((w) => w.length > 3 && !GENERIC.test(w)).map((w) => w.replace(/[sx]$/, ''));
   // Plusieurs titres peuvent porter le mot (« santé » des salons ou du serveur) : le classement départage.
   const named = searchViews(text, views, views.length).find((v) => normalize(v.title).split(/[\s']+/).some((w) => !GENERIC.test(w) && stems.some((s) => w.startsWith(s))));
