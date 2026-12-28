@@ -1258,7 +1258,7 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
   'tempVoiceModPermissions : objet attendu. Rien n\'a été enregistré': 'tempVoiceModPermissions: an object is expected. Nothing was saved',
   'testingPeriodId, type et content sont obligatoires': 'testingPeriodId, type and content are required',
   'threadMode doit être \'public\' ou \'private\'': 'threadMode must be \'public\' or \'private\'',
-  'title et assigneeId sont obligatoires': 'title and assigneeId are required',
+  'title est obligatoire': 'title is required',
   'title et au moins 2 options sont obligatoires': 'title and at least 2 options are required',
   'title et scheduledAt sont obligatoires': 'title and scheduledAt are required',
   'title, scheduledAt et channelMode sont obligatoires': 'title, scheduledAt and channelMode are required',

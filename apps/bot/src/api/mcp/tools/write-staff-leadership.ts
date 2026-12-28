@@ -307,7 +307,7 @@ export function registerWriteStaffLeadershipTools(ctx: McpToolContext) {
         description: 'Crée une tâche staff.',
         inputSchema: {
           creator_member: z.string().describe('Créateur staff'),
-          assignee: z.string().describe('Assigné'),
+          assignee: z.string().optional().describe('Assigné (par défaut : le créateur)'),
           title: z.string().describe('Titre'),
           description: z.string().optional(),
           priority: z.enum(['LOW', 'MEDIUM', 'HIGH']).default('MEDIUM'),
@@ -318,7 +318,7 @@ export function registerWriteStaffLeadershipTools(ctx: McpToolContext) {
       guard('WRITE_MEMBERS', async ({ creator_member, assignee, title, description, priority, due_date }) => {
         const creator = await resolveStaffMemberRecord(guildId, client, creator_member);
         if (!creator.ok) return creator.response;
-        const assigneeMember = await resolveStaffMemberRecord(guildId, client, assignee);
+        const assigneeMember = assignee ? await resolveStaffMemberRecord(guildId, client, assignee) : creator;
         if (!assigneeMember.ok) return assigneeMember.response;
 
         try {

@@ -2139,7 +2139,8 @@ export const createTask = async (
   description: string | null,
   priority: 'LOW' | 'MEDIUM' | 'HIGH',
   dueDate: Date | null,
-  assigneeStaffId: string,
+  // Vide : la tâche revient à son créateur.
+  assigneeStaffId: string | undefined,
   // Une carte de liste de suivi peut être attribuée par un admin hors staff :
   // la tâche est alors créée au nom de la personne attitrée.
   fallbackCreatorStaffId?: string
@@ -2150,7 +2151,8 @@ export const createTask = async (
   const creatorId = creator?.id ?? fallbackCreatorStaffId;
   if (!creatorId) throw new Error("Le créateur n'est pas un membre du staff.");
 
-  const assignee = await prisma.staffMember.findFirst({ where: { id: assigneeStaffId, guildId }, select: { id: true } });
+  const assigneeId = assigneeStaffId || creatorId;
+  const assignee = await prisma.staffMember.findFirst({ where: { id: assigneeId, guildId }, select: { id: true } });
   if (!assignee) throw new UserFacingError('Membre du staff introuvable');
 
   const task = await prisma.staffTask.create({
@@ -2160,7 +2162,7 @@ export const createTask = async (
       description,
       priority,
       dueDate,
-      assigneeId: assigneeStaffId,
+      assigneeId,
       creatorId,
       status: 'PENDING'
     },

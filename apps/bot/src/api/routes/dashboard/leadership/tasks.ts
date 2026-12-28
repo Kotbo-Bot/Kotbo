@@ -66,11 +66,11 @@ export function createTasksRouter(client: Client) {
         description?: string | null;
         priority: 'LOW' | 'MEDIUM' | 'HIGH';
         dueDate?: string | null;
-        assigneeId: string;
+        assigneeId?: string;
       }>(c);
 
-      if (!body?.title || !body?.assigneeId) {
-        return send(c, { error: 'title et assigneeId sont obligatoires' }, 400);
+      if (!body?.title) {
+        return send(c, { error: 'title est obligatoire' }, 400);
       }
 
       const dueDate = body.dueDate ? new Date(body.dueDate) : null;
@@ -90,7 +90,7 @@ export function createTasksRouter(client: Client) {
         context: getGuildName(client, guildId),
         module: 'Staff Management',
         eventType: 'Manuel',
-        details: `Tâche "${body.title}" créée pour ${body.assigneeId}`,
+        details: `Tâche "${body.title}" créée pour ${task.assigneeId}`,
         channelId: null,
       });
 

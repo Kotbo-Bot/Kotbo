@@ -255,7 +255,7 @@ export function registerPlanningRoutes(): void {
       description: body?.description ?? null,
       priority: body?.priority ?? 'MEDIUM',
       dueDate: body?.dueDate ?? null,
-      assigneeId: body?.assigneeId ?? meStaff().id,
+      assigneeId: body?.assigneeId || meStaff().id,
       creatorId: meStaff().id,
     });
     demoDb.update(TASKS, tasksSeed, (list) => [...list, created]);
