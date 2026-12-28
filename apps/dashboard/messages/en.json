@@ -25284,5 +25284,16 @@
   "wce_leave_image_enable": "Enable the leave image",
   "wce_leave_image_desc": "Generates a card for every departure",
   "wce_leave_image_url_label": "Leave image background URL (optional)",
-  "wce_preview_leave_title": "GOODBYE!"
+  "wce_preview_leave_title": "GOODBYE!",
+  "evq_start": "Start the quiz",
+  "evq_finished": "Quiz finished",
+  "evq_finished_desc": "The final ranking is shown alongside and on the Discord message.",
+  "evq_not_started": "Not started yet · {count} questions",
+  "evq_answers_count": "Answers: {count}",
+  "evq_publish_first": "Publish the quiz before running it",
+  "evq_publish_first_desc": "Publish it from the edit page.",
+  "evq_correct": "Correct answer",
+  "evq_ranking": "Ranking ({count})",
+  "evq_waiting": "Waiting",
+  "evq_rundown": "Rundown"
 }

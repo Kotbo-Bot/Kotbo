@@ -5882,7 +5882,7 @@
   "evc_btn_back": "Retour",
   "evc_btn_prev_question": "Précédente",
   "evc_btn_next_question": "Question suivante",
-  "evc_btn_finish_quiz": "Terminer quiz",
+  "evc_btn_finish_quiz": "Terminer le quiz",
   "evc_btn_edit": "Modifier",
   "evc_btn_finish": "Terminer",
   "evc_custom_event_badge": "Événement personnalisé",
@@ -25284,5 +25284,16 @@
   "wce_leave_image_enable": "Activer l'image de départ",
   "wce_leave_image_desc": "Génère une carte à chaque départ",
   "wce_leave_image_url_label": "URL de fond de l'image de départ (facultatif)",
-  "wce_preview_leave_title": "AU REVOIR !"
+  "wce_preview_leave_title": "AU REVOIR !",
+  "evq_start": "Démarrer le quiz",
+  "evq_finished": "Quiz terminé",
+  "evq_finished_desc": "Le classement final est affiché à côté et sur le message Discord.",
+  "evq_not_started": "Pas encore démarré · {count} questions",
+  "evq_answers_count": "Réponses : {count}",
+  "evq_publish_first": "Publie le quiz avant de le piloter",
+  "evq_publish_first_desc": "La publication se fait depuis la page de modification.",
+  "evq_correct": "Bonne réponse",
+  "evq_ranking": "Classement ({count})",
+  "evq_waiting": "En attente",
+  "evq_rundown": "Déroulé"
 }

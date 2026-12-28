@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
-  import { router } from 'tinro';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import { readCustomEventSettings } from '@kotbo/shared';
   import ModulePage from '../lib/components/ModulePage.svelte';
   import MetricCard from '../lib/components/MetricCard.svelte';
-  import Papicon from '../lib/components/Papicon.svelte';
   import UserDisplay from '../lib/components/UserDisplay.svelte';
   import { Button, EmptyState, SectionCard, Tabs } from '../lib/components/ui';
+  import QuizControl from '../lib/components/events/QuizControl.svelte';
+  import { quizPosition, type QuizQuestion } from '../lib/components/events/quizPosition';
   import TournamentPanel from '../lib/components/events/TournamentPanel.svelte';
   import { eventTypeMeta, hasRegistrations, isSeasonal, scoreLabel, statusLabel } from '../lib/components/events/eventTypes';
   import { toast } from '../lib/stores/toast.svelte';
@@ -27,7 +27,7 @@
     formId?: string | null;
     config?: unknown;
     customForm?: { name?: string } | null;
-    questions?: Array<{ id: string; options: unknown; correctOptionIndex: number }>;
+    questions?: QuizQuestion[];
     ctfChallenges?: unknown[];
     participants?: Array<{
       id: string;
@@ -39,13 +39,9 @@
       profile?: { displayName?: string | null; avatarUrl?: string | null } | null;
     }>;
   };
-  type QuizAnswer = { userId: string; optionIndex: number; optionLabel?: string; isCorrect: boolean };
   type EventStats = {
     questionId?: string;
-    questionText: string;
-    distribution: Record<string, number>;
-    latestResponses?: QuizAnswer[];
-    responses?: QuizAnswer[];
+    responses?: Array<{ userId: string; optionIndex: number; isCorrect: boolean }>;
     challenges?: Array<{
       id?: string;
       title: string;
@@ -82,19 +78,17 @@
   const seasonal = $derived(isSeasonal(event?.type));
   // Un saisonnier n'a que son classement : pas d'onglet de questions ou de défis.
   const tab = $derived(seasonal ? 'participants' : activeTab);
-  const currentQuestion = $derived(event?.questions?.find((q) => q.id === stats?.questionId) || event?.questions?.[event?.questions?.length - 1]);
-  const currentQIdx = $derived((event?.questions?.findIndex((q) => q.id === stats?.questionId) ?? -1) + 1);
-  const totalQ = $derived(event?.questions?.length || 0);
   const finished = $derived(event?.status === 'COMPLETED' || event?.status === 'CANCELLED');
 
-  const CHART_COLORS = ['#6366f1', '#ec4899', '#06b6d4', '#f59e0b', '#8b5cf6', '#f97316', '#84cc16', '#14b8a6', '#3b82f6', '#d946ef'];
-  const CORRECT_COLOR = '#10b981';
+  const onLastQuestion = $derived(isQuiz && quizPosition(event?.status ?? '', event?.questions ?? []).isLast);
 
-  onMount(async () => {
-    await loadEvent();
-    const refresh = () => void (withRegistrations ? loadRegistrations() : loadStats());
-    refresh();
-    unsubscribeRealtime = subscribeRealtime({ reasons: ['events_updated'], fallbackMs: withRegistrations ? 5000 : 3000, onUpdate: refresh });
+  // Au rechargement de la page, le serveur sélectionné n'arrive qu'après le montage.
+  $effect(() => {
+    if (authStore.selectedGuildId) untrack(() => void refresh());
+  });
+  onMount(() => {
+    // Les réponses des membres ne sont pas diffusées : le repli les rattrape.
+    unsubscribeRealtime = subscribeRealtime({ reasons: ['events_updated'], fallbackMs: 3000, onUpdate: () => void refresh() });
   });
   onDestroy(() => unsubscribeRealtime?.());
 
@@ -105,36 +99,37 @@
     return data;
   }
 
-  async function loadEvent() {
+  // Une réponse lente ne doit pas écraser l'état d'une requête plus récente.
+  let loadSeq = 0;
+  async function refresh() {
+    const seq = ++loadSeq;
     try {
-      event = (await request('')).event;
+      const next: ControlledEvent = (await request('')).event;
+      const [nextStats, nextRegistrations] = await Promise.all([
+        hasRegistrations(next.type) || isSeasonal(next.type) ? null : request('/stats').catch(() => null),
+        hasRegistrations(next.type) ? request('/registrations').catch(() => null) : null,
+      ]);
+      if (seq !== loadSeq) return;
+      event = next;
+      stats = nextStats?.stats ?? stats;
+      registrations = nextRegistrations?.registrations ?? registrations;
     } catch {
-      toast.error(m.eve_load_error());
+      // Un rafraîchissement raté garde l'écran ; seul le premier chargement le dit.
+      if (seq === loadSeq && !event) toast.error(m.eve_load_error());
     }
-  }
-  async function loadStats() {
-    stats = (await request('/stats').catch(() => null))?.stats ?? stats;
-  }
-  async function loadRegistrations() {
-    registrations = (await request('/registrations').catch(() => null))?.registrations ?? registrations;
   }
 
   async function step(path: '/next' | '/prev') {
+    if (busy) return;
     busy = true;
     try {
       const data = await request(path, 'POST');
-      if (data.status === 'completed') {
-        toast.success(m.evc_event_finished_toast());
-        router.goto('/events');
-      } else {
-        toast.success(path === '/next' ? m.evc_next_question_toast() : m.evc_prev_question_toast());
-        await loadStats();
-      }
+      if (data.status === 'completed') toast.success(m.evc_event_finished_toast());
     } catch (err) {
       toast.error((err as Error).message);
-      // L'étape a pu aboutir côté serveur malgré l'erreur : on affiche la vraie position.
-      await loadStats();
     } finally {
+      // L'étape a pu aboutir côté serveur malgré une erreur : on affiche la vraie position.
+      await refresh();
       busy = false;
     }
   }
@@ -146,7 +141,7 @@
     try {
       await request('/finish', 'POST');
       toast.success(m.evc_event_finished_toast());
-      await loadEvent();
+      await refresh();
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
@@ -160,7 +155,7 @@
     try {
       await request(`/registrations/${userId}`, 'DELETE');
       toast.success(m.evc_reg_removed_toast());
-      await loadRegistrations();
+      await refresh();
     } catch (err) {
       toast.error((err as Error).message);
     }
@@ -240,11 +235,7 @@
         <Button variant="secondary" icon="Globe" href={quizPublicPath(authStore.selectedGuildId, eventId)} target="_blank">{m.qz_btn_player_page()}</Button>
         <Button variant="secondary" icon="Monitor" href={quizPresentationPath(authStore.selectedGuildId, eventId)} target="_blank">{m.qz_btn_presentation()}</Button>
       {/if}
-      {#if event && isQuiz && !finished}
-        <Button variant="secondary" icon="SkipBack" disabled={currentQIdx <= 1 || busy} disabledReason={m.evc_first_question_reason()} onclick={() => step('/prev')}>{m.evc_btn_prev_question()}</Button>
-        <Button variant="primary" icon="SkipForward" loading={busy} onclick={() => step('/next')}>{currentQIdx === totalQ ? m.evc_btn_finish_quiz() : m.evc_btn_next_question()}</Button>
-      {/if}
-      {#if event && !finished}
+      {#if event && !finished && !onLastQuestion}
         <Button variant="danger" icon="Flag" loading={busy && !isQuiz} onclick={finishEvent}>{m.evc_btn_finish()}</Button>
       {/if}
     </div>
@@ -252,6 +243,10 @@
 
   {#if !event}
     <div class="h-64 animate-pulse rounded-xl bg-surface-container-low"></div>
+  {:else if isQuiz}
+    <div class="pb-20">
+      <QuizControl status={event.status} questions={event.questions ?? []} participants={event.participants ?? []} {stats} {busy} editHref="/events/edit/{eventId}" onstep={step} />
+    </div>
   {:else}
     <div class="space-y-6 pb-20">
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -267,11 +262,8 @@
             icon={meta?.icon ?? 'Gift'}
             toneClass="bg-success/10 text-on-success-container"
           />
-        {:else if event.type === 'CTF'}
-          <MetricCard label={m.evc_col_challenges()} value={event.ctfChallenges?.length || 0} icon="Flag" toneClass="bg-success/10 text-on-success-container" />
-          <MetricCard label={m.evc_participants_count()} value={event.participants?.length || 0} icon="Users" toneClass="bg-tertiary/10 text-tertiary" />
         {:else}
-          <MetricCard label={m.evc_col_progression()} value={m.evc_progression_value({ current: currentQIdx || 1, total: totalQ })} icon="HelpCircle" toneClass="bg-primary/10 text-primary" />
+          <MetricCard label={m.evc_col_challenges()} value={event.ctfChallenges?.length || 0} icon="Flag" toneClass="bg-success/10 text-on-success-container" />
           <MetricCard label={m.evc_participants_count()} value={event.participants?.length || 0} icon="Users" toneClass="bg-tertiary/10 text-tertiary" />
         {/if}
       </div>
@@ -287,13 +279,13 @@
           active={activeTab}
           onchange={(id) => (activeTab = id as typeof activeTab)}
           tabs={[
-            { id: 'stats', label: event.type === 'CTF' ? m.evc_tab_challenges() : m.evc_tab_chart(), icon: event.type === 'CTF' ? 'Flag' : 'PieChart' },
+            { id: 'stats', label: m.evc_tab_challenges(), icon: 'Flag' },
             { id: 'participants', label: m.evc_tab_participants(), icon: 'Users', badge: event.participants?.length || 0 },
           ]}
         />
         {/if}
 
-        {#if tab === 'stats' && event.type === 'CTF'}
+        {#if tab === 'stats'}
           {#if stats?.challenges?.length}
             <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
               {#each stats.challenges as challenge (challenge.id ?? challenge.title)}
@@ -319,56 +311,6 @@
           {:else}
             <EmptyState icon="Flag" title={m.evc_waiting_stats()} reason="accumulating" />
           {/if}
-        {:else if tab === 'stats'}
-          {#if stats}
-            {@const values = Object.values(stats.distribution).map(Number)}
-            {@const total = values.reduce((a, b) => a + b, 0) || 1}
-            <SectionCard title={stats.questionText} icon="PieChart">
-              {#snippet actions()}
-                <span class="rounded-md bg-success/10 px-2 py-0.5 text-xs font-medium text-on-success-container">{m.evc_live_badge()}</span>
-              {/snippet}
-              <div class="grid grid-cols-1 items-center gap-10 lg:grid-cols-2">
-                <div class="relative mx-auto h-56 w-56">
-                  <svg viewBox="0 0 100 100" class="h-full w-full -rotate-90" aria-hidden="true">
-                    {#each values as value, i (i)}
-                      {@const offset = values.slice(0, i).reduce((a, b) => a + b, 0) / total * 100}
-                      {#if value > 0}
-                        <circle r="40" cx="50" cy="50" fill="transparent"
-                          stroke={i === currentQuestion?.correctOptionIndex ? CORRECT_COLOR : CHART_COLORS[i % CHART_COLORS.length]}
-                          stroke-width="20" stroke-dasharray="{(value / total) * 100 * 2.51} 251.2" stroke-dashoffset="-{offset * 2.51}"
-                          class="transition-all duration-700 ease-out" />
-                      {/if}
-                    {/each}
-                  </svg>
-                  <div class="absolute inset-0 flex flex-col items-center justify-center">
-                    <span class="text-2xl font-semibold text-on-surface">{values.reduce((a, b) => a + b, 0)}</span>
-                    <span class="text-xs text-on-surface-variant">{m.evc_responses_unit()}</span>
-                  </div>
-                </div>
-                <ul class="space-y-4">
-                  {#each values as value, i (i)}
-                    {@const percentage = Math.round((value / total) * 100)}
-                    {@const correct = i === currentQuestion?.correctOptionIndex}
-                    {@const color = correct ? CORRECT_COLOR : CHART_COLORS[i % CHART_COLORS.length]}
-                    <li class="space-y-1.5">
-                      <div class="flex items-center justify-between gap-3 text-sm">
-                        <span class="flex items-center gap-2 {correct ? 'font-semibold text-success' : 'text-on-surface'}">
-                          {#if correct}<Papicon icon="Check" size={14} />{/if}
-                          {(currentQuestion?.options as string[])?.[i] || `Option ${i + 1}`}
-                        </span>
-                        <span class="text-on-surface-variant">{value} ({percentage} %)</span>
-                      </div>
-                      <div class="h-2 overflow-hidden rounded-full bg-surface-container-high">
-                        <div class="h-full rounded-full transition-all duration-700 ease-out" style:width="{percentage}%" style:background-color={color}></div>
-                      </div>
-                    </li>
-                  {/each}
-                </ul>
-              </div>
-            </SectionCard>
-          {:else}
-            <EmptyState icon="Zap" title={m.evc_waiting_first_responses()} reason="accumulating" />
-          {/if}
         {:else}
           <SectionCard title={m.evc_tab_participants()} icon="Users" flush>
             {#if event.participants?.length}
@@ -378,27 +320,18 @@
                     <tr>
                       <th scope="col" class="px-4 py-3 font-medium">{m.evc_col_user()}</th>
                       <th scope="col" class="px-4 py-3 font-medium">{m.evc_col_score()}</th>
-                      <th scope="col" class="px-4 py-3 font-medium">{event.type === 'CTF' ? m.evc_col_last_solve() : m.evc_col_last_activity()}</th>
+                      <th scope="col" class="px-4 py-3 font-medium">{m.evc_col_last_solve()}</th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-outline-variant">
                     {#each event.participants as p (p.id)}
-                      {@const lastResp = stats?.latestResponses?.find((r) => r.userId === p.userId) ?? stats?.responses?.find((r) => r.userId === p.userId)}
                       <tr>
                         <td class="px-4 py-3">
                           <UserDisplay userId={p.userId} name={p.profile?.displayName || p.username || p.userTag} avatarUrl={p.profile?.avatarUrl} size="sm" onClick={memberCaseModal.opener(p.profile?.displayName || p.username || p.userTag)} />
                         </td>
                         <td class="px-4 py-3 font-semibold text-primary">{scoreLabel(event.type, p.score)}</td>
                         <td class="px-4 py-3">
-                          {#if event.type === 'CTF' || seasonal}
-                            <span class="text-on-surface-variant">{p.lastSolveAt ? formatDate(p.lastSolveAt) : m.evc_no_solves_yet()}</span>
-                          {:else if lastResp}
-                            <span class="rounded-md px-2 py-0.5 text-xs font-medium {lastResp.isCorrect ? 'bg-success/10 text-success' : 'bg-error/10 text-error'}">
-                              {lastResp.optionLabel || (currentQuestion?.options as string[])?.[lastResp.optionIndex] || `Option ${lastResp.optionIndex + 1}`}
-                            </span>
-                          {:else}
-                            <span class="text-on-surface-variant">{m.evc_no_response_yet()}</span>
-                          {/if}
+                          <span class="text-on-surface-variant">{p.lastSolveAt ? formatDate(p.lastSolveAt) : m.evc_no_solves_yet()}</span>
                         </td>
                       </tr>
                     {/each}
