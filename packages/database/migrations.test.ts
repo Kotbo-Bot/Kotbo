@@ -42,3 +42,23 @@ test('le schéma et les migrations sont en UTF-8', () => {
   });
   expect(fautifs).toEqual([]);
 });
+
+// Un modèle renommé par @@map n'existe en base que sous son nom de table.
+test('aucune migration ne vise un nom de modèle renommé par @@map', () => {
+  const root = path.join(import.meta.dir, 'prisma');
+  const renommes = new Set<string>();
+  for (const file of readdirSync(root).filter((f) => f.endsWith('.prisma'))) {
+    for (const [, model, body] of readFileSync(path.join(root, file), 'utf8').matchAll(/^model (\w+) \{([\s\S]*?)^\}/gm)) {
+      const table = body.match(/@@map\("([^"]+)"\)/)?.[1];
+      if (table && table !== model) renommes.add(model);
+    }
+  }
+  const fautives = readdirSync(dir).filter((name) => {
+    const file = path.join(dir, name, 'migration.sql');
+    if (name < '20270216' || !existsSync(file)) return false;
+    const sql = readFileSync(file, 'utf8').replace(/--.*/g, '');
+    const cibles = sql.matchAll(/\b(?:TABLE(?: IF (?:NOT )?EXISTS)?|REFERENCES|INTO|UPDATE|FROM|ON)\s+(?:ONLY\s+)?"(\w+)"/g);
+    return [...cibles].some(([, cible]) => renommes.has(cible));
+  });
+  expect(fautives).toEqual([]);
+});
