@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiAssist from '../lib/components/AiAssist.svelte';
   import { userPrefs } from '../lib/stores/userPreferences.svelte';
   import { modKey } from '../lib/platform';
   import { onMount, untrack, type ComponentProps } from 'svelte';
@@ -800,6 +801,14 @@
                     </dl>
                   {/if}
                 </div>
+
+                {#if answers.length}
+                  <AiAssist
+                    task="application_summary"
+                    names={[nameOf(selected)]}
+                    context={() => answers.map(([key, value]) => `${fieldLabels[key] || key} : ${formatValue(value)}`).join('\n')}
+                  />
+                {/if}
 
                 <Field
                   label={m.recruit_notes_label()}

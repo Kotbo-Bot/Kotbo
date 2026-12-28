@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiAssist from '../AiAssist.svelte';
   /**
    * Décision du staff sur une suggestion, posée ou révisée.
    *
@@ -108,6 +109,12 @@
           {/snippet}
         </Field>
         <p class="text-2xs text-on-surface-variant text-right -mt-3">{comment.trim().length} / {SUGGESTION_RESPONSE_MAX}</p>
+        <AiAssist
+          task="suggestion_reply"
+          names={[suggestion.username]}
+          context={() => `Statut : ${suggestionStatusLabel(status)}\nSuggestion : ${suggestion!.content}${comment ? `\nBrouillon : ${comment}` : ''}`}
+          onuse={(text) => (comment = text.slice(0, SUGGESTION_RESPONSE_MAX))}
+        />
       {/if}
     </div>
   {/if}

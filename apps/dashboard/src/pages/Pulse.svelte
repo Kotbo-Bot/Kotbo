@@ -13,6 +13,7 @@
   affichée qu'en indicateur provisoire.
 -->
 <script lang="ts">
+  import AiAssist from '../lib/components/AiAssist.svelte';
   import { onMount } from 'svelte';
   import { router } from 'tinro';
   import { resolveTabFromUrl, gotoTab } from '../lib/tabRouting';
@@ -321,6 +322,14 @@
   {:else if activeTab === 'apercu'}
     {#if current && metrics}
       <div class="flex flex-col gap-6">
+        <AiAssist
+          task="pulse_summary"
+          context={() => [
+            `Note du jour : ${current?.score}/100`,
+            ...factors.map((f) => `${factorLabel(f)} : ${factorDetail(f)} (${f.impact > 0 ? '+' : ''}${f.impact} points)`),
+          ].join('\n')}
+        />
+
         <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] gap-6">
           <!-- Note du jour -->
           <section class="section-card p-5 flex flex-col gap-4">

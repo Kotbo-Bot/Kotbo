@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiAssist from '../lib/components/AiAssist.svelte';
   import { dialogFocus } from '../lib/actions/dialogFocus';
   import { m, dateLocale } from '../lib/i18n';
   import { Tabs } from '../lib/components/ui';
@@ -492,6 +493,12 @@
         <!-- Answers -->
         <div>
           <h3 class="text-sm font-semibold text-on-surface-variant mb-3 font-sans">{m.cfr_answers()}</h3>
+          <AiAssist
+            task="application_summary"
+            class="mb-3"
+            names={[selectedResponse.username ?? '', selectedResponse.userTag ?? '']}
+            context={() => Object.entries(selectedResponse?.data || {}).map(([key, value]) => `${fieldLabelMap[key] || key} : ${typeof value === 'object' ? JSON.stringify(value) : String(value)}`).join('\n')}
+          />
           <div class="space-y-3">
             {#each Object.entries(selectedResponse.data || {}) as [key, value]}
               <div class="bg-surface-container/60 rounded-xl p-3">

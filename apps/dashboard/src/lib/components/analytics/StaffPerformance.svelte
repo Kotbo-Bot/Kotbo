@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiAssist from '../AiAssist.svelte';
   import UserDisplay from '../UserDisplay.svelte';
   import { EmptyState, SectionCard } from '../ui';
   import { m } from '../../i18n';
@@ -67,5 +68,11 @@
         </tbody>
       </table>
     </div>
+    <AiAssist
+      task="staff_review"
+      class="p-3"
+      names={data.flatMap((s: StaffRow) => [s.displayName ?? '', s.username])}
+      context={() => data.map((s: StaffRow) => `${s.displayName || s.username} : ${metrics.map((metric) => `${metric.label} ${s[metric.key] || 0}`).join(', ')}, ${m.sp_accuracy_label()} ${s.reportRate} %`).join('\n')}
+    />
   {/if}
 </SectionCard>
