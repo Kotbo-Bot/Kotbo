@@ -14419,6 +14419,7 @@
   "anx_rep_p_kotbo": "Ce que Kotbo a fait",
   "anx_exp_pdf_note": "La fenêtre d’impression s’ouvre : choisis « Enregistrer au format PDF ».",
   "anx_nav_label": "Sections des analytics",
+  "anx_nav_back": "Retour aux catégories, {section} ouvert",
   "anx_nav_elsewhere": "Sur leur propre page",
   "anx_badge_new": "Nouveau",
   "anx_section_overview_desc": "L'essentiel de la période en un coup d'œil, avec l'écart par rapport à la période d'avant.",

@@ -1,7 +1,7 @@
 <!--
   La seule barre de la page Analytics : les catégories (les moins consultées
-  sous « Plus »), puis la période, les filtres et les actions. Rien d'autre à
-  ouvrir pour savoir où aller.
+  sous « Plus »), puis la période, les filtres et les actions. Une catégorie à
+  plusieurs vues les affiche à la place des catégories.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -25,11 +25,18 @@
     categories,
     active,
     onselect,
+    views,
+    view,
+    onview,
     actions,
   }: {
     categories: BarCategory[];
     active: string;
     onselect: (id: string) => void;
+    /** Les vues ouvertes de la catégorie affichée. */
+    views: { id: string; label: string }[];
+    view: string;
+    onview: (id: string) => void;
     actions?: Snippet;
   } = $props();
 
@@ -38,6 +45,49 @@
   const more = $derived(categories.filter((c) => !tabs.includes(c)));
   /** La catégorie ouverte quand elle est rangée sous « Plus », qui prend alors son nom. */
   const hidden = $derived(more.find((c) => c.id === active));
+
+  /** « Retour » montre les catégories sans quitter la vue ; changer de vue les referme. */
+  let browsing = $derived.by(() => {
+    void view;
+    return false;
+  });
+  const merged = $derived(views.length > 1 && !browsing);
+  const activeLabel = $derived(categories.find((c) => c.id === active)?.label ?? '');
+
+  function select(id: string) {
+    browsing = false;
+    // Rouvrir la catégorie affichée garde la vue en cours.
+    if (id !== active) onselect(id);
+  }
+
+  /** La pastille de la vue active glisse de l’une à l’autre ; en défilement, elle reste centrée. */
+  function pill(node: HTMLElement) {
+    const list = node.querySelector<HTMLElement>('[role="tablist"]');
+    if (!list) return;
+    let ready = 0;
+    const place = () => {
+      const tab = list.querySelector<HTMLElement>('.tab-button.active');
+      if (!tab) return;
+      list.style.setProperty('--pill-x', `${tab.offsetLeft}px`);
+      list.style.setProperty('--pill-y', `${tab.offsetTop}px`);
+      list.style.setProperty('--pill-w', `${tab.offsetWidth}px`);
+      list.style.setProperty('--pill-h', `${tab.offsetHeight}px`);
+      list.scrollLeft = tab.offsetLeft - (list.clientWidth - tab.offsetWidth) / 2;
+      // Pas de glissade depuis le coin à la première pose.
+      ready ||= requestAnimationFrame(() => (list.dataset.pill = 'ready'));
+    };
+    const changes = new MutationObserver(place);
+    changes.observe(list, { subtree: true, childList: true, attributeFilter: ['class'] });
+    const sizes = new ResizeObserver(place);
+    sizes.observe(list);
+    return {
+      destroy() {
+        cancelAnimationFrame(ready);
+        changes.disconnect();
+        sizes.disconnect();
+      },
+    };
+  }
 
   const periodLabel = $derived(
     {
@@ -54,11 +104,25 @@
 
 <div class="anx-bar">
   <nav class="anx-bar__nav" aria-label={m.anx_nav_label()}>
+    {#if merged}
+      <button
+        type="button"
+        class="anx-bar__back"
+        aria-label={m.anx_nav_back({ section: activeLabel })}
+        onclick={() => (browsing = true)}
+      >
+        <Papicon icon="chevron-left" size={14} />
+        {activeLabel}
+      </button>
+      <div class="anx-bar__slider" use:pill>
+        <Tabs label={activeLabel} tabs={views} active={view} onchange={onview} class="anx-bar__views" />
+      </div>
+    {:else}
     <Tabs
       label={m.anx_nav_label()}
       tabs={tabs.map((c) => ({ id: c.id, label: c.label }))}
       {active}
-      onchange={onselect}
+      onchange={select}
       class="anx-bar__tabs"
     />
     <div class="anx-bar__more">
@@ -71,7 +135,7 @@
               aria-current={category.id === active ? 'page' : undefined}
               onclick={() => {
                 close();
-                onselect(category.id);
+                select(category.id);
               }}
             >
               <span class="truncate">{category.label}</span>
@@ -84,6 +148,7 @@
         {/snippet}
       </AdaptivePopover>
     </div>
+    {/if}
   </nav>
 
   <div class="anx-bar__controls">
@@ -130,10 +195,95 @@
     background: var(--surface-container);
   }
 
-  .anx-bar__nav :global(.anx-bar__tabs) {
+  .anx-bar__nav :global(.anx-bar__tabs),
+  .anx-bar__nav :global(.anx-bar__views) {
     padding: 0;
     border: 0;
     background: transparent;
+  }
+
+  .anx-bar__back {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 0.375rem;
+    align-self: stretch;
+    margin-right: 0.25rem;
+    padding: 0.375rem 0.75rem;
+    border-right: 1px solid var(--color-outline-variant);
+    border-radius: 999px 0 0 999px;
+    font-size: 0.8125rem;
+    font-weight: 700;
+    white-space: nowrap;
+    color: var(--on-surface);
+  }
+
+  .anx-bar__back:hover {
+    background: var(--surface-hover);
+  }
+
+  .anx-bar__back :global(svg) {
+    transition: transform 160ms ease;
+  }
+
+  .anx-bar__back:hover :global(svg) {
+    transform: translateX(-3px);
+  }
+
+  .anx-bar__slider {
+    min-width: 0;
+  }
+
+  .anx-bar__nav :global(.anx-bar__views) {
+    position: relative;
+  }
+
+  .anx-bar__nav :global(.anx-bar__views)::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: var(--pill-w, 0);
+    height: var(--pill-h, 0);
+    border-radius: 999px;
+    background: var(--color-primary-container);
+    transform: translate(var(--pill-x, 0), var(--pill-y, 0));
+  }
+
+  .anx-bar__nav :global(.anx-bar__views[data-pill='ready'])::before {
+    transition:
+      transform 360ms cubic-bezier(0.3, 1.3, 0.5, 1),
+      width 360ms cubic-bezier(0.3, 1.3, 0.5, 1);
+  }
+
+  .anx-bar__nav :global(.anx-bar__views .tab-button.active) {
+    background: transparent;
+    box-shadow: none;
+    color: var(--color-on-primary-container, var(--on-primary-container-color));
+  }
+
+  /* Les vues arrivent l’une après l’autre ; les catégories reviennent par la gauche. */
+  .anx-bar__nav :global(.anx-bar__views .tab-button) {
+    animation: anx-views-in 280ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+
+  .anx-bar__nav :global(.anx-bar__views .tab-button:nth-child(2)) { animation-delay: 25ms; }
+  .anx-bar__nav :global(.anx-bar__views .tab-button:nth-child(3)) { animation-delay: 50ms; }
+  .anx-bar__nav :global(.anx-bar__views .tab-button:nth-child(4)) { animation-delay: 75ms; }
+  .anx-bar__nav :global(.anx-bar__views .tab-button:nth-child(5)) { animation-delay: 100ms; }
+  .anx-bar__nav :global(.anx-bar__views .tab-button:nth-child(n + 6)) { animation-delay: 125ms; }
+
+  .anx-bar__nav :global(.anx-bar__tabs),
+  .anx-bar__back {
+    animation: anx-back-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+
+  @keyframes -global-anx-views-in {
+    from { opacity: 0; transform: translateX(14px); }
+  }
+
+  @keyframes -global-anx-back-in {
+    from { opacity: 0; transform: translateX(-12px); }
   }
 
   .anx-bar__nav :global(.anx-more) {
@@ -194,7 +344,13 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .anx-bar {
+    .anx-bar,
+    .anx-bar__back,
+    .anx-bar__back :global(svg),
+    .anx-bar__nav :global(.anx-bar__tabs),
+    .anx-bar__nav :global(.anx-bar__views .tab-button),
+    .anx-bar__nav :global(.anx-bar__views)::before {
+      animation: none;
       transition: none;
     }
   }
@@ -203,6 +359,18 @@
     .anx-bar__nav,
     .anx-bar__controls {
       width: 100%;
+    }
+
+    .anx-bar__slider {
+      flex: 1;
+    }
+
+    .anx-bar__back {
+      padding-inline: 0.5rem;
+    }
+
+    .anx-bar__nav :global(.anx-bar__views .tab-button) {
+      min-height: 2.5rem;
     }
 
     /* Quatre catégories et « Plus » tiennent sans défilement. */

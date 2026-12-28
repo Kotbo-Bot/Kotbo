@@ -10,17 +10,15 @@
    * est affiché.
    */
   import { untrack, type ComponentProps } from "svelte";
-  import { MediaQuery } from "svelte/reactivity";
   import { router } from "tinro";
-  import { BottomSheet, swipeable } from '@kotbo/ui';
-  import Papicon from "../lib/components/Papicon.svelte";
+  import { swipeable } from '@kotbo/ui';
   import { authStore } from "../lib/stores/auth.svelte";
   import { gotoTab, resolveTabFromUrl } from "../lib/tabRouting";
   import { m, dateLocale } from "../lib/i18n";
   import { errorMessage } from "@kotbo/shared";
   import { fetchAnalytics, fetchGlobalInteractions } from "../lib/api";
   import { memberCaseModal } from "../lib/stores/memberCaseModal.svelte";
-  import { Button, Callout, ListGroup, ListRow, Tabs } from "../lib/components/ui";
+  import { Button, Callout } from "../lib/components/ui";
   import ExportModal from "../lib/components/analytics/ExportModal.svelte";
   import AnalyticsBar from "../lib/components/analytics/AnalyticsBar.svelte";
   import StatsSearch from "../lib/components/analytics/StatsSearch.svelte";
@@ -491,10 +489,6 @@
     sections.flatMap((s) => s.tabs.map((t) => ({ id: t.id, title: t.label, section: s.label }))),
   );
 
-  /** Sur téléphone, les sous-menus tiennent dans un bouton qui ouvre un panneau. */
-  const phone = new MediaQuery("max-width: 639px");
-  let viewPickerOpen = $state(false);
-
   /** Sur téléphone, on balaie d’une catégorie à l’autre dans l’ordre de la barre. */
   const pages = $derived({
     index: sections.findIndex((s) => s.id === section.id),
@@ -782,7 +776,14 @@
 >
   <h1 class="sr-only">{m.anx_page_title()}</h1>
 
-  <AnalyticsBar {categories} active={section.id} onselect={goSection}>
+  <AnalyticsBar
+    {categories}
+    active={section.id}
+    onselect={goSection}
+    views={openTabs.map((t) => ({ id: t.id, label: t.label }))}
+    view={current?.id ?? ""}
+    onview={goTab}
+  >
     {#snippet actions()}
       <StatsSearch views={searchable} onopen={goTab} />
       {#if !onFreePlan}
@@ -802,32 +803,7 @@
     {#if current}
       <section class="anx-block" aria-label={current.label}>
         <header class="anx-block__head">
-          {#if openTabs.length > 1}
-            <h2 class="sr-only">{current.label}</h2>
-          {/if}
-          {#if openTabs.length > 1 && phone.current}
-            <button
-              type="button"
-              class="anx-picker"
-              aria-haspopup="dialog"
-              aria-expanded={viewPickerOpen}
-              onclick={() => (viewPickerOpen = true)}
-            >
-              <Papicon icon={current.icon} size={16} />
-              <span class="truncate">{current.label}</span>
-              <Papicon icon="chevron-down" size={16} class="ml-auto shrink-0 text-on-surface-variant" />
-            </button>
-          {:else if openTabs.length > 1}
-            <Tabs
-              label={section.label}
-              tabs={openTabs.map((t) => ({ id: t.id, label: t.label }))}
-              active={current.id}
-              onchange={goTab}
-              class="max-w-full overflow-x-auto"
-            />
-          {:else}
-            <h2 class="text-base font-semibold text-on-surface">{current.label}</h2>
-          {/if}
+          <h2 class={openTabs.length > 1 ? "sr-only" : "text-base font-semibold text-on-surface"}>{current.label}</h2>
           {#if current.scope === "own"}
             <p class="text-2xs text-on-surface-variant">{m.anx_scope_own()}</p>
           {:else if current.scope === "period" && filters.activeScopeFilters > 0}
@@ -835,7 +811,9 @@
           {/if}
         </header>
         {#key current.id}
-          {@render view(current.id)}
+          <div class="anx-view">
+            {@render view(current.id)}
+          </div>
         {/key}
       </section>
     {/if}
@@ -870,23 +848,6 @@
   </div>
   </div>
 
-  <BottomSheet start="half" open={viewPickerOpen && phone.current} title={section.label} onclose={() => (viewPickerOpen = false)}>
-    <div class="pb-4">
-      <ListGroup>
-        {#each openTabs as tab (tab.id)}
-          <ListRow
-            icon={tab.icon}
-            label={tab.label}
-            current={tab.id === current?.id}
-            onclick={() => {
-              viewPickerOpen = false;
-              goTab(tab.id);
-            }}
-          />
-        {/each}
-      </ListGroup>
-    </div>
-  </BottomSheet>
 </div>
 
 <style>
@@ -954,6 +915,24 @@
     }
   }
 
+  .anx-view {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-width: 0;
+    animation: anx-view-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+
+  @keyframes anx-view-in {
+    from { opacity: 0; transform: translateY(10px); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .anx-view {
+      animation: none;
+    }
+  }
+
   .anx-block {
     display: flex;
     flex-direction: column;
@@ -966,21 +945,6 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0.25rem 0.75rem;
-  }
-
-  .anx-picker {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    width: 100%;
-    min-height: 2.75rem;
-    padding: 0 0.875rem;
-    border: 1px solid var(--color-outline-variant);
-    border-radius: 999px;
-    background: var(--surface-container);
-    font-size: 0.875rem;
-    font-weight: 600;
-    color: var(--color-on-surface);
   }
 
   /* Tuiles de mesures compactes : le libellé, puis la valeur et son écart sur une ligne. */
