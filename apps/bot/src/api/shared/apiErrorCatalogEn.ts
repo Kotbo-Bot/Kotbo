@@ -199,6 +199,7 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
   'Ce membre n\'est plus sur le serveur': 'This member is no longer on the server',
   'Ce membre ne fait pas partie d\'une cellule du réseau qui partage ses référents': 'This member isn\'t part of a network unit that shares its case owners',
   'Ce membre ne fait pas partie de la guilde': 'This member isn\'t part of the guild',
+  'Ce membre ne participe pas à ce giveaway': 'This member isn\'t taking part in this giveaway',
   'Ce membre possède déjà ce titre': 'This member already has this title',
   'Ce module gère son accès dans sa propre configuration : le Centre de gestion n\'y donne aucun droit': 'This module manages access in its own configuration: the Management Center gives no rights to it',
   'Ce module n\'est pas relié à la liste': 'This module isn\'t linked to the list',
