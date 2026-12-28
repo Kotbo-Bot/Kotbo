@@ -13,13 +13,14 @@
     "start:safe": "bun run quality:gate && bun run src/launcher.ts",
     "deploy-commands": "bun run build:i18n && bun run src/deploy-commands.ts",
     "test:unit": "BUN_TEST_RUNNING=1 bun test --isolate --timeout 30000 src/tests",
+    "test:shards": "bun run test:unit --smol --shard=1/4 && bun run test:unit --smol --shard=2/4 && bun run test:unit --smol --shard=3/4 && bun run test:unit --smol --shard=4/4",
     "test:coverage": "BUN_TEST_RUNNING=1 bun test --isolate --timeout 30000 --coverage src/tests",
     "coverage:gate": "bun run scripts/coverage-gate.ts",
     "test:changed": "BUN_TEST_RUNNING=1 bun test --isolate --timeout 30000 --changed=recette src/tests",
     "test:watch": "BUN_TEST_RUNNING=1 bun test --isolate --timeout 30000 --watch src/tests",
     "typecheck": "bun x tsgo -p tsconfig.json --noEmit --checkers 2",
     "typecheck:tsc": "bun x tsc -p tsconfig.json --noEmit",
-    "quality:gate": "bun run build:i18n && bun run typecheck && bun run lint && bun run test:unit && bun run coverage:gate",
+    "quality:gate": "bun run build:i18n && bun run typecheck && bun run lint && bun run test:shards && bun run coverage:gate",
     "lint": "eslint src --ext .ts --max-warnings 0 --cache --cache-location node_modules/.cache/eslint"
   },
   "dependencies": {
