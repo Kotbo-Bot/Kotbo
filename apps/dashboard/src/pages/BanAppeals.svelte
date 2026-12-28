@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiAssist from '../lib/components/AiAssist.svelte';
   import ChannelSelect from '../lib/components/ChannelSelect.svelte';
   import { Tabs } from '../lib/components/ui';
   import { pageTabItems } from '../lib/config/pageTabs';
@@ -73,6 +74,20 @@
   let appeals = $state<Appeal[]>([]);
   let loading = $state(true);
   let detail = $state<AppealDetail | null>(null);
+
+  const appealNames = (d: AppealDetail) => [
+    d.appeal.userTag ?? '',
+    ...d.sanctions.map((s) => s.moderatorTag ?? ''),
+    ...(d.appeal.messages ?? []).map((msg) => msg.authorTag ?? ''),
+  ];
+  const appealText = (d: AppealDetail) => [
+    `Appel de ${d.appeal.userTag ?? 'membre'}`,
+    ...Object.entries(d.appeal.data || {}).map(([key, value]) => `${key.replace(/^appeal_/, '')} : ${Array.isArray(value) ? value.join(', ') : String(value)}`),
+    ...(d.appeal.messages ?? []).map((msg) => `${msg.author === 'staff' ? 'Staff' : 'Membre'} : ${msg.content}`),
+    'Sanctions :',
+    ...d.sanctions.map((s) => `- ${s.type} du ${s.createdAt.slice(0, 10)} : ${s.reason}`),
+    ...d.previousAppeals.map((a) => `Appel précédent du ${a.createdAt.slice(0, 10)} : ${a.status}`),
+  ].join('\n');
   let detailLoading = $state(false);
   let actionReason = $state('');
   let actionInProgress = $state(false);
@@ -659,12 +674,15 @@
                     </div>
                   </div>
 
+                  <AiAssist task="ban_appeal_summary" context={() => appealText(detail!)} names={appealNames(detail!)} />
+
                   <!-- Décision -->
                   {#if appeal.status === 'PENDING' || appeal.status === 'NEEDS_INFO'}
                     <div class="space-y-3 pt-2 border-t border-outline-variant/10">
                       <textarea aria-label={m.ba_decision_placeholder()} bind:value={actionReason} rows="2"
                         placeholder={m.ba_decision_placeholder()}
                         class="w-full bg-surface rounded-xl px-4 py-3 text-sm outline-none border border-field-border focus:border-primary transition-colors resize-y"></textarea>
+                      <AiAssist task="ban_appeal_reply" context={() => appealText(detail!)} names={appealNames(detail!)} onuse={(text) => (actionReason = text)} />
                       <div class="flex flex-wrap gap-2">
                         <button onclick={() => decide('ACCEPTED')} disabled={actionInProgress}
                           class="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors disabled:opacity-50 flex items-center gap-1.5">

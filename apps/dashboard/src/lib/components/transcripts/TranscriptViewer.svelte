@@ -5,6 +5,7 @@
   permet de re-sélectionner la fenêtre dans une nouvelle copie.
 -->
 <script lang="ts">
+  import AiAssist from '../AiAssist.svelte';
   import { untrack } from 'svelte';
   import { MessageList } from '@arcscord/discord-ui-svelte';
   import { dateLocale, m } from '../../i18n';
@@ -63,6 +64,7 @@
   const conversation = $derived(detail && discordView ? conversationOf((detail.data as { conversation?: object }).conversation ?? detail.data) : null);
   const views = $derived(conversation ? conversationViews(conversation) : []);
   const dirty = $derived(!!meta && (titleDraft !== (meta.title ?? '') || notesDraft !== (meta.notes ?? '')));
+  const partyName = (party: LogTranscriptEntry['actor']) => (typeof party === 'string' ? party : party?.name || party?.tag || '');
 
   async function load(id: string, keepDrafts = false) {
     const seq = ++loadSeq;
@@ -226,6 +228,12 @@
             <Button variant="primary" icon="check" loading={busy} disabled={!dirty} onclick={() => patch({ title: titleDraft.trim(), notes: notesDraft }, false)}>{m.common_save()}</Button>
           </section>
         {/if}
+        <AiAssist
+          task="transcript_summary"
+          names={entries.flatMap((e) => [partyName(e.actor), partyName(e.target)])}
+          context={() => entries.map((e) => `${partyName(e.actor) || '?'} : ${e.content || e.summary}`).join('\n')}
+          onuse={editable ? (text) => (notesDraft = text.slice(0, 2000)) : undefined}
+        />
         {#if canWrite}
           <TranscriptCopyPanel
             {meta}

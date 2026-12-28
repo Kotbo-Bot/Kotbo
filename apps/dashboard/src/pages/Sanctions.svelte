@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiAssist from '../lib/components/AiAssist.svelte';
   import { dialogFocus } from '../lib/actions/dialogFocus';
   import { explainDisabled } from '../lib/actions/explainDisabled';
   import { m, dateLocale } from '../lib/i18n';
@@ -1861,6 +1862,17 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
             <div class="space-y-1.5">
               <label for="report-reason" class="field-label">{m.sc_detailed_reason()}</label>
               <textarea id="report-reason" bind:value={detailedReason} rows={4} placeholder={m.sc_describe_facts_ph()} class="w-full rounded-xl bg-surface-container-high px-5 py-4 text-sm font-bold text-on-surface border border-field-border focus:border-primary/50 outline-hidden transition-all resize-none"></textarea>
+              <AiAssist
+                task="sanction_report"
+                names={[selectedSanction?.targetTag ?? '', selectedSanction?.moderatorTag ?? '']}
+                context={() => [
+                  selectedSanction && `Sanction : ${selectedSanction.type}, membre ${selectedSanction.targetTag}`,
+                  selectedDraftRules.length && `Règles visées : ${selectedDraftRules.map((rule) => rule.label).join(', ')}`,
+                  detailedReason && `Brouillon : ${detailedReason}`,
+                  additionalNotes && `Contexte : ${additionalNotes}`,
+                ].filter(Boolean).join('\n')}
+                onuse={(text) => (detailedReason = text)}
+              />
             </div>
 
             <div class="space-y-3">

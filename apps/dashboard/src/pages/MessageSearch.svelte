@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiAssist from '../lib/components/AiAssist.svelte';
   import ChannelSelect from '../lib/components/ChannelSelect.svelte';
   import { onMount, onDestroy } from "svelte";
   import { dashboardStore } from "../lib/stores/dashboard.svelte";
@@ -624,6 +625,11 @@
             reason={enabledButEmpty ? "accumulating" : "nothing-matches"}
           />
         {:else}
+          <AiAssist
+            task="message_summary"
+            names={messages.map((msg) => msg.authorName)}
+            context={() => messages.map((msg) => `#${msg.channelName} ${msg.authorName} : ${msg.content ?? ''}`).join('\n')}
+          />
           <ul class="bg-surface-container-lowest border border-outline-variant/30 rounded-xl divide-y divide-outline-variant/30">
             {#each messages as message (message.id)}
               {@const prepared = toLoggedMessageView(message, {
