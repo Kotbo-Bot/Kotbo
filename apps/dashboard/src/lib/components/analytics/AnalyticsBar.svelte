@@ -1,7 +1,8 @@
 <!--
   La seule barre de la page Analytics : les catégories (les moins consultées
   sous « Plus »), puis la période, les filtres et les actions. Une catégorie à
-  plusieurs vues les affiche à la place des catégories.
+  plusieurs vues les affiche à la place des catégories ; sur téléphone, le nom
+  de la vue ouverte en est le menu.
 -->
 <script lang="ts">
   import { tick, type Snippet } from 'svelte';
@@ -154,9 +155,34 @@
         <Papicon icon="chevron-left" size={14} />
         {activeLabel}
       </button>
-      <div class="anx-bar__slider" use:pill>
-        <Tabs label={activeLabel} tabs={views} active={view} onchange={onview} class="anx-bar__views" />
-      </div>
+      {#if phone.current}
+        <div class="anx-bar__slider">
+          <div class="anx-bar__views">
+            <AdaptivePopover label={views.find((v) => v.id === view)?.label ?? activeLabel} title={activeLabel} triggerClass="anx-pick" sheetStart="half">
+              {#snippet children(close)}
+                {#each views as item (item.id)}
+                  <button
+                    type="button"
+                    class="anx-bar__item"
+                    aria-current={item.id === view ? 'page' : undefined}
+                    onclick={() => {
+                      close();
+                      onview(item.id);
+                    }}
+                  >
+                    <span class="truncate">{item.label}</span>
+                    {#if item.id === view}<Papicon icon="check" size={14} />{/if}
+                  </button>
+                {/each}
+              {/snippet}
+            </AdaptivePopover>
+          </div>
+        </div>
+      {:else}
+        <div class="anx-bar__slider" use:pill>
+          <Tabs label={activeLabel} tabs={views} active={view} onchange={onview} class="anx-bar__views" />
+        </div>
+      {/if}
     {:else}
     <Tabs
       label={m.anx_nav_label()}
@@ -373,7 +399,9 @@
     align-items: center;
     justify-content: space-between;
     gap: 0.75rem;
+    width: 100%;
     min-height: 2.5rem;
+    flex-shrink: 0;
     padding: 0 0.75rem;
     border-radius: 0.75rem;
     font-size: 0.875rem;
@@ -419,8 +447,24 @@
       padding-inline: 0.5rem;
     }
 
-    .anx-bar__nav :global(.anx-bar__views .tab-button) {
+    .anx-bar__views > :global(.popover),
+    .anx-bar__views :global(.anx-pick) {
+      width: 100%;
+    }
+
+    /* La vue ouverte : toute la largeur restante, à portée de pouce. */
+    .anx-bar__views :global(.anx-pick) {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
       min-height: 2.5rem;
+      padding: 0 0.875rem;
+      border-radius: 999px;
+      background: var(--color-primary-container);
+      font-size: 0.8125rem;
+      font-weight: 600;
+      color: var(--color-on-primary-container, var(--on-primary-container-color));
     }
 
     /* Quatre catégories et « Plus » tiennent sans défilement. */
