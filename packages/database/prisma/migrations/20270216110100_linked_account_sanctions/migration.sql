@@ -1,3 +1,4 @@
+-- Rejouable.
 -- Sanctions de groupe sur les comptes liés et compte principal choisi.
 ALTER TABLE "sanctions" ADD COLUMN IF NOT EXISTS "groupId" TEXT;
 CREATE INDEX IF NOT EXISTS "sanctions_guildId_groupId_idx" ON "sanctions"("guildId", "groupId");

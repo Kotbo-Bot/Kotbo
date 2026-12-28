@@ -14,3 +14,31 @@ test('aucune migration ne vise la table "Guild"', () => {
   });
   expect(fautives).toEqual([]);
 });
+
+// Le rattrapage au lancement s'arrête à la première migration sans ce marqueur :
+// une seule oubliée laisse toutes les suivantes non appliquées en production.
+test('toute migration depuis le rattrapage au lancement est marquée rejouable', () => {
+  const fautives = readdirSync(dir).filter((name) => {
+    const file = path.join(dir, name, 'migration.sql');
+    if (name < '20270216' || !existsSync(file)) return false;
+    return !readFileSync(file, 'utf8').trimStart().startsWith('-- Rejouable.');
+  });
+  expect(fautives).toEqual([]);
+});
+
+// Un seul fichier hors UTF-8 fait planter le moteur de schéma, et la CLI sort
+// quand même en code 0 : `migrate deploy` n'applique alors plus rien, sans bruit.
+test('le schéma et les migrations sont en UTF-8', () => {
+  const root = path.join(import.meta.dir, 'prisma');
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  const fautifs = (readdirSync(root, { recursive: true }) as string[]).filter((name) => {
+    if (!/\.(prisma|sql)$/.test(name)) return false;
+    try {
+      decoder.decode(readFileSync(path.join(root, name)));
+      return false;
+    } catch {
+      return true;
+    }
+  });
+  expect(fautifs).toEqual([]);
+});

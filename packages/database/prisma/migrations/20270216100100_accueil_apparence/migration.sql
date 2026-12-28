@@ -1,3 +1,4 @@
+-- Rejouable.
 -- Apparence du message de bienvenue : mise en page, fond de la carte, textes tirés au hasard, mention, boutons.
 ALTER TABLE "welcome_configs" ADD COLUMN IF NOT EXISTS "welcomeLayout" TEXT NOT NULL DEFAULT 'TEXT';
 ALTER TABLE "welcome_configs" ADD COLUMN IF NOT EXISTS "welcomeCardBackground" TEXT NOT NULL DEFAULT 'KOTBO';

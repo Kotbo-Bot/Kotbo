@@ -9,7 +9,7 @@
 </script>
 
 <div class="fill r" style="--d:{d}">
-  {#each rows as row, i (row.label)}
+  {#each rows as row, i (i)}
     <div>
       <div class="fl">
         <span>{#if row.color}<i class="dot" style="--c:{row.color}"></i>{/if}<Emoji value={row.label} /></span>

@@ -1,3 +1,4 @@
+-- Rejouable.
 -- Création avancée d'invitations : rôles à l'arrivée et liste de comptes autorisés.
 ALTER TABLE "guild_invites" ADD COLUMN IF NOT EXISTS "joinRoleIds" TEXT[] DEFAULT ARRAY[]::TEXT[];
 ALTER TABLE "guild_invites" ADD COLUMN IF NOT EXISTS "allowedUserIds" TEXT[] DEFAULT ARRAY[]::TEXT[];

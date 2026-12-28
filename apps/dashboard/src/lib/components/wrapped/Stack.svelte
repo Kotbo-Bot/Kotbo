@@ -5,7 +5,7 @@
 </script>
 
 <div class="stack">
-  {#each cards as card, i (card.title)}
+  {#each cards as card, i (i)}
     <div class="r" style="--d:{d + i}">
       <div class="cd" style="--rot:{ROT[i % 4]}deg"><b>{card.big}</b><span>{card.title}</span><small>{card.sub}</small></div>
     </div>

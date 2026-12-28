@@ -1,3 +1,4 @@
+-- Rejouable.
 -- Signalements : incidents, rôle de confiance, mauvais signalants.
 ALTER TABLE "raid_protection_configs"
   ADD COLUMN IF NOT EXISTS "reportsGrouping" TEXT NOT NULL DEFAULT 'TARGET',
@@ -37,8 +38,8 @@ ALTER TABLE "member_reports"
   ADD COLUMN IF NOT EXISTS "urgent" BOOLEAN NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS "incidentId" TEXT;
 -- Les signalements visant un message existaient déjà : leur catégorie se déduit.
-UPDATE "member_reports" SET "category" = 'MESSAGE' WHERE "messageId" IS NOT NULL AND "category" = 'OTHER';
 DO $$ BEGIN
+  UPDATE "member_reports" SET "category" = 'MESSAGE' WHERE "messageId" IS NOT NULL AND "category" = 'OTHER';
   ALTER TABLE "member_reports" ADD CONSTRAINT "member_reports_incidentId_fkey"
     FOREIGN KEY ("incidentId") REFERENCES "report_incidents"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
