@@ -101,6 +101,14 @@
     void resize(from);
   }
 
+  /** Sans barre de défilement visible, la molette fait défiler les onglets qui dépassent. */
+  function wheel(event: WheelEvent) {
+    const list = (event.target as HTMLElement).closest<HTMLElement>('[role="tablist"]');
+    if (!list || list.scrollWidth <= list.clientWidth || !event.deltaY) return;
+    event.preventDefault();
+    list.scrollLeft += event.deltaY;
+  }
+
   /** La pastille de la vue active glisse de l’une à l’autre ; en défilement, elle reste centrée. */
   function pill(node: HTMLElement) {
     const list = node.querySelector<HTMLElement>('[role="tablist"]');
@@ -144,7 +152,7 @@
 </script>
 
 <div class="anx-bar">
-  <nav bind:this={nav} class="anx-bar__nav" class:anx-bar__nav--leaving={leaving} aria-label={m.anx_nav_label()}>
+  <nav bind:this={nav} onwheel={wheel} class="anx-bar__nav" class:anx-bar__nav--leaving={leaving} aria-label={m.anx_nav_label()}>
     {#if merged}
       <button
         type="button"
@@ -257,6 +265,7 @@
     align-items: center;
     gap: 0.125rem;
     min-width: 0;
+    max-width: 100%;
     padding: 0.25rem;
     border-radius: 1.25rem;
     border: 1px solid var(--color-outline-variant);
@@ -268,6 +277,15 @@
     padding: 0;
     border: 0;
     background: transparent;
+    /* Une seule ligne à toutes les largeurs : ce qui dépasse défile. */
+    min-width: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .anx-bar__nav :global(.tab-button) {
+    flex-shrink: 0;
   }
 
   .anx-bar__back {
