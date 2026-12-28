@@ -7,7 +7,7 @@
     "build:i18n": "bunx @inlang/paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide --output-structure locale-modules",
     "dev": "vite",
     "dev:demo": "vite --mode demo",
-    "check": "svelte-check --output human --incremental",
+    "check": "svelte-check --output human --tsgo",
     "typecheck:test": "bun run build:i18n && tsc -p tsconfig.test.json --noEmit",
     "lint": "eslint src --ext .ts,.svelte --max-warnings 0 --cache --cache-location node_modules/.cache/eslint",
     "build": "vite build",
