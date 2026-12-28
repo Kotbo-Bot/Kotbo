@@ -10913,5 +10913,20 @@
   "qotd_propose_sent": "Question sent to the staff for approval.",
   "qotd_field_answer": "Correct answer (optional)",
   "qotd_propose_button": "Suggest a question",
-  "wce_card_leave": "GOODBYE!"
+  "wce_card_leave": "GOODBYE!",
+  "quiz_msg_default_description": "A quiz is coming up, get ready!",
+  "quiz_msg_waiting": "Waiting to start",
+  "quiz_msg_progress": "Question {number} of {total}",
+  "quiz_msg_previous": "Previous answer: **{answer}**",
+  "quiz_msg_select": "Pick your answer…",
+  "quiz_msg_hint": "You can change your answer while the question is open.",
+  "quiz_msg_play_web": "Play on the web",
+  "quiz_msg_finished": "Quiz over: {title}",
+  "quiz_msg_points": "{count} pts",
+  "quiz_msg_nobody": "No participants.",
+  "quiz_msg_stats": "Statistics",
+  "quiz_msg_details": "My answers",
+  "quiz_msg_dashboard": "Open dashboard",
+  "quiz_msg_closed": "This question is closed.",
+  "quiz_msg_recorded": "Answer saved: **{answer}**"
 }

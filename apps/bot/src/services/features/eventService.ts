@@ -17,7 +17,9 @@ import { UserFacingError } from '../../utils/userFacingError.js';
 import { getDashboardOrigin } from '../../api/shared/core.js';
 import { logger } from '../../utils/logger.js';
 import { COLORS, truncate } from '../../utils/embeds.js';
-import { resolveEmojiShortcodes } from '../../utils/emojis.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { quizAnnouncement, quizQuestionMessage, quizResultsMessage } from './quizMessage.js';
+import { E, resolveEmojiShortcodes } from '../../utils/emojis.js';
 import { resolveTextMentions } from '../../utils/mentions.js';
 
 import { fetchGuildChannel } from '../../utils/panelMessage.js';
@@ -145,14 +147,9 @@ export async function publishEvent(client: Client, eventId: string) {
     });
   }
 
-  const embed = new EmbedBuilder()
-    .setTitle(resolveEmojiShortcodes(`🎉 Événement : ${event.title}`))
-    .setDescription(resolveEmojiShortcodes(resolveTextMentions(channel.guild, event.description) || 'Un nouvel événement commence ! Préparez-vous.'))
-    .setColor(COLORS.info)
-    .addFields({ name: 'Statut', value: '⌛ En attente du lancement...', inline: true })
-    .setTimestamp();
-
-  const message = await channel.send({ embeds: [embed], allowedMentions: { parse: [] } });
+  const locale = await getEffectiveLocale({ guildId: event.guildId, guildLocale: channel.guild?.preferredLocale });
+  const description = resolveEmojiShortcodes(resolveTextMentions(channel.guild, event.description) || m.quiz_msg_default_description({}, { locale }));
+  const message = await channel.send(quizAnnouncement(locale, event.title, description));
 
   return prisma.event.update({
     where: { id: eventId },
@@ -185,7 +182,7 @@ export function quizWebUrl(guildId: string, eventId: string) {
  */
 async function showQuizQuestion(
   client: Client,
-  event: { id: string; guildId: string; channelId: string; messageId: string; questions: QuizQuestionRow[] },
+  event: { id: string; title: string; guildId: string; channelId: string; messageId: string; questions: QuizQuestionRow[] },
   question: QuizQuestionRow,
   answered: QuizQuestionRow | undefined,
 ) {
@@ -195,47 +192,19 @@ async function showQuizQuestion(
     const message = await channel.messages.fetch(event.messageId).catch(() => null);
     if (!message) throw new UserFacingError('Message du quiz introuvable sur Discord.');
 
-    const index = event.questions.findIndex((q) => q.id === question.id) + 1;
-    const embed = new EmbedBuilder()
-      .setTitle(truncate(`❓ Question ${index}/${event.questions.length} : ${question.text}`, 256))
-      .setDescription('Choisissez la bonne réponse ci-dessous !')
-      .setColor(COLORS.info)
-      .setTimestamp();
-
-    if (answered) {
-      const answer = (answered.options as string[])[answered.correctOptionIndex];
-      embed.addFields({
-        name: '✅ Dernière réponse',
-        value: truncate(`La bonne réponse à la question précédente était : **${answer}**`, 1024),
-      });
-    }
-    if (question.imageUrl) embed.setImage(question.imageUrl);
-
-    const options = question.options as string[];
-    const row = options.length <= 5
-      ? new ActionRowBuilder<ButtonBuilder>().addComponents(
-        options.map((opt, idx) => new ButtonBuilder()
-          .setCustomId(`event-quiz-answer:${question.id}:${idx}`)
-          .setLabel(truncate(opt, 80))
-          .setStyle(ButtonStyle.Primary)),
-      )
-      : new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
-        new StringSelectMenuBuilder()
-          .setCustomId(`event-quiz-select:${question.id}`)
-          .setPlaceholder('Choisissez votre réponse...')
-          .addOptions(options.map((opt, idx) => ({ label: truncate(opt, 100), value: idx.toString() }))),
-      );
-
-    const components: ActionRowBuilder<ButtonBuilder | StringSelectMenuBuilder>[] = [row];
-    const webUrl = quizWebUrl(event.guildId, event.id);
-    // Discord refuse un bouton lien en http : en local, pas de bouton.
-    if (webUrl.startsWith('https://')) {
-      components.push(new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Jouer sur le web').setURL(webUrl),
-      ));
-    }
-
-    await message.edit({ embeds: [embed], components });
+    const locale = await getEffectiveLocale({ guildId: event.guildId, guildLocale: channel.guild?.preferredLocale });
+    await message.edit({
+      content: null,
+      embeds: [],
+      ...quizQuestionMessage(locale, {
+        title: event.title,
+        number: event.questions.findIndex((q) => q.id === question.id) + 1,
+        total: event.questions.length,
+        question: { ...question, options: question.options as string[] },
+        previousAnswer: answered ? (answered.options as string[])[answered.correctOptionIndex] ?? null : null,
+        webUrl: quizWebUrl(event.guildId, event.id),
+      }),
+    });
   };
 
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -420,8 +389,9 @@ export async function handleQuizInteraction(
     include: { event: true },
   });
 
+  const locale = await getEffectiveLocale(interaction);
   if (!question || question.status !== 'ONGOING') {
-    return interaction.reply({ content: 'Cette question est terminée ou invalide.', ephemeral: true });
+    return interaction.reply({ content: `${E.error} ${m.quiz_msg_closed({}, { locale })}`, ephemeral: true });
   }
 
   await recordQuizAnswer(question, optionIndex, {
@@ -434,7 +404,7 @@ export async function handleQuizInteraction(
   });
 
   return interaction.reply({
-    content: `Ta réponse a été enregistrée : **${(question.options as string[])[optionIndex]}**`,
+    content: `${E.success} ${m.quiz_msg_recorded({ answer: (question.options as string[])[optionIndex] }, { locale })}`,
     ephemeral: true,
   });
 }
@@ -444,6 +414,7 @@ export async function getEventStats(eventId: string) {
     where: { id: eventId },
     include: {
       questions: {
+        orderBy: { sortOrder: 'asc' },
         include: {
           responses: {
             include: {
@@ -487,20 +458,12 @@ export async function getEventStats(eventId: string) {
     };
   }
 
-  let currentQuestion = event.questions.find((q) => q.status === 'ONGOING');
-  
-  // Si la question en cours n'a pas encore de réponses, on affiche les stats de la dernière question terminée
-  if (currentQuestion && currentQuestion.responses.length === 0) {
-    const lastCompleted = [...event.questions]
-      .reverse()
-      .find(q => q.status === 'COMPLETED');
-    if (lastCompleted) currentQuestion = lastCompleted;
-  }
+  // Toujours la question en cours, même sans réponse : servir la précédente faisait
+  // reculer le pilotage d'une question après chaque « suivante ».
+  const currentQuestion = event.questions.find((q) => q.status === 'ONGOING')
+    ?? event.questions.findLast((q) => q.status === 'COMPLETED')
+    ?? event.questions[0];
 
-  if (!currentQuestion) {
-    currentQuestion = event.questions.find(q => q.status === 'COMPLETED') || event.questions[event.questions.length - 1];
-  }
-  
   if (!currentQuestion) return null;
 
   const latestResponses = new Map<string, {
@@ -597,7 +560,7 @@ export async function finishEvent(client: Client, eventId: string) {
     .map((p: Record<string, unknown>, i: number) => `${i + 1}. **${p.userTag || p.userId}** — ${p.score} pts`)
     .join('\n') || 'Aucun participant.';
 
-  let description = `Bravo à tous les participants !
+  const description = `Bravo à tous les participants !
 
 **Classement Final :**
 ${leaderboard}`;
@@ -627,63 +590,17 @@ ${leaderboard}`;
     where: { eventId },
     orderBy: { sortOrder: 'desc' },
   });
-
-  if (lastQuestion) {
-    const lastAnswer = (lastQuestion.options as string[])[lastQuestion.correctOptionIndex];
-    description = `✅ La bonne réponse à la dernière question était : **${lastAnswer}**
-
-` + description;
-  }
-
-  const embed = new EmbedBuilder()
-    .setTitle(resolveEmojiShortcodes(`🏆 Événement terminé : ${event.title}`))
-    .setDescription(resolveEmojiShortcodes(description))
-    .setColor(COLORS.success)
-    .setTimestamp();
-
-  if (message) {
-    const statsButton = new ButtonBuilder()
-      .setCustomId(`event-stats:${eventId}`)
-      .setLabel('📊 Stats/Analytics')
-      .setStyle(ButtonStyle.Secondary);
-
-    const detailsButton = new ButtonBuilder()
-      .setCustomId(`event-result-page:${eventId}:0`)
-      .setLabel('🔍 Détails')
-      .setStyle(ButtonStyle.Primary);
-
-    const DASHBOARD_URL = process.env.DASHBOARD_URL || 'http://localhost:5173';
-    const dashboardLink = `${DASHBOARD_URL.replace(/\/$/, '')}/events/control/${eventId}`;
-    const dashboardButton = new ButtonBuilder()
-      .setLabel('Ouvrir Dashboard')
-      .setStyle(ButtonStyle.Link)
-      .setURL(dashboardLink);
-
-    const row = new ActionRowBuilder<ButtonBuilder>().addComponents(statsButton, detailsButton, dashboardButton);
-
-    await message.edit({ embeds: [embed], components: [row] });
-  } else {
-    const statsButton = new ButtonBuilder()
-      .setCustomId(`event-stats:${eventId}`)
-      .setLabel('📊 Stats/Analytics')
-      .setStyle(ButtonStyle.Secondary);
-
-    const detailsButton = new ButtonBuilder()
-      .setCustomId(`event-result-page:${eventId}:0`)
-      .setLabel('🔍 Détails')
-      .setStyle(ButtonStyle.Primary);
-
-    const DASHBOARD_URL = process.env.DASHBOARD_URL || 'http://localhost:5173';
-    const dashboardLink = `${DASHBOARD_URL.replace(/\/$/, '')}/events/control/${eventId}`;
-    const dashboardButton = new ButtonBuilder()
-      .setLabel('Ouvrir Dashboard')
-      .setStyle(ButtonStyle.Link)
-      .setURL(dashboardLink);
-
-    const row = new ActionRowBuilder<ButtonBuilder>().addComponents(statsButton, detailsButton, dashboardButton);
-
-    await channel.send({ embeds: [embed], components: [row] });
-  }
+  const locale = await getEffectiveLocale({ guildId: event.guildId, guildLocale: channel.guild?.preferredLocale });
+  const DASHBOARD_URL = process.env.DASHBOARD_URL || 'http://localhost:5173';
+  const results = quizResultsMessage(locale, {
+    eventId,
+    title: event.title,
+    lastAnswer: lastQuestion ? (lastQuestion.options as string[])[lastQuestion.correctOptionIndex] ?? null : null,
+    leaderboard: event.participants.slice(0, 10).map((p) => ({ name: p.userTag || p.userId, score: p.score })),
+    dashboardUrl: `${DASHBOARD_URL.replace(/\/$/, '')}/events/control/${eventId}`,
+  });
+  if (message) await message.edit({ content: null, embeds: [], ...results });
+  else await channel.send(results);
 
   await prisma.event.update({
     where: { id: eventId },

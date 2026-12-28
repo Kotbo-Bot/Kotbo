@@ -10913,5 +10913,20 @@
   "qotd_propose_sent": "Question envoyée au staff pour validation.",
   "qotd_field_answer": "Bonne réponse (facultatif)",
   "qotd_propose_button": "Proposer une question",
-  "wce_card_leave": "AU REVOIR !"
+  "wce_card_leave": "AU REVOIR !",
+  "quiz_msg_default_description": "Un quiz se prépare, tiens-toi prêt !",
+  "quiz_msg_waiting": "En attente du lancement",
+  "quiz_msg_progress": "Question {number} sur {total}",
+  "quiz_msg_previous": "Réponse à la question précédente : **{answer}**",
+  "quiz_msg_select": "Choisis ta réponse…",
+  "quiz_msg_hint": "Tu peux changer ta réponse tant que la question est ouverte.",
+  "quiz_msg_play_web": "Jouer sur le web",
+  "quiz_msg_finished": "Quiz terminé : {title}",
+  "quiz_msg_points": "{count} pts",
+  "quiz_msg_nobody": "Aucun participant.",
+  "quiz_msg_stats": "Statistiques",
+  "quiz_msg_details": "Mes réponses",
+  "quiz_msg_dashboard": "Ouvrir le dashboard",
+  "quiz_msg_closed": "Cette question est fermée.",
+  "quiz_msg_recorded": "Réponse enregistrée : **{answer}**"
 }
