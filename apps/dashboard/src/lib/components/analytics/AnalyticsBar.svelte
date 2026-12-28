@@ -1,8 +1,8 @@
 <!--
   La seule barre de la page Analytics : les catégories (les moins consultées
   sous « Plus »), puis la période, les filtres et les actions. Une catégorie à
-  plusieurs vues les affiche à la place des catégories ; sur téléphone, le nom
-  de la vue ouverte en est le menu.
+  plusieurs vues les affiche à la place des catégories ; quand elles ne tiennent
+  pas sur une ligne (téléphone compris), le nom de la vue ouverte en est le menu.
 -->
 <script lang="ts">
   import { tick, type Snippet } from 'svelte';
@@ -48,7 +48,11 @@
   } = $props();
 
   const phone = new MediaQuery('max-width: 639px');
-  const tabs = $derived(categories.filter((c) => c.place === 'main' || (c.place === 'wide' && !phone.current)));
+  let barWidth = $state(0);
+  /** Largeur que réclament les vues en onglets, gardée pour la catégorie mesurée. */
+  let need = $state({ id: '', width: 0 });
+  const compact = $derived(phone.current || (need.id === active && need.width > barWidth));
+  const tabs = $derived(categories.filter((c) => c.place === 'main' || (c.place === 'wide' && barWidth >= 720)));
   const more = $derived(categories.filter((c) => !tabs.includes(c)));
   /** La catégorie ouverte quand elle est rangée sous « Plus », qui prend alors son nom. */
   const hidden = $derived(more.find((c) => c.id === active));
@@ -117,6 +121,8 @@
     const place = () => {
       const tab = list.querySelector<HTMLElement>('.tab-button.active');
       if (!tab) return;
+      const back = node.previousElementSibling as HTMLElement | null;
+      need = { id: active, width: list.scrollWidth + (back?.offsetWidth ?? 0) + 16 };
       list.style.setProperty('--pill-x', `${tab.offsetLeft}px`);
       list.style.setProperty('--pill-y', `${tab.offsetTop}px`);
       list.style.setProperty('--pill-w', `${tab.offsetWidth}px`);
@@ -151,7 +157,7 @@
   const scopeCount = $derived(filters.activeScopeFilters + (filters.includeBots ? 1 : 0));
 </script>
 
-<div class="anx-bar">
+<div class="anx-bar" bind:clientWidth={barWidth}>
   <nav bind:this={nav} onwheel={wheel} class="anx-bar__nav" class:anx-bar__nav--leaving={leaving} aria-label={m.anx_nav_label()}>
     {#if merged}
       <button
@@ -163,7 +169,7 @@
         <Papicon icon="chevron-left" size={14} />
         {activeLabel}
       </button>
-      {#if phone.current}
+      {#if compact}
         <div class="anx-bar__slider">
           <div class="anx-bar__views">
             <AdaptivePopover label={views.find((v) => v.id === view)?.label ?? activeLabel} title={activeLabel} triggerClass="anx-pick" sheetStart="half">
@@ -405,6 +411,27 @@
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
   }
 
+  .anx-bar__views :global(.adaptive-popover),
+  .anx-bar__views :global(.anx-pick) {
+    width: 100%;
+  }
+
+  /* La vue ouverte : toute la largeur restante, à portée de pouce. */
+  .anx-bar__views :global(.anx-pick) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-width: 14rem;
+    gap: 0.5rem;
+    min-height: 2.5rem;
+    padding: 0 0.875rem;
+    border-radius: 999px;
+    background: var(--color-primary-container);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--color-on-primary-container, var(--on-primary-container-color));
+  }
+
   .anx-bar__controls {
     display: flex;
     flex-wrap: wrap;
@@ -463,26 +490,6 @@
 
     .anx-bar__back {
       padding-inline: 0.5rem;
-    }
-
-    .anx-bar__views > :global(.popover),
-    .anx-bar__views :global(.anx-pick) {
-      width: 100%;
-    }
-
-    /* La vue ouverte : toute la largeur restante, à portée de pouce. */
-    .anx-bar__views :global(.anx-pick) {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 0.5rem;
-      min-height: 2.5rem;
-      padding: 0 0.875rem;
-      border-radius: 999px;
-      background: var(--color-primary-container);
-      font-size: 0.8125rem;
-      font-weight: 600;
-      color: var(--color-on-primary-container, var(--on-primary-container-color));
     }
 
     /* Quatre catégories et « Plus » tiennent sans défilement. */
