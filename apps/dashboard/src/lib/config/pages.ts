@@ -234,6 +234,7 @@ export const configItems: PageConfig[] = [
   { get name() { return m.nav_modules(); },             icon: "package",       href: "/modules",              featureKey: "modules", beta: false, wip: false },
   { get name() { return m.nav_channel_health(); },        icon: "radar",         href: "/channel-health",       featureKey: "channel_health", beta: true, wip: false },
   { get name() { return m.nav_channels(); },              icon: "hash",          href: "/channels-management",  featureKey: "auto_thread", beta: false, wip: false },
+  { get name() { return m.nav_ai_features(); },        icon: "sparkles",      href: "/ai-features",          featureKey: "settings", beta: false, wip: false, plan: "plus" },
   { get name() { return m.nav_commands(); },           icon: "terminal",      href: "/command-access",       featureKey: "commands", beta: false, wip: false },
   { get name() { return m.nav_backups(); },         icon: "archive",        href: "/backups",              featureKey: "settings", beta: false, wip: false },
   { get name() { return m.nav_schedules(); },      icon: "clock",         href: "/schedules",            featureKey: "settings", beta: false, wip: false },

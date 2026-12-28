@@ -257,5 +257,18 @@ export function registerToolsRoutes(): void {
     directUrl: 'https://api.kotbo.fr/api/mcp-direct/demo/jeton-de-demonstration',
     expiresAt: new Date(Date.now() + 3600_000).toISOString(),
   }));
+  // Fonctionnalités IA : la démo montre la page, sans clé ni appel à un modèle.
+  const ai = () => ({
+    planOk: true,
+    kotboAvailable: true,
+    kotboHourlyLimits: { tickets: 30, analytics: 20, level_import: 20 },
+    kotboUsed: 0,
+    providers: ['anthropic'],
+    modules: { tickets: 'kotbo', analytics: 'off', level_import: 'kotbo' },
+    keys: [],
+  });
+  route('GET', `${G}/ai`, ai);
+  route('PUT', `${G}/ai/modules`, ai);
+  route('POST', `${G}/analytics/ai-report`, () => ({ report: null }));
   route('GET', `${G}/mcp-logs`, () => ({ logs: mcpLogs() }));
 }

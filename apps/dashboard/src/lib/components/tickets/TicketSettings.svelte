@@ -46,7 +46,7 @@
   import TicketTypeEditor, { type TicketTypeDraft, type TypeEditorDefaults } from './settings/TicketTypeEditor.svelte';
   import TranscriptStoragePanel from './TranscriptStoragePanel.svelte';
   import TicketGithubPanel from './TicketGithubPanel.svelte';
-  import TicketAiKeyPanel from './TicketAiKeyPanel.svelte';
+  import { fetchAiSettings } from '../../api/ai';
 
   let {
     refreshToken = 0,
@@ -94,6 +94,14 @@
   let ticketKbSuggestEnabled = $state(false);
   let ticketAiAutoReplyEnabled = $state(false);
   let aiHasKey = $state(false);
+
+  // Réservé aux administrateurs : pour les autres, la réponse automatique reste grisée.
+  $effect(() => {
+    if (!authStore.selectedGuildId) return;
+    fetchAiSettings()
+      .then((ai) => (aiHasKey = !['kotbo', 'off'].includes(ai.modules.tickets)))
+      .catch(() => (aiHasKey = false));
+  });
   // Lundi d'abord ; le 4 janvier 2026 est un dimanche, `day` 0.
   const weekDays = [1, 2, 3, 4, 5, 6, 0];
   const dayLabel = (day: number) =>
@@ -1444,7 +1452,11 @@
                 <ToggleSwitch checked={ticketAiEnabled} onToggle={(v) => (ticketAiEnabled = v)} ariaLabel={m.tkai_enable()} />
               </ListRow>
             </ListGroup>
-            <TicketAiKeyPanel bind:hasKey={aiHasKey} onremoved={() => (ticketAiAutoReplyEnabled = false)} />
+            <ListGroup>
+              <ListRow label={m.tkai_keys_label()} description={m.tkai_keys_desc()}>
+                <a class="btn btn-tonal" href="/ai-features">{m.aif_open()}</a>
+              </ListRow>
+            </ListGroup>
             <ListGroup title={m.tkai_auto_group()}>
               <ListRow label={m.tkai_auto_enable()} description={aiHasKey ? m.tkai_auto_enable_desc() : m.tkai_auto_needs_key()}>
                 <ToggleSwitch checked={ticketAiAutoReplyEnabled && aiHasKey} disabled={!aiHasKey} onToggle={(v) => (ticketAiAutoReplyEnabled = v)} ariaLabel={m.tkai_auto_enable()} />

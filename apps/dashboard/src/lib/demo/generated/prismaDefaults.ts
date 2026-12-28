@@ -225,6 +225,23 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "createdAt": "__NOW__",
     "updatedAt": "__NOW__"
   },
+  "GuildAiKey": {
+    "id": "",
+    "guildId": "",
+    "label": "",
+    "provider": "anthropic",
+    "model": null,
+    "keyEnc": "",
+    "hourlyLimit": 300,
+    "monthlyLimit": 0,
+    "createdAt": "__NOW__"
+  },
+  "GuildAiUsage": {
+    "guildId": "",
+    "keyRef": "",
+    "monthKey": "",
+    "count": 0
+  },
   "GuildDailyStat": {
     "guildId": "",
     "dateKey": "",
@@ -532,6 +549,20 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "under6h": 0,
     "createdAt": "__NOW__",
     "updatedAt": "__NOW__"
+  },
+  "MassPingStat": {
+    "id": "",
+    "guildId": "",
+    "channelId": "",
+    "authorId": "",
+    "kind": "",
+    "sentAt": "__NOW__",
+    "messagesBefore": null,
+    "messagesAfter": 0,
+    "activeBefore": null,
+    "activeAfter": 0,
+    "leavesBefore": null,
+    "leavesAfter": 0
   },
   "AnalyticsAlertRule": {
     "id": "",
@@ -3554,8 +3585,8 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "ticketOutOfHoursMode": "NOTICE",
     "ticketOutOfHoursMessage": "",
     "ticketAiEnabled": false,
-    "ticketAiApiKeyEnc": null,
     "ticketAiAutoReplyEnabled": false,
+    "aiModules": {},
     "ticketKbSuggestEnabled": false,
     "ticketInactivityMessage": "Bonjour {user}, votre ticket est inactif depuis un moment. N'hésitez pas à y répondre si vous avez toujours besoin d'aide !",
     "ticketStaffReminderEnabled": false,

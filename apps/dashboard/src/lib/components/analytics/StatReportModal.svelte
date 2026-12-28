@@ -13,11 +13,13 @@
   import SearchableSelect from '../SearchableSelect.svelte';
   import { dashboardStore } from '../../stores/dashboard.svelte';
   import { memberCaseModal } from '../../stores/memberCaseModal.svelte';
-  import { dateLocale, m } from '../../i18n';
+  import { dateLocale, getLocale, m } from '../../i18n';
   import AnalyticsSkeleton from './AnalyticsSkeleton.svelte';
   import TrendChart from './TrendChart.svelte';
   import { analyticsFilters as filters, type PeriodPreset } from './analyticsFilters.svelte';
   import { buildReport, type ReportItem, type StatReport } from './statReport';
+  import { buildAiDigest } from './aiDigest';
+  import { fetchAiReport, type AiReportText } from '../../api/ai';
   import { reportToText } from './reportText';
   import type { StatQuery, StatView } from './statsSearch';
 
@@ -98,6 +100,40 @@
     };
   });
 
+  /** Le commentaire de l'IA arrive après les chiffres : ils restent lisibles sans lui. */
+  let ai = $state<AiReportText | null>(null);
+  let aiState = $state<'idle' | 'loading' | 'failed'>('idle');
+  let aiError = $state('');
+
+  $effect(() => {
+    const data = report;
+    ai = null;
+    aiState = 'idle';
+    if (!data?.headline && !data?.facts.length) return;
+    let stale = false;
+    aiState = 'loading';
+    untrack(async () => {
+      const { digest, restore } = buildAiDigest(question, data, member ? [member.name] : []);
+      const { report: text } = await fetchAiReport(digest.slice(0, 8000), getLocale());
+      return text && { summary: restore(text.summary), causes: text.causes.map(restore), actions: text.actions.map(restore) };
+    })
+      .then((res) => {
+        if (stale) return;
+        ai = res;
+        aiState = 'idle';
+      })
+      .catch((e) => {
+        if (stale) return;
+        aiError = errorMessage(e) || m.common_error();
+        aiState = 'failed';
+      });
+    return () => {
+      stale = true;
+    };
+  });
+
+  const aiSections = $derived(ai ? [{ title: m.anx_ai_causes(), lines: ai.causes }, { title: m.anx_ai_actions(), lines: ai.actions }].filter((s) => s.lines.length) : []);
+
   function close() {
     open = false;
     onclose();
@@ -117,7 +153,11 @@
   let target = $state('');
   let sending = $state(false);
 
-  const summary = (data: StatReport) => reportToText(question, data, [...(channel ? [`<#${channel.id}>`] : []), ...(member ? [`<@${member.id}>`] : [])]);
+  function summary(data: StatReport) {
+    const base = reportToText(question, data, [...(channel ? [`<#${channel.id}>`] : []), ...(member ? [`<@${member.id}>`] : [])]);
+    if (!ai) return base;
+    return [base, '', `${m.anx_ai_title()} :`, ai.summary, ...aiSections.flatMap((s) => ['', `${s.title} :`, ...s.lines.map((line) => `- ${line}`)])].join('\n').slice(0, 8000);
+  }
 
   /** La courbe affichée, sur un fond plein avec sa question et son grand chiffre ; `null` sans courbe. */
   function chartImage(): HTMLCanvasElement | null {
@@ -251,6 +291,22 @@
           {#if report.headline.sub}<p class="text-sm text-on-surface-variant">{report.headline.sub}</p>{/if}
         </div>
       {/if}
+      {#if aiState === 'loading'}
+        <p class="text-sm text-on-surface-variant" role="status">{m.anx_ai_loading()}</p>
+      {:else if aiState === 'failed'}
+        <p class="text-sm text-on-surface-variant">{aiError}</p>
+      {:else if ai}
+        <section class="rep__ai">
+          <h3 class="text-xs font-semibold text-on-surface-variant">{m.anx_ai_title()}</h3>
+          <p class="text-sm text-on-surface">{ai.summary}</p>
+          {#each aiSections as section (section.title)}
+            <h4 class="mt-1 text-xs font-semibold text-on-surface-variant">{section.title}</h4>
+            <ul class="list-disc pl-4">
+              {#each section.lines as line (line)}<li class="text-sm text-on-surface">{line}</li>{/each}
+            </ul>
+          {/each}
+        </section>
+      {/if}
       {#if report.insights?.length}
         <ul class="rep__insights">
           {#each report.insights as line (line)}<li class="text-sm text-on-surface">{line}</li>{/each}
@@ -360,6 +416,15 @@
   }
 
   .rep__insights {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.625rem 0.75rem;
+    border-radius: 0.875rem;
+    background: var(--surface-container);
+  }
+
+  .rep__ai {
     display: flex;
     flex-direction: column;
     gap: 0.25rem;

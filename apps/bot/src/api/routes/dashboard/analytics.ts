@@ -147,6 +147,9 @@ export function createAnalyticsRouter(client: Client) {
   router.post(`${base}/analytics/ai-report`, ...gate, async (c) => {
     const guildId = c.req.param('guildId')!;
     try {
+      if (!(await canViewFeatureSection(client, guildId, c.var.effectiveAccess, c.var.dashboardUser.userId, 'analytics'))) {
+        return send(c, { error: 'Accès à Analytics requis.' }, 403);
+      }
       if ((await getGuildPlan(guildId)) === 'FREE' || (await getModuleChoice(guildId, 'analytics')) === 'off') {
         return send(c, { report: null });
       }

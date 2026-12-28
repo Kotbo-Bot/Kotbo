@@ -265,6 +265,7 @@
     if (path.startsWith("/schedules")) return "settings";
     if (path.startsWith("/public-pages")) return "settings";
     if (path.startsWith("/mcp-settings")) return "settings";
+    if (path.startsWith("/ai-features")) return "settings";
     if (path.startsWith("/webhooks")) return "settings";
     if (path.startsWith("/network")) return "settings";
     if (path.startsWith("/fun")) return "fun";
@@ -329,7 +330,7 @@
   const ADMIN_ROUTES = [
     "/management", "/modules", "/server-template", "/setup",
     "/migration", "/campaigns", "/module-settings", "/alerts",
-    "/command-access", "/backups", "/schedules", "/public-pages", "/mcp-settings", "/webhooks", "/network",
+    "/command-access", "/backups", "/schedules", "/public-pages", "/mcp-settings", "/ai-features", "/webhooks", "/network",
     "/custom-bot", "/automations", "/staff-management", "/channels-management",
   ];
 
@@ -1163,6 +1164,10 @@
               <LazyRoute
                 path="/public-pages"
                 load={() => import("./pages/PublicPagesAppearance.svelte")}
+              />
+              <LazyRoute
+                path="/ai-features"
+                load={() => import("./pages/AiFeatures.svelte")}
               />
               <LazyRoute
                 path="/mcp-settings"

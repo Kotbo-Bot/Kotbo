@@ -201,6 +201,7 @@ const DASHBOARD_SECTIONS: { prefix: string; fr: string; en: string }[] = [
   { prefix: '/modules', fr: 'Modules', en: 'Modules' },
   { prefix: '/channel-health', fr: 'Santé des salons', en: 'Channel health' },
   { prefix: '/channels-management', fr: 'Salons', en: 'Channels' },
+  { prefix: '/ai-features', fr: 'Fonctionnalités IA', en: 'AI features' },
   { prefix: '/command-access', fr: 'Commandes', en: 'Commands' },
   { prefix: '/settings', fr: 'Paramètres', en: 'Settings' },
   { prefix: '/backups', fr: 'Sauvegardes', en: 'Backups' },
