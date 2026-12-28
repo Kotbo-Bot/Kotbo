@@ -21,6 +21,9 @@
     { id: 'tickets', label: m.aif_mod_tickets, desc: m.aif_mod_tickets_desc },
     { id: 'analytics', label: m.aif_mod_analytics, desc: m.aif_mod_analytics_desc },
     { id: 'level_import', label: m.aif_mod_level_import, desc: m.aif_mod_level_import_desc },
+    { id: 'moderation', label: m.aif_mod_moderation, desc: m.aif_mod_moderation_desc },
+    { id: 'management', label: m.aif_mod_management, desc: m.aif_mod_management_desc },
+    { id: 'writing', label: m.aif_mod_writing, desc: m.aif_mod_writing_desc },
   ];
 
   let data = $state<AiSettings | null>(null);

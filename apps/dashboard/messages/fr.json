@@ -25335,5 +25335,19 @@
   "evq_correct": "Bonne réponse",
   "evq_ranking": "Classement ({count})",
   "evq_waiting": "En attente",
-  "evq_rundown": "Déroulé"
+  "evq_rundown": "Déroulé",
+  "aia_button": "Aide IA",
+  "aia_instruction": "Consigne (facultative)",
+  "aia_generate": "Rédiger",
+  "aia_result": "Proposition à relire",
+  "aia_use": "Utiliser ce texte",
+  "aia_copy": "Copier",
+  "aia_copied": "Texte copié",
+  "aia_nothing": "Rien à traiter pour le moment : ajoute une consigne.",
+  "aif_mod_moderation": "Modération",
+  "aif_mod_moderation_desc": "Rapports de sanction, appels de bannissement, résumés de transcriptions et de recherches. Les messages et les dossiers partent chez le fournisseur.",
+  "aif_mod_management": "Gestion du staff",
+  "aif_mod_management_desc": "Candidatures, formulaires, suggestions et synthèse de l’équipe. Les réponses des membres partent chez le fournisseur.",
+  "aif_mod_writing": "Rédaction",
+  "aif_mod_writing_desc": "Annonces, embeds, messages d’automatisme, règlement, site et question du jour."
 }

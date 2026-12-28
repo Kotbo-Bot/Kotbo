@@ -270,5 +270,6 @@ export function registerToolsRoutes(): void {
   route('GET', `${G}/ai`, ai);
   route('PUT', `${G}/ai/modules`, ai);
   route('POST', `${G}/analytics/ai-report`, () => ({ report: null }));
+  route('GET', `${G}/ai/assist`, () => ({ tasks: [] }));
   route('GET', `${G}/mcp-logs`, () => ({ logs: mcpLogs() }));
 }
