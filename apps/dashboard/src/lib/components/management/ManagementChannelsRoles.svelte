@@ -117,7 +117,7 @@
         <SettingsRow label={field.label} description={field.desc} labelFor="channel-{field.key}">
           <SearchableSelect
             id="channel-{field.key}"
-            bind:value={() => guildSettings[field.key] as string, (value) => (guildSettings[field.key] = value as string)}
+            bind:value={() => (guildSettings[field.key] as string) ?? null, (value) => (guildSettings[field.key] = value as string)}
             options={field.isVoice ? voiceOptions : channelOptions}
             placeholder={m.mcr_none_placeholder()}
             className={selectClass}
@@ -133,7 +133,7 @@
         <SettingsRow label={field.label} description={field.desc} labelFor="role-{field.key}">
           <SearchableSelect
             id="role-{field.key}"
-            bind:value={() => guildSettings[field.key] as string, (value) => (guildSettings[field.key] = value as string)}
+            bind:value={() => (guildSettings[field.key] as string) ?? null, (value) => (guildSettings[field.key] = value as string)}
             options={roleOptions}
             placeholder={m.mcr_none_placeholder()}
             className={selectClass}
