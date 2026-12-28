@@ -1,4 +1,5 @@
 import type { Client } from 'discord.js';
+import createSyncClient from 'discordplace-sync';
 import { logger } from '../../utils/logger.js';
 import { fetchExternal } from '../../utils/http.js';
 import { isWhiteLabelInstance } from '../../utils/instanceContext.js';
@@ -139,6 +140,24 @@ export async function collectBotListStats(client: Client): Promise<BotListStatsS
   }
 
   return { botId, serverCount, shardCount };
+}
+
+/**
+ * DiscordPlace passe par son SDK : il lui faut une synchro toutes les 5 min (statut
+ * « en ligne ») et il compte l'usage au fil de l'eau, ce que le cron des annuaires ne fait pas.
+ * À lancer sur chaque shard : seul le shard 0 publie les chiffres, agrégés.
+ */
+export async function startDiscordPlaceSync(client: Client<true>, version: string): Promise<void> {
+  const apiKey = process.env.DISCORDPLACE_SDK_KEY?.trim();
+  if (!apiKey || isWhiteLabelInstance()) return;
+
+  // Globales d'abord : sans elles en cache, le SDK publierait les commandes propres à un serveur.
+  await client.application.commands.fetch();
+
+  createSyncClient(apiKey, client, {
+    botVersion: version,
+    commandFilter: (command) => !command.guildId,
+  }).on('error', (err) => logger.warn('BotLists', `Échec publication discordplace : ${err.message}`));
 }
 
 /**

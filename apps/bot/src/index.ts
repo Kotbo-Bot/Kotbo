@@ -41,6 +41,7 @@ import { adoptOrphanedCustomBotGuild, adoptOrphanedCustomBotGuilds } from './ser
 import { refreshCustomDomains } from './services/system/customDomain.js';
 import { startGlobalFlagsSync } from './utils/globalFlags.js';
 import { startBotPresence } from './services/system/botPresenceService.js';
+import { startDiscordPlaceSync } from './services/integrations/botListStatsService.js';
 import { startSupportServerSync } from './services/system/supportServerService.js';
 import { queueAuditLog } from './utils/auditLogger.js';
 import { notifyInteractionFailure, replyOrFollowUp } from './utils/interactionResponses.js';
@@ -440,6 +441,8 @@ client.once(Events.ClientReady, async (c) => {
     version: botPackageJson.version,
   });
   if (!isWhiteLabelInstance()) startSupportServerSync(client);
+  void startDiscordPlaceSync(c, botPackageJson.version)
+    .catch((err) => logger.warn('BotLists', 'Démarrage du SDK discordplace impossible :', err));
 
   // S'assure que les colonnes/tables ajoutees recemment existent en base
   await ensureDashboardSchemaPatches();
