@@ -154,12 +154,11 @@ revient en éphémère au staff qui l'a demandée.
 - Ce qui part chez le fournisseur : le sujet et les 100 derniers messages
   (40 000 caractères au plus), participants remplacés par « Demandeur » et
   « Staff n », mentions effacées. La note interne n'est pas transmise.
-- **Clé du serveur** : clé API Anthropic saisie dans le dashboard, chiffrée
-  (`ticketAiApiKeyEnc`), jamais renvoyée. Avec elle, le coût est chez le serveur
-  (plafond de 300 appels par heure). Sans elle, les appels passent par la clé de
-  Kotbo avec un plafond de 30 appels par heure et par serveur (compteur par
-  processus, remis à zéro au redémarrage). Une clé devenue illisible n'est jamais
-  remplacée en silence par celle de Kotbo.
+- **Clé** : choisie dans la page « Fonctionnalités IA » (`/ai-features`), comme
+  pour les autres modules d'IA (`guild_ai_keys`, `guilds.aiModules`,
+  `services/ai`). Clé du serveur : facturée chez lui, plafonds horaire et
+  mensuel réglables. Clé de Kotbo : 30 appels par heure. Une clé devenue
+  illisible n'est jamais remplacée en silence par celle de Kotbo.
 - **Réponse automatique** (`ticketAiAutoReplyEnabled`) : exige la clé du serveur.
   Le bot ne répond qu'à partir des articles activés (20 au plus) ; sans article
   pertinent, ou pour une plainte, un litige, une sanction ou un paiement, il ne

@@ -1,5 +1,5 @@
 /**
- * Import universel des niveaux : Claude lit des captures d'écran ou du texte
+ * Import universel des niveaux : l'IA lit des captures d'écran ou du texte
  * collé d'un classement (commande `/leaderboard` de n'importe quel bot, page
  * web, tableur) et en sort les lignes au format de l'import par fichier.
  *
@@ -11,20 +11,19 @@
  * Les captures et le texte viennent d'un autre bot, donc de l'extérieur : le
  * prompt les déclare comme données, et la sortie est contrainte par un schéma.
  */
-import Anthropic from '@anthropic-ai/sdk';
-import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod/v4';
-import { UserFacingError, LocalizedError } from '../../utils/userFacingError.js';
+import { LocalizedError } from '../../utils/userFacingError.js';
+import type { BotLocale } from '../../utils/i18n.js';
+import { askAiJson, resolveAiAccess } from '../ai/aiAccess.js';
+import type { AiImage } from '../ai/providers.js';
 import * as m from '../../lib/paraglide/messages.js';
-import { logger } from '../../utils/logger.js';
 
-const MODEL = 'claude-opus-5-5';
 export const MAX_IMPORT_IMAGES = 8;
 /** L'API refuse les images de plus de 5 Mo ; en base64, cela fait ~6,7 M caractères. */
 const MAX_IMAGE_BASE64 = 6_900_000;
 const MAX_TEXT = 100_000;
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const;
-type ImageType = (typeof IMAGE_TYPES)[number];
+type ImageType = AiImage['media_type'];
 
 const ExtractedLeaderboard = z.object({
   rows: z.array(
@@ -95,51 +94,18 @@ export function cleanRows(rows: z.infer<typeof ExtractedLeaderboard>['rows']): L
   return out;
 }
 
-export async function extractLeaderboardWithLlm(input: LlmImportInput): Promise<LlmImportRow[]> {
-  if (!process.env.ANTHROPIC_API_KEY) {
-    throw new LocalizedError((locale) => m.x9_lvlimport_llm_not_configured({}, { locale }));
-  }
+export async function extractLeaderboardWithLlm(guildId: string, locale: BotLocale, input: LlmImportInput): Promise<LlmImportRow[]> {
   const text = typeof input.text === 'string' ? input.text.trim() : '';
-  if (text.length > MAX_TEXT) throw new LocalizedError((locale) => m.x9_lvlimport_llm_text_too_long({}, { locale }));
+  if (text.length > MAX_TEXT) throw new LocalizedError((l) => m.x9_lvlimport_llm_text_too_long({}, { locale: l }));
   const images = parseImages(input.images);
-  if (!text && images.length === 0) throw new LocalizedError((locale) => m.x9_lvlimport_llm_nothing({}, { locale }));
+  if (!text && images.length === 0) throw new LocalizedError((l) => m.x9_lvlimport_llm_nothing({}, { locale: l }));
 
-  const content: Anthropic.Beta.BetaContentBlockParam[] = [
-    ...images.map((source) => ({ type: 'image' as const, source: { type: 'base64' as const, ...source } })),
-    ...(text ? [{ type: 'text' as const, text: `Texte collé :\n<<<\n${text}\n>>>` }] : []),
-    { type: 'text' as const, text: 'Extrais le classement de ces données.' },
-  ];
-
-  const client = new Anthropic();
-  try {
-    const response = await client.beta.messages.parse({
-      model: MODEL,
-      max_tokens: 16000,
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      // Lecture mécanique : un effort bas suffit et garde la réponse rapide.
-      output_config: { effort: 'low', format: betaZodOutputFormat(ExtractedLeaderboard) },
-      system: SYSTEM_PROMPT,
-      messages: [{ role: 'user', content }],
-    });
-
-    if (response.stop_reason === 'refusal') {
-      throw new LocalizedError((locale) => m.x9_lvlimport_llm_refused({}, { locale }));
-    }
-    if (response.stop_reason === 'max_tokens') {
-      throw new LocalizedError((locale) => m.x9_lvlimport_llm_max_tokens({}, { locale }));
-    }
-    if (!response.parsed_output) throw new LocalizedError((locale) => m.x9_lvlimport_llm_no_result({}, { locale }));
-    return cleanRows(response.parsed_output.rows);
-  } catch (err) {
-    if (err instanceof UserFacingError) throw err;
-    if (err instanceof Anthropic.RateLimitError) {
-      throw new LocalizedError((locale) => m.x9_lvlimport_llm_busy({}, { locale }));
-    }
-    if (err instanceof Anthropic.BadRequestError) {
-      logger.warn('LevelImportLlm', `Requête refusée par l'API : ${err.message}`);
-      throw new LocalizedError((locale) => m.x9_lvlimport_llm_bad_request({}, { locale }));
-    }
-    throw err;
-  }
+  // Après les contrôles : une demande mal formée ne compte pas dans le plafond.
+  const access = await resolveAiAccess(guildId, 'level_import', locale);
+  const request = {
+    system: SYSTEM_PROMPT,
+    images,
+    text: `${text ? `Texte collé :\n<<<\n${text}\n>>>\n\n` : ''}Extrais le classement de ces données.`,
+  };
+  return cleanRows((await askAiJson(access, request, ExtractedLeaderboard, locale)).rows);
 }

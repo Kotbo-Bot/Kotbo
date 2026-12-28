@@ -26,6 +26,9 @@ import { applyFreeAnalyticsLimits } from './analyticsFreeTier.js';
 import { FREE_ANALYTICS_ASKS_PER_MONTH } from '@kotbo/contracts';
 import { getGuildPlan } from '../../../services/system/planService.js';
 import { splitText } from '../../../services/staff/regulationService.js';
+import { getModuleChoice } from '../../../services/ai/aiAccess.js';
+import { AI_REPORT_MAX_CHARS, writeAnalyticsReport } from '../../../services/analytics/analyticsAiReport.js';
+import { UserFacingError } from '../../../utils/userFacingError.js';
 
 export type LiveGuildCounts = {
   totalMembers: number;
@@ -137,6 +140,24 @@ export function createAnalyticsRouter(client: Client) {
       return send(c, { error: 'plan_required', message: `Le plan Gratuit permet ${limit} questions par mois : passe à Plus pour en poser sans limite.` }, 402);
     }
     return send(c, { used: count, limit });
+  });
+
+  // POST …/analytics/ai-report : le commentaire rédigé par IA du mini rapport Ctrl J.
+  // Reçoit les chiffres déjà calculés, membres pseudonymisés par le dashboard. `report` nul : IA éteinte ou offre gratuite.
+  router.post(`${base}/analytics/ai-report`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId')!;
+    try {
+      if ((await getGuildPlan(guildId)) === 'FREE' || (await getModuleChoice(guildId, 'analytics')) === 'off') {
+        return send(c, { report: null });
+      }
+      const body = await readBody<{ digest?: unknown; locale?: unknown }>(c);
+      const digest = typeof body?.digest === 'string' ? body.digest.replace(/<\/?rapport>/gi, '').trim() : '';
+      if (!digest || digest.length > AI_REPORT_MAX_CHARS) return send(c, { error: 'Message invalide' }, 400);
+      return send(c, { report: await writeAnalyticsReport(guildId, digest, body?.locale === 'en' ? 'en' : 'fr') });
+    } catch (err) {
+      if (err instanceof UserFacingError) return send(c, { error: err.message }, 400);
+      return fail(c, err, "Rédaction du rapport impossible", 'AnalyticsAPI');
+    }
   });
 
   // POST /api/dashboard/guilds/:guildId/analytics/share : le mini rapport Ctrl J posté par le bot.

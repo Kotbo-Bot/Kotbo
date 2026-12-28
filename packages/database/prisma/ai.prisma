@@ -1,0 +1,32 @@
+// Cles API d'IA que les serveurs confient a Kotbo, et ce qu'ils en consomment.
+
+model GuildAiKey {
+  id           String   @id @default(cuid())
+  guildId      String
+  label        String
+  provider     String   @default("anthropic")
+  // Modele demande au fournisseur. Vide pour Anthropic : Kotbo impose le sien.
+  model        String?
+  // Chiffree (secretBox), jamais renvoyee au dashboard.
+  keyEnc       String
+  hourlyLimit  Int      @default(300)
+  // 0 = pas de plafond mensuel.
+  monthlyLimit Int      @default(0)
+  createdAt    DateTime @default(now())
+  guild        Guild    @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@index([guildId])
+  @@map("guild_ai_keys")
+}
+
+model GuildAiUsage {
+  guildId  String
+  // Id de GuildAiKey, ou "kotbo" pour la cle de l'instance.
+  keyRef   String
+  monthKey String
+  count    Int    @default(0)
+  guild    Guild  @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@id([guildId, keyRef, monthKey])
+  @@map("guild_ai_usage")
+}

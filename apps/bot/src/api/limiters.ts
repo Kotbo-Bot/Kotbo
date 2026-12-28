@@ -21,7 +21,6 @@ export const publicLotteriesRateLimiter = new Map<string, number[]>();
 /** Classement public des niveaux, aussi gardé contre l'aspiration (shared/scrapeGuard.ts). */
 export const publicLevelingRateLimiter = new Map<string, number[]>();
 /** Lecture par IA d'un classement tiers, indexée par serveur : chaque appel est facturé. */
-export const levelImportLlmRateLimiter = new Map<string, number[]>();
 /** Pages publiques d'un tournoi (Événements et module Tournois) : elles se rafraîchissent seules toutes les 20 à 30 s pendant le direct. */
 export const publicTournamentsRateLimiter = new Map<string, number[]>();
 export const publicQuizRateLimiter = new Map<string, number[]>();

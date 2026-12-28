@@ -13,7 +13,6 @@
  */
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags, type ButtonInteraction, type Client } from 'discord.js';
 import type { Ticket, TicketKbArticle } from '@prisma/client';
-import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod/v4';
 import prisma from '../../utils/db.js';
 import { cache } from '../../utils/cache.js';
@@ -22,11 +21,11 @@ import { COLORS } from '../../utils/embeds.js';
 import { UserFacingError } from '../../utils/userFacingError.js';
 import { resolveGuildLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
-import { resolveAiAccess } from './ticketAiService.js';
+import { resolveTicketAiAccess } from './ticketAiService.js';
+import { askAiJson } from '../ai/aiAccess.js';
 import { resolveTicketRoles, roleMentions } from './ticketRoles.js';
 import { ticketGuildChannelId } from './ticketGuildChannel.js';
 
-const MODEL = 'claude-opus-5-5';
 export const AUTO_REPLY_MAX_ARTICLES = 20;
 const MAX_ARTICLES_CHARS = 30_000;
 const MAX_ANSWER_CHARS = 1500;
@@ -100,35 +99,28 @@ export async function autoReplyToTicket(client: Client, ticketId: string): Promi
     if (claimed.count === 0) return;
 
     const locale = await resolveGuildLocale(ticket.guildId, client.guilds.cache.get(ticket.guildId)?.preferredLocale ?? null);
-    const access = await resolveAiAccess(ticket.guildId, locale, 'auto').catch((err: unknown) => {
-      if (!(err instanceof UserFacingError)) throw err;
-      return null;
-    });
-    if (!access) return;
-
     const articles = selectArticlesForAi(
       await prisma.ticketKbArticle.findMany({ where: { guildId: ticket.guildId, enabled: true }, orderBy: [{ position: 'asc' }, { title: 'asc' }] }),
       ticket.ticketTypeId,
     );
     if (articles.length === 0) return;
 
-    const articleBlock = articles.map((a) => `<article id="${a.id}">\n${stripTags(a.title)}\n${stripTags(a.content)}\n</article>`).join('\n');
-    const response = await access.anthropic.beta.messages.parse({
-      model: MODEL,
-      max_tokens: 4000,
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      output_config: { effort: 'low', format: betaZodOutputFormat(Verdict) },
-      system: SYSTEM,
-      messages: [{
-        role: 'user',
-        content: `<articles>\n${articleBlock}\n</articles>\n\n<ticket>\nSujet : ${stripTags(ticket.reason)}\nDescription : ${stripTags(ticket.description)}\n</ticket>`,
-      }],
+    const access = await resolveTicketAiAccess(ticket.guildId, locale, 'auto').catch((err: unknown) => {
+      if (!(err instanceof UserFacingError)) throw err;
+      return null;
     });
-    if (response.stop_reason === 'refusal' || !response.parsed_output?.answerable) return;
+    if (!access) return;
 
-    const cited = pickCitedArticles(response.parsed_output.article_ids, articles);
-    const answer = sanitizeAutoAnswer(response.parsed_output.answer, cited);
+    const articleBlock = articles.map((a) => `<article id="${a.id}">\n${stripTags(a.title)}\n${stripTags(a.content)}\n</article>`).join('\n');
+    const verdict = await askAiJson(access, {
+      system: SYSTEM,
+      maxTokens: 4000,
+      text: `<articles>\n${articleBlock}\n</articles>\n\n<ticket>\nSujet : ${stripTags(ticket.reason)}\nDescription : ${stripTags(ticket.description)}\n</ticket>`,
+    }, Verdict, locale);
+    if (!verdict.answerable) return;
+
+    const cited = pickCitedArticles(verdict.article_ids, articles);
+    const answer = sanitizeAutoAnswer(verdict.answer, cited);
     if (cited.length === 0 || !answer) return;
 
     const channel = await client.channels.fetch(channelId).catch(() => null);

@@ -1,6 +1,6 @@
 /** Routes dashboard du module `tickets`. */
+import { hasOwnAiKey } from '../../../../services/ai/aiAccess.js';
 import { registerGithubRoutes } from './ticketGithubRoutes.js';
-import { registerAiKeyRoutes } from './ticketAiKeyRoutes.js';
 import { registerTranscriptStorageRoutes } from './ticketTranscriptStorageRoutes.js';
 import { parseKbArticleInput } from '../../../../services/features/ticketKbService.js';
 import { sanitizeSupportHours, slotsFromAvailability } from '../../../../services/features/ticketSupportHours.js';
@@ -399,7 +399,7 @@ export function createTicketsRouter(client: Client) {
     }
 
     // La réponse automatique ne s'allume qu'avec la clé du serveur : sans elle, les appels seraient payés par Kotbo.
-    const hasAiKey = !!(await prisma.guild.findUnique({ where: { id: guildId }, select: { ticketAiApiKeyEnc: true } }))?.ticketAiApiKeyEnc;
+    const hasAiKey = await hasOwnAiKey(guildId, 'tickets');
 
     interface TicketConfigInput {
       ticketWebFormEnabled?: boolean;
@@ -771,7 +771,6 @@ export function createTicketsRouter(client: Client) {
   });
 
   registerTranscriptStorageRoutes(router, base, gate, client);
-  registerAiKeyRoutes(router, base, gate, client);
   registerGithubRoutes(router, base, gate, client);
 
   // ── Base de connaissances : mêmes droits et même forme que les macros ──────

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { pickCitedArticles, sanitizeAutoAnswer, selectArticlesForAi, stripTags, AUTO_REPLY_MAX_ARTICLES } from '../../services/features/ticketAutoReplyService.js';
-import { isAnthropicKeyShape } from '../../api/routes/dashboard/modules/ticketAiKeyRoutes.js';
+import { isAnthropicKeyShape } from '../../services/ai/providers.js';
 
 describe('réponse automatique : liens et mentions', () => {
   const articles = [{ content: 'Voir https://exemple.fr/aide, puis https://exemple.fr/faq.' }];

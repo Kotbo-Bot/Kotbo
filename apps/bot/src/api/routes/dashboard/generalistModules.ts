@@ -10,7 +10,7 @@ import { createXpBoost, listXpBoosts, stopOrDeleteXpBoost } from '../../../servi
 import { externalLevelsJob, forgetExternalLevels, isLevelImportSource, type ExternalLevel } from '../../../services/progression/levelImportSources.js';
 import { extractLeaderboardWithLlm, type LlmImportInput } from '../../../services/progression/levelImportLlm.js';
 import { getGuildPlan } from '../../../services/system/planService.js';
-import { levelImportLlmRateLimiter } from '../../limiters.js';
+import { UserFacingError } from '../../../utils/userFacingError.js';
 import { getOrCreateWelcomeConfig } from '../../../services/features/welcomeGoodbyeService.js';
 import { parseCardDesign } from '@kotbo/shared/welcomeCard';
 import { getMemberIdentities, resolveMemberAvatarUrl, resolveSearchedUserIds } from '../../../services/moderation/memberIdentityService.js';
@@ -67,7 +67,7 @@ import { REACTION_ROLE_PRESET_KEYS, type ReactionRolePresetKey } from '@kotbo/co
 import { invalidateAutoResponseCacheAcrossShards } from '../../../services/features/autoResponseService.js';
 import { defaultRiddles, normalizeAnswer } from '../../../services/features/funRules.js';
 import { FUN_REWARDS_PER_DAY } from '../../../services/features/funScoreService.js';
-import { checkRateLimit, getGuildName, pushAudit, resolveMemberFeatureAccess } from '../../shared.js';
+import { getGuildName, pushAudit, resolveMemberFeatureAccess } from '../../shared.js';
 import { acquireProvisionLock, ensureTextChannel, missingProvisionPermissions, provisionCooldown, provisionCooldownMessage, releaseProvisionLock, startProvisionCooldown } from '../../../services/core/channelProvisioningService.js';
 import { fetchAllMembers } from '../../../utils/discord.js';
 import { decodePng } from '../../../services/studio/pngInput.js';
@@ -868,14 +868,13 @@ export function createGeneralistModulesRouter(client: Client) {
       if ((await getGuildPlan(guildId)) === 'FREE') {
         return send(c, { error: 'plan_required', message: "La lecture par IA fait partie de l'offre Plus." }, 402);
       }
-      // Chaque lecture coûte un appel au modèle : 20 par heure et par serveur.
-      if (!checkRateLimit(levelImportLlmRateLimiter, guildId, 20, 60 * 60_000)) {
-        return send(c, { error: 'Trop de lectures par IA pour ce serveur, réessaie dans une heure.' }, 429);
-      }
       const body = await readBody<LlmImportInput>(c);
-      const rows = await extractLeaderboardWithLlm(body ?? {});
+      const locale = c.req.header('accept-language')?.startsWith('en') ? 'en' : 'fr';
+      const rows = await extractLeaderboardWithLlm(guildId, locale, body ?? {});
       return send(c, { rows });
     } catch (err) {
+      // Plafond atteint, clé refusée, IA éteinte : un refus attendu, pas une panne.
+      if (err instanceof UserFacingError) return send(c, { error: err.message }, 400);
       logger.error('LevelingAPI', 'Error during LLM leaderboard extraction:', err);
       return fail(c, err, "Impossible de lire ce classement avec l'IA", 'LevelingAPI');
     }
