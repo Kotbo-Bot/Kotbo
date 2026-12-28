@@ -13,7 +13,7 @@ import {
 } from 'discord.js';
 import * as m from '../../lib/paraglide/messages.js';
 import type { BotLocale } from '../../utils/i18n.js';
-import { COLORS, truncate } from '../../utils/embeds.js';
+import { COLORS_RAW, truncate } from '../../utils/embeds.js';
 import { E, componentEmoji, resolveEmojiShortcodes } from '../../utils/emojis.js';
 
 const text = (content: string) => new TextDisplayBuilder().setContent(content);
@@ -45,7 +45,7 @@ function linkButton(label: string, url: string) {
 
 export function quizAnnouncement(locale: BotLocale, title: string, description: string) {
   return payload(new ContainerBuilder()
-    .setAccentColor(COLORS.info)
+    .setAccentColor(COLORS_RAW.info)
     .addTextDisplayComponents(heading(E.trophy, title), text(truncate(description, 3000)))
     .addSeparatorComponents(divider())
     .addTextDisplayComponents(text(`-# ${E.clock} ${m.quiz_msg_waiting({}, { locale })}`)));
@@ -61,7 +61,7 @@ export function quizQuestionMessage(locale: BotLocale, quiz: {
 }) {
   const { question } = quiz;
   const container = new ContainerBuilder()
-    .setAccentColor(COLORS.info)
+    .setAccentColor(COLORS_RAW.info)
     .addTextDisplayComponents(
       heading(E.trophy, quiz.title),
       text(`${quizProgressBar(quiz.number, quiz.total)}\n-# ${m.quiz_msg_progress({ number: quiz.number, total: quiz.total }, { locale })}`),
@@ -114,7 +114,7 @@ export function quizResultsMessage(locale: BotLocale, quiz: {
     .join('\n') || m.quiz_msg_nobody({}, { locale });
 
   const container = new ContainerBuilder()
-    .setAccentColor(COLORS.success)
+    .setAccentColor(COLORS_RAW.success)
     .addTextDisplayComponents(heading(E.trophy, m.quiz_msg_finished({ title: quiz.title }, { locale })));
   if (quiz.lastAnswer !== null) {
     container.addTextDisplayComponents(text(`${E.success} ${m.quiz_msg_previous({ answer: truncate(quiz.lastAnswer, 100) }, { locale })}`));
