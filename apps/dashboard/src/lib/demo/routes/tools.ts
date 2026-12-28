@@ -263,7 +263,7 @@ export function registerToolsRoutes(): void {
     kotboAvailable: true,
     kotboHourlyLimits: { tickets: 30, analytics: 20, level_import: 20 },
     kotboUsed: 0,
-    providers: ['anthropic', 'openai', 'mistral', 'gemini'],
+    providers: ['anthropic', 'openai', 'mistral', 'gemini', 'groq', 'openrouter'],
     modules: { tickets: 'kotbo', analytics: 'off', level_import: 'kotbo' },
     keys: [],
   });

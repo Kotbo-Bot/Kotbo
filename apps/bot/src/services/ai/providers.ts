@@ -7,7 +7,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod/v4';
 
-export const AI_PROVIDERS = ['anthropic', 'openai', 'mistral', 'gemini'] as const;
+export const AI_PROVIDERS = ['anthropic', 'openai', 'mistral', 'gemini', 'groq', 'openrouter'] as const;
 export type AiProvider = (typeof AI_PROVIDERS)[number];
 
 const ANTHROPIC_MODEL = 'claude-opus-5-5';
@@ -19,6 +19,8 @@ const COMPATIBLE_URLS: Record<Exclude<AiProvider, 'anthropic'>, string> = {
   openai: 'https://api.openai.com/v1',
   mistral: 'https://api.mistral.ai/v1',
   gemini: 'https://generativelanguage.googleapis.com/v1beta/openai',
+  groq: 'https://api.groq.com/openai/v1',
+  openrouter: 'https://openrouter.ai/api/v1',
 };
 
 export type AiImage = { media_type: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'; data: string };
@@ -154,6 +156,8 @@ export async function generateJson<T>(cred: AiCredentials, request: AiRequest, s
 export async function listModels(cred: AiCredentials & { apiKey: string }): Promise<string[]> {
   if (cred.provider !== 'anthropic') {
     try {
+      // La liste d'OpenRouter est publique : seule la fiche de la clé la vérifie.
+      if (cred.provider === 'openrouter') await compatibleFetch(cred, '/key');
       const body = (await compatibleFetch(cred, '/models')) as { data?: Array<{ id?: string }> };
       return (body.data ?? []).flatMap((model) => (model.id ? [model.id] : [])).sort();
     } catch (err) {

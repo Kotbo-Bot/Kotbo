@@ -149,7 +149,7 @@ export function createAiSettingsRouter(client: Client) {
     if (denied) return denied;
     const guildId = c.req.param('guildId')!;
     const model = String(((await readBody<{ model?: unknown }>(c)) ?? {}).model ?? '').trim();
-    if (!/^[\w./:-]{1,100}$/.test(model)) return send(c, { error: 'Modèle invalide.' }, 400);
+    if (!/^[\w./:~-]{1,100}$/.test(model)) return send(c, { error: 'Modèle invalide.' }, 400);
     const { count } = await prisma.guildAiKey.updateMany({
       where: { id: c.req.param('keyId'), guildId, provider: { not: 'anthropic' } },
       data: { model },

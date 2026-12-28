@@ -16,7 +16,7 @@
   import { Button, Callout, ListGroup, ListRow } from '../lib/components/ui';
   import { addAiKey, fetchAiModels, fetchAiSettings, removeAiKey, saveAiKeyModel, saveAiKeyLimits, saveAiModule, type AiKey, type AiModule, type AiSettings } from '../lib/api/ai';
 
-  const PROVIDER_NAMES: Record<string, string> = { anthropic: 'Anthropic', openai: 'OpenAI', mistral: 'Mistral', gemini: 'Google Gemini' };
+  const PROVIDER_NAMES: Record<string, string> = { anthropic: 'Anthropic', openai: 'OpenAI', mistral: 'Mistral', gemini: 'Google Gemini', groq: 'Groq', openrouter: 'OpenRouter' };
   const MODULES: Array<{ id: AiModule; label: () => string; desc: () => string }> = [
     { id: 'tickets', label: m.aif_mod_tickets, desc: m.aif_mod_tickets_desc },
     { id: 'analytics', label: m.aif_mod_analytics, desc: m.aif_mod_analytics_desc },
