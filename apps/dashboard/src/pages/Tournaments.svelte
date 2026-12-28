@@ -29,6 +29,7 @@
   import { toast } from '../lib/stores/toast.svelte';
   import { subscribeRealtime } from '../lib/stores/realtime.svelte';
   import ModulePage from '../lib/components/ModulePage.svelte';
+  import EventsTabs from '../lib/components/events/EventsTabs.svelte';
   import EmptyState from '../lib/components/EmptyState.svelte';
   import Skeleton from '../lib/components/Skeleton.svelte';
   import Modal from '../lib/components/Modal.svelte';
@@ -328,6 +329,9 @@
 {/snippet}
 
 <ModulePage title={m.trn_page_title()} description={m.trn_page_desc()} icon="Trophy" featureKey="tournaments">
+  {#if !editorOpen && !selectedId}
+    <div class="mb-6"><EventsTabs active="tournaments" /></div>
+  {/if}
   {#if editorOpen}
     <TournamentStudio
       tournament={editing}

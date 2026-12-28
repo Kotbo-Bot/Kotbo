@@ -22,6 +22,8 @@ export function buildCrumbs(path: string): Crumb[] {
     } else if (segments[1] === 'control' && segments[2]) {
       list.push({ name: m.bc_supervise(), href: path });
     }
+  } else if (segments[0] === 'tournaments') {
+    list.push({ name: m.bc_events(), href: '/events' }, { name: m.nav_tournaments(), href: '/tournaments' });
   } else if (segments[0] === 'invitations' && segments[1]) {
     list.push({ name: m.bc_invitations(), href: '/invitations' });
     list.push({ name: m.bc_detail({ id: segments[1] }), href: path });

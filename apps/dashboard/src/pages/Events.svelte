@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
   import { router } from 'tinro';
   import ModulePage from '../lib/components/ModulePage.svelte';
+  import EventsTabs from '../lib/components/events/EventsTabs.svelte';
   import MetricCard from '../lib/components/MetricCard.svelte';
   import RefreshButton from '../lib/components/RefreshButton.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
@@ -56,7 +56,10 @@
     { value: 'done', label: m.ev_filter_done(), count: events.filter((e) => inFilter(e, 'done')).length },
   ]);
 
-  onMount(loadEvents);
+  // Au rechargement de la page, le serveur sélectionné n'arrive qu'après le montage.
+  $effect(() => {
+    if (authStore.selectedGuildId) void loadEvents();
+  });
 
   async function loadEvents() {
     const guildId = authStore.selectedGuildId;
@@ -166,6 +169,7 @@
   {/snippet}
 
   <div class="space-y-6 pb-20">
+    <EventsTabs active="events" />
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
       <MetricCard label={m.ev_total_events()} value={events.length} icon="Zap" loading={!loaded} />
       <MetricCard label={m.ev_ongoing_events()} value={filters[2].count} icon="Play" toneClass="bg-success/10 text-on-success-container" loading={!loaded} />

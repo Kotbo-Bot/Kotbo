@@ -74,7 +74,6 @@ export const moderationItems: PageConfig[] = [
   { get name() { return m.nav_invitations(); },         icon: "mail",          href: "/invitations",        featureKey: "members", beta: false, wip: false },
   { get name() { return m.nav_discord_logs(); },        icon: "file-text",     href: "/logs",              featureKey: "logs", beta: false, wip: false },
   { get name() { return m.nav_message_search(); },  icon: "search",        href: "/message-search",    featureKey: "logs", beta: false, wip: false },
-  { get name() { return m.nav_events(); },          icon: "zap",           href: "/events",            featureKey: "events", beta: false, wip: false },
   { get name() { return m.nav_forms(); },         icon: "clipboard",     href: "/forms",             featureKey: "custom_forms", beta: false, wip: false },
 ];
 
@@ -185,9 +184,11 @@ export const economyItems: PageConfig[] = [
  * l'on vient faire : faire vivre le serveur (ici) ou y publier (ci-dessous).
  */
 export const communityItems: PageConfig[] = [
+  { get name() { return m.nav_events(); },          icon: "zap",           href: "/events",            featureKey: "events", beta: false, wip: false },
   { get name() { return m.nav_giveaways(); },           icon: "sparkles",      href: "/giveaways",        featureKey: "giveaways", beta: false, wip: false },
   { get name() { return m.nav_lottery(); },             icon: "ticket",        href: "/lotteries",        featureKey: "lottery", beta: false, wip: false },
-  { get name() { return m.nav_tournaments(); },         icon: "trophy",        href: "/tournaments",      featureKey: "tournaments", beta: true, wip: false },
+  // Les tournois sont un type d'événement : on les ouvre depuis les onglets de la page Événements.
+  { get name() { return m.nav_tournaments(); },         icon: "trophy",        href: "/tournaments",      featureKey: "tournaments", beta: true, wip: false, hidden: true },
   { get name() { return m.nav_birthdays(); },           icon: "gift",          href: "/birthdays",        featureKey: "birthdays", beta: true, wip: false },
   { get name() { return m.nav_daily_questions(); },     icon: "HelpCircle",  href: "/daily-questions",  featureKey: "events", beta: true, wip: false },
   { get name() { return m.nav_suggestions(); },         icon: "thumbs-up",     href: "/suggestions",      featureKey: "suggestions", beta: false, wip: false },
@@ -365,6 +366,8 @@ export function isActiveNavItem(href: string, path: string, url: string): boolea
   const [base, query] = href.split('?');
   if (query) return path === base && url.includes(query);
   if (path === base) return true;
+  // Les tournois sont des onglets de la page Événements.
+  if (base === '/events' && (path === '/tournaments' || path.startsWith('/tournaments/'))) return true;
   const root = SHARED_PAGE_ROOTS[base] ?? base;
   if (path !== root && !path.startsWith(`${root}/`)) return false;
 

@@ -1,6 +1,6 @@
 <script lang="ts">
   import ChannelSelect from '../lib/components/ChannelSelect.svelte';
-  import { onMount } from 'svelte';
+  import { untrack } from 'svelte';
   import { CUSTOM_EVENT_MAX_ENTRIES, CUSTOM_EVENT_MAX_TEAM_SIZE, CUSTOM_EVENT_REMINDER_MINUTES, readCustomEventSettings } from '@kotbo/shared';
   import { router } from 'tinro';
   import ModulePage from '../lib/components/ModulePage.svelte';
@@ -49,8 +49,9 @@
   const tournament = $derived(event?.config?.tournament);
   const BEST_OF = [1, 3, 5, 7];
 
-  onMount(async () => {
-    await Promise.all([loadEvent(), dashboardStore.refresh()]);
+  // Au rechargement de la page, le serveur sélectionné n'arrive qu'après le montage.
+  $effect(() => {
+    if (authStore.selectedGuildId) untrack(() => void Promise.all([loadEvent(), dashboardStore.refresh()]));
   });
 
   async function loadEvent() {
