@@ -74,7 +74,7 @@
 {#snippet identity(member: GiveawayMember)}
   <button
     type="button"
-    class="flex items-center gap-2 min-w-0 flex-1 text-left {memberCaseModal.canOpen ? 'cursor-pointer hover:text-primary' : 'cursor-default'}"
+    class="flex items-center gap-2 min-w-0 flex-1 text-left enabled:cursor-pointer enabled:hover:text-primary disabled:cursor-default"
     disabled={!memberCaseModal.canOpen}
     title={memberCaseModal.canOpen ? m.giv_winner_open_case({ name: member.displayName }) : undefined}
     onclick={() => memberCaseModal.show(member.userId, member.displayName)}
