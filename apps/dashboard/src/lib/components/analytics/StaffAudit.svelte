@@ -51,7 +51,7 @@
   <SectionCard title={m.d1_sa_leaderboard()} description={m.d1_sa_team_activity()} flush>
     {#snippet actions()}<Button size="sm" variant="secondary" onclick={() => (showStaffModal = true)}>{m.d1_sa_see_more()}</Button>{/snippet}
     {#if staffList.length === 0}
-      <EmptyState icon="Users" title={m.d1_sa_no_activity()} />
+      <EmptyState icon="Users" title={m.d1_sa_no_activity()} reason="accumulating" />
     {:else}
       <div class="overflow-x-auto">
         <table aria-label={m.d1_sa_leaderboard()} class="data-table text-sm">

@@ -30,7 +30,7 @@
 
 <SectionCard title={m.sp_title()} description={m.sp_subtitle()} flush>
   {#if data.length === 0}
-    <EmptyState icon="UserFocus" title={m.sp_empty()} />
+    <EmptyState icon="UserFocus" title={m.sp_empty()} reason="accumulating" />
   {:else}
     <div class="overflow-x-auto">
       <table aria-label={m.sp_title()} class="data-table text-sm">
