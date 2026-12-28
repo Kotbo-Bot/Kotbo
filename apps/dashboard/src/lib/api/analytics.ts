@@ -671,6 +671,30 @@ export const fetchChannelHealthReport = (query: AnalyticsQuery, guildId = authSt
   conversationRequest<{ channels: ChannelHealthRow[] }>('channel-health', { period: query.period, startDate: query.startDate, endDate: query.endDate }, guildId);
 export const fetchConversationNetwork = (query: AnalyticsQuery, guildId = authStore.selectedGuildId) => conversationRequest<ConversationNetwork>('network', query, guildId);
 
+export interface MentionImpactStats {
+  pings: number;
+  /** Mentions dont l'heure d'avant est connue : les seules comparées. */
+  compared: number;
+  /** Moyennes par mention, null sans comparaison possible. */
+  messagesBefore: number | null;
+  messagesAfter: number | null;
+  activeBefore: number | null;
+  activeAfter: number | null;
+  /** Totaux sur les mentions comparées. */
+  leavesBefore: number;
+  leavesAfter: number;
+}
+
+export type MentionKind = 'everyone' | 'here' | 'role';
+
+export interface MentionImpact {
+  total: MentionImpactStats;
+  byKind: Array<MentionImpactStats & { kind: MentionKind }>;
+  recent: Array<{ id: string; sentAt: string; kind: MentionKind; channelName: string | null; messagesBefore: number | null; messagesAfter: number; activeBefore: number | null; activeAfter: number; leavesBefore: number | null; leavesAfter: number }>;
+}
+
+export const fetchMentionImpact = (query: AnalyticsQuery, guildId = authStore.selectedGuildId) => conversationRequest<MentionImpact>('mentions', query, guildId);
+
 export interface GrowthInsights {
   departures: { total: number; unknownTenure: number; byTenure: Array<{ key: 'under1d' | 'under7d' | 'under30d' | 'under180d' | 'over180d'; count: number }> };
   quickLeave: { joined: number; left24h: number; rate: number | null; previousRate: number | null };

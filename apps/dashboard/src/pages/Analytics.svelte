@@ -45,6 +45,7 @@
   import FunnelView from "../lib/components/analytics/FunnelView.svelte";
   import CohortTriangle from "../lib/components/analytics/CohortTriangle.svelte";
   import ResponseTimesView from "../lib/components/analytics/ResponseTimesView.svelte";
+  import MentionImpactView from "../lib/components/analytics/MentionImpactView.svelte";
   import ConcentrationView from "../lib/components/analytics/ConcentrationView.svelte";
   import ReactionRolesView from "../lib/components/analytics/ReactionRolesView.svelte";
   import ClimateView from "../lib/components/analytics/ClimateView.svelte";
@@ -629,7 +630,10 @@
         {:else if id === "channels"}
           <ChannelsSection onOpenMember={openMember} />
         {:else if id === "responses"}
-          <ResponseTimesView />
+          <div class="flex flex-col gap-4">
+            <ResponseTimesView />
+            <MentionImpactView />
+          </div>
         {:else if id === "channel-health"}
           <div class="flex flex-col gap-4">
             <ChannelHealthView />

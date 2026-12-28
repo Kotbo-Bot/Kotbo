@@ -98,7 +98,7 @@ const KEYWORDS: Record<string, string> = {
   cohorts: 'cohorte retention restent apres un mois cohortes fidelite arrivee reste cohort cohorts stay stayed after joining',
   churn: 'risque depart partir perdre churn abandon fuite desertion partants risk leaving leave quit',
   channels: 'salons categories channels tous salon canaux textuels rooms channel text',
-  responses: 'temps de reponse sans reponse questions attente reactivite delai rapidite latence repondre response responses reply replies answer answers unanswered waiting delay speed latency',
+  responses: 'mention mentions ping pings everyone here role annonce effet impact departs boost temps de reponse sans reponse questions attente reactivite delai rapidite latence repondre response responses reply replies answer answers unanswered waiting delay speed latency',
   'channel-health': 'salons morts perte de vitesse sante surveiller inactifs mort vide calme ralenti declin sature surcharge dead quiet slowing declining saturated overloaded unhealthy watch',
   content: 'contenu forme types de messages images medias fichiers pieces jointes liens embeds videos content media files attachments links',
   emojis: 'emojis emoticones reactions emoji smileys reaction react unicode custom reacted',

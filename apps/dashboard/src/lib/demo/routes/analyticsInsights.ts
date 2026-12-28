@@ -302,6 +302,18 @@ function responseSummary(turns: number, medianSec: number, unansweredShare: numb
   };
 }
 
+function mentionImpact() {
+  const stats = { pings: 6, compared: 6, messagesBefore: 14.2, messagesAfter: 37.5, activeBefore: 6, activeAfter: 14.3, leavesBefore: 1, leavesAfter: 4 };
+  return {
+    total: stats,
+    byKind: [{ kind: 'everyone', ...stats, pings: 2, compared: 2, leavesAfter: 3 }, { kind: 'role', ...stats, pings: 4, compared: 4, leavesAfter: 1 }],
+    recent: [1, 3, 6, 9, 12, 15].map((day) => ({
+      id: `ping-${day}`, sentAt: new Date(Date.now() - day * DAY_MS).toISOString(), kind: day % 6 === 0 ? 'everyone' : 'role', channelName: 'annonces',
+      messagesBefore: 12, messagesAfter: 34, activeBefore: 5, activeAfter: 13, leavesBefore: 0, leavesAfter: day % 6 === 0 ? 2 : 0,
+    })),
+  };
+}
+
 function responses(days: number) {
   const series = serverSeries(days);
   const turnsOf = (messages: number) => Math.round(messages / 3.1);
@@ -743,6 +755,7 @@ export function registerAnalyticsInsightsRoutes(): void {
   route('GET', `${base}/audience/funnel`, ({ query }) => funnel(periodOf(query)));
   route('GET', `${base}/audience/lifecycle`, ({ query }) => lifecycle(periodOf(query)));
   route('GET', `${base}/conversation/responses`, ({ query }) => responses(periodOf(query)));
+  route('GET', `${base}/conversation/mentions`, () => mentionImpact());
   route('GET', `${base}/conversation/concentration`, ({ query }) => concentration(periodOf(query), metricOf(query)));
   route('GET', `${base}/conversation/channel-health`, ({ query }) => channelHealthReport(periodOf(query)));
   route('GET', `${base}/conversation/network`, ({ query }) => network(periodOf(query)));
