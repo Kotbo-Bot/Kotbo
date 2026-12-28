@@ -4,8 +4,9 @@
   plusieurs vues les affiche à la place des catégories.
 -->
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
+  import { prefersReducedMotion } from 'svelte/motion';
   import { AdaptivePopover } from '@kotbo/ui';
   import { Tabs } from '../ui';
   import AnalyticsFilterBar from './AnalyticsFilterBar.svelte';
@@ -19,6 +20,8 @@
     /** Toujours visible, visible à partir de la tablette, ou rangée sous « Plus ». */
     place: 'main' | 'wide' | 'more';
     locked: boolean;
+    /** Nombre de vues ouvertes : à plusieurs, elles prennent la barre. */
+    views: number;
   }
 
   const {
@@ -28,6 +31,7 @@
     views,
     view,
     onview,
+    filterable = true,
     actions,
   }: {
     categories: BarCategory[];
@@ -37,6 +41,8 @@
     views: { id: string; label: string }[];
     view: string;
     onview: (id: string) => void;
+    /** Faux pour une vue que les filtres de portée ne touchent pas. */
+    filterable?: boolean;
     actions?: Snippet;
   } = $props();
 
@@ -54,10 +60,44 @@
   const merged = $derived(views.length > 1 && !browsing);
   const activeLabel = $derived(categories.find((c) => c.id === active)?.label ?? '');
 
-  function select(id: string) {
+  const EASE = 'cubic-bezier(0.3, 1, 0.4, 1)';
+  let nav = $state<HTMLElement>();
+  /** La catégorie cliquée, le temps qu'elle rejoigne la gauche de la barre. */
+  let leaving = $state('');
+
+  /** La barre passe d'une largeur à l'autre sans saut. */
+  async function resize(from: number) {
+    await tick();
+    if (!nav || prefersReducedMotion.current) return;
+    nav.animate(
+      [{ width: `${from}px`, overflow: 'hidden' }, { width: `${nav.offsetWidth}px`, overflow: 'hidden' }],
+      { duration: 340, easing: EASE },
+    );
+  }
+
+  async function select(id: string) {
+    if (!nav || leaving) return;
+    const tab = nav.querySelector<HTMLElement>(`.anx-bar__tabs [data-tab="${id}"]`);
+    const slides = tab && !prefersReducedMotion.current && (categories.find((c) => c.id === id)?.views ?? 0) > 1;
+    let slide: Animation | undefined;
+    if (slides) {
+      leaving = id;
+      const shift = tab.getBoundingClientRect().left - nav.getBoundingClientRect().left - 5;
+      slide = tab.animate([{ transform: 'none' }, { transform: `translateX(${-shift}px)` }], { duration: 340, easing: EASE, fill: 'forwards' });
+      await slide.finished;
+    }
+    const from = nav.offsetWidth;
     browsing = false;
-    // Rouvrir la catégorie affichée garde la vue en cours.
     if (id !== active) onselect(id);
+    await resize(from);
+    slide?.cancel();
+    leaving = '';
+  }
+
+  function back() {
+    const from = nav?.offsetWidth ?? 0;
+    browsing = true;
+    void resize(from);
   }
 
   /** La pastille de la vue active glisse de l’une à l’autre ; en défilement, elle reste centrée. */
@@ -103,13 +143,13 @@
 </script>
 
 <div class="anx-bar">
-  <nav class="anx-bar__nav" aria-label={m.anx_nav_label()}>
+  <nav bind:this={nav} class="anx-bar__nav" class:anx-bar__nav--leaving={leaving} aria-label={m.anx_nav_label()}>
     {#if merged}
       <button
         type="button"
         class="anx-bar__back"
         aria-label={m.anx_nav_back({ section: activeLabel })}
-        onclick={() => (browsing = true)}
+        onclick={back}
       >
         <Papicon icon="chevron-left" size={14} />
         {activeLabel}
@@ -121,7 +161,7 @@
     <Tabs
       label={m.anx_nav_label()}
       tabs={tabs.map((c) => ({ id: c.id, label: c.label }))}
-      {active}
+      active={leaving || (browsing ? '' : active)}
       onchange={select}
       class="anx-bar__tabs"
     />
@@ -157,11 +197,13 @@
         <AnalyticsFilterBar part="period" />
       {/snippet}
     </AdaptivePopover>
-    <AdaptivePopover label={scopeCount > 0 ? m.anx_filters_count({ count: scopeCount }) : m.anx_filters()}>
-      {#snippet children()}
-        <AnalyticsFilterBar part="scope" />
-      {/snippet}
-    </AdaptivePopover>
+    {#if filterable}
+      <AdaptivePopover label={scopeCount > 0 ? m.anx_filters_count({ count: scopeCount }) : m.anx_filters()}>
+        {#snippet children()}
+          <AnalyticsFilterBar part="scope" />
+        {/snippet}
+      </AdaptivePopover>
+    {/if}
     {@render actions?.()}
   </div>
 </div>
@@ -230,8 +272,41 @@
     transform: translateX(-3px);
   }
 
+  /* Les vues sortent de derrière le bouton de la catégorie. */
   .anx-bar__slider {
     min-width: 0;
+    overflow: hidden;
+  }
+
+  .anx-bar__nav :global(.anx-bar__views) {
+    animation: anx-views-out 380ms cubic-bezier(0.3, 1, 0.4, 1) backwards;
+  }
+
+  .anx-bar__nav :global(.anx-bar__tabs) {
+    animation: anx-back-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+
+  /* Pendant que la catégorie choisie glisse, le reste s'efface. */
+  .anx-bar__nav :global(.anx-bar__tabs .tab-button),
+  .anx-bar__more {
+    transition: opacity 200ms ease;
+  }
+
+  .anx-bar__nav--leaving :global(.anx-bar__tabs .tab-button:not(.active)),
+  .anx-bar__nav--leaving .anx-bar__more {
+    opacity: 0;
+  }
+
+  .anx-bar__nav--leaving :global(.anx-bar__tabs .tab-button.active) {
+    z-index: 1;
+  }
+
+  @keyframes -global-anx-views-out {
+    from { transform: translateX(-100%); }
+  }
+
+  @keyframes -global-anx-back-in {
+    from { opacity: 0; transform: translateX(-12px); }
   }
 
   .anx-bar__nav :global(.anx-bar__views) {
@@ -260,30 +335,6 @@
     background: transparent;
     box-shadow: none;
     color: var(--color-on-primary-container, var(--on-primary-container-color));
-  }
-
-  /* Les vues arrivent l’une après l’autre ; les catégories reviennent par la gauche. */
-  .anx-bar__nav :global(.anx-bar__views .tab-button) {
-    animation: anx-views-in 280ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
-  }
-
-  .anx-bar__nav :global(.anx-bar__views .tab-button:nth-child(2)) { animation-delay: 25ms; }
-  .anx-bar__nav :global(.anx-bar__views .tab-button:nth-child(3)) { animation-delay: 50ms; }
-  .anx-bar__nav :global(.anx-bar__views .tab-button:nth-child(4)) { animation-delay: 75ms; }
-  .anx-bar__nav :global(.anx-bar__views .tab-button:nth-child(5)) { animation-delay: 100ms; }
-  .anx-bar__nav :global(.anx-bar__views .tab-button:nth-child(n + 6)) { animation-delay: 125ms; }
-
-  .anx-bar__nav :global(.anx-bar__tabs),
-  .anx-bar__back {
-    animation: anx-back-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
-  }
-
-  @keyframes -global-anx-views-in {
-    from { opacity: 0; transform: translateX(14px); }
-  }
-
-  @keyframes -global-anx-back-in {
-    from { opacity: 0; transform: translateX(-12px); }
   }
 
   .anx-bar__nav :global(.anx-more) {
@@ -345,10 +396,9 @@
 
   @media (prefers-reduced-motion: reduce) {
     .anx-bar,
-    .anx-bar__back,
     .anx-bar__back :global(svg),
     .anx-bar__nav :global(.anx-bar__tabs),
-    .anx-bar__nav :global(.anx-bar__views .tab-button),
+    .anx-bar__nav :global(.anx-bar__views),
     .anx-bar__nav :global(.anx-bar__views)::before {
       animation: none;
       transition: none;

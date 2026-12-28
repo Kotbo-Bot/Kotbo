@@ -342,12 +342,9 @@
       description: m.anx_section_climate_desc(),
       isNew: true,
       tabs: [
-        {
-          id: "climate",
-          label: m.anx_tab_climate(),
-          icon: "sparkles",
-          scope: "period",
-        },
+        { id: "climate", label: m.aegis_view_toxicity(), icon: "sparkles", scope: "period" },
+        { id: "emotions", label: m.aegis_view_emotions(), icon: "Smile", scope: "period" },
+        { id: "topics", label: m.aegis_view_topics(), icon: "ChatCircleDots", scope: "period" },
       ],
     },
     {
@@ -389,7 +386,7 @@
           id: "website",
           label: m.ste_analytics_tab(),
           icon: "Globe",
-          scope: "own",
+          scope: "period",
         },
       ],
     },
@@ -477,7 +474,7 @@
   }
 
   const categories = $derived(
-    sections.map((s) => ({ id: s.id, label: s.label, place: s.place, locked: s.tabs.every((t) => isLocked(t.id)) })),
+    sections.map((s) => ({ id: s.id, label: s.label, place: s.place, locked: s.tabs.every((t) => isLocked(t.id)), views: s.tabs.filter((t) => !isLocked(t.id)).length })),
   );
   const openTabs = $derived(section.tabs.filter((t) => !isLocked(t.id)));
   const lockedTabs = $derived(section.tabs.filter((t) => isLocked(t.id)));
@@ -640,8 +637,8 @@
           <ConcentrationView />
         {:else if id === "reaction-roles"}
           <ReactionRolesView />
-        {:else if id === "climate"}
-          <ClimateView onOpenMember={openMember} />
+        {:else if id === "climate" || id === "emotions" || id === "topics"}
+          <ClimateView view={id === "climate" ? "toxicity" : id} onOpenMember={openMember} />
         {:else if id === "interactions"}
           {#if interactions}
             <div class="flex flex-col gap-4">
@@ -679,7 +676,7 @@
             {#if !onFreePlan}<GrowthInsightsView />{/if}
           </div>
         {:else if id === "website"}
-          <SiteAnalyticsPanel guildId={authStore.selectedGuildId ?? ""} />
+          <SiteAnalyticsPanel guildId={authStore.selectedGuildId ?? ""} days={filters.days} />
         {:else if id === "tickets"}
           <StaffInsightsView onOpenMember={openMember} />
         {:else if id === "compare"}
@@ -783,6 +780,7 @@
     views={openTabs.map((t) => ({ id: t.id, label: t.label }))}
     view={current?.id ?? ""}
     onview={goTab}
+    filterable={current?.id !== "website"}
   >
     {#snippet actions()}
       <StatsSearch views={searchable} onopen={goTab} />

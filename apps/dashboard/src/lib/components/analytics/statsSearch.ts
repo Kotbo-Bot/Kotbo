@@ -112,6 +112,8 @@ const KEYWORDS: Record<string, string> = {
   moderation: 'sanctions bans avertissements moderation exclusions sanction sanctionner ban banni kick exclu mute timeout warn modo infractions banned kicked kicks muted timeouts warnings warned punishments moderators',
   'mod-advanced': 'moderation avancee recidive motifs repeat reoffenders recidivism reasons advanced',
   climate: 'climat ton toxicite emotions ambiance humeur sentiment joie colere tristesse insultes haine toxique positif negatif climate tone toxicity toxic mood anger joy insults hate positive negative',
+  emotions: 'emotions ambiance humeur sentiment joie colere tristesse mood anger joy feelings',
+  topics: 'sujets themes discussions de quoi parle topics subjects themes',
   staff: 'staff equipe annuaire moderateurs activite admins admin modos modo benevoles team mods moderators volunteers directory',
   performance: 'performance staff reactivite reactivity responsiveness',
   tickets: 'tickets support demandes satisfaction ticket aide plainte reclamation resolution resolu help requests complaints resolved',

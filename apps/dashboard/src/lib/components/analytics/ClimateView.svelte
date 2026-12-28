@@ -10,7 +10,7 @@
 <script lang="ts">
   import UserDisplay from '../UserDisplay.svelte';
   import { untrack } from 'svelte';
-  import { Button, Callout, SectionCard, Segmented } from '../ui';
+  import { Button, Callout, SectionCard } from '../ui';
   import ActivityChartCard, { type ChartMetric } from './ActivityChartCard.svelte';
   import MetricTabs, { type MetricTab } from './MetricTabs.svelte';
   import TimeSeriesChart from './TimeSeriesChart.svelte';
@@ -25,7 +25,8 @@
   import { fmtNumber, fmtPct, shortDate, SERIES } from './analyticsFormat';
   import { EMOTION_COLORS, EMOTION_ORDER, emotionLabel, kindLabel, statusLabel, topicLabel } from '../aegis/aegisFormat';
 
-  const { onOpenMember }: { onOpenMember?: (userId: string, name: string) => void } = $props();
+  /** Un modèle, une vue : toxicité, émotions et sujets ne se mélangent pas. */
+  const { view, onOpenMember }: { view: 'toxicity' | 'emotions' | 'topics'; onOpenMember?: (userId: string, name: string) => void } = $props();
 
   const loader = analyticsLoader(() => fetchClimateAnalytics(filters.periodQuery), 'climate');
   const data = $derived(loader.data as ClimateAnalytics | null);
@@ -40,8 +41,6 @@
   );
   const fmtPts = (v: number) => fmtNumber(Math.round(v * 10) / 10);
 
-  /** Un modèle, une vue : toxicité, émotions et sujets ne se mélangent pas. */
-  let view = $state<'toxicity' | 'emotions' | 'topics'>('toxicity');
   let active = $state('toxicRate');
   const metrics: ChartMetric[] = $derived(
     data
@@ -185,17 +184,6 @@
     {:else if noData}
       <Callout variant="info" title={m.aegis_climate_empty_title()}>{m.aegis_climate_empty_desc()}</Callout>
     {:else}
-      <Segmented
-        label={m.aegis_view_label()}
-        options={[
-          { value: 'toxicity', label: m.aegis_view_toxicity() },
-          { value: 'emotions', label: m.aegis_view_emotions() },
-          { value: 'topics', label: m.aegis_view_topics() },
-        ]}
-        value={view}
-        onchange={(v) => (view = v)}
-      />
-
       {#if view === 'toxicity'}
       <ActivityChartCard
         {metrics}

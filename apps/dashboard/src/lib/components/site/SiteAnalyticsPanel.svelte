@@ -5,7 +5,7 @@
    * visiteurs sont des visiteurs-jours (hash du jour, jamais suivis d'un jour à
    * l'autre). Affiché dans la page Site et dans Analytics.
    */
-  import { onMount } from 'svelte';
+  import { untrack } from 'svelte';
   import { FilterPills, SectionCard, type FilterOption } from '../ui';
   import AnalyticsSkeleton from '../analytics/AnalyticsSkeleton.svelte';
   import MetricTabs, { type MetricTab } from '../analytics/MetricTabs.svelte';
@@ -20,9 +20,12 @@
   import { siteErrorMessage } from './siteErrors';
   import SiteFunnelCard from './SiteFunnelCard.svelte';
 
-  let { guildId }: { guildId: string } = $props();
+  /** `days` vient de la barre d'Analytics ; sans lui, la page Site garde son propre choix. */
+  let { guildId, days: barDays }: { guildId: string; days?: number } = $props();
 
-  let days = $state('30');
+  let ownDays = $state('30');
+  // shortcut: l'API compte à rebours d'aujourd'hui, une plage passée n'est pas suivie ; lui passer des dates si besoin.
+  const days = $derived(barDays ?? Number(ownDays));
   let report = $state<SiteAnalyticsReport | null>(null);
   let loading = $state(true);
   let siteMissing = $state(false);
@@ -37,7 +40,7 @@
   async function load() {
     loading = true;
     try {
-      report = (await fetchSiteAnalytics(Number(days), guildId)).report;
+      report = (await fetchSiteAnalytics(days, guildId)).report;
     } catch (err) {
       // L'onglet Analytics s'affiche aussi sur un serveur sans site : pas une erreur.
       if (isDashboardApiError(err) && (err.data as { error?: string } | undefined)?.error === 'site_missing') siteMissing = true;
@@ -47,7 +50,13 @@
     }
   }
 
-  onMount(load);
+  $effect(() => {
+    void days;
+    void guildId;
+    untrack(load);
+  });
+
+  const empty = $derived(siteMissing || (!!report && !report.totals.views && !report.previous.views));
 
   function pct(now: number, before: number): number | null {
     return before > 0 ? ((now - before) / before) * 100 : null;
@@ -65,21 +74,22 @@
   const DEVICE_LABELS: Record<string, () => string> = { mobile: () => m.ste_device_mobile(), tablet: () => m.ste_device_tablet(), desktop: () => m.ste_device_desktop() };
 </script>
 
-{#if siteMissing}
-  <EmptyState icon="globe" title={m.ste_err_site_missing()} description={m.ste_create_desc()} actionLabel={m.ste_create_title()} actionHref="/site" />
+{#if empty}
+  <EmptyState icon="globe" title={m.ste_stats_enable_title()} description={m.ste_stats_enable_desc()} actionLabel={m.ste_stats_enable_action()} actionHref="/site" actionIcon="ArrowRight" />
 {:else}
-<div class="space-y-4">
-  <div class="flex justify-end">
-    <FilterPills label={m.ste_period()} options={periods} value={days} onchange={(value) => { days = value; void load(); }} />
-  </div>
+<div class="flex flex-col gap-4">
+  {#if barDays === undefined}
+    <div class="flex justify-end">
+      <FilterPills label={m.ste_period()} options={periods} value={ownDays} onchange={(value) => (ownDays = value)} />
+    </div>
+  {/if}
 
   {#if loading && !report}
     <AnalyticsSkeleton />
   {:else if report}
-    <SiteFunnelCard funnel={report.funnel} />
-    <MetricTabs metrics={tiles} active={metric} onchange={(id) => (metric = id as 'views' | 'visitors')} label={m.ste_traffic()} />
     <SectionCard>
-      <div class="p-4">
+      <div class="flex flex-col gap-4 p-4">
+        <MetricTabs metrics={tiles} active={metric} onchange={(id) => (metric = id as 'views' | 'visitors')} label={m.ste_traffic()} />
         <TimeSeriesChart
           labels={report.daily.map((d) => shortDate(d.date))}
           mode="bar"
@@ -107,6 +117,7 @@
         </div>
       </SectionCard>
     </div>
+    <SiteFunnelCard funnel={report.funnel} />
   {/if}
 </div>
 {/if}

@@ -543,6 +543,8 @@ const BUILDERS: Record<string, Builder> = {
   },
 };
 
+BUILDERS.emotions = BUILDERS.topics = BUILDERS.climate!;
+
 const FOLLOW_UPS: Record<string, string[]> = {
   overview: ['weekly', 'pulse', 'growth'],
   messages: ['heatmap', 'channel-health', 'members'],
