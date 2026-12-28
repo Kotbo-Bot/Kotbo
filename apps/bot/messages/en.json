@@ -9520,6 +9520,8 @@
   "y3_index_command_blocked": "This command is blocked by the server's configuration.",
   "y3_index_module_disabled": "🚫 The **{module}** module is disabled on this server.\nAn administrator can turn it back on from the dashboard, **Modules** page.",
   "y3_index_progression_blocked": "🚫 You cannot use this feature here: this server has excluded you (or this channel) from levels, the RPG and the economy.",
+  "y3_index_goodbye_title": "Kotbo has left your server",
+  "y3_index_goodbye_desc": "Kotbo was just removed from **{guild}**.\n\nCould you tell us why? A bug, a setup that felt too complex, a missing feature? We can probably help.\n\n👉 Join the support server with the button below. Thanks for giving Kotbo a try!",
   "y3_index_welcome_title": "Kotbo is all set",
   "y3_index_welcome_desc": "Thanks for inviting **Kotbo** to **{guild}**!\n\n👉 **What comes next happens on the dashboard.**\nIt checks whether your server is new or already set up, then guides you: channels, roles, moderation, welcome. A few minutes are enough.\n\n*Setting up is free.* The modules are put in place right away and switch on the day you pick a plan - there is nothing to redo.\n\n🌐 **Your site is already ready.** Kotbo built it from your server: it is waiting for you as a private preview in the Site section of the dashboard.",
   "y3_index_global_ban": "❌ You have been globally banned from using this bot.",
