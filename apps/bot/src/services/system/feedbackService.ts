@@ -1,4 +1,4 @@
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags, type ButtonInteraction, type Client, type Message } from 'discord.js';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags, ModalBuilder, TextInputBuilder, TextInputStyle, type ButtonInteraction, type Client, type Message, type ModalSubmitInteraction } from 'discord.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { recordAdminAudit } from './adminAuditService.js';
 import prisma from '../../utils/db.js';
@@ -212,4 +212,81 @@ export async function handleFeedbackButton(interaction: ButtonInteraction): Prom
     targetId: feedbackId!,
     summary: `Retour passé à ${status} depuis Discord`,
   });
+}
+
+// ── Formulaire du MP envoyé quand le bot est retiré d'un serveur ─────────────
+
+export const GOODBYE_PREFIX = 'goodbye:';
+
+export function goodbyeButton(guildId: string, locale: BotLocale): ButtonBuilder {
+  return new ButtonBuilder()
+    .setCustomId(`${GOODBYE_PREFIX}open:${guildId}`)
+    .setLabel(m.y3_goodbye_btn_contact({}, { locale }))
+    .setStyle(ButtonStyle.Primary);
+}
+
+// En MP, la langue du client Discord est celle de la personne.
+const clientLocale = (interaction: { locale: string }): { locale: BotLocale } => ({ locale: interaction.locale.startsWith('fr') ? 'fr' : 'en' });
+
+export async function openGoodbyeForm(interaction: ButtonInteraction): Promise<void> {
+  const opt = clientLocale(interaction);
+  const guildId = interaction.customId.split(':')[2];
+  const input = new TextInputBuilder()
+    .setCustomId('message')
+    .setLabel(m.y3_goodbye_form_label({}, opt))
+    .setStyle(TextInputStyle.Paragraph)
+    .setMaxLength(FEEDBACK_MESSAGE_MAX)
+    .setRequired(true);
+  await interaction.showModal(
+    new ModalBuilder()
+      .setCustomId(`${GOODBYE_PREFIX}form:${guildId}`)
+      .setTitle(m.y3_goodbye_form_title({}, opt))
+      .addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input)),
+  );
+}
+
+/** Enregistre la réponse comme un retour du dashboard : même console, mêmes boutons de suivi. */
+export async function submitGoodbyeForm(interaction: ModalSubmitInteraction): Promise<void> {
+  const opt = clientLocale(interaction);
+  const guildId = interaction.customId.split(':')[2]!;
+  const message = cleanFeedbackText(interaction.fields.getTextInputValue('message'));
+  await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
+  if (!message) {
+    await interaction.editReply(m.y3_goodbye_form_failed({}, opt));
+    return;
+  }
+  const { user } = interaction;
+  try {
+    const recent = await prisma.feedback.count({ where: { userId: user.id, createdAt: { gte: new Date(Date.now() - 60 * 60 * 1000) } } });
+    if (recent >= 5) {
+      await interaction.editReply(m.y3_goodbye_form_limit({}, opt));
+      return;
+    }
+    const saved = await prisma.feedback.create({
+      data: { userId: user.id, username: user.username.slice(0, 100), type: 'retour', message, url: 'MP de départ du bot', guildId },
+      select: { id: true },
+    });
+    const embed = new EmbedBuilder()
+      .setTitle('👋 Retour après un retrait du bot')
+      .setColor(0x3b82f6)
+      .setDescription(message)
+      .addFields(
+        { name: '👤 Utilisateur', value: `<@${user.id}> (${user.username} - ID: ${user.id})` },
+        { name: '🏰 Serveur quitté', value: `\`${guildId}\`` },
+      )
+      .setFooter({ text: `Retour ${saved.id}` })
+      .setTimestamp();
+    for (const adminId of await listGlobalAdminIds()) {
+      try {
+        const admin = await interaction.client.users.fetch(adminId);
+        await admin.send({ embeds: [embed], components: [feedbackButtons(saved.id)], allowedMentions: { parse: [] } });
+      } catch (err) {
+        logger.warn('Feedback', `MP impossible à ${adminId} : ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    await interaction.editReply(m.y3_goodbye_form_sent({}, opt));
+  } catch (err) {
+    logger.error('Feedback', `Retour de départ non enregistré : ${err instanceof Error ? err.message : String(err)}`);
+    await interaction.editReply(m.y3_goodbye_form_failed({}, opt));
+  }
 }
