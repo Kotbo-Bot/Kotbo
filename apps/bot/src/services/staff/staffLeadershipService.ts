@@ -810,7 +810,8 @@ export const updateMeeting = async (
   });
 
   // Synchronisation Discord si nécessaire
-  if (meeting.discordEventId && (data.title || data.description || data.scheduledAt || data.status)) {
+  // Une description vidée compte aussi : `''` doit remplacer l'ancienne sur Discord.
+  if (meeting.discordEventId && (data.title || data.description !== undefined || data.scheduledAt || data.endedAt || data.status)) {
     try {
       const discordGuild = client.guilds.cache.get(guildId) ?? await client.guilds.fetch(guildId).catch(() => null);
       if (discordGuild) {
@@ -836,7 +837,7 @@ export const updateMeeting = async (
   // On réutilise updateMeetingAnnouncement, qui reconstruit intégralement l'embed
   // depuis la BDD (titre, date, lieu, présences) - nécessaire car le message est
   // en Components V2 et n'expose plus son embed d'origine.
-  if (meeting.discordMessageId && (data.title || data.description || data.scheduledAt)) {
+  if (meeting.discordMessageId && (data.title || data.description !== undefined || data.scheduledAt)) {
     try {
       await updateMeetingAnnouncement(client, id);
     } catch (err) {
