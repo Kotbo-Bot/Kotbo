@@ -56,7 +56,7 @@
     channelMode?: string;
     discordChannelId?: string | null;
     presences?: PlanningPresence[];
-    invitees?: Array<{ id?: string; staffMember?: PlanningPerson | null }>;
+    invitees?: Array<{ id?: string; staffUserId: string; staffMember?: PlanningPerson | null }>;
     reminders?: Array<{ id: string; message: string; targetTime: string; fired?: boolean }>;
   };
   // `raw` porte l'objet API brut, différent selon le type d'élément : @kotbo/ui le laisse `unknown`.

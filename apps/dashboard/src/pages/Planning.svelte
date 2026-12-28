@@ -1981,7 +1981,7 @@
     peek = null;
     detailModalOpen = false;
     editType = type;
-    const invited: any[] = meeting.invitees ?? [];
+    const invited = meeting.invitees ?? [];
     editInitialInvitees = invited.map((i) => i.staffUserId);
     editInvitees = [...editInitialInvitees];
     editPeople = [
