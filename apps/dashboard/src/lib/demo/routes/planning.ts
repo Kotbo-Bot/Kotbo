@@ -227,7 +227,15 @@ export function registerPlanningRoutes(): void {
     return { success: true, call: created };
   });
   route('PATCH', `${base}/calls/:callId`, ({ params, body }) => {
-    demoDb.update(CALLS, callsSeed, (list) => list.map((c) => (c.id === params.callId ? { ...c, ...(body ?? {}) } : c)));
+    demoDb.update(CALLS, callsSeed, (list) => list.map((c) => {
+      if (c.id !== params.callId) return c;
+      const { invitees, ...rest } = (body ?? {}) as { invitees?: string[] };
+      return {
+        ...c,
+        ...rest,
+        ...(invitees && { invitees: staffMembers().filter((s) => invitees.includes(s.id)).map((s) => ({ id: `inv-${s.id}`, staffUserId: s.id, staffMember: s })) }),
+      };
+    }));
     return { success: true };
   });
   route('DELETE', `${base}/calls/:callId`, ({ params }) => {

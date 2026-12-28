@@ -10003,6 +10003,7 @@
   "planning_perm_members": "Membres autorisés",
   "planning_perm_everyone_hint": "Tous les membres qui ont accès au tableau de bord du staff pourront planifier des appels.",
   "planning_edit_meeting_title": "Modifier la réunion",
+  "planning_edit_call_title": "Modifier l'appel",
   "cal_view_day": "Jour",
   "cal_view_workweek": "Sem. de travail",
   "cal_view_workweek_short": "Travail",

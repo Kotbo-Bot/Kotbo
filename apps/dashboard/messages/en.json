@@ -10003,6 +10003,7 @@
   "planning_perm_members": "Allowed members",
   "planning_perm_everyone_hint": "Every member with access to the staff dashboard will be able to schedule calls.",
   "planning_edit_meeting_title": "Edit the meeting",
+  "planning_edit_call_title": "Edit call",
   "cal_view_day": "Day",
   "cal_view_workweek": "Work week",
   "cal_view_workweek_short": "Work",

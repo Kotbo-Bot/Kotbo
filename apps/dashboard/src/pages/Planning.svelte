@@ -509,7 +509,7 @@
   const canDecideAbsence = (raw: PlanningItem) =>
     (canModerateAbsences && (raw.status === "PENDING" || raw.status === "ACKNOWLEDGED")) ||
     (raw.status === "PENDING" && !!myId && raw.superiorUserId === myId);
-  // ── Reunions : suppression et edition ───────────────────
+  // ── Reunions et appels : suppression et edition ─────────
   let meetingDeleteModalOpen = $state(false);
   let meetingToDeleteId = $state<string | null>(null);
   let deleteDiscordEvent = $state(true);
@@ -517,6 +517,11 @@
   let deleteDiscordNotification = $state(true);
 
   let meetingEditModalOpen = $state(false);
+  let editType = $state<"meeting" | "call">("meeting");
+  let editInvitees = $state<string[]>([]);
+  let editInitialInvitees: string[] = [];
+  /** Invités connus de la fiche : staff actif, invités actuels et membres ajoutés par la recherche. */
+  let editPeople = $state<Array<PlanningPerson & { id: string }>>([]);
   let editMeetingId = $state<string | null>(null);
   let editMeetingTitle = $state("");
   let editMeetingDesc = $state("");
@@ -1432,32 +1437,11 @@
       Math.round((editEndObj.getTime() - editStartObj.getTime()) / 60000),
     ),
   );
-  const editWeekDays = $derived(
-    Array.from({ length: 7 }, (_, i) => addDays(mondayOf(editStartObj), i)),
-  );
-
-  function setEditDay(day: Date) {
+  function setEditStart(next: Date) {
     const duration = Math.max(
       30 * 60000,
       editEndObj.getTime() - editStartObj.getTime(),
     );
-    const next = new Date(
-      day.getFullYear(),
-      day.getMonth(),
-      day.getDate(),
-      editStartObj.getHours(),
-      editStartObj.getMinutes(),
-    );
-    editMeetingDate = formatLocal(next);
-    editMeetingEndDate = formatLocal(new Date(next.getTime() + duration));
-  }
-
-  function shiftEditStart(deltaMinutes: number) {
-    const duration = Math.max(
-      30 * 60000,
-      editEndObj.getTime() - editStartObj.getTime(),
-    );
-    const next = new Date(editStartObj.getTime() + deltaMinutes * 60000);
     editMeetingDate = formatLocal(next);
     editMeetingEndDate = formatLocal(new Date(next.getTime() + duration));
   }
@@ -1478,7 +1462,8 @@
       day: "numeric",
       month: "short",
     });
-    return `${dayLabel} · ${formatClock(editStartObj)} – ${formatClock(editEndObj)}`;
+    const start = `${dayLabel} · ${formatClock(editStartObj)}`;
+    return editType === "call" ? start : `${start} – ${formatClock(editEndObj)}`;
   });
 
   /** Ce qui se verifie sans le serveur : l'erreur reste dans le formulaire, encore ouvert. */
@@ -1988,9 +1973,25 @@
     }
   }
 
-  function openEditMeeting(meeting: PlanningItem) {
-    if (!canManageMeetings) return;
+  const canOpenEdit = (type: string) =>
+    type === "call" || (type === "meeting" && canManageMeetings);
+
+  function openEdit(type: "meeting" | "call", meeting: PlanningItem) {
+    if (!canOpenEdit(type)) return;
     peek = null;
+    detailModalOpen = false;
+    editType = type;
+    const invited: any[] = meeting.invitees ?? [];
+    editInitialInvitees = invited.map((i) => i.staffUserId);
+    editInvitees = [...editInitialInvitees];
+    editPeople = [
+      ...activeStaff.filter((s) => s.id !== meeting.creatorId),
+      ...invited
+        .filter((i) => !activeStaff.some((s) => s.id === i.staffUserId))
+        .map((i) => ({ ...i.staffMember, id: i.staffUserId })),
+    ];
+    memberSearchQuery = "";
+    memberSearchResults = [];
     editMeetingId = meeting.id;
     editMeetingTitle = meeting.title;
     editMeetingDesc = meeting.description || "";
@@ -2012,7 +2013,15 @@
     meetingEditModalOpen = true;
   }
 
-  async function saveMeetingEdit() {
+  function toggleEditInvitee(person: PlanningPerson & { id: string }) {
+    editInvitees = editInvitees.includes(person.id)
+      ? editInvitees.filter((id) => id !== person.id)
+      : [...editInvitees, person.id];
+    if (!editPeople.some((p) => p.id === person.id))
+      editPeople = [...editPeople, person];
+  }
+
+  async function saveEdit() {
     if (!editMeetingTitle || !editMeetingDate) {
       editMeetingError = m.meetings_err_required();
       return;
@@ -2023,7 +2032,7 @@
       editMeetingError = m.planning_err_dates_invalid();
       return;
     }
-    if (end <= start) {
+    if (editType === "meeting" && end <= start) {
       editMeetingError = m.meetings_err_end_before_start();
       return;
     }
@@ -2031,19 +2040,33 @@
     editMeetingError = "";
     try {
       if (editMeetingId) {
-        await updateMeeting(editMeetingId, {
-          title: editMeetingTitle,
-          description: editMeetingDesc,
-          scheduledAt: start.toISOString(),
-          endedAt: end.toISOString(),
-          timezone: editMeetingTimezone,
-        });
+        if (editType === "call") {
+          const invitesChanged =
+            [...editInvitees].sort().join() !==
+            [...editInitialInvitees].sort().join();
+          await updateCall(editMeetingId, {
+            title: editMeetingTitle,
+            description: editMeetingDesc.trim() || null,
+            scheduledAt: start.toISOString(),
+            invitees: invitesChanged ? editInvitees : undefined,
+          });
+        } else {
+          const ok = await updateMeeting(editMeetingId, {
+            title: editMeetingTitle,
+            description: editMeetingDesc,
+            scheduledAt: start.toISOString(),
+            endedAt: end.toISOString(),
+            timezone: editMeetingTimezone,
+          });
+          // Le toast a déjà dit pourquoi : la fiche reste ouverte avec la saisie.
+          if (!ok) return void (editMeetingError = m.meetings_err_save());
+        }
         meetingEditModalOpen = false;
         await refreshAll();
       }
     } catch (e) {
-      console.error("Failed to save meeting:", e);
-      editMeetingError = m.meetings_err_save();
+      console.error("Failed to save event:", e);
+      editMeetingError = errorMessage(e) || m.meetings_err_save();
     } finally {
       savingMeetingEdit = false;
     }
@@ -3824,14 +3847,14 @@
             onclick={() => openDetail(event)}>{m.planning_peek_open()}</Button
           >
         {/if}
-        {#if type === "meeting" && canManageMeetings}
+        {#if canOpenEdit(type)}
           <Button
             variant="ghost"
             size="sm"
             icon="edit-2"
             aria-label={m.planning_detail_edit()}
             title={m.planning_detail_edit()}
-            onclick={() => openEditMeeting(raw)}
+            onclick={() => openEdit(type as "meeting" | "call", raw)}
           />
         {/if}
         {#if !readOnly}
@@ -5006,13 +5029,14 @@
         }}>{m.pln_m_back_to_todo()}</Button
       >
     {/if}
-    {#if currentItemDetail?.type === "meeting" && canManageMeetings}
+    {#if currentItemDetail && canOpenEdit(currentItemDetail.type)}
       <Button
         icon="edit-2"
-        onclick={() => {
-          detailModalOpen = false;
-          openEditMeeting(currentItemDetail!.raw!);
-        }}>{m.planning_detail_edit()}</Button
+        onclick={() =>
+          openEdit(
+            currentItemDetail!.type as "meeting" | "call",
+            currentItemDetail!.raw!,
+          )}>{m.planning_detail_edit()}</Button
       >
     {/if}
   {/snippet}
@@ -5186,14 +5210,14 @@
   {/snippet}
 </Modal>
 
-<!-- ===== Edition d'une reunion ===== -->
+<!-- ===== Edition d'une reunion ou d'un appel ===== -->
 {#snippet editMeetingBody()}
   <form
     id="pl-edit-meeting"
     class="space-y-3.5"
     onsubmit={(e) => {
       e.preventDefault();
-      void saveMeetingEdit();
+      void saveEdit();
     }}
   >
     <Field label={m.meetings_field_title_label()} required>
@@ -5207,55 +5231,84 @@
         />
       {/snippet}
     </Field>
-    <div class="pl-form-days">
-      <SlidingTabs
-        stretch
-        stacked
-        label={m.pln_m_week_days()}
-        options={editWeekDays.map((d) => ({
-          value: String(d.getDay()),
-          label: d
-            .toLocaleDateString(dateLocale(), { weekday: "short" })
-            .replace(".", ""),
-          sub: String(d.getDate()),
-        }))}
-        value={String(editStartObj.getDay())}
-        onchange={(v) => {
-          const picked = editWeekDays.find((d) => String(d.getDay()) === v);
-          if (picked) setEditDay(picked);
-        }}
-      />
-    </div>
+    <input
+      type="datetime-local"
+      class="input text-body-sm"
+      value={editMeetingDate}
+      aria-label={m.meetings_field_start_label()}
+      onchange={(e) => {
+        const v = e.currentTarget.value;
+        if (v) setEditStart(parseLocal(v));
+      }}
+    />
     <div class="grid gap-2.5 sm:grid-cols-2">
       {@render timeStepper(
         m.meetings_field_start_label(),
         formatClock(editStartObj),
         "- 30 min",
         "+ 30 min",
-        () => shiftEditStart(-30),
-        () => shiftEditStart(30),
+        () => setEditStart(new Date(editStartObj.getTime() - 30 * 60000)),
+        () => setEditStart(new Date(editStartObj.getTime() + 30 * 60000)),
       )}
-      {@render timeStepper(
-        m.planning_duration(),
-        formatDurationLabel(editDurationMinutes),
-        "- 30 min",
-        "+ 30 min",
-        () => shiftEditDuration(-30),
-        () => shiftEditDuration(30),
-      )}
+      {#if editType === "meeting"}
+        {@render timeStepper(
+          m.planning_duration(),
+          formatDurationLabel(editDurationMinutes),
+          "- 30 min",
+          "+ 30 min",
+          () => shiftEditDuration(-30),
+          () => shiftEditDuration(30),
+        )}
+      {/if}
     </div>
-    {#if timezoneStore.loaded}
-      <TimezoneHint bind:value={editMeetingTimezone} />
+    {#if editType === "meeting"}
+      {#if timezoneStore.loaded}
+        <TimezoneHint bind:value={editMeetingTimezone} />
+      {/if}
+      <DiscordMarkdownEditor
+        id="edit-meeting-desc"
+        bind:value={editMeetingDesc}
+        label={m.meetings_field_agenda_label()}
+        placeholder={m.meetings_field_agenda_ph()}
+        rows={$isPhone ? 5 : 8}
+        agendaMode={true}
+        disabled={savingMeetingEdit}
+      />
+    {:else}
+      <textarea
+        class="input resize-none"
+        rows="4"
+        bind:value={editMeetingDesc}
+        aria-label={m.planning_description_ph()}
+        placeholder={m.planning_description_ph()}></textarea>
+      <div class="space-y-2">
+        <p class="text-body-sm font-medium text-on-surface">
+          {m.planning_guests_staff()}
+        </p>
+        <div class="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+          {#each editPeople as person (person.id)}
+            {@const on = editInvitees.includes(person.id)}
+            <button
+              type="button"
+              class="pl-chip {on ? 'pl-chip--active' : ''}"
+              aria-pressed={on}
+              onclick={() => toggleEditInvitee(person)}
+            >
+              {@render avatar(person.avatarUrl, memberName(person), "w-4 h-4")}
+              {memberName(person)}
+            </button>
+          {/each}
+        </div>
+        {@render memberSearch(
+          memberSearchQuery,
+          memberSearchLoading,
+          memberSearchResults,
+          handleMemberSearchInput,
+          toggleEditInvitee,
+          editInvitees,
+        )}
+      </div>
     {/if}
-    <DiscordMarkdownEditor
-      id="edit-meeting-desc"
-      bind:value={editMeetingDesc}
-      label={m.meetings_field_agenda_label()}
-      placeholder={m.meetings_field_agenda_ph()}
-      rows={$isPhone ? 5 : 8}
-      agendaMode={true}
-      disabled={savingMeetingEdit}
-    />
     {#if editMeetingError}
       <Callout variant="danger">{editMeetingError}</Callout>
     {/if}
@@ -5284,7 +5337,7 @@
 {#if $isPhone}
   <BottomSheet
     open={meetingEditModalOpen}
-    title={m.planning_edit_meeting_title()}
+    title={editType === "call" ? m.planning_edit_call_title() : m.planning_edit_meeting_title()}
     subtitle={editMeetingSubtitle}
     onclose={() => (meetingEditModalOpen = false)}
   >
@@ -5296,7 +5349,7 @@
 {:else}
   <Modal
     bind:open={meetingEditModalOpen}
-    title={m.planning_edit_meeting_title()}
+    title={editType === "call" ? m.planning_edit_call_title() : m.planning_edit_meeting_title()}
     subtitle={editMeetingSubtitle}
     size="xl"
   >
