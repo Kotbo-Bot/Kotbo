@@ -272,6 +272,9 @@ export async function evaluateGuildGate(
   // Faire commenter un rapport par IA est une lecture : analytics.ts revérifie le droit de voir Analytics.
   const isAnalyticsAiReport = parts[4] === 'analytics' && parts[5] === 'ai-report' && method === 'POST';
 
+  // Un résumé ou un brouillon n'écrit rien : aiAssist.ts revérifie le droit de voir la section concernée.
+  const isAiAssist = parts[4] === 'ai' && parts[5] === 'assist' && parts.length === 6 && method === 'POST';
+
   // Trancher un appel de ban, demander des informations ou statuer sur une
   // sanction contestée revient aussi aux modérateurs : appealsAccess
   // (banAppeals.ts) revérifie le droit exact juste après cette garde.
@@ -362,7 +365,7 @@ export async function evaluateGuildGate(
     ? { ...access, canManageSettings: true }
     : access;
 
-  if (!access.canManageSettings && method !== 'GET' && !hasFeatureWriteRight && !isSanctionAction && !isStaffAbsenceAction && !isStaffResignationAction && !isNotificationAction && !isMeetingAction && !isNewsAction && !isMemberModerationAction && !isGiveawayManagerAction && !isAnalyticsAnnotationAction && !isAnalyticsAiReport && !isLogViewAction && !isAegisReviewAction && !isDoingListAction && !isTutoringAction && !isWellbeingAction && !isSuggestionDecisionAction && !isStarboardModerationAction && !isMarketModerationAction && !isBanAppealModerationAction && !isStaffAbsenceItemAction && !isCallCreationAction && !isDatePollAction && !isAvailabilityAction && !isReminderAction && !isPersonalPreferenceAction && !isOwnWidgetAction && !isSatisfactionDeleteRequest) {
+  if (!access.canManageSettings && method !== 'GET' && !hasFeatureWriteRight && !isSanctionAction && !isStaffAbsenceAction && !isStaffResignationAction && !isNotificationAction && !isMeetingAction && !isNewsAction && !isMemberModerationAction && !isGiveawayManagerAction && !isAnalyticsAnnotationAction && !isAnalyticsAiReport && !isAiAssist && !isLogViewAction && !isAegisReviewAction && !isDoingListAction && !isTutoringAction && !isWellbeingAction && !isSuggestionDecisionAction && !isStarboardModerationAction && !isMarketModerationAction && !isBanAppealModerationAction && !isStaffAbsenceItemAction && !isCallCreationAction && !isDatePollAction && !isAvailabilityAction && !isReminderAction && !isPersonalPreferenceAction && !isOwnWidgetAction && !isSatisfactionDeleteRequest) {
     return deny(403, { error: 'Action réservée aux administrateurs du dashboard.' });
   }
 

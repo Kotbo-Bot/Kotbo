@@ -101,6 +101,7 @@ import { createGhostMembersRouter } from '../../routes/dashboard/ghostMembers.js
 import { createChannelHealthRouter } from '../../routes/dashboard/channelHealth.js';
 import { createMcpKeysRouter } from '../../routes/dashboard/mcp.js';
 import { createAiSettingsRouter } from '../../routes/dashboard/aiSettings.js';
+import { createAiAssistRouter } from '../../routes/dashboard/aiAssist.js';
 import { createWidgetRouter } from '../../routes/dashboard/widget.js';
 import { createAdminLockRouter } from '../../routes/dashboard/adminLock.js';
 import { createAuditEventsRouter } from '../../routes/dashboard/auditEvents.js';
@@ -132,6 +133,7 @@ export function createDashboardRouter(client: Client) {
   router.route('/', createTemplateRouter(client));
   router.route('/', createCommandAccessRouter(client));
   router.route('/', createAiSettingsRouter(client));
+  router.route('/', createAiAssistRouter(client));
   router.route('/', createImportRouter(client));
   router.route('/', createManagementRouter(client));
   router.route('/', createModuleToggleRouter(client));

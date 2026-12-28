@@ -13,12 +13,12 @@ import type { BotLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { AiProviderError, generateJson, generateText, type AiCredentials, type AiProvider, type AiRequest } from './providers.js';
 
-export const AI_MODULES = ['tickets', 'analytics', 'level_import'] as const;
+export const AI_MODULES = ['tickets', 'analytics', 'level_import', 'moderation', 'management', 'writing'] as const;
 export type AiModule = (typeof AI_MODULES)[number];
 
-/** `kotbo`, `off`, ou l'id d'une clé du serveur. Analytics envoie des données nouvelles au fournisseur : éteint tant qu'on ne l'allume pas. */
-const DEFAULT_CHOICES: Record<AiModule, string> = { tickets: 'kotbo', analytics: 'off', level_import: 'kotbo' };
-export const KOTBO_HOURLY_LIMITS: Record<AiModule, number> = { tickets: 30, analytics: 20, level_import: 20 };
+/** `kotbo`, `off`, ou l'id d'une clé du serveur. Analytics, modération et gestion envoient au fournisseur des données sur les membres : éteints tant qu'on ne les allume pas. */
+const DEFAULT_CHOICES: Record<AiModule, string> = { tickets: 'kotbo', analytics: 'off', level_import: 'kotbo', moderation: 'off', management: 'off', writing: 'kotbo' };
+export const KOTBO_HOURLY_LIMITS: Record<AiModule, number> = { tickets: 30, analytics: 20, level_import: 20, moderation: 20, management: 20, writing: 20 };
 
 const fallbackUsage = new Map<string, number[]>();
 
