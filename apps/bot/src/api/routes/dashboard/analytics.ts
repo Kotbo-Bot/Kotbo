@@ -448,8 +448,9 @@ export function createAnalyticsRouter(client: Client) {
   });
 
   // GET …/analytics/conversation/{responses|concentration|channel-health|network} :
-  // temps de réponse, concentration de l'activité, santé des salons, réseau.
-  router.get(`${base}/analytics/conversation/:view{responses|concentration|channel-health|network}`, ...gate, async (c) => {
+  // temps de réponse, concentration de l'activité, santé des salons, réseau,
+  // effet des mentions de masse.
+  router.get(`${base}/analytics/conversation/:view{responses|concentration|channel-health|network|mentions}`, ...gate, async (c) => {
     const guildId = c.req.param('guildId')!;
     const q = c.var.analyticsQuery;
     const service = await import('../../../services/analytics/contentAnalyticsService.js');
@@ -460,7 +461,10 @@ export function createAnalyticsRouter(client: Client) {
       const scope = await service.resolveScope(client, guildId, q);
       const scopeKey = service.scopeCacheKey(scope, range);
       const key = `guild:${guildId}:analytics:conversation:${view}:${scopeKey}`;
-      if (view === 'responses') {
+      if (view === 'mentions') {
+        const { getMentionImpact } = await import('../../../services/analytics/massPingStatsService.js');
+        return send(c, await cache.wrap(key, 300, () => getMentionImpact(client, guildId, range, scope)));
+      } else if (view === 'responses') {
         return send(c, await cache.wrap(key, 300, () => conversation.getResponseTimes(client, guildId, range, scope)));
       } else if (view === 'concentration') {
         const metric = q.get('metric') === 'voice' ? 'voice' : 'messages';
