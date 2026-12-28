@@ -15,7 +15,7 @@ const views: StatView[] = [
 const first = (q: string) => searchViews(q, views)[0]?.id;
 
 describe('parseStatQuery', () => {
-  it("reconnaît l'effet d'une mention", () => {
+  test("reconnaît l'effet d'une mention", () => {
     expect(targetView("départ à la suite d'une mention", [{ id: 'responses', title: 'Temps de réponse', section: 'Activité' }])).toBe('responses');
     expect(parseStatQuery('qui mentionne qui').mentionImpact).toBe(false);
   });
