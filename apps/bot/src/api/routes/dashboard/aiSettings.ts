@@ -8,7 +8,7 @@ import type { Client } from 'discord.js';
 import prisma from '../../../utils/db.js';
 import { errorMessage } from '../../../utils/errors.js';
 import { logger } from '../../../utils/logger.js';
-import { SecretBoxUnavailableError, sealSecret } from '../../../utils/secretBox.js';
+import { SecretBoxUnavailableError, openSecret, sealSecret } from '../../../utils/secretBox.js';
 import { AI_MODULES, KOTBO_HOURLY_LIMITS, currentMonthKey, readChoices, type AiModule } from '../../../services/ai/aiAccess.js';
 import { AI_PROVIDERS, AiProviderError, isAnthropicKeyShape, listModels, type AiProvider } from '../../../services/ai/providers.js';
 import { getGuildPlan } from '../../../services/system/planService.js';
@@ -126,6 +126,39 @@ export function createAiSettingsRouter(client: Client) {
     return send(c, await view(guildId));
   });
 
+  // Les modèles que la clé ouvre : hors Anthropic, le serveur choisit le sien.
+  router.get(`${base}/keys/:keyId/models`, ...gate, async (c) => {
+    const denied = adminOnly(c);
+    if (denied) return denied;
+    const guildId = c.req.param('guildId')!;
+    if (!checkRateLimit(limiter, guildId, 10, 60_000)) return send(c, { error: 'Trop d’essais : réessaie dans une minute.' }, 429);
+    const key = await prisma.guildAiKey.findFirst({ where: { id: c.req.param('keyId'), guildId } });
+    if (!key) return send(c, { error: 'Clé API introuvable' }, 404);
+    const apiKey = openSecret(key.keyEnc);
+    if (!apiKey) return send(c, { error: 'Clé secrète illisible' }, 400);
+    try {
+      return send(c, { models: await listModels({ provider: key.provider as AiProvider, apiKey, model: null }) });
+    } catch (err) {
+      logger.warn('AiAPI', `Liste des modèles impossible : ${errorMessage(err)}`);
+      return send(c, { error: 'Impossible de vérifier la clé pour le moment. Réessaie plus tard.' }, 502);
+    }
+  });
+
+  router.put(`${base}/keys/:keyId/model`, ...gate, async (c) => {
+    const denied = adminOnly(c);
+    if (denied) return denied;
+    const guildId = c.req.param('guildId')!;
+    const model = String(((await readBody<{ model?: unknown }>(c)) ?? {}).model ?? '').trim();
+    if (!/^[\w./:-]{1,100}$/.test(model)) return send(c, { error: 'Modèle invalide.' }, 400);
+    const { count } = await prisma.guildAiKey.updateMany({
+      where: { id: c.req.param('keyId'), guildId, provider: { not: 'anthropic' } },
+      data: { model },
+    });
+    if (!count) return send(c, { error: 'Clé API introuvable' }, 404);
+    await audit(c, 'Modèle d’une clé d’IA modifié');
+    return send(c, await view(guildId));
+  });
+
   router.put(`${base}/keys/:keyId`, ...gate, async (c) => {
     const denied = adminOnly(c);
     if (denied) return denied;
@@ -163,8 +196,10 @@ export function createAiSettingsRouter(client: Client) {
     const module = body.module as AiModule;
     const choice = String(body.choice ?? '');
     if (!AI_MODULES.includes(module)) return send(c, { error: 'Module inconnu.' }, 400);
-    if (choice !== 'kotbo' && choice !== 'off' && !(await prisma.guildAiKey.findFirst({ where: { id: choice, guildId } }))) {
-      return send(c, { error: 'Clé API introuvable' }, 404);
+    if (choice !== 'kotbo' && choice !== 'off') {
+      const key = await prisma.guildAiKey.findFirst({ where: { id: choice, guildId } });
+      if (!key) return send(c, { error: 'Clé API introuvable' }, 404);
+      if (key.provider !== 'anthropic' && !key.model) return send(c, { error: 'Choisis d’abord le modèle de cette clé.' }, 400);
     }
     await saveChoices(guildId, { ...(await storedChoices(guildId)), [module]: choice });
     await audit(c, 'Choix d’IA d’un module modifié');

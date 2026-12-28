@@ -83,6 +83,10 @@ function aiError(err: unknown, locale: BotLocale): UserFacingError {
   if (kind === 'busy') return new UserFacingError(m.tkai_err_busy({}, { locale }));
   if (kind === 'refused') return new UserFacingError(m.ai_err_refused({}, { locale }));
   if (kind === 'truncated') return new UserFacingError(m.ai_err_truncated({}, { locale }));
+  if (kind === 'bad_request') {
+    logger.warn('AI', 'Demande refusée par le fournisseur', err);
+    return new UserFacingError(m.ai_err_model({}, { locale }));
+  }
   logger.warn('AI', 'Demande d’IA en échec', err);
   return new UserFacingError(m.ai_err_failed({}, { locale }));
 }

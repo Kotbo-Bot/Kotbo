@@ -87,6 +87,10 @@ async function askModel(access: AiAccess, ticketId: string, system: string, cont
     if (kind === 'refused') throw new UserFacingError(m.tkai_err_refused({}, { locale }));
     if (kind === 'auth') throw new UserFacingError(m.tkai_err_key_invalid({}, { locale }));
     if (kind === 'busy') throw new UserFacingError(m.tkai_err_busy({}, { locale }));
+    if (kind === 'bad_request') {
+      logger.warn('TicketAI', `Demande refusée par le fournisseur (${ticketId})`, err);
+      throw new UserFacingError(m.ai_err_model({}, { locale }));
+    }
     logger.warn('TicketAI', `Appel refusé ou en échec (${ticketId})`, err);
     throw new UserFacingError(m.tkai_err_failed({}, { locale }));
   }

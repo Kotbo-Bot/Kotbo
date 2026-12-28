@@ -318,6 +318,8 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
   'Module inconnu': 'Unknown module',
   'Rédaction du rapport impossible': 'Couldn\'t write the report',
   'Impossible d\'enregistrer la clé': 'Couldn\'t save the key',
+  'Modèle invalide': 'Invalid model',
+  'Choisis d’abord le modèle de cette clé': 'Choose this key\'s model first',
   'Clé API introuvable': 'API key not found',
   'Clé MCP introuvable ou inactive': 'MCP key not found or inactive',
   'Code d\'activation introuvable': 'Activation code not found',

@@ -41,6 +41,8 @@ export const fetchAiSettings = () => call<AiSettings>('/ai');
 export const addAiKey = (input: { label: string; provider: string; apiKey: string }) => call<AiSettings>('/ai/keys', 'POST', input);
 export const saveAiKeyLimits = (id: string, hourlyLimit: number, monthlyLimit: number) =>
   call<AiSettings>(`/ai/keys/${encodeURIComponent(id)}`, 'PUT', { hourlyLimit, monthlyLimit });
+export const fetchAiModels = (id: string) => call<{ models: string[] }>(`/ai/keys/${encodeURIComponent(id)}/models`);
+export const saveAiKeyModel = (id: string, model: string) => call<AiSettings>(`/ai/keys/${encodeURIComponent(id)}/model`, 'PUT', { model });
 export const removeAiKey = (id: string) => call<AiSettings>(`/ai/keys/${encodeURIComponent(id)}`, 'DELETE');
 export const saveAiModule = (module: AiModule, choice: string) => call<AiSettings>('/ai/modules', 'PUT', { module, choice });
 /** `report` nul : l'IA est éteinte pour Analytics, ou le serveur est en gratuit. */

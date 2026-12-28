@@ -14,7 +14,7 @@
   import FormSelect from '../lib/components/FormSelect.svelte';
   import Skeleton from '../lib/components/Skeleton.svelte';
   import { Button, Callout, ListGroup, ListRow } from '../lib/components/ui';
-  import { addAiKey, fetchAiSettings, removeAiKey, saveAiKeyLimits, saveAiModule, type AiKey, type AiModule, type AiSettings } from '../lib/api/ai';
+  import { addAiKey, fetchAiModels, fetchAiSettings, removeAiKey, saveAiKeyModel, saveAiKeyLimits, saveAiModule, type AiKey, type AiModule, type AiSettings } from '../lib/api/ai';
 
   const PROVIDER_NAMES: Record<string, string> = { anthropic: 'Anthropic', openai: 'OpenAI', mistral: 'Mistral', gemini: 'Google Gemini' };
   const MODULES: Array<{ id: AiModule; label: () => string; desc: () => string }> = [
@@ -31,6 +31,19 @@
   let apiKey = $state('');
 
   const providerName = (id: string) => PROVIDER_NAMES[id] ?? id;
+  const needsModel = (key: AiKey) => key.provider !== 'anthropic' && !key.model;
+
+  /** Modèles ouverts par chaque clé hors Anthropic, demandés une fois au fournisseur. */
+  let models = $state<Record<string, string[]>>({});
+  $effect(() => {
+    for (const key of data?.keys ?? []) {
+      if (key.provider === 'anthropic' || untrack(() => models[key.id])) continue;
+      untrack(() => (models[key.id] = []));
+      fetchAiModels(key.id)
+        .then((res) => (models[key.id] = res.models))
+        .catch((err) => toast.error(errorMessage(err) || m.common_error()));
+    }
+  });
 
   /** Chaque écriture rend la page entière à jour : un seul chemin pour l'état. */
   async function run(action: () => Promise<AiSettings>, done?: string): Promise<boolean> {
@@ -107,7 +120,7 @@
                 <option value="kotbo">{m.aif_choice_kotbo({ max: data.kotboHourlyLimits[module.id] })}</option>
               {/if}
               {#each data.keys as key (key.id)}
-                <option value={key.id}>{key.label} ({providerName(key.provider)})</option>
+                <option value={key.id} disabled={needsModel(key)}>{key.label} ({providerName(key.provider)}){needsModel(key) ? ` · ${m.aif_model_needed()}` : ''}</option>
               {/each}
             </FormSelect>
           </ListRow>
@@ -122,6 +135,20 @@
           {#each data.keys as key (key.id)}
             <ListRow label={key.label} description={m.aif_key_usage({ provider: providerName(key.provider), count: key.usedThisMonth })}>
               <div class="flex flex-wrap items-end gap-2">
+                {#if key.provider !== 'anthropic'}
+                  <FormSelect
+                    id={`ai-model-${key.id}`}
+                    ariaLabel={m.aif_model()}
+                    value={key.model ?? ''}
+                    disabled={busy}
+                    onchange={(e: Event) => void run(() => saveAiKeyModel(key.id, (e.currentTarget as HTMLSelectElement).value), m.aif_saved())}
+                    className="w-56"
+                  >
+                    <option value="" disabled>{m.aif_model_pick()}</option>
+                    {#if key.model && !models[key.id]?.includes(key.model)}<option value={key.model}>{key.model}</option>{/if}
+                    {#each models[key.id] ?? [] as model (model)}<option value={model}>{model}</option>{/each}
+                  </FormSelect>
+                {/if}
                 <label class="block text-xs text-on-surface-variant">
                   {m.aif_hourly()}
                   <FormInput type="number" value={key.hourlyLimit} onchange={(e: Event) => setLimit(key, 'hourlyLimit', (e.currentTarget as HTMLInputElement).value)} className="w-24" />
