@@ -37,7 +37,7 @@ import { parseDurationToMs, recordAppliedSanction, registerBanSanction, register
 import { publicErrorMessage } from '../utils/publicError.js';
 import { runSanctionCleanup, type CleanupSanctionType } from '../services/moderation/sanctionCleanupService.js';
 import { APPROVAL_PREFIX, decideApproval } from '../api/mcp/staffApproval.js';
-import { FEEDBACK_BUTTON_PREFIX, handleFeedbackButton } from '../services/system/feedbackService.js';
+import { FEEDBACK_BUTTON_PREFIX, GOODBYE_PREFIX, handleFeedbackButton, openGoodbyeForm, submitGoodbyeForm } from '../services/system/feedbackService.js';
 
 
 /** Modal de saisie de raison (et durée pour timeout) partagé entre le select historique et les boutons rapides du casier. */
@@ -168,6 +168,11 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     await interaction.deferUpdate();
     // Passe par le webhook d'interaction : marche même si le salon MP n'est pas en cache.
     await interaction.deleteReply();
+    return;
+  }
+
+  if (customId.startsWith(GOODBYE_PREFIX)) {
+    await openGoodbyeForm(interaction);
     return;
   }
 
@@ -1778,6 +1783,11 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
   if (customId.startsWith('bcfbm:')) {
     const { handleBroadcastFeedbackSubmit } = await import('../services/system/broadcastService.js');
     await handleBroadcastFeedbackSubmit(interaction);
+    return;
+  }
+
+  if (customId.startsWith(GOODBYE_PREFIX)) {
+    await submitGoodbyeForm(interaction);
     return;
   }
 

@@ -16,6 +16,8 @@ const mockDb = {
   },
   feedback: {
     findUnique: mock(async () => ({ ...retour })),
+    count: mock(async () => 0),
+    create: mock(async (_args: { data: Record<string, unknown> }) => ({ id: FEEDBACK_ID })),
     update: mock(async ({ data }: { data: { status?: string } }) => ({ ...retour, ...data })),
   },
   feedbackMessage: { create: mock(async ({ data }: { data: Record<string, unknown> }) => ({ id: 'm1', ...data })) },
@@ -28,7 +30,7 @@ for (const ext of ['ts', 'js']) {
 const { DASHBOARD_ACCESS_ADMIN } = await import('../../api/shared.js');
 mockDashboardGate(DASHBOARD_ACCESS_ADMIN, { userId: AUTEUR_ID, username: 'Auteur' });
 const { createReportFeedbackRouter } = await import('../../api/routes/feedback.js');
-const { cleanFeedbackText, canAccessFeedback, isFeedbackStatus, feedbackButtons } = await import('../../services/system/feedbackService.js');
+const { cleanFeedbackText, canAccessFeedback, isFeedbackStatus, feedbackButtons, submitGoodbyeForm } = await import('../../services/system/feedbackService.js');
 
 const dms: Array<{ to: string; embed: { toJSON(): { title?: string } } }> = [];
 const client = {
@@ -121,5 +123,34 @@ describe('boutons de suivi du MP', () => {
     expect(boutons('ACKNOWLEDGED', 'Alex')[0]).toMatchObject({ label: 'Pris en charge par Alex', disabled: true });
     expect(boutons('ACKNOWLEDGED', 'Alex')[1]!.disabled).toBe(false);
     expect(boutons('DONE', 'Alex')).toHaveLength(1);
+  });
+});
+
+describe('formulaire du MP de départ', () => {
+  const soumettre = async (message: string) => {
+    const replies: string[] = [];
+    await submitGoodbyeForm({
+      customId: 'goodbye:form:900000000000000001',
+      locale: 'fr',
+      user: { id: AUTEUR_ID, username: 'Auteur' },
+      client,
+      fields: { getTextInputValue: () => message },
+      deferReply: async () => {},
+      editReply: async (text: string) => { replies.push(text); },
+    } as unknown as Parameters<typeof submitGoodbyeForm>[0]);
+    return replies;
+  };
+
+  test('le message devient un retour et part aux admins', async () => {
+    await soumettre('Trop compliqué');
+    expect(mockDb.feedback.create.mock.calls.at(-1)![0].data).toMatchObject({ userId: AUTEUR_ID, guildId: '900000000000000001', message: 'Trop compliqué' });
+    expect(dms.map((dm) => dm.to)).toContain(ADMIN_ID);
+  });
+
+  test('au-delà de cinq retours par heure, rien n\'est enregistré', async () => {
+    mockDb.feedback.count.mockImplementationOnce(async () => 5);
+    mockDb.feedback.create.mockClear();
+    await soumettre('Encore');
+    expect(mockDb.feedback.create).not.toHaveBeenCalled();
   });
 });

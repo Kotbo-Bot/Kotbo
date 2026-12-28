@@ -29,6 +29,7 @@ import {
   type Interaction,
 } from 'discord.js';
 import { supportRow } from './utils/supportButton.js';
+import { goodbyeButton } from './services/system/feedbackService.js';
 import { logger } from './utils/logger.js';
 import { installErrorCapture, drainErrors, requeueErrors } from './utils/errorCapture.js';
 import { announceRegressions } from './services/system/errorResolutionService.js';
@@ -803,7 +804,7 @@ async function sendGoodbyeDm(guild: Guild): Promise<void> {
         m.y3_index_goodbye_title({}, { locale }),
         m.y3_index_goodbye_desc({ guild: guild.name }, { locale }),
       )],
-      components: [supportRow(locale)],
+      components: [supportRow(locale).addComponents(goodbyeButton(guild.id, locale))],
     });
   } catch (err) {
     logger.info('System', `MP de départ non envoyé pour ${guild.id} : ${err instanceof Error ? err.message : String(err)}`);
