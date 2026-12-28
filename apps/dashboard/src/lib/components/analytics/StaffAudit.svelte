@@ -1,6 +1,7 @@
 <script lang="ts">
   import UserDisplay from '../UserDisplay.svelte';
-  import Papicon from '../Papicon.svelte';
+  import MetricTabs, { type MetricTab } from './MetricTabs.svelte';
+  import { Button, EmptyState, SectionCard } from '../ui';
   import DetailedAnalyticsModal from './DetailedAnalyticsModal.svelte';
   import { m } from '../../i18n';
 
@@ -33,85 +34,55 @@
 
   let showStaffModal = $state(false);
   const staffList = $derived(data?.staff?.leaderboard ?? []);
+  const tiles: MetricTab[] = $derived([
+    { id: 'headcount', label: m.d1_sa_headcount(), value: fmt(data.staff?.totalStaff) },
+    { id: 'absences', label: m.d1_sa_absences(), value: fmt(data.staff?.activeAbsences) },
+    { id: 'meetings', label: m.d1_sa_meetings(), value: fmt(data.staff?.meetings) },
+    { id: 'attendance', label: m.d1_sa_avg_attendance(), value: `${data.staff?.avgMeetingAttendance ?? 0}%` },
+  ]);
   // Un repli sur l'avatar Discord generique donnerait la meme vignette a tous
   // les membres sans photo : on passe le nom et l'id pour obtenir une
   // initiale coloree distincte (issue #211).
 </script>
 
-<div class="space-y-6">
-  <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
-    {#each [
-      { l: m.d1_sa_headcount(), v: fmt(data.staff?.totalStaff), icon: 'Users', color: 'primary' },
-      { l: m.d1_sa_absences(), v: fmt(data.staff?.activeAbsences), icon: 'CalendarSlash', color: 'rose-500' },
-      { l: m.d1_sa_meetings(), v: fmt(data.staff?.meetings), icon: 'UsersThree', color: 'amber-500' },
-      { l: m.d1_sa_avg_attendance(), v: `${data.staff?.avgMeetingAttendance ?? 0}%`, icon: 'CheckCircle', color: 'emerald-500' },
-    ] as s}
-      <div class="premium-card p-6 rounded-xl group">
-        <div class="flex justify-between items-start mb-4">
-          <div class="p-2 rounded-xl bg-on-surface/5 text-on-surface-variant/40 group-hover:text-primary transition-colors">
-            <Papicon icon={s.icon} size={18} />
-          </div>
-          <span class="text-xs font-semibold text-on-surface-variant">{s.l}</span>
-        </div>
-        <div class="text-lg font-semibold text-on-surface">{s.v}</div>
-      </div>
-    {/each}
-  </div>
+<div class="flex flex-col gap-4">
+  <MetricTabs metrics={tiles} active="" onchange={() => {}} label={m.d1_sa_team_activity()} interactive={false} />
 
-  <div class="premium-card p-8 rounded-xl space-y-6 flex flex-col">
-    <div class="flex items-center justify-between">
-      <div class="flex items-center gap-4">
-        <div class="p-3 rounded-lg bg-primary/10 text-primary">
-          <Papicon icon="Crown" size={24} />
-        </div>
-        <div>
-          <h3 class="text-xl font-semibold text-on-surface">{m.d1_sa_leaderboard()}</h3>
-          <p class="text-xs font-bold text-on-surface-variant">{m.d1_sa_team_activity()}</p>
-        </div>
+  <SectionCard title={m.d1_sa_leaderboard()} description={m.d1_sa_team_activity()} flush>
+    {#snippet actions()}<Button size="sm" variant="secondary" onclick={() => (showStaffModal = true)}>{m.d1_sa_see_more()}</Button>{/snippet}
+    {#if staffList.length === 0}
+      <EmptyState icon="Users" title={m.d1_sa_no_activity()} />
+    {:else}
+      <div class="overflow-x-auto">
+        <table aria-label={m.d1_sa_leaderboard()} class="data-table text-sm">
+          <thead>
+            <tr>
+              <th scope="col" class="w-10">#</th>
+              <th scope="col">{m.d1_sa_staff()}</th>
+              <th scope="col" class="!text-right max-sm:hidden">{m.d1_sa_messages()}</th>
+              <th scope="col" class="!text-right max-sm:hidden">{m.d1_sa_voice()}</th>
+              <th scope="col" class="!text-right">{m.d1_sa_score()}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each staffList.slice(0, 5) as s, i (s.userId)}
+              <tr>
+                <td class="tabular-nums text-on-surface-variant">{i + 1}</td>
+                <th scope="row">
+                  <button type="button" disabled={!onOpenMember} onclick={() => onOpenMember?.(s.userId, s.name)} class="text-left">
+                    <UserDisplay userId={s.userId} name={s.name} avatarUrl={s.avatarUrl} subtitle={s.grade || m.d1_sa_staff()} size="sm" />
+                  </button>
+                </th>
+                <td class="text-right tabular-nums max-sm:hidden">{fmt(s.messages)}</td>
+                <td class="text-right tabular-nums max-sm:hidden">{fmtH(s.voiceMinutes)}</td>
+                <td class="text-right font-semibold tabular-nums">{fmt(s.score)}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
       </div>
-      <button 
-        onclick={() => showStaffModal = true}
-        class="px-4 py-2 rounded-xl bg-surface-container-high/40 hover:bg-surface-container-high text-xs font-bold text-on-surface transition-colors"
-      >
-        {m.d1_sa_see_more()}
-      </button>
-    </div>
-
-    <div class="space-y-3 flex-grow pr-2">
-      {#each staffList.slice(0, 5) as s, i}
-        <button
-          disabled={!onOpenMember}
-          onclick={() => onOpenMember?.(s.userId, s.name)}
-          class="w-full flex items-center gap-4 p-4 rounded-lg bg-surface-container-high/20 enabled:hover:bg-surface-container-high/50 border border-outline-variant/5 transition-all text-left group"
-        >
-          <div class="flex items-center justify-center w-8 h-8 rounded-full font-semibold text-xs {i < 3 ? 'bg-warning/10 text-warning' : 'bg-on-surface/5 text-on-surface-variant'}">
-            {i + 1}
-          </div>
-          <UserDisplay userId={s.userId} name={s.name} avatarUrl={s.avatarUrl} subtitle={s.grade || m.d1_sa_staff()} size="lg" class="flex-1" />
-          <div class="hidden md:flex items-center gap-6 mr-4">
-            <div class="text-right">
-              <p class="text-xs font-semibold text-on-surface-variant">{m.d1_sa_messages()}</p>
-              <p class="text-xs font-bold text-on-surface">{fmt(s.messages)}</p>
-            </div>
-            <div class="text-right">
-              <p class="text-xs font-semibold text-on-surface-variant">{m.d1_sa_voice()}</p>
-              <p class="text-xs font-bold text-on-surface">{fmtH(s.voiceMinutes)}</p>
-            </div>
-          </div>
-          <div class="text-right pl-4 border-l border-outline-variant/10">
-            <p class="text-xs font-semibold text-primary">{m.d1_sa_score()}</p>
-            <p class="text-lg font-semibold text-primary">{fmt(s.score)}</p>
-          </div>
-        </button>
-      {/each}
-      {#if staffList.length === 0}
-        <div class="py-20 text-center">
-          <Papicon icon="Users" size={48} class="mx-auto mb-4" />
-          <p class="text-sm font-bold">{m.d1_sa_no_activity()}</p>
-        </div>
-      {/if}
-    </div>
-  </div>
+    {/if}
+  </SectionCard>
 </div>
 
 <DetailedAnalyticsModal
@@ -128,12 +99,3 @@
   {fmt}
   {fmtH}
 />
-
-<style>
-  .premium-card {
-    background: rgba(var(--color-surface-container-low), 0.4);
-    backdrop-filter: blur(24px);
-    border: 1px solid rgba(var(--color-outline-variant), 0.1);
-    transition: all 0.4s cubic-bezier(0.2, 1, 0.3, 1);
-  }
-</style>
