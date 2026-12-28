@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiAssist from '../lib/components/AiAssist.svelte';
   import FormColorPicker from '../lib/components/FormColorPicker.svelte';
   import { explainDisabled } from '../lib/actions/explainDisabled';
   import { m } from '../lib/i18n';
@@ -945,6 +946,9 @@
                   placeholder={m.announcements_welcome_placeholder()}
                   disabled={!canManageSettings}
                 ></textarea>
+                {#if canManageSettings}
+                  <AiAssist task="announcement" context={() => config.welcomeMessage} onuse={(text) => (config.welcomeMessage = text)} />
+                {/if}
                 <p class="text-2xs text-on-surface-variant ml-2">{m.wa_created_var({ name: '{user.created}' })} {m.wa_human_var({ name: '{server.human_count}' })}</p>
                 <div class="pt-1">
                   <Button size="sm" icon="edit" onclick={() => (showAppearance = true)}>{m.wa_open()}</Button>
@@ -1062,6 +1066,9 @@
                   placeholder={m.announcements_leave_placeholder()}
                   disabled={!canManageSettings}
                 ></textarea>
+                {#if canManageSettings}
+                  <AiAssist task="announcement" context={() => config.leaveMessage} onuse={(text) => (config.leaveMessage = text)} />
+                {/if}
               </div>
 
               <div class="p-4 rounded-lg bg-surface-container-high/20 border border-outline-variant/5 space-y-3">
@@ -1167,6 +1174,9 @@
                   placeholder={m.announcements_boost_placeholder()}
                   disabled={!canManageSettings}
                 ></textarea>
+                {#if canManageSettings}
+                  <AiAssist task="announcement" context={() => config.boostMessage} onuse={(text) => (config.boostMessage = text)} />
+                {/if}
               </div>
 
               <div class="p-4 rounded-lg bg-surface-container-high/20 border border-outline-variant/5 space-y-3">

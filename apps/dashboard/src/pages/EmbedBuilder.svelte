@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiAssist from '../lib/components/AiAssist.svelte';
   import FormColorPicker from '../lib/components/FormColorPicker.svelte';
   import { explainDisabled } from '../lib/actions/explainDisabled';
   import { m, dateLocale } from '../lib/i18n';
@@ -369,6 +370,9 @@
               class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-2.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary h-20 resize-none text-on-surface"
               disabled={!canManageSettings}
             ></textarea>
+            {#if canManageSettings}
+              <AiAssist task="announcement" context={() => content} onuse={(text) => (content = text)} />
+            {/if}
           </div>
         </div>
 
@@ -446,6 +450,9 @@
               class="w-full bg-surface-container-high/40 border border-field-border rounded-xl px-4 py-2.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary h-24 resize-none"
               disabled={!canManageSettings}
             ></textarea>
+            {#if canManageSettings}
+              <AiAssist task="announcement" context={() => embed.description ?? ''} onuse={(text) => (embed.description = text)} />
+            {/if}
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">

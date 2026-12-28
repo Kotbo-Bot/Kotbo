@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiAssist from '../AiAssist.svelte';
   import FormColorPicker from '../FormColorPicker.svelte';
   import { m } from '../../i18n';
   import Papicon from '../Papicon.svelte';
@@ -20,6 +21,7 @@
     placeholder = '',
     label = '',
     optional = false,
+    ai = false,
     roles = [],
     channels = [],
     onChange,
@@ -31,6 +33,8 @@
     /** Nom accessible du champ, souvent le libelle du champ d'action (RGAA 11.1). */
     label?: string;
     optional?: boolean;
+    /** Champ qui porte un message : une aide à la rédaction est proposée. */
+    ai?: boolean;
     roles?: { id: string; name: string }[];
     channels?: { id: string; name: string }[];
     onChange: (value: ValueRef) => void;
@@ -118,6 +122,14 @@
       oninput={(event) => onChange({ from: 'text', template: event.currentTarget.value })}
       class="{chipClass} min-w-52 w-full max-w-md focus:outline-none focus:border-primary/60"
     />
+    {#if ai}
+      <AiAssist
+        task="auto_response"
+        class="max-w-md"
+        context={() => (value?.from === 'text' ? value.template : '')}
+        onuse={(text) => onChange({ from: 'text', template: text.replace(/\s*\n+\s*/g, ' ') })}
+      />
+    {/if}
     {#if textTokens.length > 0}
       <span class="flex flex-wrap items-center gap-1">
         <span class="text-xs text-on-surface-variant">{m.wf_insert()}</span>

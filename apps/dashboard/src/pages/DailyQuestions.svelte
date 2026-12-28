@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiAssist from '../lib/components/AiAssist.svelte';
   import { onMount } from 'svelte';
   import { fetchDiscordChannels } from '../lib/api';
   import {
@@ -95,6 +96,12 @@
   function openQuestion(seriesId: string) {
     prompt = choices = answer = '';
     questionFor = seriesId;
+  }
+
+  /** La proposition arrive en trois parties : question, choix, réponses. */
+  function fillQuestion(text: string) {
+    [prompt = '', choices = '', answer = ''] = text.split(/^\s*---\s*$/m).map((part) => part.trim());
+    prompt = prompt.slice(0, 1000);
   }
 
   async function submitQuestion(event: SubmitEvent) {
@@ -242,6 +249,7 @@
       <span>{m.qotd_field_answers()}</span>
       <textarea class="input w-full" rows="2" bind:value={answer}></textarea>
     </label>
+    <AiAssist task="daily_question" context={() => prompt} onuse={fillQuestion} />
     <Button type="submit" variant="primary" loading={saving}>{m.qotd_save()}</Button>
   </form>
 </Modal>

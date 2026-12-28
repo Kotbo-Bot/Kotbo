@@ -178,6 +178,7 @@
                   placeholder={field.placeholder}
                   label={field.label}
                   optional={field.optional}
+                  ai={field.key === 'text' || field.key === 'description'}
                   onChange={(value) => setValue(field.key, value)}
                 />
               {/if}
@@ -194,6 +195,7 @@
               {triggerType}
               placeholder={option.placeholder}
               label={option.label}
+              ai={option.key === 'text' || option.key === 'description'}
               onChange={(value) => setValue(option.key, value)}
             />
           </div>

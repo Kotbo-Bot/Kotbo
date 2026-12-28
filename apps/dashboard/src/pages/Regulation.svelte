@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiAssist from '../lib/components/AiAssist.svelte';
   import type { RegulationRuleItem } from '@kotbo/contracts';
   import type { ComponentProps } from 'svelte';
   type FeatureAccessConfig = { featureKey: string; channelId?: string | null; roleAccessByRole?: ComponentProps<typeof RolePermissionSettings>['roleAccess'] };
@@ -715,6 +716,11 @@
       <div class="space-y-1.5">
         <label for="regulation-description" class="field-label">{m.regulation_field_desc_label()}</label>
         <FormTextarea id="regulation-description" bind:value={draftDescription} rows={5} className="w-full" placeholder={m.regulation_field_desc_ph()} />
+        <AiAssist
+          task="rule"
+          context={() => [draftTitle && `Titre : ${draftTitle}`, draftDescription && `Texte actuel : ${draftDescription}`].filter(Boolean).join('\n')}
+          onuse={(text) => (draftDescription = text)}
+        />
       </div>
 
       <div class="flex items-center justify-between gap-4 rounded-xl border border-outline-variant/20 px-4 py-3">

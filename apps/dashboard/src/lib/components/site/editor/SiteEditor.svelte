@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiAssist from '../../AiAssist.svelte';
   import { menuKeys } from '../../../actions/menuKeys';
   /**
    * Éditeur WYSIWYG d'une page du site.
@@ -538,11 +539,23 @@
     }
     linkOpen = false;
   }
+
+  const selectedText = () => (editor ? editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to, '\n') : '');
+  /** Remplace la sélection, ou insère au curseur : un paragraphe par bloc de texte. */
+  function insertParagraphs(text: string) {
+    editor?.chain().focus().insertContent(
+      text.split(/\n+/).filter(Boolean).map((line) => ({ type: 'paragraph', content: [{ type: 'text', text: line }] })),
+    ).run();
+  }
 </script>
 
 <svelte:head>
   <link rel="stylesheet" href={siteFontStylesheetUrl(resolved)} />
 </svelte:head>
+
+{#if editor && !readOnly}
+  <AiAssist task="site_text" class="mb-2" context={selectedText} onuse={insertParagraphs} />
+{/if}
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="site-canvas-wrap" bind:this={wrap} onmousemove={onCanvasPointer}>
