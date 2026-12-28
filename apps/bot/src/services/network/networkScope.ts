@@ -33,7 +33,7 @@ export const LOCAL_MODELS: ReadonlySet<string> = new Set([
   'AnalyticsReportSchedule', 'AnalyticsSavedView', 'AuditEvent', 'ChannelDailyStat',
   'ChannelLinkGroupDailyStat', 'ChannelResponseDailyStat', 'CommandUsageDailyStat',
   'ContentItemDailyStat', 'GuildBoostSnapshot', 'GuildDailyStat', 'GuildHourlyStat',
-  'GuildWordStat', 'MemberDailyStat', 'MemberInteractionDailyStat', 'MessageContentDailyStat',
+  'GuildWordStat', 'MemberDailyStat', 'MemberInteractionDailyStat', 'MessageContentDailyStat', 'MassPingStat',
   'MessageLog', 'ModuleActivationStat', 'ModulePerformanceStat', 'ModuleUsageStat',
   'PulseSnapshot', 'ReactionRoleDailyStat', 'SeasonSnapshot', 'SiteDailyStat', 'BoostEvent',
   'AegisHourlyStat', 'AegisMemberDailyStat', 'AegisDetection', 'DiscordAutoModEvent',

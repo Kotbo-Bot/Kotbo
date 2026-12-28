@@ -557,6 +557,31 @@ model ChannelResponseDailyStat {
   @@map("channel_response_daily_stats")
 }
 
+// Ce qui suit une mention de masse (@everyone, @here, rôle) : activité et
+// départs de l'heure d'après, comparés à l'heure d'avant. Une ligne par
+// mention, écrite une heure après. Les colonnes « Before » sont nulles quand le
+// bot n'observait pas encore le serveur depuis une heure.
+model MassPingStat {
+  id        String   @id @default(cuid())
+  guildId   String
+  channelId String // salon parent pour un fil
+  authorId  String
+  kind      String // everyone | here | role
+  sentAt    DateTime
+
+  messagesBefore Int?
+  messagesAfter  Int
+  activeBefore   Int? // auteurs distincts
+  activeAfter    Int
+  leavesBefore   Int?
+  leavesAfter    Int
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@index([guildId, sentAt])
+  @@map("mass_ping_stats")
+}
+
 // Alerte sur seuil d'Analytics : « préviens-moi si l'activité baisse de 30 % »,
 // « si un salon dépasse 200 messages par heure ». Évaluée par le cron
 // analytics-alerts ; envoyée dans un salon et/ou en MP aux membres choisis.

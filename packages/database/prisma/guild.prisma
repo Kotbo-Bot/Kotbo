@@ -468,6 +468,7 @@ model Guild {
   analyticsAnnotations AnalyticsAnnotation[]
   memberInteractionDailyStats MemberInteractionDailyStat[]
   channelResponseDailyStats ChannelResponseDailyStat[]
+  massPingStats MassPingStat[]
   analyticsAlertRules AnalyticsAlertRule[]
   analyticsReportSchedules AnalyticsReportSchedule[]
   analyticsSavedViews AnalyticsSavedView[]

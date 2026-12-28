@@ -146,6 +146,7 @@ const STATIC_SOURCES: GdprSource[] = [
   { category: 'identity', key: 'notification', label: 'Notifications', model: 'notification', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'globalAdmin', label: 'Statut administrateur global', model: 'globalAdmin', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'memberInteractionDailyStat', label: "Statistiques d'interactions", model: 'memberInteractionDailyStat', where: ({ discordId }) => ({ OR: [{ userId: discordId }, { targetUserId: discordId }] }) },
+  { category: 'identity', key: 'massPingStat', label: 'Mentions de masse envoyées', model: 'massPingStat', where: ({ discordId }) => ({ authorId: discordId }) },
   { category: 'identity', key: 'messageContentDailyStat', label: 'Statistiques de contenu des messages', model: 'messageContentDailyStat', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'contentItemDailyStat', label: 'Statistiques des contenus partagés', model: 'contentItemDailyStat', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'commandUsageDailyStat', label: 'Usage des commandes', model: 'commandUsageDailyStat', where: ({ discordId }) => ({ userId: discordId }) },
