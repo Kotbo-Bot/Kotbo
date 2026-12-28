@@ -772,8 +772,11 @@ client.on(Events.GuildDelete, (guild) => {
   void announceBotGuildChange(guild.id, 'left');
   if (getCurrentInstance().isDefault) {
     void adoptOrphanedCustomBotGuild(guild.id)
-      .then((adopted) => (adopted ? onGuildHandedToCustomBot(guild.id) : undefined))
-      .catch((err) => logger.warn('CustomBot', `Relais du serveur ${guild.id} impossible :`, err));
+      .catch((err) => {
+        logger.warn('CustomBot', `Relais du serveur ${guild.id} impossible :`, err);
+        return false;
+      })
+      .then((adopted) => (adopted ? onGuildHandedToCustomBot(guild.id) : sendGoodbyeDm(guild)));
   }
 
   // Jusqu'ici, un depart ne laissait que la ligne de journal ci-dessus : aucun
@@ -785,6 +788,27 @@ client.on(Events.GuildDelete, (guild) => {
     metadata: { memberCount: guild.memberCount ?? null, name: guild.name },
   });
 });
+
+/**
+ * MP au propriétaire après un retrait : pourquoi, et peut-on aider. Discord ne dit pas qui a retiré le bot,
+ * et refuse le MP sans serveur en commun : l'envoi est au mieux.
+ */
+async function sendGoodbyeDm(guild: Guild): Promise<void> {
+  // Départ décidé par un admin Kotbo : ne pas demander au propriétaire pourquoi il nous a retirés.
+  if ((guild as Guild & { leftByKotbo?: boolean }).leftByKotbo) return;
+  try {
+    const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
+    await client.users.send(guild.ownerId, {
+      embeds: [successEmbed(
+        m.y3_index_goodbye_title({}, { locale }),
+        m.y3_index_goodbye_desc({ guild: guild.name }, { locale }),
+      )],
+      components: [supportRow(locale)],
+    });
+  } catch (err) {
+    logger.info('System', `MP de départ non envoyé pour ${guild.id} : ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
 
 /**
  * Enregistre l'arrivee du bot, en distinguant une premiere fois d'un retour.
