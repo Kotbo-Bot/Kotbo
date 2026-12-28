@@ -1,5 +1,6 @@
+-- Rejouable.
 -- CreateTable
-CREATE TABLE "mass_ping_stats" (
+CREATE TABLE IF NOT EXISTS "mass_ping_stats" (
     "id" TEXT NOT NULL,
     "guildId" TEXT NOT NULL,
     "channelId" TEXT NOT NULL,
@@ -17,7 +18,9 @@ CREATE TABLE "mass_ping_stats" (
 );
 
 -- CreateIndex
-CREATE INDEX "mass_ping_stats_guildId_sentAt_idx" ON "mass_ping_stats"("guildId", "sentAt");
+CREATE INDEX IF NOT EXISTS "mass_ping_stats_guildId_sentAt_idx" ON "mass_ping_stats"("guildId", "sentAt");
 
 -- AddForeignKey
-ALTER TABLE "mass_ping_stats" ADD CONSTRAINT "mass_ping_stats_guildId_fkey" FOREIGN KEY ("guildId") REFERENCES "guilds"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+DO $$ BEGIN
+  ALTER TABLE "mass_ping_stats" ADD CONSTRAINT "mass_ping_stats_guildId_fkey" FOREIGN KEY ("guildId") REFERENCES "guilds"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;

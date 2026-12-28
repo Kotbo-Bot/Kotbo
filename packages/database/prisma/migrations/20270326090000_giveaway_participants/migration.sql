@@ -1,4 +1,5 @@
+-- Rejouable.
 ALTER TABLE "giveaway_configs"
-  ADD COLUMN "blockedUserIds" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
-  ADD COLUMN "showParticipantCount" BOOLEAN NOT NULL DEFAULT false,
-  ADD COLUMN "showParticipantsButton" BOOLEAN NOT NULL DEFAULT false;
+  ADD COLUMN IF NOT EXISTS "blockedUserIds" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+  ADD COLUMN IF NOT EXISTS "showParticipantCount" BOOLEAN NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS "showParticipantsButton" BOOLEAN NOT NULL DEFAULT false;
