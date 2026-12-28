@@ -1,6 +1,7 @@
 /**
  * conversationTracker.ts
  *
+ * Suit aussi l'heure qui suit une mention de masse (massPingStatsService).
  * Alimente les stats de conversation en direct : tours de parole et temps de
  * réponse par salon, réponses et mentions entre membres. Suit
  * `Guild.analyticsEnabled` comme le reste de la collecte. Les bots, messages
@@ -19,14 +20,25 @@ import {
   responseTracker,
   startConversationStatsFlusher,
 } from '../services/analytics/conversationStatsService.js';
+import { massPingTracker, startMassPingFlusher } from '../services/analytics/massPingStatsService.js';
 
 async function handleMessage(message: Message): Promise<void> {
   const guild = message.guild;
-  if (!guild || message.author.bot || message.system || message.webhookId) return;
+  if (!guild || message.system) return;
+  const human = !message.author.bot && !message.webhookId;
+  // Les annonces des bots et webhooks mentionnent aussi : leur effet compte.
+  const { everyone, roles } = message.mentions;
+  if (!human && !everyone && roles.size === 0) return;
   if (!(await isAnalyticsCollectionEnabled(guild.id))) return;
 
   const channel = message.channel;
   const statsChannelId = channel.isThread() && channel.parentId ? channel.parentId : message.channelId;
+  if (human) massPingTracker.onMessage(guild.id, message.author.id, message.createdTimestamp);
+  if (everyone || roles.size > 0) {
+    const kind = !everyone ? 'role' : message.content.includes('@everyone') ? 'everyone' : 'here';
+    massPingTracker.onPing({ guildId: guild.id, channelId: statsChannelId, authorId: message.author.id, kind, at: message.createdTimestamp });
+  }
+  if (!human) return;
   queueTurnEvents(responseTracker.onMessage(guild.id, message.channelId, statsChannelId, message.author.id, message.createdTimestamp));
 
   const dateKey = message.createdAt.toISOString().slice(0, 10);
@@ -42,6 +54,13 @@ async function handleMessage(message: Message): Promise<void> {
 
 export function registerConversationTracker(client: Client): void {
   startConversationStatsFlusher();
+  startMassPingFlusher();
+  client.on(Events.GuildMemberRemove, (member) => {
+    if (member.user.bot) return;
+    void isAnalyticsCollectionEnabled(member.guild.id)
+      .then((enabled) => { if (enabled) massPingTracker.onLeave(member.guild.id, Date.now()); })
+      .catch((err) => logger.error('MassPingStats', 'Départ non compté :', err));
+  });
   client.on(Events.MessageCreate, (message: Message) => {
     void handleMessage(message).catch((err) => logger.error('ConversationStats', 'Suivi de conversation impossible :', err));
   });
@@ -50,5 +69,6 @@ export function registerConversationTracker(client: Client): void {
   });
   client.on(Events.GuildDelete, (guild) => {
     responseTracker.forget((turn) => turn.guildId === guild.id);
+    massPingTracker.forget(guild.id);
   });
 }

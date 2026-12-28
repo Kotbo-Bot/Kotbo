@@ -1,0 +1,35 @@
+import { describe, expect, test } from 'bun:test';
+import { MassPingTracker, summarizePings } from '../../services/analytics/massPingStatsService.js';
+
+const MIN = 60_000;
+const ping = (at: number) => ({ guildId: 'g', channelId: 'c', authorId: 'a', kind: 'everyone' as const, at });
+
+describe('MassPingTracker', () => {
+  test("compare l'heure d'après à l'heure d'avant", () => {
+    const tracker = new MassPingTracker(0);
+    tracker.onMessage('g', 'old', 1 * MIN); // plus d'une heure avant : ignoré
+    tracker.onMessage('g', 'u1', 100 * MIN);
+    tracker.onLeave('g', 101 * MIN);
+    tracker.onMessage('g', 'a', 120 * MIN); // le message qui mentionne
+    tracker.onPing(ping(120 * MIN));
+    tracker.onMessage('g', 'u1', 121 * MIN);
+    tracker.onMessage('g', 'u2', 122 * MIN);
+    tracker.onMessage('g', 'u2', 123 * MIN);
+    tracker.onLeave('g', 130 * MIN);
+    tracker.onMessage('other', 'x', 131 * MIN);
+    tracker.onMessage('g', 'late', 181 * MIN);
+
+    expect(tracker.sweep(150 * MIN)).toEqual([]);
+    const [done] = tracker.sweep(182 * MIN);
+    expect(done).toMatchObject({ messagesBefore: 1, activeBefore: 1, leavesBefore: 1, messagesAfter: 3, activeAfter: 2, leavesAfter: 1 });
+    expect(tracker.sweep(183 * MIN)).toEqual([]);
+  });
+
+  test("sans heure d'observation avant, pas de comparaison", () => {
+    const tracker = new MassPingTracker(0);
+    tracker.onPing(ping(10 * MIN));
+    const rows = tracker.sweep(71 * MIN).map((r, i) => ({ ...r, id: String(i) }));
+    expect(rows[0]).toMatchObject({ messagesBefore: null, leavesBefore: null });
+    expect(summarizePings(rows)).toMatchObject({ pings: 1, compared: 0, messagesAfter: null });
+  });
+});
