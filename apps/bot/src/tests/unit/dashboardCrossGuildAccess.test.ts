@@ -104,6 +104,7 @@ for (const ext of ['ts', 'js']) {
 const { createEventsRouter } = await import('../../api/routes/dashboard/events.js');
 const { createStaffServerRouter } = await import('../../api/routes/dashboard/staffServer.js');
 const { createMembersRouter } = await import('../../api/routes/dashboard/members.js');
+const { updateTask } = await import('../../services/staff/staffLeadershipService.js');
 
 const client = { guilds: { cache: new Map(), fetch: async () => null }, channels: { cache: new Map() } } as unknown as Client;
 
@@ -214,5 +215,13 @@ describe('accès entre serveurs', () => {
 
     await castPollVote(ELSEWHERE, 'poll-1', 'staff-1', 'opt-1');
     expect(writes).toEqual(['staffPollVote.upsert']);
+  });
+});
+
+describe('tâches du staff', () => {
+  test('une tâche ne s’attribue pas au staff d’un autre serveur', async () => {
+    writes = [];
+    await expect(updateTask(HERE, 'task-1', { assigneeId: 'staff-elsewhere' })).rejects.toThrow('Membre du staff introuvable');
+    expect(writes).toEqual([]);
   });
 });
