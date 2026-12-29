@@ -384,7 +384,8 @@ function buildTicketStatusContainer(
   return new ContainerBuilder()
     .setAccentColor(color)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(m.y3_ticket_status_title({ type: ticket.ticketTypeLabel || 'Ticket' }, { locale })))
-    .addTextDisplayComponents(new TextDisplayBuilder().setContent(bodyText))
+    // La description seule peut remplir les 4000 caractères admis pour tout le message.
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(clipText(bodyText, 3800)))
     .addSeparatorComponents(new SeparatorBuilder().setDivider(false).setSpacing(SeparatorSpacingSize.Small))
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# Kotbo · Ticket ID: ${ticket.id}`));
 }
