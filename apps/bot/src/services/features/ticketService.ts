@@ -1817,7 +1817,7 @@ export async function handleTicketButton(client: Client, customId: string, inter
         await interaction.message.edit({
           components: [updatedContainer, row],
           flags: MessageFlags.IsComponentsV2,
-          allowedMentions: { users: [user.id, ticket.userId] },
+          allowedMentions: { users: [...new Set([user.id, ticket.userId])] },
         });
       } catch (err) {
         logger.error('Ticket', 'Error updating welcome message container:', err);
@@ -2054,7 +2054,7 @@ export async function handleTicketButton(client: Client, customId: string, inter
           await welcomeMessage.edit({
             components: [updatedContainer, row],
             flags: MessageFlags.IsComponentsV2,
-            allowedMentions: { users: [user.id, ticket.userId] },
+            allowedMentions: { users: [...new Set([user.id, ticket.userId])] },
           }).catch(() => null);
         }
       } catch (err) {
@@ -2064,7 +2064,7 @@ export async function handleTicketButton(client: Client, customId: string, inter
       // Supprimer le message d'interaction précédent ou juste en envoyer un nouveau
       await ticketChannel.send({
         embeds: [successEmbed(m.y3_ticket_reopened_title({}, { locale }), m.y3_ticket_staff_reopened_desc({ id: user.id }, { locale }))],
-        allowedMentions: { users: [user.id, ticket.userId] },
+        allowedMentions: { users: [...new Set([user.id, ticket.userId])] },
       });
     }
 
@@ -3829,7 +3829,7 @@ export async function autoClaimTicketOnStaffMessage(client: Client, message: Mes
       await welcomeMessage.edit({
         components: [updatedContainer, new ActionRowBuilder<ButtonBuilder>().addComponents(componentsList)],
         flags: MessageFlags.IsComponentsV2,
-        allowedMentions: { users: [message.author.id, ticket.userId] },
+        allowedMentions: { users: [...new Set([message.author.id, ticket.userId])] },
       });
     }
 
@@ -4204,7 +4204,7 @@ export async function closeTicket(
           await welcomeMessage.edit({
             components: [updatedContainer, ...disabledRows],
             flags: MessageFlags.IsComponentsV2,
-            allowedMentions: { users: [closedByUserId, ticket.userId] },
+            allowedMentions: { users: [...new Set([closedByUserId, ticket.userId])] },
           }).catch(() => null);
         }
       } catch (err) {
