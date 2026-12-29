@@ -7,3 +7,9 @@
  * 'utils/errors.js' restent inchanges.
  */
 export { errorMessage, errorStack, errorCode, errorStatus } from '@kotbo/shared';
+
+/** Niveau d'un échec Discord : un droit manquant est un réglage du serveur, pas une panne à suivre. */
+export function refusalLevel(err: unknown): 'warn' | 'error' {
+  const code = (err as { code?: unknown } | null)?.code;
+  return code === 50001 || code === 50013 ? 'warn' : 'error';
+}

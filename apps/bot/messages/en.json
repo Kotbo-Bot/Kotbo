@@ -9039,6 +9039,7 @@
   "y2_am_bot_reason": "[AutoMod] Unauthorized bot - only the server owner can add bots (secure mode)",
   "y2_am_bot_title": "🤖 Bot blocked (secure mode)",
   "y2_am_bot_desc_banned": "The bot **{bot}** was banned automatically.",
+  "y2_am_bot_desc_failed": "The bot **{bot}** could NOT be removed: Kotbo lacks permission. Remove it yourself, then move Kotbo's role higher.",
   "y2_am_bot_desc_kicked": "The bot **{bot}** was kicked automatically.",
   "y2_am_field_added_by": "Added by",
   "y2_am_unknown": "Unknown",

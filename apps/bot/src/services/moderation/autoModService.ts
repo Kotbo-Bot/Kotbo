@@ -1516,23 +1516,28 @@ export async function handleAntiBotAdd(member: GuildMember, client: Client): Pro
     const reason = m.y2_am_bot_reason({}, { locale });
 
     // Appliquer l'action
+    let failed = false;
     if (action === 'BAN') {
       await member.ban({ reason }).catch(err => {
-        logger.error('AutoModService', `Impossible de bannir le bot ${member.user.tag} :`, err);
+        failed = true;
+        logger.warn('AutoModService', `Impossible de bannir le bot ${member.user.tag} :`, err);
       });
     } else {
       await member.kick(reason).catch(err => {
-        logger.error('AutoModService', `Impossible d'expulser le bot ${member.user.tag} :`, err);
+        failed = true;
+        logger.warn('AutoModService', `Impossible d'expulser le bot ${member.user.tag} :`, err);
       });
     }
 
-    logger.info('AutoModService', `Bot ${member.user.tag} (${member.id}) ${action === 'BAN' ? 'banni' : 'expulsé'} du serveur ${guildId} - ajouté par ${addedById ?? 'inconnu'} (non propriétaire)`);
+    if (!failed) logger.info('AutoModService', `Bot ${member.user.tag} (${member.id}) ${action === 'BAN' ? 'banni' : 'expulsé'} du serveur ${guildId} - ajouté par ${addedById ?? 'inconnu'} (non propriétaire)`);
 
     // Notifier dans le salon de log
     try {
       const embed = new EmbedBuilder()
         .setTitle(m.y2_am_bot_title({}, { locale }))
-        .setDescription(action === 'BAN'
+        .setDescription(failed
+          ? m.y2_am_bot_desc_failed({ bot: member.user.tag }, { locale })
+          : action === 'BAN'
           ? m.y2_am_bot_desc_banned({ bot: member.user.tag }, { locale })
           : m.y2_am_bot_desc_kicked({ bot: member.user.tag }, { locale }))
         .addFields(
@@ -1557,7 +1562,7 @@ export async function handleAntiBotAdd(member: GuildMember, client: Client): Pro
     }
 
     // Notifier la personne qui a ajouté le bot (si identifiable)
-    if (addedById) {
+    if (addedById && !failed) {
       const { notify } = await import('../notifications/notifyService.js');
       await notify({
         guildId: member.guild.id,
