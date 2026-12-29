@@ -25381,7 +25381,7 @@
   "ha_bad_keys": "HelloAsso a refusé ces clés.",
   "ha_bad_fields": "Vérifie l’identifiant et les clés, et garde au moins une règle : seuil ou adhésions.",
   "ha_url_title": "URL de notification",
-  "ha_url_help": "À coller dans HelloAsso, rubrique Notifications. Elle est secrète.",
+  "ha_url_help": "À coller dans HelloAsso : Notifications, champ « Mon URL de callback ». Elle est secrète.",
   "ha_copy": "Copier",
   "ha_copied": "URL copiée",
   "ha_last_notification": "Dernière notification reçue : {date}",

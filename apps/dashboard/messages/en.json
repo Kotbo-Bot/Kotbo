@@ -25381,7 +25381,7 @@
   "ha_bad_keys": "HelloAsso rejected these keys.",
   "ha_bad_fields": "Check the slug and keys, and keep at least one rule: threshold or memberships.",
   "ha_url_title": "Notification URL",
-  "ha_url_help": "Paste it in HelloAsso under Notifications. Keep it secret.",
+  "ha_url_help": "Paste it in HelloAsso: Notifications, “Mon URL de callback” field. Keep it secret.",
   "ha_copy": "Copy",
   "ha_copied": "URL copied",
   "ha_last_notification": "Last notification received: {date}",
