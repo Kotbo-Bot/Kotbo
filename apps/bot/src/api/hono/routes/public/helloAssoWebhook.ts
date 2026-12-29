@@ -33,7 +33,7 @@ export function createHelloAssoWebhookRouter(client: Client) {
       if (outcome === 'missing') return c.json({ error: 'Introuvable' }, 404);
       return c.json({ ok: true });
     } catch (err) {
-      // Une erreur 500 fait renvoyer la notification par HelloAsso.
+      // Notification perdue : /adhesion relit alors la commande à la demande.
       logger.warn('HelloAsso', 'Notification non traitée :', err);
       return c.json({ error: 'Erreur' }, 500);
     }
