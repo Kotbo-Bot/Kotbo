@@ -1068,7 +1068,12 @@ client.on(Events.InteractionCreate, async (interaction) => {
 
     interactionFailed = true;
     captureException(err, 'interaction-create');
-    logger.error('Event', 'InteractionCreate error:', err);
+    // Sans l'origine, une erreur Discord ne dit pas quel écran a échoué. La cellule de
+    // suivi reste anonyme : son nom accolé à l'utilisateur désignerait un signalement.
+    const origin = 'commandName' in interaction ? `/${interaction.commandName}`
+      : 'customId' in interaction ? interaction.customId.split(':').slice(0, 2).join(':')
+      : 'inconnue';
+    logger.error('Event', `InteractionCreate error (${/confidential|wellbeing/.test(origin) ? 'privé' : origin}):`, err);
     try {
       // « Une erreur est survenue » ne disait ni quoi faire, ni si cela
       // valait la peine de reessayer. Une base injoignable, une permission
