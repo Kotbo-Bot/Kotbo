@@ -1,3 +1,4 @@
+import { refusalLevel } from '../../utils/errors.js';
 import type { Prisma, ReactionRoleMenu } from '@prisma/client';
 import { Client, EmbedBuilder, ButtonBuilder, ActionRowBuilder, MessageFlags, GuildMember, RESTJSONErrorCodes, type ButtonInteraction, type HexColorString, type Guild, type Role } from 'discord.js';
 import prisma from '../../utils/db.js';
@@ -388,7 +389,7 @@ export async function sendOrUpdateMenuMessage(client: Client, menuId: string, { 
       data: { messageId: messageSent.id },
     });
   } catch (err) {
-    logger.error('ReactionRoleService', `Erreur lors de l'envoi/mise à jour du menu ${menuId}:`, err);
+    logger[refusalLevel(err)]('ReactionRoleService', `Erreur lors de l'envoi/mise à jour du menu ${menuId}:`, err);
   }
 }
 

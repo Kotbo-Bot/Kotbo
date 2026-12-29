@@ -29,6 +29,7 @@ import { resolveExecutor } from '../analytics/auditDiffService.js';
 import { buildMemberCasePanel } from '../moderation/memberCaseService.js';
 import { handleTicketTrigger } from './autoResponseService.js';
 import { embedToV2 } from '../../utils/patchV2.js';
+import { refusalLevel } from '../../utils/errors.js';
 import { type BotLocale, resolveGuildLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
@@ -2971,7 +2972,7 @@ export class TicketReviewError extends UserFacingError {
 
 export function approvalErrorMessage(err: unknown, locale: BotLocale = 'fr'): string {
   if (err instanceof TicketReviewError) return err.message;
-  logger.error('Ticket', 'Error reviewing ticket request:', err);
+  logger[refusalLevel(err)]('Ticket', 'Error reviewing ticket request:', err);
   return err instanceof Error && err.message.startsWith('❌')
     ? err.message
     : m.y3_ticket_create_failed_config({}, { locale });
