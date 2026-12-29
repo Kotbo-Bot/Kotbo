@@ -25363,6 +25363,8 @@
   "ha_title": "HelloAsso",
   "ha_subtitle": "Your association’s payments trigger automations.",
   "ha_keys_title": "Connection",
+  "ha_keys_doc": "Where to find these keys?",
+  "ha_keys_doc_url": "https://docs.kotbo.fr/en/dashboard/configuration/helloasso/#client-id-and-client-secret",
   "ha_keys_help": "Create the keys in HelloAsso: My account, Integrations and API.",
   "ha_slug": "Association slug (from its HelloAsso URL)",
   "ha_client_id": "Client ID",

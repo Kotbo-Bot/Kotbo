@@ -84,6 +84,9 @@
       {/if}
 
       <SectionCard title={m.ha_keys_title()} description={m.ha_keys_help()} icon="key">
+        {#snippet actions()}
+          <Button size="sm" variant="ghost" iconRight="external-link" href={m.ha_keys_doc_url()} target="_blank">{m.ha_keys_doc()}</Button>
+        {/snippet}
         <form class="px-5 pb-5 pt-3 grid gap-3 md:grid-cols-2" onsubmit={save}>
           <Field label={m.ha_slug()} required>
             {#snippet children(id, describedBy)}
