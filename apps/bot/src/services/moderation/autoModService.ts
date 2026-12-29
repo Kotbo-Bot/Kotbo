@@ -270,8 +270,9 @@ export async function syncDiscordAutoModRules(client: Client, guildId: string, c
     })();
 
     // Définir les rôles et salons exemptés (limités par Discord : max 20 rôles, max 50 salons)
-    const exemptRoles = (config.bypassRoles || []).slice(0, 20);
-    const exemptChannels = (config.bypassChannels || []).slice(0, 50);
+    // Un rôle ou salon supprimé depuis fait refuser toute la règle.
+    const exemptRoles = (config.bypassRoles || []).filter(id => guild.roles.cache.has(id)).slice(0, 20);
+    const exemptChannels = (config.bypassChannels || []).filter(id => guild.channels.cache.has(id)).slice(0, 50);
 
     const ruleNames = NATIVE_RULE_NAMES;
 
@@ -664,7 +665,7 @@ export async function syncDiscordAutoModProfileRule(client: Client, guildId: str
       return;
     }
 
-    const exemptRoles = (guildDb.nicknameModerationBypass || []).slice(0, 20);
+    const exemptRoles = (guildDb.nicknameModerationBypass || []).filter(id => guild.roles.cache.has(id)).slice(0, 20);
     // Limite Discord pour l'allowList : max 100
     const allowList = (guildDb.nicknameModerationWhitelist || [])
       .map(w => w.trim().toLowerCase())
