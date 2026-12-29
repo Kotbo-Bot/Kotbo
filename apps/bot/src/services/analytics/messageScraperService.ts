@@ -451,7 +451,9 @@ async function runScrapeTask(client: Client, guildId: string, force = false): Pr
 
     logger.success('MessageScraper', `Historical scraping successfully completed for guild ${guild.name} (${guildId}). Total messages: ${totalMessagesScraped}`);
   } catch (err) {
-    logger.error('MessageScraper', `Fatal error during historical scraping for guild ${guildId}:`, err);
+    // Serveur fermé au bot : un réglage côté Discord, pas une panne.
+    const level = /Missing (Access|Permissions)/.test(String(err)) ? 'warn' : 'error';
+    logger[level]('MessageScraper', `Fatal error during historical scraping for guild ${guildId}:`, err);
     await markScrapeFailed(guildId, err instanceof Error ? err.message : String(err));
   }
 }

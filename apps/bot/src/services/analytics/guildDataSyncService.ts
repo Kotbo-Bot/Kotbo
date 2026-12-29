@@ -135,7 +135,8 @@ export async function startGuildDataSync(
       logger.success('GuildDataSync', `Synchronisation complète terminée pour ${guildId}.`);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      logger.error('GuildDataSync', `Synchronisation complète échouée pour ${guildId}:`, error);
+      const level = /Missing (Access|Permissions)/.test(message) ? 'warn' : 'error';
+      logger[level]('GuildDataSync', `Synchronisation complète échouée pour ${guildId}:`, error);
       await patchSyncConfig(guildId, {
         fullSyncStatus: 'FAILED',
         fullSyncStage: null,

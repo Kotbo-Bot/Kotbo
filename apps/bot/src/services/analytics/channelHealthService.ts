@@ -592,7 +592,9 @@ async function sendHealthDigest(
   try {
     await channel.send({ embeds: [embed] });
   } catch (error) {
-    logger.error('ChannelHealth', 'Erreur envoi digest:', error);
+    // Salon fermé au bot : un réglage du serveur, pas une panne à suivre.
+    const code = (error as { code?: number }).code;
+    logger[code === 50001 || code === 50013 ? 'warn' : 'error']('ChannelHealth', 'Erreur envoi digest:', error);
   }
 }
 
