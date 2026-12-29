@@ -100,7 +100,7 @@
   // ── Derives ───────────────────────────────────────────────────────────────
   const health = $derived(adminHealth.data);
   const samples = $derived(series?.samples ?? []);
-  const heapPercent = $derived(health ? Math.round((health.heapUsed / health.heapTotal) * 100) : 0);
+  const memoryMb = $derived(health ? Math.round(health.rss / 1024 / 1024) : 0);
   const shardsHealthy = $derived(health ? health.onlineShardCount === health.shardCount && health.shardCount > 0 : true);
   const newThisWeek = $derived(
     guilds?.filter((guild) => guild.joinedAt && Date.now() - new Date(guild.joinedAt).getTime() < 7 * DAY_MS).length ?? 0,
@@ -125,9 +125,7 @@
       const offline = health.shardCount - health.onlineShardCount;
       list.push({ tone: 'danger', icon: 'Zap', title: `${offline} shard${offline > 1 ? 's' : ''} hors ligne`, detail: 'Des serveurs ne reçoivent plus rien tant qu’il n’est pas revenu.', href: '/admin/shards' });
     }
-    if (heapPercent > 85) {
-      list.push({ tone: 'danger', icon: 'Cpu', title: `Mémoire à ${heapPercent} %`, detail: 'Un redémarrage contrôlé vaut mieux qu’un arrêt brutal.', href: '/admin/shards' });
-    } else if (series && series.heapTrendPerHour > 0 && samples.length > 1 && Number(chartWindow) >= 60) {
+    if (series && series.heapTrendPerHour > 0 && samples.length > 1 && Number(chartWindow) >= 60) {
       const first = samples[0].heapUsed;
       const growth = first > 0 ? ((samples[samples.length - 1].heapUsed - first) / first) * 100 : 0;
       if (growth > 25) {
@@ -309,9 +307,9 @@
     <AdminStat
       label="Santé du bot"
       value={health ? `${health.averageShardPing} ms` : '–'}
-      hint={health ? `${health.onlineShardCount}/${health.shardCount} shards · mém. ${heapPercent} %` : ''}
+      hint={health ? `${health.onlineShardCount}/${health.shardCount} shards · mém. ${memoryMb} Mo` : ''}
       icon="activity"
-      tone={!shardsHealthy || heapPercent > 85 ? 'danger' : health && health.averageShardPing > 250 ? 'warning' : 'success'}
+      tone={!shardsHealthy ? 'danger' : health && health.averageShardPing > 250 ? 'warning' : 'success'}
       series={samples.map((sample) => sample.averagePing)}
       loading={!health}
       href="/admin/shards"

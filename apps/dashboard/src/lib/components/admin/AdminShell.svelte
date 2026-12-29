@@ -103,14 +103,13 @@
 
   // ── Sante, resumee en une phrase ──────────────────────────────────────────
   const health = $derived(adminHealth.data);
-  const heapPercent = $derived(health ? Math.round((health.heapUsed / health.heapTotal) * 100) : 0);
+  const memoryMb = $derived(health ? Math.round(health.rss / 1024 / 1024) : 0);
   const offlineShards = $derived(health ? health.shardCount - health.onlineShardCount : 0);
 
   const status = $derived.by<{ tone: 'ok' | 'warn' | 'bad'; label: string }>(() => {
     if (adminHealth.error) return { tone: 'bad', label: 'API injoignable' };
     if (!health) return { tone: 'ok', label: 'Vérification…' };
     if (offlineShards > 0) return { tone: 'bad', label: `${offlineShards} shard${offlineShards > 1 ? 's' : ''} hors ligne` };
-    if (heapPercent > 85) return { tone: 'warn', label: `Mémoire à ${heapPercent} %` };
     if (health.averageShardPing > 250) return { tone: 'warn', label: `Latence ${health.averageShardPing} ms` };
     return { tone: 'ok', label: 'Tout va bien' };
   });
@@ -175,7 +174,7 @@
           <span class="block text-sm font-semibold leading-tight">{status.label}</span>
           {#if health}
             <span class="block text-xs text-on-surface-variant tabular-nums truncate">
-              {health.onlineShardCount}/{health.shardCount} shards · {health.averageShardPing} ms · {heapPercent} %
+              {health.onlineShardCount}/{health.shardCount} shards · {health.averageShardPing} ms · {memoryMb} Mo
             </span>
           {/if}
         </span>
