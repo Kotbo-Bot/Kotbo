@@ -403,10 +403,18 @@ export const syncStaffDiscordRoles = async (
     const finalRolesToAdd = rolesToAdd.filter(id => !currentRoleIds.includes(id) && isStaffGradeGrantable(discordMember.guild, id, grantAdmin));
 
     // Un seul appel : un ajout après retrait repart du cache et remettrait les rôles retirés.
-    if (finalRolesToRemove.length > 0 || finalRolesToAdd.length > 0) {
-      const next = [...currentRoleIds.filter(id => !finalRolesToRemove.includes(id)), ...finalRolesToAdd];
+    // Un seul rôle hors de portée du bot ferait refuser tout l'appel : on applique les autres.
+    const editable = (id: string) => discordMember.guild.roles.cache.get(id)?.editable === true;
+    const remove = finalRolesToRemove.filter(editable);
+    const add = finalRolesToAdd.filter(editable);
+    const blocked = [...finalRolesToRemove, ...finalRolesToAdd].filter(id => !editable(id));
+    if (blocked.length > 0) {
+      logger.warn('StaffManagement', `Rôles hors de portée du bot pour ${userId}: ${blocked.join(', ')}`);
+    }
+    if (remove.length > 0 || add.length > 0) {
+      const next = [...currentRoleIds.filter(id => !remove.includes(id)), ...add];
       await discordMember.roles.set(next).catch(err => {
-        logger.error('StaffManagement', `Erreur mise à jour des rôles pour ${userId}: ${err.message}`);
+        logger[err.code === 50013 ? 'warn' : 'error']('StaffManagement', `Erreur mise à jour des rôles pour ${userId}: ${err.message}`);
       });
     }
 
