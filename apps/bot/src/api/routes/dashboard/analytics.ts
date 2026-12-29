@@ -976,6 +976,9 @@ export function createAnalyticsRouter(client: Client) {
       const days = Math.min(365, Math.max(1, parseInt(q.get('days') || '30', 10) || 30));
       const startDate = q.get('startDate');
       const endDate = q.get('endDate');
+      if ([startDate, endDate].some((date) => date && Number.isNaN(Date.parse(`${date.slice(0, 10)}T00:00:00Z`)))) {
+        return send(c, { error: 'Date de fenêtre invalide' }, 400);
+      }
       const timezone = await resolveViewTimezone(q.get('tz'), guildId);
       const heatmapData = await getHourlyHeatmapData(guildId, { days, startDate, endDate, timezone });
       if (q.get('compare') !== '1') {
@@ -983,9 +986,6 @@ export function createAnalyticsRouter(client: Client) {
       }
       // Avec `compare=1`, la grille de la période d'avant (même durée) suit,
       // pour montrer comment les créneaux se sont déplacés.
-      if ([startDate, endDate].some((date) => date && Number.isNaN(Date.parse(`${date.slice(0, 10)}T00:00:00Z`)))) {
-        return send(c, { error: 'Date de fenêtre invalide' }, 400);
-      }
       const dayMs = 86_400_000;
       const endKey = (endDate ?? new Date().toISOString()).slice(0, 10);
       const startKey = startDate ? startDate.slice(0, 10) : new Date(Date.parse(`${endKey}T00:00:00Z`) - days * dayMs).toISOString().slice(0, 10);

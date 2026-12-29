@@ -1029,6 +1029,8 @@ export async function createCustomEvent(
   }
 ) {
   await assertGuildForm(guildId, data.formId);
+  // Une date illisible serait enregistrée et l'événement jamais publié.
+  if (data.startTime && Number.isNaN(Date.parse(data.startTime))) throw new UserFacingError('Date de début invalide');
   const event = await prisma.event.create({
     data: {
       guildId,

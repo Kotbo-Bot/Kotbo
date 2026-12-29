@@ -277,6 +277,10 @@ export function createEventsRouter(client: Client) {
       await assertGuildForm(guildId, body.formId);
       // Le champ « nombre de membres » du dashboard envoie un nombre ; la colonne est un String.
       if (typeof body.triggerValue === 'number') body.triggerValue = String(body.triggerValue);
+      if ((body.triggerType ?? currentEvent?.triggerType) === 'SCHEDULED'
+        && typeof body.triggerValue === 'string' && body.triggerValue && Number.isNaN(Date.parse(body.triggerValue))) {
+        return send(c, { error: 'Date de début invalide' }, 400);
+      }
 
       // Le corps vient du dashboard : on ne recopie que les champs presents,
       // et les listes imbriquees ne sont acceptees que dans leur forme attendue.
