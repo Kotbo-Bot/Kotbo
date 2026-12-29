@@ -1288,8 +1288,7 @@ export const castPollVote = async (
   guildId: string,
   pollId: string,
   staffUserId: string,
-  optionId: string,
-  weight: number = 1.0
+  optionId: string
 ) => {
   // Le sondage doit être de ce serveur et ouvert, et l'option doit lui appartenir : le
   // dashboard le vérifiait déjà, l'outil MCP non.
@@ -1306,14 +1305,12 @@ export const castPollVote = async (
   return prisma.staffPollVote.upsert({
     where: { pollId_staffUserId: { pollId, staffUserId } },
     update: {
-      optionId,
-      weight
+      optionId
     },
     create: {
       pollId,
       optionId,
       staffUserId,
-      weight
     }
   });
 };
