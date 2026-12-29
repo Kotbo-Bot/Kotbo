@@ -25,6 +25,7 @@ import { createOgWrappedRouter } from './routes/public/ogWrapped.js';
 import { createBillingRouter } from './routes/billing.js';
 import { createSiteRenderRouter } from './routes/public/siteRender.js';
 import { createSiteApiRouter } from './routes/public/siteApi.js';
+import { createHelloAssoWebhookRouter } from './routes/public/helloAssoWebhook.js';
 import { createSiteAdminRouter } from './routes/siteAdmin.js';
 import { createShopAdminRouter } from './routes/shopAdmin.js';
 import { createActivityRolesRouter } from './routes/activityRoles.js';
@@ -111,6 +112,7 @@ export function createHonoApp(client: Client): OpenAPIHono {
   // Sites communautaires : le rendu avant l'API, dont le préfixe /api/site/:siteId l'engloberait.
   app.route('/', createSiteRenderRouter(client));
   app.route('/', createSiteApiRouter(client));
+  app.route('/', createHelloAssoWebhookRouter(client));
   app.route('/', createSiteAdminRouter(client));
   app.route('/', createShopAdminRouter(client));
   app.route('/', createActivityRolesRouter(client));

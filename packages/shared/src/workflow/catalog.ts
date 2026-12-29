@@ -1767,6 +1767,22 @@ const TRIGGERS: NodeDef[] = [
     ],
   },
   {
+    type: 'OnHelloAssoPayment',
+    label: 'Paiement HelloAsso',
+    category: 'trigger',
+    description:
+      "Se déclenche une fois par commande HelloAsso payée, quand le membre est identifié : par le nom d'utilisateur Discord saisi sur le formulaire, ou avec la commande /adhesion. Se règle dans Intégrations, page HelloAsso.",
+    event: 'helloasso:paid',
+    inputs: [],
+    outputs: [
+      EXEC_OUT,
+      { id: 'member', label: 'Membre', type: 'Member' },
+      { id: 'amount', label: 'Montant (€)', type: 'Number' },
+      { id: 'campaign', label: 'Campagne', type: 'String' },
+      { id: 'order', label: 'Numéro de commande', type: 'String' },
+    ],
+  },
+  {
     type: 'OnShopOrderRefused',
     label: 'Commande refusée',
     category: 'trigger',

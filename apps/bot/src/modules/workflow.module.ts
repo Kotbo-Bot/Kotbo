@@ -208,7 +208,7 @@ export function registerWorkflowBusSubscribers(client: Client): void {
   for (const event of [
     'lottery:tickets-bought', 'lottery:winner',
     'twitch:live-started', 'twitch:live-ended',
-    'shop:order-completed', 'shop:order-refused',
+    'shop:order-completed', 'shop:order-refused', 'helloasso:paid',
     'ban-appeal:submitted', 'ban-appeal:decided',
     'recruitment:hired', 'recruitment:rejected',
     'absence:approved', 'absence:ended',

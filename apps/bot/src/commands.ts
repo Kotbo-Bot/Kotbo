@@ -105,6 +105,7 @@ import { snipeCommand } from './commands/moderation/snipe.js';
 import { nickCommand } from './commands/moderation/nick.js';
 import { dutyCommand } from './commands/moderation/duty.js';
 import { staffPanelCommand } from './commands/moderation/staffPanel.js';
+import { adhesionCommand } from './commands/utility/adhesion.js';
 
 export type SlashCommandDefinition = {
   data: { name: string; description: string; toJSON: () => unknown };
@@ -228,6 +229,7 @@ export const commands: SlashCommandDefinition[] = [
   snipeCommand,
   nickCommand,
   dutyCommand,
+  adhesionCommand,
   staffPanelCommand,
 ];
 
@@ -386,6 +388,7 @@ export const COMMAND_MODULES = new Map<ApplicationCommandDefinition, string>([
   [pulseCommand, 'analytics'],
   [linkCommand, 'channel_links'],
   [bumpPingCommand, 'bump_reminder'],
+  [adhesionCommand, 'workflows'],
 ]);
 
 const COMMAND_MODULE_BY_NAME = new Map<string, string>();

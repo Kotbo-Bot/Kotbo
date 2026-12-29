@@ -848,6 +848,14 @@ export const TRIGGER_LIBRARY: TriggerPresentation[] = [
     example: 'Remercier l\'acheteur et prévenir le staff pour une offre à remettre à la main.',
   },
   {
+    type: 'OnHelloAssoPayment',
+    sentence: 'Quand un paiement HelloAsso est reçu',
+    short: 'HelloAsso',
+    group: 'shop',
+    icon: 'Coins',
+    example: 'Donner le rôle Adhérent et remercier le membre en message privé.',
+  },
+  {
     type: 'OnShopOrderRefused',
     sentence: 'Quand le staff refuse une commande',
     short: 'Commande refusée',

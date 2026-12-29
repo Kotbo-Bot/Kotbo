@@ -10896,5 +10896,17 @@
   "quiz_msg_details": "My answers",
   "quiz_msg_dashboard": "Open dashboard",
   "quiz_msg_closed": "This question is closed.",
-  "quiz_msg_recorded": "Answer saved: **{answer}**"
+  "quiz_msg_recorded": "Answer saved: **{answer}**",
+  "adh_cmd_name": "membership",
+  "adh_cmd_description": "🎟️ Claim a HelloAsso payment",
+  "adh_opt_order_desc": "Order number from your HelloAsso receipt",
+  "adh_opt_email_desc": "Email used to pay",
+  "adh_guild_only": "Use this command in a server.",
+  "adh_too_many": "Too many attempts. Try again in an hour.",
+  "adh_not_configured": "HelloAsso is not set up on this server.",
+  "adh_not_ready": "Claiming is not ready here yet. Please tell the staff.",
+  "adh_not_found": "No matching payment. Check the order number and email on your receipt.",
+  "adh_already_claimed": "This payment was already claimed. If it wasn’t you, tell the staff.",
+  "adh_attached": "Thank you! Your payment is confirmed.",
+  "adh_error": "Could not check this payment right now."
 }

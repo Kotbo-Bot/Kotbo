@@ -10896,5 +10896,17 @@
   "quiz_msg_details": "Mes réponses",
   "quiz_msg_dashboard": "Ouvrir le dashboard",
   "quiz_msg_closed": "Cette question est fermée.",
-  "quiz_msg_recorded": "Réponse enregistrée : **{answer}**"
+  "quiz_msg_recorded": "Réponse enregistrée : **{answer}**",
+  "adh_cmd_name": "adhesion",
+  "adh_cmd_description": "🎟️ Valider un paiement HelloAsso",
+  "adh_opt_order_desc": "Numéro de commande du reçu HelloAsso",
+  "adh_opt_email_desc": "Email utilisé pour payer",
+  "adh_guild_only": "Cette commande s’utilise dans un serveur.",
+  "adh_too_many": "Trop d’essais. Réessaie dans une heure.",
+  "adh_not_configured": "HelloAsso n’est pas configuré sur ce serveur.",
+  "adh_not_ready": "La validation n’est pas encore prête ici. Préviens le staff.",
+  "adh_not_found": "Aucun paiement ne correspond. Vérifie le numéro de commande et l’email du reçu.",
+  "adh_already_claimed": "Ce paiement a déjà été validé. Si ce n’est pas par toi, préviens le staff.",
+  "adh_attached": "Merci ! Ton paiement est validé.",
+  "adh_error": "Impossible de vérifier ce paiement pour le moment."
 }

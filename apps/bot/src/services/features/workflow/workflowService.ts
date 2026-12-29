@@ -865,6 +865,17 @@ export async function buildTriggerOutputs(
       };
     }
 
+    case 'OnHelloAssoPayment': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return {
+        member,
+        amount: Number(payload.amountCents ?? 0) / 100,
+        campaign: String(payload.formSlug ?? ''),
+        order: String(payload.orderId ?? ''),
+      };
+    }
+
     case 'OnShopOrderRefused': {
       const member = await memberOf(payload.recipientId);
       if (!member) return null;

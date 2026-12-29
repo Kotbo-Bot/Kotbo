@@ -406,6 +406,8 @@ export async function evaluateGuildGate(
       // Test et renvoi d'un webhook sortant : chacun appelle un serveur
       // tiers et attend sa réponse.
       || (parts[4] === 'outgoing-webhooks' && (parts[6] === 'test' || parts[8] === 'redeliver'))
+      // Enregistrer les clés HelloAsso les essaie auprès de HelloAsso.
+      || (parts[4] === 'helloasso' && method === 'PUT')
       // Simulation d'une règle : relit jusqu'à cent mille messages.
       || (parts[4] === 'automod' && parts[5] === 'simulate')
       // Essai d'une phrase : deux appels à l'API AegisAI.
