@@ -35,7 +35,11 @@
     if (!installed && !(await confirmDialog.danger(m.ext_uninstall_title({ name }), m.ext_uninstall_desc()))) return;
     pending = extension.id;
     try {
-      await updateModuleStatus(extension.id, installed ? 'active' : 'inactive');
+      // `false` = refus : l'appel ne lève pas.
+      if (!(await updateModuleStatus(extension.id, installed ? 'active' : 'inactive'))) {
+        toast.error(m.ext_error({ name }));
+        return;
+      }
       await dashboardStore.refresh();
       toast.success(installed ? m.ext_installed({ name }) : m.ext_uninstalled({ name }));
       if (installed) router.goto(settingsPath(extension.id));
@@ -47,7 +51,7 @@
   }
 </script>
 
-<ModulePage title={m.nav_extensions()} description={m.ext_subtitle()} icon="puzzle" featureKey="settings">
+<ModulePage title={m.nav_extensions()} description={m.ext_subtitle()} icon="zap" featureKey="settings">
   {#if extensions.length === 0}
     <EmptyState icon="inbox" title={m.ext_empty()} description="" />
   {:else}
