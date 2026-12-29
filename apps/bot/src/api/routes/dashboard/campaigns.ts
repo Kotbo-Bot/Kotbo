@@ -243,6 +243,9 @@ export function createCampaignsRouter(client: Client) {
 
       const campaign = await prisma.$transaction(async (tx) => {
         if (parsed && 'steps' in parsed) {
+          // Verrouille le brouillon : un lancement survenu depuis la lecture garde ses étapes.
+          const { count } = await tx.campaign.updateMany({ where: { id: campaignId, status: CampaignStatus.DRAFT }, data: { status: CampaignStatus.DRAFT } });
+          if (count === 0) return null;
           await tx.campaignStep.deleteMany({ where: { campaignId } });
           await tx.campaignStep.createMany({
             data: parsed.steps.map((step) => ({ ...step, campaignId })),
@@ -272,6 +275,9 @@ export function createCampaignsRouter(client: Client) {
           include: { steps: { orderBy: { position: 'asc' } } },
         });
       });
+      if (!campaign) {
+        return send(c, { error: 'La campagne vient de partir : ses étapes ne se modifient plus.' }, 409);
+      }
 
       return send(c, { campaign });
     } catch (err) {

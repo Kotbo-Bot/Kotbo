@@ -1,4 +1,6 @@
 import { Hono } from 'hono';
+import { createMiddleware } from 'hono/factory';
+import { withLock } from '../../../../utils/keyedLock.js';
 import type { Client } from 'discord.js';
 /** Routes dashboard du module `banned-words`. */
 import { invalidateBannedWordsCache } from '../../../../services/moderation/bannedWordsService.js';
@@ -37,7 +39,8 @@ export function createBannedWordsRouter(client: Client) {
     }
   });
 
-  router.post(`${base}/banned-words`, ...gate, async (c) => {
+  // La table n'a pas de contrainte unique : deux ajouts simultanés passaient tous deux le contrôle.
+  router.post(`${base}/banned-words`, ...gate, createMiddleware(async (c, next) => withLock(c.req.path, next)), async (c) => {
     const guildId = c.req.param('guildId');
     const auditUser = auditUserOf(c);
     try {
