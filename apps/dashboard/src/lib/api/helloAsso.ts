@@ -7,7 +7,8 @@ export interface HelloAssoState {
     organizationSlug: string;
     clientId: string;
     formSlug: string | null;
-    minAmount: number;
+    minAmount: number | null;
+    acceptMemberships: boolean;
     webhookUrl: string;
     lastNotificationAt: string | null;
   } | null;
@@ -19,7 +20,8 @@ export interface HelloAssoInput {
   clientId: string;
   clientSecret: string;
   formSlug: string;
-  minAmount: number;
+  minAmount: number | null;
+  acceptMemberships: boolean;
 }
 
 const base = '/helloasso';

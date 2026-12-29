@@ -1780,6 +1780,7 @@ const TRIGGERS: NodeDef[] = [
       { id: 'amount', label: 'Montant (€)', type: 'Number' },
       { id: 'campaign', label: 'Campagne', type: 'String' },
       { id: 'order', label: 'Numéro de commande', type: 'String' },
+      { id: 'isMembership', label: 'Adhésion HelloAsso', type: 'Boolean' },
     ],
   },
   {

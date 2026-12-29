@@ -34,6 +34,9 @@ export interface HelloAssoOrder {
   email: string;
   /** Somme des paiements autorisés, en centimes. */
   paidCents: number;
+  /** Montant de la commande : 0 pour une adhésion gratuite. */
+  totalCents: number;
+  isMembership: boolean;
   /** Réponses aux champs personnalisés dont le nom contient « discord ». */
   discordAnswers: string[];
 }
@@ -76,16 +79,27 @@ export function parseOrder(body: unknown): HelloAssoOrder | null {
     formSlug: text(order.formSlug),
     email: text(record(order.payer).email),
     paidCents,
+    totalCents: Number(record(order.amount).total ?? paidCents),
+    isMembership: order.formType === 'Membership' || list(order.items).some((item) => record(item).type === 'Membership'),
     discordAnswers: [...new Set(discordAnswers)],
   };
 }
 
-export function isEligible(order: HelloAssoOrder, rule: { organizationSlug: string; formSlug: string | null; minAmountCents: number }): boolean {
-  return order.organizationSlug.toLowerCase() === rule.organizationSlug.toLowerCase()
+export interface HelloAssoRule {
+  organizationSlug: string;
+  minAmountCents: number | null;
+  formSlug: string | null;
+  acceptMemberships: boolean;
+}
+
+export function isEligible(order: HelloAssoOrder, rule: HelloAssoRule): boolean {
+  if (order.email === '' || order.organizationSlug.toLowerCase() !== rule.organizationSlug.toLowerCase()) return false;
+  const membership = rule.acceptMemberships && order.isMembership && (order.paidCents > 0 || order.totalCents === 0);
+  const threshold = rule.minAmountCents !== null
     && (!rule.formSlug || order.formSlug === rule.formSlug)
     && order.paidCents > 0
-    && order.paidCents >= rule.minAmountCents
-    && order.email !== '';
+    && order.paidCents >= rule.minAmountCents;
+  return membership || threshold;
 }
 
 export async function fetchAccessToken(credentials: Pick<HelloAssoCredentials, 'clientId' | 'clientSecret'>): Promise<string> {
@@ -147,7 +161,7 @@ type Connection = NonNullable<Awaited<ReturnType<typeof loadConnection>>>;
 async function recordOrder(connection: Connection, orderId: string) {
   const order = await fetchOrder(connection, orderId);
   if (!order || !isEligible(order, connection)) return null;
-  const data = { emailHash: hashEmail(order.email), amountCents: order.paidCents, formSlug: order.formSlug };
+  const data = { emailHash: hashEmail(order.email), amountCents: order.paidCents, formSlug: order.formSlug, isMembership: order.isMembership };
   const payment = await prisma.helloAssoPayment.upsert({
     where: { guildId_orderId: { guildId: connection.guildId, orderId: order.orderId } },
     create: { guildId: connection.guildId, orderId: order.orderId, ...data },
@@ -157,7 +171,7 @@ async function recordOrder(connection: Connection, orderId: string) {
 }
 
 /** Rattache la commande au membre et publie l'événement, une seule fois par commande. */
-async function attach(member: GuildMember, payment: { id: string; orderId: string; amountCents: number; formSlug: string }): Promise<boolean> {
+async function attach(member: GuildMember, payment: { id: string; orderId: string; amountCents: number; formSlug: string; isMembership: boolean }): Promise<boolean> {
   const { count } = await prisma.helloAssoPayment.updateMany({
     where: { id: payment.id, userId: null },
     data: { userId: member.id, claimedAt: new Date() },
@@ -169,6 +183,7 @@ async function attach(member: GuildMember, payment: { id: string; orderId: strin
     orderId: payment.orderId,
     amountCents: payment.amountCents,
     formSlug: payment.formSlug,
+    isMembership: payment.isMembership,
     timestamp: Date.now(),
   });
   return true;

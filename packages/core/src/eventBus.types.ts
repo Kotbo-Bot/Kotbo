@@ -537,6 +537,7 @@ export interface HelloAssoPaidEvent {
   orderId: string;
   amountCents: number;
   formSlug: string;
+  isMembership: boolean;
   timestamp: number;
 }
 

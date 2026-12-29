@@ -4,7 +4,7 @@
   import { router } from 'tinro';
   import ModulePage from '../lib/components/ModulePage.svelte';
   import Skeleton from '../lib/components/Skeleton.svelte';
-  import { Button, Callout, Field, SectionCard } from '../lib/components/ui';
+  import { Button, Callout, Field, SectionCard, ToggleSwitch } from '../lib/components/ui';
   import { confirmDialog } from '../lib/stores/confirmDialog.svelte';
   import { toast } from '../lib/stores/toast.svelte';
   import { m, dateLocale } from '../lib/i18n';
@@ -13,7 +13,7 @@
   let state = $state<HelloAssoState | null>(null);
   let loading = $state(true);
   let saving = $state(false);
-  let form = $state({ organizationSlug: '', clientId: '', clientSecret: '', formSlug: '', minAmount: 0 });
+  let form = $state({ organizationSlug: '', clientId: '', clientSecret: '', formSlug: '', minAmount: null as number | null, acceptMemberships: true });
 
   const connection = $derived(state?.connection ?? null);
 
@@ -25,7 +25,8 @@
       clientId: saved?.clientId ?? '',
       clientSecret: '',
       formSlug: saved?.formSlug ?? '',
-      minAmount: saved?.minAmount ?? 0,
+      minAmount: saved?.minAmount ?? null,
+      acceptMemberships: saved?.acceptMemberships ?? true,
     };
   }
 
@@ -99,16 +100,20 @@
               <input {id} aria-describedby={describedBy} class="input w-full font-mono" type="password" maxlength="200" required={!connection} autocomplete="new-password" bind:value={form.clientSecret} />
             {/snippet}
           </Field>
+          <Field label={m.ha_min_amount()} hint={m.ha_min_amount_hint()}>
+            {#snippet children(id, describedBy)}
+              <input {id} aria-describedby={describedBy} class="input w-full" type="number" min="0" max="100000" step="0.01" bind:value={form.minAmount} />
+            {/snippet}
+          </Field>
           <Field label={m.ha_form_slug()}>
             {#snippet children(id, describedBy)}
               <input {id} aria-describedby={describedBy} class="input w-full" maxlength="100" bind:value={form.formSlug} />
             {/snippet}
           </Field>
-          <Field label={m.ha_min_amount()}>
-            {#snippet children(id, describedBy)}
-              <input {id} aria-describedby={describedBy} class="input w-full" type="number" min="0" max="100000" step="0.01" bind:value={form.minAmount} />
-            {/snippet}
-          </Field>
+          <label class="flex items-center gap-2 text-body-sm text-on-surface md:col-span-2">
+            <ToggleSwitch size="sm" checked={form.acceptMemberships} ariaLabel={m.ha_memberships()} onToggle={(value) => (form.acceptMemberships = value)} />
+            {m.ha_memberships()}
+          </label>
           <div class="flex flex-wrap items-end gap-2 md:col-span-2">
             <Button type="submit" variant="primary" loading={saving}>{m.ha_save()}</Button>
             {#if connection}

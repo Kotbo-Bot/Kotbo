@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { isEligible, orderIdOfNotification, parseOrder } from '../../services/integrations/helloAssoService.js';
 
-const rule = { organizationSlug: 'mon-asso', formSlug: null, minAmountCents: 1000 };
+const rule = { organizationSlug: 'mon-asso', formSlug: null, minAmountCents: 1000, acceptMemberships: false };
 const order = (payments: Array<{ state: string; amount: number }>) => parseOrder({
   id: 42,
   organizationSlug: 'mon-asso',
@@ -31,6 +31,20 @@ describe('HelloAsso', () => {
     const paid = order([{ state: 'Authorized', amount: 1000 }]);
     expect(isEligible(paid, { ...rule, formSlug: 'don' })).toBe(false);
     expect(isEligible(paid, { ...rule, organizationSlug: 'autre' })).toBe(false);
+  });
+
+  test('une adhésion HelloAsso suffit, sous le seuil ou sans seuil', () => {
+    const membership = parseOrder({
+      id: 43, organizationSlug: 'mon-asso', formSlug: 'adhesion', formType: 'Membership',
+      payer: { email: 'membre@exemple.fr' }, amount: { total: 500 },
+      payments: [{ state: 'Authorized', amount: 500 }],
+    })!;
+    const only = { ...rule, minAmountCents: null, acceptMemberships: true };
+    expect(isEligible(membership, { ...rule, acceptMemberships: true })).toBe(true);
+    expect(isEligible(membership, only)).toBe(true);
+    expect(isEligible(membership, rule)).toBe(false);
+    expect(isEligible({ ...membership, paidCents: 0 }, only)).toBe(false);
+    expect(isEligible(order([{ state: 'Authorized', amount: 5000 }]), only)).toBe(false);
   });
 
   test('ne retient que le champ Discord', () => {

@@ -873,6 +873,7 @@ export async function buildTriggerOutputs(
         amount: Number(payload.amountCents ?? 0) / 100,
         campaign: String(payload.formSlug ?? ''),
         order: String(payload.orderId ?? ''),
+        isMembership: Boolean(payload.isMembership),
       };
     }
 

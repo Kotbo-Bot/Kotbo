@@ -10,9 +10,11 @@ model HelloAssoConnection {
   // Jeton de l'URL de notification : il désigne le serveur et tient lieu de
   // secret, HelloAsso ne signant que les notifications de ses partenaires.
   urlToken         String @unique
-  // Vide = toutes les campagnes de l'association.
-  formSlug         String?
-  minAmountCents   Int    @default(0)
+  // Deux règles indépendantes, l'une ou l'autre suffit : un seuil (vide = pas
+  // de règle de montant, limitable à une campagne) et les adhésions HelloAsso.
+  minAmountCents    Int?
+  formSlug          String?
+  acceptMemberships Boolean @default(false)
 
   lastNotificationAt DateTime?
   createdAt          DateTime  @default(now())
@@ -32,6 +34,7 @@ model HelloAssoPayment {
   emailHash   String
   amountCents Int
   formSlug    String
+  isMembership Boolean  @default(false)
   userId      String?
   claimedAt   DateTime?
   createdAt   DateTime  @default(now())

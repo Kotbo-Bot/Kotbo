@@ -32,7 +32,8 @@ export function createHelloAssoRouter(client: Client) {
         organizationSlug: connection.organizationSlug,
         clientId: connection.clientId,
         formSlug: connection.formSlug,
-        minAmount: connection.minAmountCents / 100,
+        minAmount: connection.minAmountCents === null ? null : connection.minAmountCents / 100,
+        acceptMemberships: connection.acceptMemberships,
         webhookUrl: `${getApiUrl().replace(/\/$/, '')}/api/helloasso/webhook/${connection.urlToken}`,
         lastNotificationAt: connection.lastNotificationAt,
       },
@@ -72,24 +73,27 @@ export function createHelloAssoRouter(client: Client) {
     const formSlug = str('formSlug').toLowerCase();
     const clientId = str('clientId');
     const clientSecret = str('clientSecret') || (existing ? openSecret(existing.clientSecret) ?? '' : '');
-    const minAmountCents = Math.round(Number(body?.minAmount ?? 0) * 100);
+    const minAmountCents = typeof body?.minAmount === 'number' ? Math.round(body.minAmount * 100) : null;
+    const acceptMemberships = body?.acceptMemberships === true;
 
     if (
       !SLUG.test(organizationSlug) || (formSlug && !SLUG.test(formSlug))
       || !clientId || clientId.length > 200 || !clientSecret || clientSecret.length > 200
-      || !Number.isInteger(minAmountCents) || minAmountCents < 0 || minAmountCents > MAX_AMOUNT_CENTS
+      || (minAmountCents !== null && !(minAmountCents >= 0 && minAmountCents <= MAX_AMOUNT_CENTS))
+      // Sans aucune règle, aucune commande ne passerait.
+      || (minAmountCents === null && !acceptMemberships)
     ) {
       return send(c, { error: 'Champs invalides.', code: 'bad-fields' }, 400);
     }
     await fetchAccessToken({ clientId, clientSecret });
 
-    const data = { organizationSlug, clientId, clientSecret: sealSecret(clientSecret), formSlug: formSlug || null, minAmountCents };
+    const data = { organizationSlug, clientId, clientSecret: sealSecret(clientSecret), formSlug: formSlug || null, minAmountCents, acceptMemberships };
     await prisma.helloAssoConnection.upsert({
       where: { guildId },
       create: { guildId, urlToken: crypto.randomBytes(24).toString('hex'), ...data },
       update: data,
     });
-    await audit(guildId, auditUserOf(c), 'Connexion HelloAsso', `Association « ${organizationSlug} », minimum ${minAmountCents / 100} €.`);
+    await audit(guildId, auditUserOf(c), 'Connexion HelloAsso', `Association « ${organizationSlug} », seuil ${minAmountCents === null ? 'aucun' : `${minAmountCents / 100} €`}, adhésions ${acceptMemberships ? 'acceptées' : 'ignorées'}.`);
     return send(c, await view(guildId));
   });
 
