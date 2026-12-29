@@ -112,11 +112,11 @@
             : isSeasonal(event.type) ? event.config : { ...event.config, endTime: toUtcIso(event.config?.endTime) },
         }),
       });
-      if (!res.ok) throw new Error();
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error);
       if (!silent) toast.success(m.eve_saved_toast());
       return true;
-    } catch {
-      toast.error(m.eve_save_error_toast());
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : m.eve_save_error_toast());
       return false;
     } finally {
       isSaving = false;

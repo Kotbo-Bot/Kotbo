@@ -26,6 +26,23 @@ function parseDate(value: string, label: string): Date {
   return date;
 }
 
+type EventDates = { start?: string | Date | null; end?: unknown };
+const toMinute = (value: unknown) => value ? Math.floor(new Date(value as string | Date).getTime() / 60_000) : NaN;
+
+/**
+ * Refuse un début passé ou une fin qui ne le suit pas. Seules les dates modifiées sont jugées,
+ * à la minute près (précision du champ du dashboard) : un événement déjà passé reste modifiable.
+ */
+export function assertEventDates(next: EventDates, previous: EventDates = {}, now = new Date()): void {
+  const start = toMinute(next.start);
+  const end = toMinute(next.end);
+  const moved = !Object.is(start, toMinute(previous.start));
+  if (moved && start < toMinute(now)) throw new UserFacingError('La date de début est déjà passée.');
+  if ((moved || !Object.is(end, toMinute(previous.end))) && end <= start) {
+    throw new UserFacingError('La date de fin doit suivre la date de début : précise les deux.');
+  }
+}
+
 /** Champs à écrire pour déplacer ou régler un événement. Lève si la demande n'a pas de sens pour lui. */
 export function buildEventUpdate(
   event: Pick<Event, 'type' | 'triggerType' | 'triggerValue' | 'config'>,
@@ -45,10 +62,7 @@ export function buildEventUpdate(
   if (settings.endTime !== undefined) settings.endTime = parseDate(settings.endTime, 'Date de fin').toISOString();
   const config = mergeEventConfig(event.config, settings);
 
-  const datesChanged = startTime !== undefined || settings.endTime !== undefined;
-  if (datesChanged && start && typeof config.endTime === 'string' && config.endTime && new Date(config.endTime) <= start) {
-    throw new UserFacingError('La date de fin doit suivre la date de début : précise les deux.');
-  }
+  assertEventDates({ start, end: config.endTime }, { start: previousStart, end: mergeEventConfig(event.config, {}).endTime });
 
   const moved = startTime !== undefined && start && start.getTime() !== previousStart?.getTime();
   return {

@@ -28,7 +28,7 @@ import type { Prisma } from '@prisma/client';
 import { deliverOnce, type DeliveryStatus } from '../../utils/deliverOnce.js';
 import { publishCustomEventAnnouncement, queueCustomDiscordEventSync, removeCustomEventFromDiscord, syncCustomDiscordEvent } from './customEventDiscord.js';
 import { replyRegistrationOutcome } from './customEventRegistration.js';
-import { mergeEventConfig } from './customEventUpdate.js';
+import { assertEventDates, mergeEventConfig } from './customEventUpdate.js';
 import { closeOpenEggs, finishSeasonalEvent, publishSeasonalEvent } from './seasonalEventService.js';
 export type EventQuizConfig = {
   themeColor?: string;
@@ -1031,6 +1031,7 @@ export async function createCustomEvent(
   await assertGuildForm(guildId, data.formId);
   // Une date illisible serait enregistrée et l'événement jamais publié.
   if (data.startTime && Number.isNaN(Date.parse(data.startTime))) throw new UserFacingError('Date de début invalide');
+  assertEventDates({ start: data.startTime, end: data.endTime });
   const event = await prisma.event.create({
     data: {
       guildId,
