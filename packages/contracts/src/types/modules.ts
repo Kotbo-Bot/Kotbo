@@ -135,6 +135,8 @@ export interface ModuleDefinition {
    * de nouveau activable ; ses données sont restées en base.
    */
   paused?: boolean;
+  /** Service tiers installé à la demande : listé page Extensions, pas dans le catalogue. */
+  extension?: boolean;
   /**
    * Module confidentiel : son accès n'est décidé que par sa propre
    * configuration. Il est fermé aux clés MCP et à l'API REST, et le Centre de
@@ -892,6 +894,18 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     requires: ['analytics'],
     apiSegments: ['channel-health'],
     paths: ['/channel-health'],
+  },
+  {
+    key: 'helloasso',
+    name: 'HelloAsso',
+    description: "Les paiements de votre association HelloAsso déclenchent des automatisations.",
+    category: 'integrations',
+    icon: 'Coins',
+    defaultEnabled: false,
+    extension: true,
+    requires: ['workflows'],
+    apiSegments: ['helloasso'],
+    paths: ['/extensions/helloasso'],
   },
   {
     key: 'bump_reminder',

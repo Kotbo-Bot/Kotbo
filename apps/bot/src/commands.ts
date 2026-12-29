@@ -388,7 +388,7 @@ export const COMMAND_MODULES = new Map<ApplicationCommandDefinition, string>([
   [pulseCommand, 'analytics'],
   [linkCommand, 'channel_links'],
   [bumpPingCommand, 'bump_reminder'],
-  [adhesionCommand, 'workflows'],
+  [adhesionCommand, 'helloasso'],
 ]);
 
 const COMMAND_MODULE_BY_NAME = new Map<string, string>();

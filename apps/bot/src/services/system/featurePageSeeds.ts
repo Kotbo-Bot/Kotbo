@@ -286,6 +286,11 @@ const MODULE_SEO: Record<string, { slug: { fr: string; en: string }; nameFr?: st
     nameEn: 'Channel health',
     descriptionEn: 'Detection of inactive or overloaded channels and archiving suggestions.',
   },
+  helloasso: {
+    slug: { fr: 'helloasso', en: 'helloasso' },
+    nameEn: 'HelloAsso',
+    descriptionEn: 'Payments to your HelloAsso association trigger automations.',
+  },
   bump_reminder: {
     slug: { fr: 'rappel-de-bump', en: 'bump-reminder' },
     nameEn: 'Bump reminder',

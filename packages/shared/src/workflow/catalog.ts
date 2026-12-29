@@ -1771,7 +1771,7 @@ const TRIGGERS: NodeDef[] = [
     label: 'Paiement HelloAsso',
     category: 'trigger',
     description:
-      "Se déclenche une fois par commande HelloAsso payée, quand le membre est identifié : par le nom d'utilisateur Discord saisi sur le formulaire, ou avec la commande /adhesion. Se règle dans Intégrations, page HelloAsso.",
+      "Se déclenche une fois par commande HelloAsso payée, quand le membre est identifié : par le nom d'utilisateur Discord saisi sur le formulaire, ou avec la commande /adhesion. Se règle dans Extensions, HelloAsso.",
     event: 'helloasso:paid',
     inputs: [],
     outputs: [

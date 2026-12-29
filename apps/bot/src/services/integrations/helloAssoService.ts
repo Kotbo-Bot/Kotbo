@@ -145,6 +145,8 @@ export async function findMember(guild: Guild, answer: string): Promise<GuildMem
 }
 
 async function loadConnection(guildId: string) {
+  // Extension désinstallée : la connexion reste en base mais ne sert plus.
+  if (!(await isModuleEnabled(guildId, 'helloasso'))) return null;
   const connection = await prisma.helloAssoConnection.findUnique({ where: { guildId } });
   if (!connection) return null;
   const clientSecret = openSecret(connection.clientSecret);

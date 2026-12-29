@@ -18,7 +18,7 @@
    * de modules ne se parcourt pas en scrollant des vignettes de 250 px.
    */
   import { fly, slide } from 'svelte/transition';
-  import { MODULE_CATEGORIES, isRestrictedModule, type ModuleCategory } from '@kotbo/contracts';
+  import { MODULE_CATEGORIES, getModuleDefinition, isRestrictedModule, type ModuleCategory } from '@kotbo/contracts';
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
   import { applyGuildPreset, dashboardFetch, updateModuleStatus } from '../lib/api';
   import { confirmDialog } from '../lib/stores/confirmDialog.svelte';
@@ -82,7 +82,8 @@
     cross_server: () => m.mc_cat_cross_server_desc(),
   };
 
-  const modules = $derived((dashboardStore.state.modules ?? []) as ModuleRow[]);
+  // Les extensions ont leur propre page.
+  const modules = $derived(((dashboardStore.state.modules ?? []) as ModuleRow[]).filter((mod) => !getModuleDefinition(mod.id)?.extension));
   const moduleById = $derived(new Map(modules.map((mod) => [mod.id, mod])));
   const nameOf = (id: string) => moduleName(id, moduleById.get(id)?.name ?? id);
 

@@ -70,7 +70,7 @@
   }
 </script>
 
-<ModulePage title={m.ha_title()} description={m.ha_subtitle()} icon="coins" featureKey="settings">
+<ModulePage title={m.ha_title()} description={m.ha_subtitle()} icon="coins" featureKey="helloasso">
   {#if loading}
     <Skeleton height="h-64" />
   {:else if state}
