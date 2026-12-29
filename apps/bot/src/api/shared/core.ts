@@ -350,14 +350,10 @@ export async function resolveProfileRoleDisplay(client: Client, guildId: string,
 export const buildModuleUpdatesForPreset = (presetKey: DashboardPresetKey) => {
   if (presetKey === 'dev') {
     return {
-      codePoliceEnabled: true,
-      translationEnabled: false,
     };
   }
 
   return {
-    codePoliceEnabled: false,
-    translationEnabled: true,
   };
 };
 
@@ -490,8 +486,6 @@ export type DashboardState = {
   testStaffRoleId: string;
   propagateSanctions: boolean;
   crossServerSanctionsEnabled: boolean;
-  translationEnabled: boolean;
-  codePoliceEnabled: boolean;
   /** Collecte des statistiques d'activité. À false, plus rien n'est enregistré. */
   analyticsEnabled: boolean;
   githubReleasesEnabled: boolean;
@@ -577,7 +571,6 @@ export type RuntimeState = {
 };
 
 export const MODULE_DESCRIPTIONS: Record<string, string> = {
-  codepolice: 'Vérification de la syntaxe et bonnes pratiques sur les snippets.',
   traduction: 'Traduction instantanée vers la langue configurée.',
   regulation: 'Configuration et publication du règlement du serveur.',
   staff_management: 'Gestion complète du personnel, recrutements et absences.',

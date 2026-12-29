@@ -165,12 +165,12 @@ describe('isModuleEnabled', () => {
   });
 
   test('retombe sur la colonne historique quand aucune ligne n existe', async () => {
-    guildRow = guild({ codePoliceEnabled: true });
+    guildRow = guild({ digestEnabled: true });
 
-    // `codepolice` est a `defaultEnabled: false` dans le registre : sans la
+    // `digest` est a `defaultEnabled: false` dans le registre : sans la
     // lecture de la colonne, un serveur qui l utilisait depuis des mois le
     // verrait s eteindre a la premiere lecture.
-    expect(await isModuleEnabled(GUILD, 'codepolice')).toBeTrue();
+    expect(await isModuleEnabled(GUILD, 'digest')).toBeTrue();
   });
 
   test('les clans suivent la colonne historique du serveur', async () => {
@@ -198,19 +198,6 @@ describe('isModuleEnabled', () => {
 
     expect(await isModuleEnabled(GUILD, 'tickets')).toBeTrue();
     expect(await isModuleEnabled(GUILD, 'nickname_moderation')).toBeFalse();
-  });
-
-  test('accepte les cles historiques', async () => {
-    featureRows = [{ guildId: GUILD, featureKey: 'translation', enabled: false }];
-
-    expect(await isModuleEnabled(GUILD, 'traduction')).toBeFalse();
-    expect(await isModuleEnabled(GUILD, 'translation')).toBeFalse();
-  });
-
-  test('une ligne sous un alias est repliee sur la cle canonique', async () => {
-    featureRows = [{ guildId: GUILD, featureKey: 'traduction', enabled: false }];
-
-    expect(await isModuleEnabled(GUILD, 'translation')).toBeFalse();
   });
 
   test('un module du coeur reste actif meme si la base dit le contraire', async () => {
@@ -273,14 +260,6 @@ describe('setDashboardModuleStatus', () => {
 
     const call = lastGuildUpdate();
     expect(call.data).toEqual({ sanctionSyncEnabled: false, sanctionReportEnabled: false });
-  });
-
-  test('normalise la cle historique avant d ecrire', async () => {
-    const result = await setDashboardModuleStatus(GUILD, 'traduction', false);
-
-    expect(result.moduleKey).toBe('translation');
-    expect(featureRows.some((row) => row.featureKey === 'translation')).toBeTrue();
-    expect(featureRows.some((row) => row.featureKey === 'traduction')).toBeFalse();
   });
 
   test('desactive les dependants actifs en cascade', async () => {

@@ -9,7 +9,6 @@ import prisma from '../utils/db.js';
 import {
   sendMainConfigPanel,
   sendNewsConfigSectionPanel,
-  sendCodePoliceConfig,
   sendGitHubReleasesConfig,
   sendStatusConfig,
   sendAdvancedLogsConfig,
@@ -19,7 +18,6 @@ import { errorEmbed, successEmbed } from '../utils/embeds.js';
 import { logger } from '../utils/logger.js';
 import { replyOrFollowUp } from '../utils/interactionResponses.js';
 import { toggleGuildBoolean } from '../utils/prismaToggles.js';
-import { invalidateCodePoliceEnabledCache } from '../events/codePolice.js';
 import { getEffectiveLocale } from '../utils/i18n.js';
 import * as m from '../lib/paraglide/messages.js';
 
@@ -54,9 +52,6 @@ export async function handleConfigSelectMenu(interaction: StringSelectMenuIntera
   if (await refusePausedDailyAlgo(interaction, value)) return;
 
   switch (value) {
-    case 'cfg:section:code-police':
-      await sendCodePoliceConfig(interaction, guildId);
-      break;
     case 'cfg:section:github-releases':
       await sendGitHubReleasesConfig(interaction, guildId);
       break;
@@ -86,9 +81,6 @@ export async function handleConfigButton(interaction: ButtonInteraction): Promis
       await sendMainConfigPanel(interaction, guildId);
     } else if (customId === 'cfg:section:news') {
       await sendNewsConfigSectionPanel(interaction, guildId);
-    } else if (customId === 'cfg:section:code-police') {
-      await sendCodePoliceConfig(interaction, guildId);
-
     } else if (customId === 'cfg:section:github-releases') {
       await sendGitHubReleasesConfig(interaction, guildId);
     } else if (customId === 'cfg:section:status') {
@@ -97,25 +89,6 @@ export async function handleConfigButton(interaction: ButtonInteraction): Promis
       await sendAdvancedLogsConfig(interaction, guildId);
     } else if (customId === 'cfg:refresh') {
       await sendMainConfigPanel(interaction, guildId);
-    } else if (customId === 'cfg:toggle:code-police') {
-      await interaction.deferUpdate();
-      const next = await toggleGuildBoolean(guildId, 'codePoliceEnabled');
-      if (next === null) return;
-
-      invalidateCodePoliceEnabledCache(guildId);
-
-      await interaction.followUp({
-        embeds: [
-          successEmbed(
-            m.x2_confighandler_code_police_title({}, { locale }),
-            next ? m.x2_confighandler_code_police_enabled({}, { locale }) : m.x2_confighandler_code_police_disabled({}, { locale })
-          ),
-        ],
-        flags: [MessageFlags.Ephemeral],
-      });
-
-      await sendCodePoliceConfig(interaction, guildId);
-
     } else if (customId === 'cfg:toggle:github-releases') {
       await interaction.deferUpdate();
       const next = await toggleGuildBoolean(guildId, 'githubReleasesEnabled');

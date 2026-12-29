@@ -409,7 +409,7 @@ model ModuleActivationStat {
   id String @id @default(cuid())
 
   guildId String? // null = global (tous serveurs)
-  moduleName String // ex: "dailyAlgo", "sanction", "ticket", etc.
+  moduleName String // ex: "sanction", "ticket", etc.
   enabled Boolean @default(false)
 
   // Configuration spécifique au module

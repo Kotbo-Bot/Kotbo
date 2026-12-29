@@ -63,7 +63,6 @@ import {
   isPrivilegedCommandExecutor,
   normalizeCommandRestrictions,
 } from './utils/commandAccess.js';
-import { registerCodePoliceListener } from './events/codePolice.js';
 import { registerAdvancedLogsListener } from './events/advancedLogs.js';
 import { registerCloseSourceWarningListener } from './events/closeSourceWarning.js';
 import { registerNicknameModerationListener } from './events/nicknameModeration.js';
@@ -557,7 +556,6 @@ client.once(Events.ClientReady, async (c) => {
   // serveurs où le module est allumé. Les écouteurs sans module (avertissement
   // code source, rôle de tag serveur) gardent le client brut.
   client.setMaxListeners(30);
-  registerCodePoliceListener(scopeClientToModule(client, 'codepolice'));
   registerAdvancedLogsListener(scopeClientToModule(client, 'logs'));
   registerCloseSourceWarningListener(client);
   registerNicknameModerationListener(scopeClientToModule(client, 'nickname_moderation'));

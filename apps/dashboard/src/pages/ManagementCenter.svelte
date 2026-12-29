@@ -89,7 +89,7 @@
   ] as const;
 
   // Ne figurent ici que les interrupteurs qui n'appartiennent a aucun module.
-  // `youtubeEnabled`, `digestEnabled`, `translationEnabled`, `codePoliceEnabled`
+  // `youtubeEnabled`, `digestEnabled`, `welcomeEnabled`
   // et `analyticsEnabled` sont les colonnes miroir de modules
   // du registre : les emporter dans ce brouillon les renvoyait telles quelles a
   // chaque enregistrement, et une bascule faite entre-temps sur `/modules`

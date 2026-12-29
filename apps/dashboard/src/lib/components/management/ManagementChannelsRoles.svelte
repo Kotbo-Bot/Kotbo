@@ -66,7 +66,7 @@
 
   /**
    * Seuls les interrupteurs qui n'appartiennent a aucun module du registre.
-   * `youtubeEnabled`, `digestEnabled`, `translationEnabled`, `codePoliceEnabled`
+   * `youtubeEnabled`, `digestEnabled`, `welcomeEnabled`
    * et `analyticsEnabled` sont les colonnes miroir des modules
    * du meme nom : les exposer ici en faisait un second interrupteur, qui ecrasait
    * le premier a l'enregistrement suivant. L'activation se fait sur `/modules`.

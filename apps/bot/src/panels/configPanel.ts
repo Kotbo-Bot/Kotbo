@@ -54,7 +54,6 @@ export async function sendConfigPanel(
       { name: m.x2_cfgp_f_rss({}, { locale }), value: m.x2_cfgp_f_rss_value({ active: activeFeeds, total: feedCount }, { locale }), inline: true },
       { name: m.x2_cfgp_f_youtube({}, { locale }), value: guild.youtubeEnabled ? m.x2_cfgp_on({}, { locale }) : m.x2_cfgp_off({}, { locale }), inline: true },
       { name: m.x2_cfgp_f_digest({}, { locale }), value: guild.digestEnabled ? m.x2_cfgp_digest_value({ time: guild.digestTime, frequency: guild.digestFrequency === 'WEEKLY' ? m.x2_cfgp_freq_weekly_short({}, { locale }) : m.x2_cfgp_freq_daily({}, { locale }) }, { locale }) : m.x2_cfgp_off({}, { locale }), inline: true },
-      { name: m.x2_cfgp_f_translation({}, { locale }), value: guild.translationEnabled ? `🟢 → ${guild.defaultTranslateTo}` : m.x2_cfgp_off_fem({}, { locale }), inline: true },
       { name: m.x2_cfgp_f_public_channel({}, { locale }), value: guild.publicChannelId ? `<#${guild.publicChannelId}>` : m.x2_cfgp_not_set({}, { locale }), inline: true },
       { name: m.x2_cfgp_f_digest_channel({}, { locale }), value: guild.digestChannelId ? `<#${guild.digestChannelId}>` : `<#${guild.publicChannelId ?? '?'}>`, inline: true },
       { name: m.x2_cfgp_f_yt_channel({}, { locale }), value: guild.youtubeChannelId ? `<#${guild.youtubeChannelId}>` : (guild.nathanChannelId ? `<#${guild.nathanChannelId}>` : m.x2_cfgp_default_cross({}, { locale })), inline: true },
@@ -67,7 +66,6 @@ export async function sendConfigPanel(
     new ButtonBuilder().setCustomId('config:feeds').setLabel(m.x2_cfgp_btn_manage_feeds({}, { locale })).setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId('config:youtube_panel').setLabel(m.x2_cfgp_f_youtube({}, { locale })).setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId('config:digest').setLabel(m.x2_cfgp_f_digest({}, { locale })).setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('config:translation').setLabel(m.x2_cfgp_f_translation({}, { locale })).setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId('config:channels').setLabel(m.x2_cfgp_btn_channels({}, { locale })).setStyle(ButtonStyle.Secondary),
   );
 

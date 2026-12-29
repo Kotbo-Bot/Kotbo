@@ -115,36 +115,6 @@ export function registerReadModerationTools(ctx: McpToolContext) {
     );
 
     server.registerTool(
-      'get_code_police_rules',
-      {
-        description: 'Liste les règles CodePolice (détection de code brut dans les messages).',
-        inputSchema: {
-          enabled_only: z.boolean().default(true),
-        },
-        _meta: toolMeta,
-      },
-      guard('READ_MODERATION', async ({ enabled_only }) => {
-        const rules = await prisma.codePoliceRule.findMany({
-          where: { guildId, ...(enabled_only ? { enabled: true } : {}) },
-          orderBy: { category: 'asc' },
-        });
-
-        return ok(
-          rules.map((r) => ({
-            id: r.id,
-            key: r.key,
-            category: r.category,
-            matchType: r.matchType,
-            language: r.language,
-            label: r.label,
-            severity: r.severity,
-            enabled: r.enabled,
-          }))
-        );
-      })
-    );
-
-    server.registerTool(
       'get_ban_appeals',
       {
         description: 'Liste les demandes d\'appel de bannissement (Ban Appeals) reçues sur le serveur. Requiert READ_MODERATION.',

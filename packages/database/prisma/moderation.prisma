@@ -16,24 +16,6 @@ enum SanctionStatus {
   FAILED
 }
 
-enum CodePoliceRuleCategory {
-  SIGNAL
-  DANGER
-  LANGUAGE_FEEDBACK
-}
-
-enum CodePoliceMatchType {
-  EXACT
-  REGEX
-}
-
-enum CodePoliceSeverity {
-  INFO
-  WARNING
-  DANGER
-}
-
-
 enum LinkedAccountType {
   MANUAL
   AUTOMATIC
@@ -43,32 +25,6 @@ enum LinkedAccountStatus {
   PENDING
   VALIDATED
   REJECTED
-}
-
-model CodePoliceRule {
-  id String @id @default(cuid())
-
-  key String @unique
-  guildId String?
-
-  category CodePoliceRuleCategory
-  matchType CodePoliceMatchType @default(EXACT)
-  language String?
-  pattern String
-  label String
-  feedback String
-  severity CodePoliceSeverity @default(WARNING)
-  enabled Boolean @default(true)
-
-  guild Guild? @relation(fields: [guildId], references: [id], onDelete: Cascade)
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@map("code_police_rules")
-  @@index([guildId, category])
-  @@index([category, enabled])
-  @@index([language])
 }
 
 

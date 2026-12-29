@@ -37,8 +37,6 @@ export function createSettingsRouter(client: Client) {
         meetingVoiceChannelId?: string | null;
         baseStaffRoleId?: string | null;
         testStaffRoleId?: string | null;
-        translationEnabled?: boolean;
-        codePoliceEnabled?: boolean;
         analyticsEnabled?: boolean;
         githubReleasesEnabled?: boolean;
         digestEnabled?: boolean;
@@ -151,12 +149,6 @@ export function createSettingsRouter(client: Client) {
       if (Object.prototype.hasOwnProperty.call(body, 'testStaffRoleId')) {
         data.testStaffRoleId = extractDiscordSnowflake(body.testStaffRoleId);
       }
-      if (Object.prototype.hasOwnProperty.call(body, 'translationEnabled')) {
-        data.translationEnabled = !!body.translationEnabled;
-      }
-      if (Object.prototype.hasOwnProperty.call(body, 'codePoliceEnabled')) {
-        data.codePoliceEnabled = !!body.codePoliceEnabled;
-      }
       if (Object.prototype.hasOwnProperty.call(body, 'githubReleasesEnabled')) {
         data.githubReleasesEnabled = !!body.githubReleasesEnabled;
       }
@@ -264,8 +256,6 @@ export function createSettingsRouter(client: Client) {
       };
 
       await syncFeature('digest', 'Digest', data.digestEnabled, data.digestChannelId, undefined);
-      await syncFeature('translation', 'Translation', data.translationEnabled, undefined, undefined);
-      await syncFeature('codepolice', 'Code Police', data.codePoliceEnabled, undefined, undefined);
       await syncFeature('logs', 'Logs Discord', undefined, data.logChannelId, undefined);
       await syncFeature('regulation', 'Règlement', undefined, data.regulationChannelId, undefined);
       await syncFeature('meetings', 'Réunions', undefined, data.meetingAnnouncementChannelId, data.meetingVoiceChannelId);

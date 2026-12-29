@@ -21,7 +21,7 @@ export const KOTBO_LIST_MODELS = [
   'DoingList', 'DoingListColumn',
   'AnalyticsAlertRule', 'AnalyticsReportSchedule', 'AnalyticsSavedView', 'AnalyticsAnnotation',
   'BanAppealBlacklist', 'AutoThreadConfig', 'ThreadPanel', 'ScheduledTask', 'AutoResponse', 'BannedWord',
-  'CodePoliceRule', 'SanctionTable', 'GuildLogEventConfig', 'GuildRegulationArticle',
+  'SanctionTable', 'GuildLogEventConfig', 'GuildRegulationArticle',
   'GiveawayConfigPreset', 'GiveawayTemplate', 'ReactionRoleMenu', 'StickyMessage',
   'NewsCategoryConfig', 'YoutubeChannelFollow', 'TwitchChannelFollow', 'GithubRepoFollow', 'HuggingFaceFollow', 'Feed',
   'DashboardFeatureConfig', 'DashboardFeatureRoleAccess', 'DashboardRoleAccess', 'NotificationTarget', 'DashboardLayoutPreset',

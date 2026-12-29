@@ -60,8 +60,6 @@ model Guild {
   digestRoleId     String?
   digestCustomText String?
 
-  translationEnabled Boolean @default(false)
-  defaultTranslateTo String  @default("FR")
 
   // Langue des réponses du bot sur ce serveur (override de la locale Discord).
   // null = pas de préférence explicite, on retombe sur interaction.locale/guildLocale.
@@ -77,8 +75,6 @@ model Guild {
   globalIgnoredKeywords String[] @default([])
   preferencesMigrated Boolean @default(false)
 
-  codePoliceEnabled        Boolean @default(false)
-  codePoliceRules          CodePoliceRule[]
 
   autoNicknameModerationEnabled Boolean   @default(false)
   nicknameModerationWhitelist  String[]  @default([])

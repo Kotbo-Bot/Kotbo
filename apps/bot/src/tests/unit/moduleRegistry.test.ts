@@ -120,10 +120,6 @@ describe('modules en pause', () => {
 });
 
 describe('resolution du module proprietaire', () => {
-  test('les alias historiques mènent a la cle canonique', () => {
-    expect(canonicalModuleKey('traduction')).toBe('translation');
-  });
-
   test('une cle inconnue est renvoyee telle quelle', () => {
     expect(canonicalModuleKey('module-inexistant')).toBe('module-inexistant');
     expect(getModuleDefinition('module-inexistant')).toBeUndefined();

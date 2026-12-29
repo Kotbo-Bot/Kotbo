@@ -778,8 +778,6 @@ export const getGuildState = async (
     crossServerSanctionsEnabled: guild.crossServerSanctionsEnabled,
     sanctionReportEnabled: guild.sanctionReportEnabled,
     sanctionReportSkipBots: guild.sanctionReportSkipBots,
-    translationEnabled: guild.translationEnabled,
-    codePoliceEnabled: guild.codePoliceEnabled,
     analyticsEnabled: guild.analyticsEnabled,
     githubReleasesEnabled: guild.githubReleasesEnabled,
     digestEnabled: guild.digestEnabled,

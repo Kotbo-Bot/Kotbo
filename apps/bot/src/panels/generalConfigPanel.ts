@@ -79,14 +79,12 @@ export async function sendMainConfigPanel(
           total: feedCount,
           youtube: formatToggleState(guild.youtubeEnabled, locale),
           digest: formatToggleState(guild.digestEnabled, locale),
-          translation: formatToggleState(guild.translationEnabled, locale),
         }, { locale }),
         inline: true,
       },
       {
         name: m.x2_gcp_main_auto_name({}, { locale }),
         value: m.x2_gcp_main_auto_value({
-          codePolice: formatToggleState(guild.codePoliceEnabled, locale),
           github: formatToggleState(guild.githubReleasesEnabled, locale),
           logs: formatChannel(guild.logChannelId, locale, notConfigured),
         }, { locale }),
@@ -128,7 +126,6 @@ export async function sendMainConfigPanel(
 
   const row1 = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder().setCustomId('config:feeds').setLabel(m.x2_gcp_btn_feeds({}, { locale })).setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId('cfg:section:code-police').setLabel(m.x2_gcp_btn_code({}, { locale })).setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId('cfg:section:github-releases').setLabel(m.x2_gcp_btn_github({}, { locale })).setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId('cfg:section:status').setLabel(m.x2_gcp_btn_status({}, { locale })).setStyle(ButtonStyle.Secondary),
   );
@@ -189,11 +186,6 @@ export async function sendNewsConfigSectionPanel(
         inline: true,
       },
       {
-        name: m.x2_gcp_news_translation_name({}, { locale }),
-        value: guild.translationEnabled ? `✅ -> ${guild.defaultTranslateTo}` : m.x2_gcp_news_translation_off({}, { locale }),
-        inline: true,
-      },
-      {
         name: m.x2_gcp_news_moderation_name({}, { locale }),
         value: guild.moderatorRoleId ? `<@&${guild.moderatorRoleId}>` : m.x2_gcp_news_admins_only({}, { locale }),
         inline: true,
@@ -210,7 +202,6 @@ export async function sendNewsConfigSectionPanel(
     new ButtonBuilder().setCustomId('config:feeds').setLabel(m.x2_gcp_news_btn_rss({}, { locale })).setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId('config:youtube_panel').setLabel(m.x2_gcp_news_btn_youtube({}, { locale })).setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId('config:digest').setLabel(m.x2_gcp_news_btn_digest({}, { locale })).setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('config:translation').setLabel(m.x2_gcp_news_btn_translation({}, { locale })).setStyle(ButtonStyle.Secondary),
   );
 
   const row2 = new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -223,60 +214,6 @@ export async function sendNewsConfigSectionPanel(
   await renderPanelTarget(interaction, {
     embeds: [embed],
     components: [row1, row2],
-  });
-}
-
-export async function sendCodePoliceConfig(
-  interaction: PanelInteraction,
-  guildId: string
-): Promise<void> {
-  await acknowledgeInteraction(interaction);
-  const locale = await getEffectiveLocale(interaction);
-  const guild = await prisma.guild.findUnique({ where: { id: guildId } });
-  if (!guild) return;
-
-  const embed = new EmbedBuilder()
-    .setColor(0xff006e)
-    .setTitle(m.x2_gcp_cp_title({}, { locale }))
-    .setDescription(m.x2_gcp_cp_desc({}, { locale }))
-    .addFields(
-      {
-        name: m.x2_gcp_cp_status_name({}, { locale }),
-        value: guild.codePoliceEnabled ? m.x2_gcp_cp_status_on({}, { locale }) : m.x2_gcp_cp_status_off({}, { locale }),
-        inline: true,
-      },
-      {
-        name: m.x2_gcp_cp_detection_name({}, { locale }),
-        value: m.x2_gcp_cp_detection_value({}, { locale }),
-        inline: true,
-      },
-      {
-        name: m.x2_gcp_cp_action_name({}, { locale }),
-        value: m.x2_gcp_cp_action_value({}, { locale }),
-        inline: false,
-      },
-      {
-        name: m.x2_gcp_cp_tip_name({}, { locale }),
-        value: m.x2_gcp_cp_tip_value({}, { locale }),
-        inline: false,
-      }
-    );
-
-  const toggleBtn = new ButtonBuilder()
-    .setCustomId('cfg:toggle:code-police')
-    .setLabel(guild.codePoliceEnabled ? m.x2_gcp_cp_btn_disable({}, { locale }) : m.x2_gcp_cp_btn_enable({}, { locale }))
-    .setStyle(guild.codePoliceEnabled ? ButtonStyle.Danger : ButtonStyle.Success);
-
-  const backBtn = new ButtonBuilder()
-    .setCustomId('cfg:back:main')
-    .setLabel(m.x2_gcp_btn_back_dashboard({}, { locale }))
-    .setStyle(ButtonStyle.Secondary);
-
-  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(toggleBtn, backBtn);
-
-  await renderPanelTarget(interaction, {
-    embeds: [embed],
-    components: [row],
   });
 }
 

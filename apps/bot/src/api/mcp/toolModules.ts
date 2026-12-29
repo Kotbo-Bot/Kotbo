@@ -28,7 +28,6 @@ const RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/ban_appeal/, 'ban_appeals'],
   [/sanction/, 'sanctions'],
   [/automod|banned_words/, 'automod'],
-  [/code_police/, 'codepolice'],
   [/nickname/, 'nickname_moderation'],
   [/link(ed)?_accounts/, 'double_accounts'],
   [/auto_response/, 'auto_responses'],

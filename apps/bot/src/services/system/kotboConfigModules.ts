@@ -10,7 +10,6 @@ const MODULE_MODELS: Readonly<Record<string, readonly string[]>> = {
   ban_appeals: ['BanAppealConfig', 'BanAppealBlacklist'],
   birthdays: ['BirthdayConfig'],
   channel_health: ['ChannelHealthConfig'],
-  codepolice: ['CodePoliceRule'],
   custom_forms: ['CustomForm'],
   doing_lists: ['DoingList', 'DoingListColumn'],
   drops: ['DropConfig'],

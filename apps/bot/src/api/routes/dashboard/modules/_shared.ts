@@ -89,25 +89,19 @@ export function normalizeBrokenRulesPayload(value: string): string {
 export const buildModuleUpdatesForPreset = (presetKey: DashboardPresetKey) => {
   if (presetKey === 'dev') {
     return {
-      codePoliceEnabled: false,
       autoNicknameModerationEnabled: false,
       sanctionSyncEnabled: false,
-      translationEnabled: false,
     };
   }
   if (presetKey === 'gaming') {
     return {
-      codePoliceEnabled: true,
       autoNicknameModerationEnabled: true,
       sanctionSyncEnabled: true,
-      translationEnabled: true,
     };
   }
   return {
-    codePoliceEnabled: false,
     autoNicknameModerationEnabled: true,
     sanctionSyncEnabled: false,
-    translationEnabled: true,
   };
 };
 

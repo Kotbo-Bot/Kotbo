@@ -95,8 +95,6 @@ class DashboardStore {
     crossServerSanctionsEnabled: true,
     sanctionReportEnabled: true,
     sanctionReportSkipBots: false,
-    translationEnabled: false,
-    codePoliceEnabled: false,
     analyticsEnabled: true,
     githubReleasesEnabled: false,
     digestEnabled: false,
@@ -374,8 +372,6 @@ class DashboardStore {
         this.state.crossServerSanctionsEnabled = data.crossServerSanctionsEnabled ?? true;
         this.state.sanctionReportEnabled = data.sanctionReportEnabled ?? true;
         this.state.sanctionReportSkipBots = data.sanctionReportSkipBots ?? false;
-        this.state.translationEnabled = data.translationEnabled || false;
-        this.state.codePoliceEnabled = data.codePoliceEnabled || false;
         this.state.analyticsEnabled = data.analyticsEnabled ?? true;
         this.state.githubReleasesEnabled = data.githubReleasesEnabled || false;
         this.state.digestEnabled = data.digestEnabled || false;

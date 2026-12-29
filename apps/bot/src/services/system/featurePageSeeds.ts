@@ -58,11 +58,6 @@ const MODULE_SEO: Record<string, { slug: { fr: string; en: string }; nameFr?: st
     nameEn: 'Ban appeals',
     descriptionEn: 'Public appeal form and handling of requests.',
   },
-  codepolice: {
-    slug: { fr: 'code-police', en: 'code-police' },
-    nameEn: 'Police Code',
-    descriptionEn: 'Syntax and best-practice checks on code snippets.',
-  },
   security_verification: {
     slug: { fr: 'verification-captcha-discord', en: 'discord-captcha-verification' },
     nameEn: 'Security verification',
@@ -248,11 +243,6 @@ const MODULE_SEO: Record<string, { slug: { fr: string; en: string }; nameFr?: st
     slug: { fr: 'createur-embeds', en: 'embed-builder' },
     nameEn: 'Embed builder',
     descriptionEn: 'Composing and sending custom embeds.',
-  },
-  translation: {
-    slug: { fr: 'traduction-automatique', en: 'automatic-translation' },
-    nameEn: 'Automatic translation',
-    descriptionEn: 'On-demand translation of messages into the configured language.',
   },
   digest: {
     slug: { fr: 'digest', en: 'digest' },

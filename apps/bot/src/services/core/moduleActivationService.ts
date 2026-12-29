@@ -35,8 +35,6 @@ import { getModuleStates, invalidateModuleStates } from './moduleGate.js';
 import { UserFacingError } from '../../utils/userFacingError.js';
 
 const KOTBO_MODULE_BY_KEY: Record<string, KotboModule> = {
-  'codepolice': 'codePolice',
-  'translation': 'translation',
   'sanctions': 'sanction',
   'nickname_moderation': 'nicknameModeration',
   'auto_thread': 'autoThread',
