@@ -472,6 +472,8 @@ model Guild {
   reactionRoleDailyStats ReactionRoleDailyStat[]
   contentItemDailyStats ContentItemDailyStat[]
   outgoingWebhooks OutgoingWebhook[]
+  helloAssoConnection HelloAssoConnection?
+  helloAssoPayments HelloAssoPayment[]
   doingLists       DoingList[]
   communitySite    CommunitySite?
 

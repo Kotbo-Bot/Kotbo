@@ -1,0 +1,44 @@
+// HelloAsso : les paiements d'une association déclenchent des automatisations
+// une fois le payeur rattaché à un membre Discord.
+
+model HelloAssoConnection {
+  guildId          String @id
+  organizationSlug String
+  clientId         String
+  // Chiffré au repos (utils/secretBox).
+  clientSecret     String
+  // Jeton de l'URL de notification : il désigne le serveur et tient lieu de
+  // secret, HelloAsso ne signant que les notifications de ses partenaires.
+  urlToken         String @unique
+  // Vide = toutes les campagnes de l'association.
+  formSlug         String?
+  minAmountCents   Int    @default(0)
+
+  lastNotificationAt DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@map("helloasso_connections")
+}
+
+/// Commande HelloAsso payée. `userId` vide = pas encore rattachée à un membre.
+model HelloAssoPayment {
+  id          String    @id @default(cuid())
+  guildId     String
+  orderId     String
+  // Empreinte SHA-256 de l'email du payeur : l'email lui-même n'est pas gardé.
+  emailHash   String
+  amountCents Int
+  formSlug    String
+  userId      String?
+  claimedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@unique([guildId, orderId])
+  @@index([userId])
+  @@map("helloasso_payments")
+}

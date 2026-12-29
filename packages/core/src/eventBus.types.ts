@@ -530,6 +530,16 @@ export interface TicketParticipantEvent {
   timestamp: number;
 }
 
+/** Commande HelloAsso rattachée à un membre. L'email du payeur n'est jamais transporté. */
+export interface HelloAssoPaidEvent {
+  guildId: string;
+  userId: string;
+  orderId: string;
+  amountCents: number;
+  formSlug: string;
+  timestamp: number;
+}
+
 /** Première note laissée au sondage de satisfaction d'un ticket. */
 export interface TicketRatedEvent {
   /** Ticket anonyme : les webhooks sortants taisent son auteur. */
@@ -1097,6 +1107,7 @@ export interface KotboEventMap {
   'ticket:created': TicketCreatedEvent;
   'ticket:closed': TicketClosedEvent;
   'ticket:rated': TicketRatedEvent;
+  'helloasso:paid': HelloAssoPaidEvent;
   'ticket:claimed': TicketLifecycleEvent;
   'ticket:reopened': TicketLifecycleEvent;
   'ticket:deleted': TicketLifecycleEvent;
