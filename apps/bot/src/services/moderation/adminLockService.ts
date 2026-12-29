@@ -479,17 +479,17 @@ async function notifyNativeRevert(
   client: Client,
   guild: Guild,
   config: { adminLockNotifyChannelId: string | null },
-  params: { title: string; executorId: string; details: string }
+  params: { title: string; executorId: string; details: string; failed: boolean }
 ): Promise<void> {
   await tripCircuitBreakerIfNeeded(client, guild);
   const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
 
   const embed = new EmbedBuilder()
-    .setTitle(params.title)
+    .setTitle(params.failed ? m.y1_adminlock_failed_title({}, { locale }) : params.title)
     .setColor(0xed4245)
     .addFields(
       { name: m.y1_adminlock_field_executor({}, { locale }), value: `<@${params.executorId}>`, inline: true },
-      { name: m.y1_adminlock_field_action({}, { locale }), value: m.y1_adminlock_field_reverted({}, { locale }), inline: true },
+      { name: m.y1_adminlock_field_action({}, { locale }), value: params.failed ? m.y1_adminlock_field_failed({}, { locale }) : m.y1_adminlock_field_reverted({}, { locale }), inline: true },
       { name: m.y1_adminlock_field_details({}, { locale }), value: params.details, inline: false },
     )
     .setTimestamp();
@@ -503,15 +503,19 @@ async function notifyNativeRevert(
 
   await mirrorModlogToStaffServer(client, guild.id, embed).catch(() => null);
 
-  await notifyAdminLock(guild.id, params.executorId, {
-    title: m.y1_adminlock_reverted_dm_title({}, { locale }),
-    message: m.y1_adminlock_reverted_dm({ guild: guild.name }, { locale }),
-  });
+  if (!params.failed) {
+    await notifyAdminLock(guild.id, params.executorId, {
+      title: m.y1_adminlock_reverted_dm_title({}, { locale }),
+      message: m.y1_adminlock_reverted_dm({ guild: guild.name }, { locale }),
+    });
+  }
 
-  if (guild.ownerId !== params.executorId) {
+  // Un échec se signale toujours au propriétaire : personne d'autre ne peut le rattraper.
+  if (params.failed || guild.ownerId !== params.executorId) {
+    const values = { userId: params.executorId, details: params.details };
     await notifyAdminLock(guild.id, guild.ownerId, {
       title: 'Admin Permission Lock',
-      message: m.y1_adminlock_reverted_owner({ userId: params.executorId, details: params.details }, { locale }),
+      message: params.failed ? m.y1_adminlock_failed_owner(values, { locale }) : m.y1_adminlock_reverted_owner(values, { locale }),
     });
   }
 }
@@ -555,12 +559,15 @@ async function handleNativeAdminChange(
     if (!role) return;
 
     markBotRevert(revertKey);
+    let failed = false;
     await role.delete(m.y1_adminlock_reason_role_created({}, { locale })).catch((err) => {
-      logger.error('AdminLockService', `Impossible de supprimer le rôle ${roleId} (revert admin-lock):`, err);
+      failed = true;
+      logger.warn('AdminLockService', `Impossible de supprimer le rôle ${roleId} (revert admin-lock):`, err);
     });
 
     await notifyNativeRevert(client, guild, config, {
       title: m.y1_adminlock_role_created_title({}, { locale }),
+      failed,
       executorId,
       details: m.y1_adminlock_details_role({ name: role.name, roleId }, { locale }),
     });
@@ -585,14 +592,17 @@ async function handleNativeAdminChange(
     if (!role) return;
 
     markBotRevert(revertKey);
+    let failed = false;
     await role
       .setPermissions(oldBits, m.y1_adminlock_reason_restore({}, { locale }))
       .catch((err) => {
-        logger.error('AdminLockService', `Impossible de restaurer les permissions du rôle ${roleId} (revert admin-lock):`, err);
+        failed = true;
+        logger.warn('AdminLockService', `Impossible de restaurer les permissions du rôle ${roleId} (revert admin-lock):`, err);
       });
 
     await notifyNativeRevert(client, guild, config, {
       title: m.y1_adminlock_role_updated_title({}, { locale }),
+      failed,
       executorId,
       details: m.y1_adminlock_details_role({ name: role.name, roleId }, { locale }),
     });
@@ -617,13 +627,15 @@ async function handleNativeAdminChange(
     if (!member) return;
 
     const revertedRoleNames: string[] = [];
+    let failed = false;
     for (const r of adminRoles) {
       const revertKey = `${guild.id}:${memberId}:${r.id}:member_role_update`;
       if (wasRecentBotRevert(revertKey)) continue;
 
       markBotRevert(revertKey);
       await member.roles.remove(r.id, m.y1_adminlock_reason_member_grant({}, { locale })).catch((err) => {
-        logger.error('AdminLockService', `Impossible de retirer le rôle ${r.id} de ${memberId} (revert admin-lock):`, err);
+        failed = true;
+        logger.warn('AdminLockService', `Impossible de retirer le rôle ${r.id} de ${memberId} (revert admin-lock):`, err);
       });
       revertedRoleNames.push(r.name);
     }
@@ -632,6 +644,7 @@ async function handleNativeAdminChange(
 
     await notifyNativeRevert(client, guild, config, {
       title: m.y1_adminlock_member_grant_title({}, { locale }),
+      failed,
       executorId,
       details: m.y1_adminlock_details_member({ userId: memberId, roles: revertedRoleNames.join(', ') }, { locale }),
     });
@@ -683,20 +696,22 @@ async function handleBurstSuspendCheck(
   if (adminRoles.length === 0) return;
 
   const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
+  let failed = false;
   for (const role of adminRoles) {
     await member.roles.remove(role.id, m.y1_adminlock_reason_burst({}, { locale })).catch((err) => {
-      logger.error('AdminLockService', `Impossible de retirer le rôle ${role.id} de ${executorId} (anti-rafale):`, err);
+      failed = true;
+      logger.warn('AdminLockService', `Impossible de retirer le rôle ${role.id} de ${executorId} (anti-rafale):`, err);
     });
   }
 
   const embed = new EmbedBuilder()
-    .setTitle(m.y1_adminlock_burst_title({}, { locale }))
+    .setTitle(failed ? m.y1_adminlock_failed_title({}, { locale }) : m.y1_adminlock_burst_title({}, { locale }))
     .setColor(0xed4245)
     .addFields(
       { name: m.y1_adminlock_burst_field_member({}, { locale }), value: `<@${executorId}>`, inline: true },
       { name: m.y1_adminlock_burst_field_roles({}, { locale }), value: adminRoles.map((r) => r.name).join(', '), inline: true },
     )
-    .setDescription(m.y1_adminlock_burst_desc({}, { locale }))
+    .setDescription(failed ? m.y1_adminlock_field_failed({}, { locale }) : m.y1_adminlock_burst_desc({}, { locale }))
     .setTimestamp();
 
   const channel = await resolveEventLogChannel(guild, 'security_admin_lock', 'AdminLockService', {
