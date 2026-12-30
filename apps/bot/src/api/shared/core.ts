@@ -161,18 +161,6 @@ export const getMissingOAuthConfig = ({ includeSecret = false }: { includeSecret
   return missing;
 };
 
-export const getClientIp = (req: IncomingMessage): string => {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (forwarded) {
-    if (typeof forwarded === 'string') {
-      return forwarded.split(',')[0].trim();
-    } else if (Array.isArray(forwarded) && forwarded.length > 0) {
-      return forwarded[0].trim();
-    }
-  }
-  return req.socket.remoteAddress || '127.0.0.1';
-};
-
 export {
   configRateLimiter,
   errorReportRateLimiter,

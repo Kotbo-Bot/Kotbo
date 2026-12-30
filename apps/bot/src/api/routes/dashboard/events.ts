@@ -33,6 +33,7 @@ import {
   swapTournamentSeeds,
 } from '../../../services/features/tournament/tournamentService.js';
 import { UserFacingError } from '../../../utils/userFacingError.js';
+import { assertEventDates } from '../../../services/features/customEventUpdate.js';
 import { isGuildChannel } from '../../../utils/panelMessage.js';
 import { normalizeAdventConfig, normalizeEggHuntConfig } from '@kotbo/shared';
 
@@ -277,6 +278,21 @@ export function createEventsRouter(client: Client) {
       await assertGuildForm(guildId, body.formId);
       // Le champ « nombre de membres » du dashboard envoie un nombre ; la colonne est un String.
       if (typeof body.triggerValue === 'number') body.triggerValue = String(body.triggerValue);
+      if ((body.triggerType ?? currentEvent?.triggerType) === 'SCHEDULED'
+        && typeof body.triggerValue === 'string' && body.triggerValue && Number.isNaN(Date.parse(body.triggerValue))) {
+        return send(c, { error: 'Date de début invalide' }, 400);
+      }
+      if (currentEvent) {
+        const startOf = (type: unknown, value: unknown) => type === 'SCHEDULED' ? value as string | null : null;
+        const endOf = (config: unknown) => (config as { endTime?: unknown } | null | undefined)?.endTime;
+        assertEventDates(
+          {
+            start: startOf(body.triggerType === undefined ? currentEvent.triggerType : body.triggerType, body.triggerValue ?? currentEvent.triggerValue),
+            end: endOf(body.config === undefined ? currentEvent.config : body.config),
+          },
+          { start: startOf(currentEvent.triggerType, currentEvent.triggerValue), end: endOf(currentEvent.config) },
+        );
+      }
 
       // Le corps vient du dashboard : on ne recopie que les champs presents,
       // et les listes imbriquees ne sont acceptees que dans leur forme attendue.

@@ -1,5 +1,5 @@
 /** Outils MCP - write members alt accounts (permission WRITE_MEMBERS). */
-import { getAllLinkedUserIds, linkAccounts, unlinkAccounts } from '../../../services/moderation/altAccountService.js';
+import { linkAccounts, unlinkAccounts } from '../../../services/moderation/altAccountService.js';
 import prisma from '../../../utils/db.js';
 import { LinkedAccountStatus, LinkedAccountType } from '@prisma/client';
 import { z } from 'zod';
@@ -67,49 +67,6 @@ export function registerWriteMembersAltAccountsTools(ctx: McpToolContext) {
     );
 
     // get_linked_accounts - Lister les comptes liés à un membre
-    server.registerTool(
-      'get_linked_accounts',
-      {
-        description: "Liste tous les comptes liés (doubles comptes) d'un membre. Requiert WRITE_MEMBERS.",
-        inputSchema: {
-          member: z.string().describe('Nom, surnom, @mention ou ID Discord du membre'),
-        },
-        _meta: toolMeta,
-      },
-      guard('WRITE_MEMBERS', async ({ member }) => {
-        const resolved = await resolveMember(guildId, member);
-        if (!resolved.ok) return resolved.response;
-
-        try {
-          const linkedIds = await getAllLinkedUserIds(guildId, resolved.userId);
-          const others = linkedIds.filter(id => id !== resolved.userId);
-
-          if (others.length === 0) {
-            return ok({ userId: resolved.userId, label: resolved.label, linkedAccounts: [] });
-          }
-
-          // Enrichir avec les profils
-          const profiles = await prisma.memberProfile.findMany({
-            where: { guildId, userId: { in: others } },
-            select: { userId: true, username: true, displayName: true },
-          });
-          const profileMap = new Map(profiles.map(p => [p.userId, p]));
-
-          return ok({
-            userId: resolved.userId,
-            label: resolved.label,
-            linkedAccounts: others.map(id => ({
-              userId: id,
-              username: profileMap.get(id)?.username ?? null,
-              displayName: profileMap.get(id)?.displayName ?? null,
-            })),
-          });
-        } catch (e) {
-          return toolError(e);
-        }
-      })
-    );
-
     // unlink_accounts - Supprimer le lien entre deux comptes
     server.registerTool(
       'unlink_accounts',

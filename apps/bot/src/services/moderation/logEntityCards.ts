@@ -15,7 +15,8 @@ import {
   type Guild,
 } from 'discord.js';
 
-import { getEffectiveLocale } from '../../utils/i18n.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { getEffectiveLocale, type BotLocale } from '../../utils/i18n.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
 
 export const LOG_CARD_PREFIX = 'logcard:';
@@ -29,15 +30,15 @@ export interface LogEntityRefs {
 }
 
 /** Rangée de boutons vers les fiches des entités du log, ou `null` s'il n'y en a aucune. */
-export function buildLogEntityRow(refs: LogEntityRefs): ActionRowBuilder<ButtonBuilder> | null {
+export function buildLogEntityRow(refs: LogEntityRefs, locale: BotLocale): ActionRowBuilder<ButtonBuilder> | null {
   const buttons: ButtonBuilder[] = [];
   const add = (kind: EntityKind, id: string | null | undefined, label: string) => {
     if (!id || !/^\d{17,20}$/.test(id)) return;
     buttons.push(new ButtonBuilder().setCustomId(`${LOG_CARD_PREFIX}${kind}:${id}`).setLabel(label).setStyle(ButtonStyle.Secondary));
   };
-  add('role', refs.roleId, 'Rôle');
-  add('channel', refs.channelId, 'Salon');
-  add('emoji', refs.emojiId, 'Emoji');
+  add('role', refs.roleId, m.y5_advancedLogs_role({}, { locale }));
+  add('channel', refs.channelId, m.y5_advancedLogs_channel({}, { locale }));
+  add('emoji', refs.emojiId, m.alog_emoji_update_noun({}, { locale }));
   return buttons.length > 0 ? new ActionRowBuilder<ButtonBuilder>().addComponents(buttons) : null;
 }
 
@@ -75,8 +76,9 @@ export async function renderLogEntityCard(interaction: ButtonInteraction, guild:
 
 export async function handleLogEntityButton(interaction: ButtonInteraction): Promise<void> {
   const [, kind, id] = interaction.customId.split(':');
+  const locale = await getEffectiveLocale(interaction);
   if (!interaction.guild || (kind !== 'role' && kind !== 'channel' && kind !== 'emoji') || !id) {
-    await interaction.reply({ content: 'Fiche indisponible.', flags: [MessageFlags.Ephemeral] });
+    await interaction.reply({ content: m.log_card_unavailable({}, { locale }), flags: [MessageFlags.Ephemeral] });
     return;
   }
   await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
@@ -84,8 +86,8 @@ export async function handleLogEntityButton(interaction: ButtonInteraction): Pro
     const card = await renderLogEntityCard(interaction, interaction.guild, kind, id);
     await interaction.editReply(card
       ? { embeds: [card], allowedMentions: { parse: [] } }
-      : { content: 'Cet élément n’existe plus sur le serveur.' });
+      : { content: m.log_card_gone({}, { locale }) });
   } catch (error) {
-    await interaction.editReply({ content: publicErrorMessage(error, 'Fiche indisponible.') }).catch(() => null);
+    await interaction.editReply({ content: publicErrorMessage(error, m.log_card_unavailable({}, { locale })) }).catch(() => null);
   }
 }

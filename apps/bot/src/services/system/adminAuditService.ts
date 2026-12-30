@@ -5,7 +5,6 @@
  * force, redemarrage de shard, broadcast, blacklist...). Sans trace horodatee
  * nommant l'auteur, une action destructrice est indistinguable d'un bug.
  */
-import type { IncomingMessage } from 'node:http';
 import type { Prisma } from '@prisma/client';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
@@ -23,21 +22,6 @@ export interface AdminAuditEntry {
   metadata?: Prisma.InputJsonValue | null;
   outcome?: AdminAuditOutcome;
   ip?: string | null;
-}
-
-/**
- * Extrait l'IP appelante en tenant compte du reverse proxy nginx place devant
- * l'API en production.
- */
-export function resolveRequestIp(req: IncomingMessage): string | null {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim()) {
-    return forwarded.split(',')[0].trim();
-  }
-  if (Array.isArray(forwarded) && forwarded.length > 0) {
-    return forwarded[0].split(',')[0].trim();
-  }
-  return req.socket?.remoteAddress ?? null;
 }
 
 /**

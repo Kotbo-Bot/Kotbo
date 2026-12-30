@@ -17,7 +17,7 @@
   import { PUBLIC_BACKGROUNDS, PUBLIC_DENSITIES, PUBLIC_FONTS, type PublicTheme } from '../lib/publicTheme';
   import { authStore } from '../lib/stores/auth.svelte';
   import { toast } from '../lib/stores/toast.svelte';
-  import { m } from '../lib/i18n';
+  import { dynamicMessage, m } from '../lib/i18n';
 
   let loading = $state(true);
   let saving = $state(false);
@@ -83,8 +83,8 @@
     { path: 'giveaways', label: () => m.pph_page_giveaways() },
   ];
 
-  const backgroundOptions = $derived(PUBLIC_BACKGROUNDS.map((v) => ({ value: v, label: m[`pph_bg_${v}`]() })));
-  const densityOptions = $derived(PUBLIC_DENSITIES.map((v) => ({ value: v, label: m[`pph_density_${v}`]() })));
+  const backgroundOptions = $derived(PUBLIC_BACKGROUNDS.map((v) => ({ value: v, label: dynamicMessage(`pph_bg_${v}`) ?? v })));
+  const densityOptions = $derived(PUBLIC_DENSITIES.map((v) => ({ value: v, label: dynamicMessage(`pph_density_${v}`) ?? v })));
 
   const input = 'w-full bg-surface-container rounded-lg px-3 py-2 text-sm outline-none border border-field-border focus:border-primary';
 </script>

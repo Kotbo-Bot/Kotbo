@@ -474,7 +474,7 @@
             <SearchableSelect bind:value={extra.giveawayId} options={giveawayOptions} placeholder={m.quz_rew_giveaway_pick()} showId={false} />
           {:else}
             <textarea rows="3" maxlength="1500" bind:value={extra.content} aria-label={m.quz_rew_message()} class={input}></textarea>
-            <p class="text-2xs text-on-surface-variant">{m.quz_rew_message_hint()}</p>
+            <p class="text-2xs text-on-surface-variant">{m.quz_rew_message_hint({ user: '{user}', quest: '{quest}', target: '{target}' })}</p>
             <SearchableSelect bind:value={extra.channelId} options={channelOptions} placeholder={m.quz_rew_channel()} showId={false} />
           {/if}
         </div>

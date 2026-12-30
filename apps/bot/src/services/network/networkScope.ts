@@ -59,6 +59,8 @@ export const LOCAL_MODELS: ReadonlySet<string> = new Set([
   'RankedTierRole', 'SuggestionConfig', 'GiveawayConfig', 'DropConfig', 'BanAppealConfig',
   'WellbeingConfig', 'RpgClanTowerConfig', 'RpgTowerConfig', 'ArchipelagoConfig', 'ShopRoleGrant',
   'WellbeingBreakGlassLog', 'CommunitySite', 'SiteAsset', 'BirthdayConfig',
+  // Chaque serveur du réseau fête et annonce de son côté ; seule la date du membre est partagée.
+  'BirthdayCelebration', 'BirthdayAnnouncement',
   // Dossiers confidentiels : seule la cellule de leur serveur les lit. Leurs
   // notes suivent par `caseId`, sans `guildId` à rediriger.
   'WellbeingCase',

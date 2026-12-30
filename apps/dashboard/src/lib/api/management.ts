@@ -10,8 +10,8 @@ export async function fetchFeatureConfigurations(guildId = authStore.selectedGui
   });
 }
 
-export async function fetchSuspectedDetections(guildId = authStore.selectedGuildId) {
-  return dashboardRequest('/detections', {
+export async function fetchSuspectedDetections(guildId = authStore.selectedGuildId, ids?: string[]) {
+  return dashboardRequest(ids ? `/detections?ids=${ids.join(',')}` : '/detections', {
     method: 'GET',
     guildId,
     errorContext: 'API Error (Fetch Suspected Detections):'

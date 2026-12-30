@@ -161,6 +161,8 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
   let detections = $state<DetectionItem[]>([]);
   let loadingDetections = $state(true);
   let detectionsError = $state('');
+  let loadingMoreDetections = $state(false);
+  let detectionsLoad = 0; // un rechargement abandonne les lots du précédent
   let reportModalDetection = $state<DetectionItem | null>(null);
   let loadingReportEvidence = $state(false);
 
@@ -185,7 +187,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
   $effect(() => {
     void $router.url;
     const userId = new URLSearchParams(window.location.search).get('report');
-    if (!userId || loadingDetections) return;
+    if (!userId || loadingDetections || loadingMoreDetections) return;
     untrack(() => {
       const detection = detections.find((d) => d.id === userId);
       if (detection) openReport(detection);
@@ -252,16 +254,35 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
 
   async function loadDetections() {
     if (!authStore.selectedGuildId) return;
+    const load = ++detectionsLoad;
+    const guildId = authStore.selectedGuildId;
     loadingDetections = true;
+    loadingMoreDetections = false;
     detectionsError = '';
     try {
-      const res = await fetchSuspectedDetections(authStore.selectedGuildId);
+      const res = await fetchSuspectedDetections(guildId);
+      if (load !== detectionsLoad) return;
       detections = res?.detections ?? [];
+      loadingDetections = false;
+      const pending: string[] = res?.pendingIds ?? [];
+      loadingMoreDetections = pending.length > 0;
+      for (let start = 0; start < pending.length; start += 50) {
+        const next = await fetchSuspectedDetections(guildId, pending.slice(start, start + 50));
+        if (load !== detectionsLoad) return;
+        detections = [...detections, ...(next?.detections ?? [])];
+      }
     } catch (err) {
-      detections = [];
-      detectionsError = errorMessage(err) || m.da_error_load();
+      if (load !== detectionsLoad) return;
+      // Un lot suivant qui échoue ne retire pas ce qui est déjà affiché.
+      if (loadingDetections) {
+        detections = [];
+        detectionsError = errorMessage(err) || m.da_error_load();
+      } else {
+        toast.error(errorMessage(err) || m.da_error_load());
+      }
     }
-    finally { loadingDetections = false; }
+    loadingDetections = false;
+    loadingMoreDetections = false;
   }
 
   // ── Filtres et tri des détections ──
@@ -817,6 +838,10 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
         <p class="mt-1 text-xl font-bold text-warning">{detectionStats.left}</p>
       </div>
     </div>
+
+    {#if loadingMoreDetections}
+      <div class="mb-6"><LoadingHint context="data" /></div>
+    {/if}
 
     <!-- Scan controls -->
     <div class="flex flex-wrap items-center gap-3 mb-6 p-4 rounded-lg border border-outline-variant/10 bg-surface-container-low/30">

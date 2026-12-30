@@ -5,6 +5,7 @@ import { logger } from '../../../../utils/logger.js';
 import { fail, guildRoute, readBody, send } from '../../../hono/dashboard/kit.js';
 import { getGuildName, pushAudit } from '../../../shared.js';
 import {
+  ALLOWED_API_KEY_PERMISSIONS,
   getStaffMember,
   
   
@@ -36,9 +37,6 @@ import {
   
   
 } from '../../../../services/staff/staffManagementService.js';
-
-/** Permissions qu'une clé peut porter : celles que le serveur sait réellement honorer. */
-export const ALLOWED_API_KEY_PERMISSIONS = ['recruitment:forms', 'recruitment:manage'] as const;
 
 export function createApiKeysRouter(client: Client) {
   const router = new Hono();

@@ -24,6 +24,7 @@ import {
   BIRTHDAY_PATCH_REFUSALS,
 } from '../../../services/features/birthdayService.js';
 import { getMemberIdentities } from '../../../services/moderation/memberIdentityService.js';
+import { isAutoGrantableRole } from '../../../utils/adminLockPermissions.js';
 import { type McpToolContext, err, ok, toolError } from '../toolkit.js';
 
 const CHANNEL = z.string().nullable().optional();
@@ -135,6 +136,9 @@ export function registerBirthdayTools(ctx: McpToolContext) {
       const { patch } = parsed;
       const refusal = await checkBirthdayPatch(client, guildId, patch);
       if (refusal) return err(`${BIRTHDAY_PATCH_REFUSALS[refusal]}.`);
+      // Le dashboard enregistre ce rôle avec un avertissement à l'écran ; ici, personne ne le verrait.
+      const role = patch.roleId ? client.guilds.cache.get(guildId)?.roles.cache.get(patch.roleId) : undefined;
+      if (role && (!isAutoGrantableRole(role) || !role.editable)) return err('Le bot ne peut pas donner ce rôle.');
 
       try {
         const config = await updateBirthdayConfig(client, guildId, patch);

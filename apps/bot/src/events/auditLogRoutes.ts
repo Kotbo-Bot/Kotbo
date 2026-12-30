@@ -24,6 +24,8 @@ import {
 import type { LogEventType } from '@kotbo/shared';
 import { isLogEventEnabled, sendLogEmbed } from '../utils/logDispatch.js';
 import { logger } from '../utils/logger.js';
+import { plainMessage, resolveGuildLocale, type BotLocale, type PlainMessageKey } from '../utils/i18n.js';
+import * as m from '../lib/paraglide/messages.js';
 import { auditExecutor, awaitAuditEntry } from './auditFeed.js';
 import { diffPermissions, formatPermissionDiff } from '../utils/logDiff.js';
 import { buildLogEntityRow, logRows } from '../services/moderation/logEntityCards.js';
@@ -31,70 +33,75 @@ import { buildMemberCaseActionRow } from '../services/moderation/memberCaseServi
 
 type Change = { key: string; old?: unknown; new?: unknown };
 
-const KEY_LABELS: Record<string, string> = {
-  name: 'Nom',
-  description: 'Description',
-  channel_id: 'Salon',
-  type: 'Type',
-  avatar_hash: 'Avatar',
-  icon_hash: 'Icône',
-  banner_hash: 'Bannière',
-  splash_hash: 'Image d’invitation',
-  discovery_splash_hash: 'Image de découverte',
-  topic: 'Sujet',
-  privacy_level: 'Confidentialité',
-  status: 'Statut',
-  entity_type: 'Lieu (type)',
-  location: 'Lieu',
-  scheduled_start_time: 'Début',
-  scheduled_end_time: 'Fin',
-  tags: 'Emoji associé',
-  format_type: 'Format',
-  available: 'Disponible',
-  permissions: 'Permissions',
-  enabled: 'Activée',
-  event_type: 'Déclencheur',
-  trigger_type: 'Type de règle',
-  trigger_metadata: 'Mots et filtres',
-  actions: 'Actions',
-  exempt_roles: 'Rôles exemptés',
-  exempt_channels: 'Salons exemptés',
-  volume: 'Volume',
-  emoji_id: 'Emoji',
-  emoji_name: 'Emoji',
-  vanity_url_code: 'Lien personnalisé',
-  verification_level: 'Niveau de vérification',
-  explicit_content_filter: 'Filtre de contenu',
-  default_message_notifications: 'Notifications par défaut',
-  afk_channel_id: 'Salon AFK',
-  afk_timeout: 'Délai AFK (s)',
-  system_channel_id: 'Salon système',
-  rules_channel_id: 'Salon du règlement',
-  public_updates_channel_id: 'Salon des mises à jour',
-  safety_alerts_channel_id: 'Salon des alertes',
-  widget_channel_id: 'Salon du widget',
-  widget_enabled: 'Widget',
-  owner_id: 'Propriétaire',
-  mfa_level: 'A2F de modération',
-  preferred_locale: 'Langue',
-  premium_progress_bar_enabled: 'Barre de progression des boosts',
-  system_channel_flags: 'Messages système',
-  expire_behavior: 'À l’expiration',
-  expire_grace_period: 'Délai de grâce',
-  enable_emoticons: 'Emojis de l’intégration',
-  user_limit: 'Limite d’utilisateurs',
+const KEY_LABELS: Record<string, PlainMessageKey> = {
+  name: 'alog_key_name',
+  description: 'alog_key_description',
+  channel_id: 'alog_key_channel_id',
+  type: 'alog_key_type',
+  avatar_hash: 'alog_key_avatar_hash',
+  icon_hash: 'alog_key_icon_hash',
+  banner_hash: 'alog_key_banner_hash',
+  splash_hash: 'alog_key_splash_hash',
+  discovery_splash_hash: 'alog_key_discovery_splash_hash',
+  topic: 'alog_key_topic',
+  privacy_level: 'alog_key_privacy_level',
+  status: 'alog_key_status',
+  entity_type: 'alog_key_entity_type',
+  location: 'alog_key_location',
+  scheduled_start_time: 'alog_key_scheduled_start_time',
+  scheduled_end_time: 'alog_key_scheduled_end_time',
+  tags: 'alog_key_tags',
+  format_type: 'alog_key_format_type',
+  available: 'alog_key_available',
+  permissions: 'alog_key_permissions',
+  enabled: 'alog_key_enabled',
+  event_type: 'alog_key_event_type',
+  trigger_type: 'alog_key_trigger_type',
+  trigger_metadata: 'alog_key_trigger_metadata',
+  actions: 'alog_key_actions',
+  exempt_roles: 'alog_key_exempt_roles',
+  exempt_channels: 'alog_key_exempt_channels',
+  volume: 'alog_key_volume',
+  emoji_id: 'alog_key_emoji_id',
+  emoji_name: 'alog_key_emoji_name',
+  vanity_url_code: 'alog_key_vanity_url_code',
+  verification_level: 'alog_key_verification_level',
+  explicit_content_filter: 'alog_key_explicit_content_filter',
+  default_message_notifications: 'alog_key_default_message_notifications',
+  afk_channel_id: 'alog_key_afk_channel_id',
+  afk_timeout: 'alog_key_afk_timeout',
+  system_channel_id: 'alog_key_system_channel_id',
+  rules_channel_id: 'alog_key_rules_channel_id',
+  public_updates_channel_id: 'alog_key_public_updates_channel_id',
+  safety_alerts_channel_id: 'alog_key_safety_alerts_channel_id',
+  widget_channel_id: 'alog_key_widget_channel_id',
+  widget_enabled: 'alog_key_widget_enabled',
+  owner_id: 'alog_key_owner_id',
+  mfa_level: 'alog_key_mfa_level',
+  preferred_locale: 'alog_key_preferred_locale',
+  premium_progress_bar_enabled: 'alog_key_premium_progress_bar_enabled',
+  system_channel_flags: 'alog_key_system_channel_flags',
+  expire_behavior: 'alog_key_expire_behavior',
+  expire_grace_period: 'alog_key_expire_grace_period',
+  enable_emoticons: 'alog_key_enable_emoticons',
+  user_limit: 'alog_key_user_limit',
 };
+
+/** Langue du serveur : tous les textes d'un log la suivent. */
+async function localeOf(guild: Guild): Promise<{ locale: BotLocale }> {
+  return { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) };
+}
 
 function short(value: string, max = 200): string {
   return value.length <= max ? value : `${value.slice(0, max - 1)}…`;
 }
 
-function formatValue(key: string, value: unknown): string {
+function formatValue(key: string, value: unknown, o: { locale: BotLocale }): string {
   if (value === null || value === undefined || value === '') return '—';
-  if (typeof value === 'boolean') return value ? 'Oui' : 'Non';
+  if (typeof value === 'boolean') return value ? m.y5_advancedLogs_yes({}, o) : m.y5_advancedLogs_no({}, o);
   if (key === 'owner_id' && typeof value === 'string') return `<@${value}>`;
   if (key.endsWith('channel_id') && typeof value === 'string') return `<#${value}>`;
-  if (key.endsWith('_hash')) return 'image';
+  if (key.endsWith('_hash')) return m.alog_image({}, o);
   if (Array.isArray(value)) {
     if (key === 'exempt_roles') return value.map((id) => `<@&${String(id)}>`).join(', ') || '—';
     if (key === 'exempt_channels') return value.map((id) => `<#${String(id)}>`).join(', ') || '—';
@@ -109,10 +116,12 @@ function formatValue(key: string, value: unknown): string {
  * Avant → après de chaque clé modifiée. Les permissions sont détaillées
  * (gagnées / perdues) plutôt que montrées en champ de bits illisible.
  */
-export function formatAuditChanges(changes: readonly Change[], max = 1024): string | null {
+export function formatAuditChanges(changes: readonly Change[], locale: BotLocale, max = 1024): string | null {
+  const o = { locale };
   const lines: string[] = [];
   for (const change of changes) {
-    const label = KEY_LABELS[change.key] ?? change.key;
+    const labelKey = KEY_LABELS[change.key];
+    const label = labelKey ? plainMessage(labelKey)({}, o) : change.key;
     if (change.key === 'permissions' || change.key === 'allow' || change.key === 'deny') {
       const diff = formatPermissionDiff(diffPermissions(change.old as string | null, change.new as string | null), 600);
       if (diff) lines.push(`**${label}**\n${diff}`);
@@ -120,9 +129,9 @@ export function formatAuditChanges(changes: readonly Change[], max = 1024): stri
     }
     const hasOld = change.old !== undefined;
     const hasNew = change.new !== undefined;
-    if (hasOld && hasNew) lines.push(`**${label}** : ${formatValue(change.key, change.old)} → ${formatValue(change.key, change.new)}`);
-    else if (hasNew) lines.push(`**${label}** : ${formatValue(change.key, change.new)}`);
-    else if (hasOld) lines.push(`**${label}** : ~~${formatValue(change.key, change.old)}~~`);
+    if (hasOld && hasNew) lines.push(m.alog_change_both({ label, before: formatValue(change.key, change.old, o), after: formatValue(change.key, change.new, o) }, o));
+    else if (hasNew) lines.push(m.alog_change_one({ label, value: formatValue(change.key, change.new, o) }, o));
+    else if (hasOld) lines.push(m.alog_change_one({ label, value: `~~${formatValue(change.key, change.old, o)}~~` }, o));
   }
   if (lines.length === 0) return null;
   const text = lines.join('\n');
@@ -138,8 +147,8 @@ function changedName(entry: GuildAuditLogsEntry): string | null {
 
 interface AuditRoute {
   logType: LogEventType;
-  titles: { create: string; update: string; delete: string };
-  noun: string;
+  titles: { create: PlainMessageKey; update: PlainMessageKey; delete: PlainMessageKey };
+  noun: PlainMessageKey;
 }
 
 const ROUTES: Partial<Record<AuditLogEvent, AuditRoute>> = {};
@@ -148,36 +157,36 @@ function route(actions: [AuditLogEvent, AuditLogEvent, AuditLogEvent], value: Au
 }
 
 route([AuditLogEvent.WebhookCreate, AuditLogEvent.WebhookUpdate, AuditLogEvent.WebhookDelete], {
-  logType: 'webhook_update', noun: 'Webhook',
-  titles: { create: '🪝 Webhook créé', update: '🪝 Webhook modifié', delete: '🪝 Webhook supprimé' },
+  logType: 'webhook_update', noun: 'alog_webhook_update_noun',
+  titles: { create: 'alog_webhook_update_create', update: 'alog_webhook_update_update', delete: 'alog_webhook_update_delete' },
 });
 route([AuditLogEvent.IntegrationCreate, AuditLogEvent.IntegrationUpdate, AuditLogEvent.IntegrationDelete], {
-  logType: 'integration_update', noun: 'Intégration',
-  titles: { create: '🧩 Intégration ajoutée', update: '🧩 Intégration modifiée', delete: '🧩 Intégration retirée' },
+  logType: 'integration_update', noun: 'alog_integration_update_noun',
+  titles: { create: 'alog_integration_update_create', update: 'alog_integration_update_update', delete: 'alog_integration_update_delete' },
 });
 route([AuditLogEvent.AutoModerationRuleCreate, AuditLogEvent.AutoModerationRuleUpdate, AuditLogEvent.AutoModerationRuleDelete], {
-  logType: 'automod_rule_update', noun: 'Règle',
-  titles: { create: '🛡️ Règle AutoMod créée', update: '🛡️ Règle AutoMod modifiée', delete: '🛡️ Règle AutoMod supprimée' },
+  logType: 'automod_rule_update', noun: 'alog_automod_rule_update_noun',
+  titles: { create: 'alog_automod_rule_update_create', update: 'alog_automod_rule_update_update', delete: 'alog_automod_rule_update_delete' },
 });
 route([AuditLogEvent.GuildScheduledEventCreate, AuditLogEvent.GuildScheduledEventUpdate, AuditLogEvent.GuildScheduledEventDelete], {
-  logType: 'scheduled_event', noun: 'Événement',
-  titles: { create: '📅 Événement programmé', update: '📅 Événement modifié', delete: '📅 Événement annulé' },
+  logType: 'scheduled_event', noun: 'alog_scheduled_event_noun',
+  titles: { create: 'alog_scheduled_event_create', update: 'alog_scheduled_event_update', delete: 'alog_scheduled_event_delete' },
 });
 route([AuditLogEvent.StageInstanceCreate, AuditLogEvent.StageInstanceUpdate, AuditLogEvent.StageInstanceDelete], {
-  logType: 'stage_update', noun: 'Conférence',
-  titles: { create: '🎤 Conférence lancée', update: '🎤 Conférence modifiée', delete: '🎤 Conférence terminée' },
+  logType: 'stage_update', noun: 'alog_stage_update_noun',
+  titles: { create: 'alog_stage_update_create', update: 'alog_stage_update_update', delete: 'alog_stage_update_delete' },
 });
 route([AuditLogEvent.EmojiCreate, AuditLogEvent.EmojiUpdate, AuditLogEvent.EmojiDelete], {
-  logType: 'emoji_update', noun: 'Emoji',
-  titles: { create: '😀 Emoji ajouté', update: '😀 Emoji modifié', delete: '😀 Emoji supprimé' },
+  logType: 'emoji_update', noun: 'alog_emoji_update_noun',
+  titles: { create: 'alog_emoji_update_create', update: 'alog_emoji_update_update', delete: 'alog_emoji_update_delete' },
 });
 route([AuditLogEvent.StickerCreate, AuditLogEvent.StickerUpdate, AuditLogEvent.StickerDelete], {
-  logType: 'sticker_update', noun: 'Sticker',
-  titles: { create: '🏷️ Sticker ajouté', update: '🏷️ Sticker modifié', delete: '🏷️ Sticker supprimé' },
+  logType: 'sticker_update', noun: 'alog_sticker_update_noun',
+  titles: { create: 'alog_sticker_update_create', update: 'alog_sticker_update_update', delete: 'alog_sticker_update_delete' },
 });
 route([AuditLogEvent.SoundboardSoundCreate, AuditLogEvent.SoundboardSoundUpdate, AuditLogEvent.SoundboardSoundDelete], {
-  logType: 'soundboard_update', noun: 'Son',
-  titles: { create: '🔊 Son ajouté', update: '🔊 Son modifié', delete: '🔊 Son supprimé' },
+  logType: 'soundboard_update', noun: 'alog_soundboard_update_noun',
+  titles: { create: 'alog_soundboard_update_create', update: 'alog_soundboard_update_update', delete: 'alog_soundboard_update_delete' },
 });
 
 const COLORS = { create: 0x2a9d8f, update: 0xf4a261, delete: 0xe63946 } as const;
@@ -190,16 +199,17 @@ function kindOf(entry: GuildAuditLogsEntry): 'create' | 'update' | 'delete' {
 
 async function logRoutedEntry(guild: Guild, entry: GuildAuditLogsEntry, routeDef: AuditRoute): Promise<void> {
   if (!(await isLogEventEnabled(guild.id, routeDef.logType))) return;
+  const o = await localeOf(guild);
   const kind = kindOf(entry);
   const name = changedName(entry);
   const embed = new EmbedBuilder()
     .setColor(COLORS[kind])
-    .setTitle(routeDef.titles[kind])
-    .addFields({ name: routeDef.noun, value: `${name ? `**${short(name, 100)}** ` : ''}(\`${entry.targetId ?? '?'}\`)`, inline: false })
+    .setTitle(plainMessage(routeDef.titles[kind])({}, o))
+    .addFields({ name: plainMessage(routeDef.noun)({}, o), value: `${name ? `**${short(name, 100)}** ` : ''}(\`${entry.targetId ?? '?'}\`)`, inline: false })
     .setTimestamp();
 
-  const changes = formatAuditChanges(entry.changes);
-  if (changes) embed.addFields({ name: kind === 'update' ? 'Modifications' : 'Détails', value: changes, inline: false });
+  const changes = formatAuditChanges(entry.changes, o.locale);
+  if (changes) embed.addFields({ name: kind === 'update' ? m.log_voicecfg_field_changes({}, o) : m.y5_advancedLogs_details({}, o), value: changes, inline: false });
 
   const channelChange = entry.changes.find((c) => c.key === 'channel_id');
   const extra = entry.extra as { channel?: { id?: string } } | null;
@@ -210,53 +220,56 @@ async function logRoutedEntry(guild: Guild, entry: GuildAuditLogsEntry, routeDef
   }
   if (emojiId) embed.setThumbnail(`https://cdn.discordapp.com/emojis/${emojiId}.webp?size=96`);
 
-  await sendLogEmbed(guild, embed, routeDef.logType, logRows(buildLogEntityRow({ channelId, emojiId })), auditExecutor(entry));
+  await sendLogEmbed(guild, embed, routeDef.logType, logRows(buildLogEntityRow({ channelId, emojiId }, o.locale)), auditExecutor(entry, o.locale));
 }
 
 async function logGuildUpdate(guild: Guild, entry: GuildAuditLogsEntry): Promise<void> {
   if (!(await isLogEventEnabled(guild.id, 'server_update'))) return;
-  const changes = formatAuditChanges(entry.changes);
+  const o = await localeOf(guild);
+  const changes = formatAuditChanges(entry.changes, o.locale);
   if (!changes) return;
   const embed = new EmbedBuilder()
     .setColor(COLORS.update)
-    .setTitle('⚙️ Serveur modifié')
-    .addFields({ name: 'Modifications', value: changes, inline: false })
+    .setTitle(m.alog_server_updated({}, o))
+    .addFields({ name: m.log_voicecfg_field_changes({}, o), value: changes, inline: false })
     .setTimestamp();
   const icon = guild.iconURL({ size: 128 });
   if (icon && entry.changes.some((c) => c.key === 'icon_hash')) embed.setThumbnail(icon);
-  await sendLogEmbed(guild, embed, 'server_update', undefined, auditExecutor(entry));
+  await sendLogEmbed(guild, embed, 'server_update', undefined, auditExecutor(entry, o.locale));
 }
 
 async function logPin(guild: Guild, entry: GuildAuditLogsEntry): Promise<void> {
   if (!(await isLogEventEnabled(guild.id, 'message_pin'))) return;
+  const o = await localeOf(guild);
   const extra = entry.extra as { channel?: { id?: string }; messageId?: string } | null;
   const channelId = extra?.channel?.id ?? null;
   const pinned = entry.action === AuditLogEvent.MessagePin;
   const link = channelId && extra?.messageId ? `https://discord.com/channels/${guild.id}/${channelId}/${extra.messageId}` : null;
   const embed = new EmbedBuilder()
     .setColor(pinned ? 0x6366f1 : 0x8d99ae)
-    .setTitle(pinned ? '📌 Message épinglé' : '📌 Message désépinglé')
+    .setTitle(pinned ? m.alog_pinned({}, o) : m.alog_unpinned({}, o))
     .addFields(
-      { name: 'Salon', value: channelId ? `<#${channelId}>` : 'Inconnu', inline: true },
-      { name: 'Auteur du message', value: entry.targetId ? `<@${entry.targetId}>` : 'Inconnu', inline: true },
-      ...(link ? [{ name: 'Message', value: `[Aller au message](${link})`, inline: true }] : []),
+      { name: m.y5_advancedLogs_channel({}, o), value: channelId ? `<#${channelId}>` : m.y5_advancedLogs_unknown({}, o), inline: true },
+      { name: m.alog_message_author({}, o), value: entry.targetId ? `<@${entry.targetId}>` : m.y5_advancedLogs_unknown({}, o), inline: true },
+      ...(link ? [{ name: m.alog_message({}, o), value: `[${m.alog_jump({}, o)}](${link})`, inline: true }] : []),
     )
     .setTimestamp();
-  await sendLogEmbed(guild, embed, 'message_pin', logRows(buildLogEntityRow({ channelId })), auditExecutor(entry), [channelId]);
+  await sendLogEmbed(guild, embed, 'message_pin', logRows(buildLogEntityRow({ channelId }, o.locale)), auditExecutor(entry, o.locale), [channelId]);
 }
 
 async function logPrune(guild: Guild, entry: GuildAuditLogsEntry): Promise<void> {
   if (!(await isLogEventEnabled(guild.id, 'member_prune'))) return;
+  const o = await localeOf(guild);
   const extra = entry.extra as { removed?: number; days?: number } | null;
   const embed = new EmbedBuilder()
     .setColor(COLORS.delete)
-    .setTitle('🧹 Membres inactifs purgés')
+    .setTitle(m.alog_prune_title({}, o))
     .addFields(
-      { name: 'Membres retirés', value: `${extra?.removed ?? '?'}`, inline: true },
-      { name: 'Inactifs depuis', value: extra?.days ? `${extra.days} jours` : 'Inconnu', inline: true },
+      { name: m.alog_prune_removed({}, o), value: `${extra?.removed ?? '?'}`, inline: true },
+      { name: m.alog_prune_days({}, o), value: extra?.days ? m.y5_advancedLogs_days({ count: extra.days }, o) : m.y5_advancedLogs_unknown({}, o), inline: true },
     )
     .setTimestamp();
-  await sendLogEmbed(guild, embed, 'member_prune', undefined, auditExecutor(entry));
+  await sendLogEmbed(guild, embed, 'member_prune', undefined, auditExecutor(entry, o.locale));
 }
 
 /** Rôle géré d'un bot : Discord le crée juste après l'ajout, on lui laisse un instant. */
@@ -268,27 +281,28 @@ async function botRole(guild: Guild, botId: string): Promise<Role | null> {
   return find();
 }
 
-function roleSummary(role: Role | null): string {
-  if (!role) return 'Aucun rôle dédié';
+function roleSummary(role: Role | null, o: { locale: BotLocale }): string {
+  if (!role) return m.alog_no_bot_role({}, o);
   const perms = role.permissions.toArray();
-  return `<@&${role.id}> (${role.name})\n${perms.length ? short(perms.join(', '), 800) : 'Aucune permission'}`;
+  return `<@&${role.id}> (${role.name})\n${perms.length ? short(perms.join(', '), 800) : m.alog_no_permission({}, o)}`;
 }
 
 async function logBotAdd(guild: Guild, entry: GuildAuditLogsEntry): Promise<void> {
   if (!(await isLogEventEnabled(guild.id, 'bot_update')) || !entry.targetId) return;
+  const o = await localeOf(guild);
   const role = await botRole(guild, entry.targetId);
   const bot = entry.target as User | null;
   const embed = new EmbedBuilder()
     .setColor(COLORS.create)
-    .setTitle('🤖 Bot ajouté')
+    .setTitle(m.alog_bot_added({}, o))
     .addFields(
       { name: 'Bot', value: `${bot?.tag ?? bot?.username ?? 'Bot'} (<@${entry.targetId}>)`, inline: false },
-      { name: 'Rôle du bot', value: roleSummary(role), inline: false },
+      { name: m.alog_bot_role({}, o), value: roleSummary(role, o), inline: false },
     )
     .setTimestamp();
   const avatar = bot?.displayAvatarURL?.({ size: 128 });
   if (avatar) embed.setThumbnail(avatar);
-  await sendLogEmbed(guild, embed, 'bot_update', logRows(buildLogEntityRow({ roleId: role?.id })), auditExecutor(entry));
+  await sendLogEmbed(guild, embed, 'bot_update', logRows(buildLogEntityRow({ roleId: role?.id }, o.locale)), auditExecutor(entry, o.locale));
 }
 
 /**
@@ -346,15 +360,16 @@ async function flushRoleReorder(guild: Guild, moves: Array<[string, RoleMove]>):
   const real = moves.filter(([, move]) => move.from !== move.to);
   if (real.length === 0 || isShiftOnly(real.map(([, move]) => move))) return;
   if (!(await isLogEventEnabled(guild.id, 'role_reorder'))) return;
+  const o = await localeOf(guild);
   const lines = real
     .sort((a, b) => b[1].to - a[1].to)
-    .map(([id, move]) => `<@&${id}> : ${move.from} → ${move.to}`);
+    .map(([id, move]) => `<@&${id}>${o.locale === 'fr' ? ' ' : ''}: ${move.from} → ${move.to}`);
   const embed = new EmbedBuilder()
     .setColor(COLORS.update)
-    .setTitle('↕️ Rôles réordonnés')
+    .setTitle(m.alog_roles_reordered({}, o))
     .setDescription(short(lines.join('\n'), 4000))
     .setTimestamp();
-  await sendLogEmbed(guild, embed, 'role_reorder', logRows(real.length === 1 ? buildLogEntityRow({ roleId: real[0][0] }) : null));
+  await sendLogEmbed(guild, embed, 'role_reorder', logRows(real.length === 1 ? buildLogEntityRow({ roleId: real[0][0] }, o.locale) : null));
 }
 
 // ── Conférences : intervenants ───────────────────────────────────────────────
@@ -370,60 +385,63 @@ export async function logStageSpeaker(oldState: VoiceState, newState: VoiceState
   if (!becameSpeaker && !leftStage && !askedToSpeak) return;
   if (!(await isLogEventEnabled(newState.guild.id, 'stage_update'))) return;
 
-  const title = becameSpeaker ? '🎤 Nouvel intervenant' : leftStage ? '🎤 Intervenant redevenu auditeur' : '✋ Demande de parole';
+  const o = await localeOf(newState.guild);
+  const title = becameSpeaker ? m.alog_stage_speaker({}, o) : leftStage ? m.alog_stage_listener({}, o) : m.alog_stage_request({}, o);
   const userId = newState.id;
   const embed = new EmbedBuilder()
     .setColor(0x6366f1)
     .setTitle(title)
     .addFields(
-      { name: 'Membre', value: `<@${userId}>`, inline: true },
-      { name: 'Conférence', value: `<#${channel.id}>`, inline: true },
+      { name: m.y5_advancedLogs_member({}, o), value: `<@${userId}>`, inline: true },
+      { name: m.alog_stage_update_noun({}, o), value: `<#${channel.id}>`, inline: true },
     )
     .setTimestamp();
-  await sendLogEmbed(newState.guild, embed, 'stage_update', logRows(buildMemberCaseActionRow(userId), buildLogEntityRow({ channelId: channel.id })), null, [channel.id]);
+  await sendLogEmbed(newState.guild, embed, 'stage_update', logRows(buildMemberCaseActionRow(userId, o.locale), buildLogEntityRow({ channelId: channel.id }, o.locale)), null, [channel.id]);
 }
 
 // ── Bots retirés ─────────────────────────────────────────────────────────────
 
 export async function logBotRemoved(guild: Guild, bot: { id: string; tag: string; role: Role | null }): Promise<void> {
   if (!(await isLogEventEnabled(guild.id, 'bot_update'))) return;
+  const o = await localeOf(guild);
   // Expulsé par un modérateur : Discord le note ; parti seul (ou intégration retirée) : rien.
   const kick = await awaitAuditEntry(guild, AuditLogEvent.MemberKick, { targetId: bot.id });
   const embed = new EmbedBuilder()
     .setColor(COLORS.delete)
-    .setTitle('🤖 Bot retiré')
+    .setTitle(m.alog_bot_removed({}, o))
     .addFields(
       { name: 'Bot', value: `${bot.tag} (<@${bot.id}>)`, inline: false },
-      { name: 'Rôle du bot', value: bot.role ? `${bot.role.name} (\`${bot.role.id}\`)` : 'Aucun rôle dédié', inline: false },
+      { name: m.alog_bot_role({}, o), value: bot.role ? `${bot.role.name} (\`${bot.role.id}\`)` : m.alog_no_bot_role({}, o), inline: false },
     )
     .setTimestamp();
-  await sendLogEmbed(guild, embed, 'bot_update', undefined, auditExecutor(kick));
+  await sendLogEmbed(guild, embed, 'bot_update', undefined, auditExecutor(kick, o.locale));
 }
 
 // ── Événements programmés : membres intéressés ───────────────────────────────
 
 async function logEventInterest(
   guild: Guild,
-  event: { id: string; name: string },
+  event: { id: string; name: string | null },
   user: User,
   interested: boolean,
 ): Promise<void> {
   if (!(await isLogEventEnabled(guild.id, 'scheduled_event_user'))) return;
+  const o = await localeOf(guild);
   const embed = new EmbedBuilder()
     .setColor(interested ? COLORS.create : 0x8d99ae)
-    .setTitle(interested ? '⭐ Membre intéressé par un événement' : '⭐ Membre plus intéressé')
+    .setTitle(interested ? m.alog_interested({}, o) : m.alog_not_interested({}, o))
     .addFields(
-      { name: 'Membre', value: `${user.tag ?? user.username} (<@${user.id}>)`, inline: true },
-      { name: 'Événement', value: `[${short(event.name, 100)}](https://discord.com/events/${guild.id}/${event.id})`, inline: true },
+      { name: m.y5_advancedLogs_member({}, o), value: `${user.tag ?? user.username} (<@${user.id}>)`, inline: true },
+      { name: m.alog_scheduled_event_noun({}, o), value: `[${short(event.name ?? m.alog_scheduled_event_noun({}, o), 100)}](https://discord.com/events/${guild.id}/${event.id})`, inline: true },
     )
     .setTimestamp();
-  await sendLogEmbed(guild, embed, 'scheduled_event_user', [buildMemberCaseActionRow(user.id)], { tag: user.tag ?? user.username, id: user.id });
+  await sendLogEmbed(guild, embed, 'scheduled_event_user', [buildMemberCaseActionRow(user.id, o.locale)], { tag: user.tag ?? user.username, id: user.id });
 }
 
 
 // ── Membres : pseudo, avatar, boost ──────────────────────────────────────────
 
-const lone = (user: User | null | undefined, id: string) => `${user?.tag ?? user?.username ?? 'Membre'} (<@${id}>)`;
+const lone = (user: User | null | undefined, id: string, o: { locale: BotLocale }) => `${user?.tag ?? user?.username ?? m.y5_advancedLogs_member({}, o)} (<@${id}>)`;
 
 /**
  * Pseudo, avatar de serveur et boost se lisent tous dans `GuildMemberUpdate`.
@@ -436,46 +454,49 @@ export async function logMemberUpdate(oldMember: GuildMember, newMember: GuildMe
   const user = newMember.user;
 
   if (oldMember.nickname !== newMember.nickname && await isLogEventEnabled(guild.id, 'member_nickname')) {
+    const o = await localeOf(guild);
     const entry = await awaitAuditEntry(guild, AuditLogEvent.MemberUpdate, {
       targetId: newMember.id,
       where: (e) => e.changes.some((c) => c.key === 'nick'),
     });
     const embed = new EmbedBuilder()
       .setColor(COLORS.update)
-      .setTitle('🏷️ Pseudo modifié')
+      .setTitle(m.alog_nick_updated({}, o))
       .addFields(
-        { name: 'Membre', value: lone(user, newMember.id), inline: false },
-        { name: 'Avant', value: oldMember.nickname ? short(oldMember.nickname, 100) : '_Aucun (nom d’utilisateur)_', inline: true },
-        { name: 'Après', value: newMember.nickname ? short(newMember.nickname, 100) : '_Aucun (nom d’utilisateur)_', inline: true },
+        { name: m.y5_advancedLogs_member({}, o), value: lone(user, newMember.id, o), inline: false },
+        { name: m.y5_advancedLogs_before({}, o), value: oldMember.nickname ? short(oldMember.nickname, 100) : m.alog_nick_none({}, o), inline: true },
+        { name: m.y5_advancedLogs_after({}, o), value: newMember.nickname ? short(newMember.nickname, 100) : m.alog_nick_none({}, o), inline: true },
       )
       .setTimestamp();
-    if (!entry) embed.addFields({ name: 'Auteur', value: 'Probablement le membre lui-même', inline: false });
-    await sendLogEmbed(guild, embed, 'member_nickname', [buildMemberCaseActionRow(newMember.id)], entry ? auditExecutor(entry) : { tag: user.tag ?? user.username, id: newMember.id });
+    if (!entry) embed.addFields({ name: m.y5_advancedLogs_author({}, o), value: m.alog_nick_self({}, o), inline: false });
+    await sendLogEmbed(guild, embed, 'member_nickname', [buildMemberCaseActionRow(newMember.id, o.locale)], entry ? auditExecutor(entry, o.locale) : { tag: user.tag ?? user.username, id: newMember.id });
   }
 
   if (oldMember.avatar !== newMember.avatar && await isLogEventEnabled(guild.id, 'member_avatar')) {
+    const o = await localeOf(guild);
     const url = newMember.avatarURL({ size: 256 });
     const embed = new EmbedBuilder()
       .setColor(COLORS.update)
-      .setTitle(url ? '🖼️ Avatar de serveur modifié' : '🖼️ Avatar de serveur retiré')
-      .addFields({ name: 'Membre', value: lone(user, newMember.id), inline: false })
+      .setTitle(url ? m.alog_guild_avatar_updated({}, o) : m.alog_guild_avatar_removed({}, o))
+      .addFields({ name: m.y5_advancedLogs_member({}, o), value: lone(user, newMember.id, o), inline: false })
       .setTimestamp();
     if (url) embed.setThumbnail(url);
-    await sendLogEmbed(guild, embed, 'member_avatar', [buildMemberCaseActionRow(newMember.id)], { tag: user.tag ?? user.username, id: newMember.id });
+    await sendLogEmbed(guild, embed, 'member_avatar', [buildMemberCaseActionRow(newMember.id, o.locale)], { tag: user.tag ?? user.username, id: newMember.id });
   }
 
   const wasBoosting = !!oldMember.premiumSinceTimestamp;
   const isBoosting = !!newMember.premiumSinceTimestamp;
   if (wasBoosting !== isBoosting && await isLogEventEnabled(guild.id, 'member_boost')) {
+    const o = await localeOf(guild);
     const embed = new EmbedBuilder()
       .setColor(isBoosting ? 0xf47fff : 0x8d99ae)
-      .setTitle(isBoosting ? '🚀 Nouveau boost' : '🚀 Boost retiré')
+      .setTitle(isBoosting ? m.alog_boost_new({}, o) : m.alog_boost_removed({}, o))
       .addFields(
-        { name: 'Membre', value: lone(user, newMember.id), inline: true },
-        { name: 'Boosts du serveur', value: `${guild.premiumSubscriptionCount ?? 0} (niveau ${guild.premiumTier})`, inline: true },
+        { name: m.y5_advancedLogs_member({}, o), value: lone(user, newMember.id, o), inline: true },
+        { name: m.alog_boost_total({}, o), value: m.alog_boost_value({ count: guild.premiumSubscriptionCount ?? 0, tier: guild.premiumTier }, o), inline: true },
       )
       .setTimestamp();
-    await sendLogEmbed(guild, embed, 'member_boost', [buildMemberCaseActionRow(newMember.id)], { tag: user.tag ?? user.username, id: newMember.id });
+    await sendLogEmbed(guild, embed, 'member_boost', [buildMemberCaseActionRow(newMember.id, o.locale)], { tag: user.tag ?? user.username, id: newMember.id });
   }
 }
 
@@ -484,14 +505,15 @@ export async function logUserAvatar(oldUser: User, newUser: User, guilds: Iterab
   if (oldUser.avatar === newUser.avatar) return;
   for (const guild of guilds) {
     if (!guild.members.cache.has(newUser.id) || !(await isLogEventEnabled(guild.id, 'member_avatar'))) continue;
+    const o = await localeOf(guild);
     const url = newUser.displayAvatarURL({ size: 256 });
     const embed = new EmbedBuilder()
       .setColor(COLORS.update)
-      .setTitle('🖼️ Avatar modifié')
-      .addFields({ name: 'Membre', value: lone(newUser, newUser.id), inline: false })
+      .setTitle(m.alog_avatar_updated({}, o))
+      .addFields({ name: m.y5_advancedLogs_member({}, o), value: lone(newUser, newUser.id, o), inline: false })
       .setThumbnail(url)
       .setTimestamp();
-    await sendLogEmbed(guild, embed, 'member_avatar', [buildMemberCaseActionRow(newUser.id)], { tag: newUser.tag ?? newUser.username, id: newUser.id });
+    await sendLogEmbed(guild, embed, 'member_avatar', [buildMemberCaseActionRow(newUser.id, o.locale)], { tag: newUser.tag ?? newUser.username, id: newUser.id });
   }
 }
 
@@ -506,20 +528,21 @@ export async function logReaction(
   if (!guild || user?.bot) return;
   if (!(await isLogEventEnabled(guild.id, 'reaction_update'))) return;
   const link = `https://discord.com/channels/${guild.id}/${reaction.message.channelId}/${reaction.message.id}`;
-  const title = kind === 'add' ? '➕ Réaction ajoutée' : kind === 'remove' ? '➖ Réaction retirée' : '🧽 Réactions retirées';
+  const o = await localeOf(guild);
+  const title = kind === 'add' ? m.alog_reaction_added({}, o) : kind === 'remove' ? m.alog_reaction_removed({}, o) : m.alog_reactions_cleared({}, o);
   const embed = new EmbedBuilder()
     .setColor(kind === 'add' ? COLORS.create : COLORS.delete)
     .setTitle(title)
     .addFields(
-      { name: 'Emoji', value: reaction.emoji.toString(), inline: true },
-      { name: 'Salon', value: `<#${reaction.message.channelId}>`, inline: true },
-      { name: 'Message', value: `[Aller au message](${link})`, inline: true },
-      ...(user ? [{ name: 'Membre', value: lone(user, user.id), inline: false }] : []),
+      { name: 'Emoji', value: kind === 'clear' ? m.alog_all_reactions({}, o) : reaction.emoji.toString(), inline: true },
+      { name: m.y5_advancedLogs_channel({}, o), value: `<#${reaction.message.channelId}>`, inline: true },
+      { name: m.alog_message({}, o), value: `[${m.alog_jump({}, o)}](${link})`, inline: true },
+      ...(user ? [{ name: m.y5_advancedLogs_member({}, o), value: lone(user, user.id, o), inline: false }] : []),
     )
     .setTimestamp();
   await sendLogEmbed(
     guild, embed, 'reaction_update',
-    logRows(buildLogEntityRow({ channelId: reaction.message.channelId, emojiId: reaction.emoji.id && guild.emojis.cache.has(reaction.emoji.id) ? reaction.emoji.id : null })),
+    logRows(buildLogEntityRow({ channelId: reaction.message.channelId, emojiId: reaction.emoji.id && guild.emojis.cache.has(reaction.emoji.id) ? reaction.emoji.id : null }, o.locale)),
     user ? { tag: user.tag ?? user.username, id: user.id } : null,
     [reaction.message.channelId],
   );
@@ -543,7 +566,7 @@ export function registerAuditLogRoutes(client: Client): void {
     void logReaction(reaction, user.partial ? null : user, 'remove').catch(() => null);
   });
   client.on(Events.MessageReactionRemoveAll, (message) => {
-    void logReaction({ emoji: { id: null, name: null, toString: () => 'toutes' }, message }, null, 'clear').catch(() => null);
+    void logReaction({ emoji: { id: null, name: null, toString: () => '' }, message }, null, 'clear').catch(() => null);
   });
 
   client.on(Events.VoiceStateUpdate, (oldState, newState) => {
@@ -552,10 +575,10 @@ export function registerAuditLogRoutes(client: Client): void {
 
   client.on(Events.GuildScheduledEventUserAdd, (event, user) => {
     if (!event.guild) return;
-    void logEventInterest(event.guild, { id: event.id, name: event.name ?? 'Événement' }, user, true).catch(() => null);
+    void logEventInterest(event.guild, { id: event.id, name: event.name ?? null }, user, true).catch(() => null);
   });
   client.on(Events.GuildScheduledEventUserRemove, (event, user) => {
     if (!event.guild) return;
-    void logEventInterest(event.guild, { id: event.id, name: event.name ?? 'Événement' }, user, false).catch(() => null);
+    void logEventInterest(event.guild, { id: event.id, name: event.name ?? null }, user, false).catch(() => null);
   });
 }

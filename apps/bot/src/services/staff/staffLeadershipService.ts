@@ -2199,6 +2199,9 @@ export const updateTask = async (
     assigneeId?: string;
   }
 ) => {
+  if (data.assigneeId && !(await prisma.staffMember.findFirst({ where: { id: data.assigneeId, guildId }, select: { id: true } }))) {
+    throw new UserFacingError('Membre du staff introuvable');
+  }
   const previous = data.status
     ? await prisma.staffTask.findFirst({ where: { id, guildId }, select: { status: true } })
     : null;

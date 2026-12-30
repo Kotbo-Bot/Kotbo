@@ -1,97 +1,38 @@
-// En tête, avant tout le reste : en démonstration, le faux back-end doit
-// remplacer `fetch` avant que le store de session ne lise la sienne.
-import './lib/demo/install'
-// Avant les stores : le serveur demande par un lien (?guild=) doit etre pose
-// avant que la session ne lise le serveur courant.
-import './lib/guildFromUrl'
-// Avant tout rendu : la langue devient un etat Svelte, pour qu'un changement
-// de langue retraduise l'interface sans recharger la page.
-import './lib/liveLocale.svelte'
-import './lib/kotboUiBridge'
-import { mount } from 'svelte'
-import './app.css'
-import App from './App.svelte'
+import { DEMO_MODE } from './lib/demo/mode'
 import { API_BASE_URL } from './lib/api/base'
+import { rememberLoginReturn } from './lib/loginReturn'
+import { isPublicPath } from './lib/publicPaths'
 
-if (import.meta.env.VITE_DEMO !== '1') {
-  const nativeFetch = window.fetch.bind(window)
-  const apiOrigin = new URL(API_BASE_URL || '/', window.location.origin).origin
-
-  window.fetch = (input: RequestInfo | URL, init: RequestInit = {}) => {
-    const requestUrl = input instanceof Request ? input.url : new URL(String(input), window.location.origin).href
-    if (new URL(requestUrl).origin !== apiOrigin) return nativeFetch(input, init)
-
-    const headers = new Headers(input instanceof Request ? input.headers : undefined)
-    new Headers(init.headers).forEach((value, key) => headers.set(key, value))
-    if (headers.get('Authorization') === 'Bearer cookie-session') headers.delete('Authorization')
-
-    return nativeFetch(input, { ...init, headers, credentials: init.credentials ?? 'include' })
-  }
-}
-
-// Le suivi d'erreurs ne doit pas retarder le premier rendu. Son chunk est
-// chargé après l'événement load, pendant une période d'inactivité.
-if (import.meta.env.VITE_SENTRY_DSN) {
-  window.addEventListener('load', () => {
-    const initialize = () => {
-      void import('./lib/sentry').then(({ initDashboardSentry }) => initDashboardSentry())
-    }
-
-    if (typeof window.requestIdleCallback === 'function') {
-      window.requestIdleCallback(initialize, { timeout: 2_000 })
-    } else {
-      window.setTimeout(initialize, 500)
-    }
-  }, { once: true })
-}
-
-// PWA : service worker (offline shell + widget Windows 11/Edge).
-// Uniquement en production pour ne pas interférer avec le HMR de Vite, et
-// jamais dans la démo : servie sous kotbo.fr/demo, elle enregistrerait un
-// worker sur le site vitrine.
-if (import.meta.env.PROD && import.meta.env.VITE_DEMO !== '1' && 'serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {})
+// La connexion est chargée seule : passer par le dashboard lui faisait télécharger
+// toute l'application et ses traductions pour un bouton.
+if (DEMO_MODE) {
+  // Le faux back-end d'abord : il doit remplacer `fetch` avant que le store de
+  // session, évalué avec le dashboard, ne lise la sienne.
+  void import('./lib/demo/install').then(() => import('./dashboard'))
+} else if (window.location.pathname === '/login') {
+  void import('./loginPage')
+} else {
+  void needsLogin().then((needed) => {
+    if (!needed) return import('./dashboard')
+    rememberLoginReturn(window.location.pathname + window.location.search + window.location.hash)
+    window.location.replace('/login')
   })
 }
 
-// Apres un deploiement, les chunks hashes de l'ancienne version n'existent plus :
-// un import dynamique (fiche serveur, salon...) echoue et plante la page. On
-// recharge une fois (garde 1 min contre une boucle) pour recuperer la nouvelle version.
-function reloadOnStaleChunk() {
+/**
+ * Visiteur sans session : envoyé à la connexion avant de télécharger le
+ * dashboard. Une session déjà vue dans ce navigateur évite l'aller-retour, et au
+ * moindre doute on charge le dashboard, dont la garde tranche.
+ */
+async function needsLogin(): Promise<boolean> {
+  const path = window.location.pathname
+  // `/profile/<id>` se consulte sans session.
+  if (isPublicPath(path) || path.startsWith('/profile/')) return false
   try {
-    const last = Number(sessionStorage.getItem('kotbo:chunk-reload') ?? 0)
-    if (Date.now() - last < 60_000) return false
-    sessionStorage.setItem('kotbo:chunk-reload', String(Date.now()))
+    if (localStorage.getItem('kotbo_signed_in') || localStorage.getItem('kotbo_token')) return false
+    const response = await fetch(`${API_BASE_URL}/api/auth/session`, { credentials: 'include', headers: { Accept: 'application/json' } })
+    return response.status === 401
   } catch {
     return false
   }
-  window.location.reload()
-  return true
 }
-window.addEventListener('vite:preloadError', (event) => {
-  if (reloadOnStaleChunk()) event.preventDefault()
-})
-window.addEventListener('unhandledrejection', (event) => {
-  const message = String((event.reason as Error | undefined)?.message ?? event.reason ?? '')
-  if (/dynamically imported module|Importing a module script failed/i.test(message) && reloadOnStaleChunk()) {
-    event.preventDefault()
-  }
-})
-
-const app = mount(App, {
-  target: document.getElementById('app'),
-})
-
-export default app
-
-// Une image introuvable (emoji supprimé, avatar périmé) laisse une vignette neutre, pas l'icône cassée du navigateur.
-const BROKEN_IMAGE = 'data:image/svg+xml,' + encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#8884" /><path d="M7 16l3.5-4 2.5 2.5 1.5-1.5L17 16z" fill="#888" /><circle cx="9" cy="8.5" r="1.5" fill="#888" /></svg>',
-);
-// En capture : `error` ne remonte pas. Les `onerror` des composants passent après et gardent la main.
-document.addEventListener('error', ({ target }) => {
-  if (!(target instanceof HTMLImageElement) || target.src === BROKEN_IMAGE) return;
-  target.removeAttribute('srcset');
-  target.src = BROKEN_IMAGE;
-}, true);

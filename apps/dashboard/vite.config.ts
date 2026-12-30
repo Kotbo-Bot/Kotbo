@@ -27,7 +27,7 @@ const localEnvDir = resolve(dashboardDir, '.')
 const rootEnvDir = resolve(dashboardDir, '../..')
 const envDir = existsSync(resolve(localEnvDir, '.env')) ? localEnvDir : rootEnvDir
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   envDir,
   envPrefix: ['VITE_', 'DISCORD_'],
   plugins: [
@@ -46,7 +46,9 @@ export default defineConfig({
             project: './project.inlang',
             outdir: './src/lib/paraglide',
             strategy: ['localStorage', 'preferredLanguage', 'baseLocale'],
-            outputStructure: 'locale-modules',
+            // Au build, un fichier par message : chaque page n'emporte que les siens.
+            // En dev, ce serait des milliers de requêtes. Aligné sur DockerfileDash.
+            outputStructure: command === 'build' ? 'message-modules' : 'locale-modules',
           }),
         ]),
     demoHead(),
@@ -68,12 +70,6 @@ export default defineConfig({
       },
     },
   },
-  optimizeDeps: {
-    include: [
-      'monaco-editor/esm/vs/editor/editor.api.js',
-      'monaco-editor/esm/vs/editor/edcore.main.js',
-    ],
-  },
   worker: {
     format: 'es',
   },
@@ -83,16 +79,16 @@ export default defineConfig({
     reportCompressedSize: false,
     rollupOptions: {
       output: {
-        manualChunks(id) {
-          // Le registre n'importe désormais que les icônes réellement
-          // utilisées. Garder Lucide dans un chunk stable permet à nginx de le
-          // conserver un an entre deux déploiements du code applicatif.
-          if (id.includes('node_modules/lucide-svelte')) {
-            return 'vendor-icons'
-          }
-          return undefined
+        // Le registre n'importe que les icônes utilisées : un bloc stable, gardé
+        // un an par nginx entre deux déploiements. Le moteur Svelte passe avant,
+        // sinon il suit les icônes et la page de connexion les télécharge toutes.
+        codeSplitting: {
+          groups: [
+            { name: 'vendor-svelte', test: /node_modules[\\/]svelte[\\/]/, priority: 2 },
+            { name: 'vendor-icons', test: /node_modules[\\/]lucide-svelte/, priority: 1 },
+          ],
         },
       },
     },
   },
-})
+}))

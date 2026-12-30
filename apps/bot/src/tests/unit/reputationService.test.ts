@@ -148,10 +148,10 @@ describe('giveRep', () => {
     expect(await giveRep('g', 'u1', 'u2')).toEqual({ success: false, code: 'DAILY_LIMIT' });
   });
 
-  test('les votes d\'un même donneur passent un par un, sous un verrou', async () => {
+  test('un verrou par donneur puis par receveur, sans le serveur : un réseau partage ses votes', async () => {
     await giveRep('g', 'u1', 'u2');
     expect(mockDb.$transaction).toHaveBeenCalledTimes(1);
-    expect(mockDb.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(mockDb.$executeRaw.mock.calls.map((call) => call[1])).toEqual(['reputation:giver:u1', 'reputation:receiver:u2']);
   });
 
   test('l\'emoji d\'une réaction est enregistré avec le vote', async () => {
@@ -386,6 +386,7 @@ describe('adjustReputation', () => {
     receivedTotal = 4;
     const result = await adjustReputation('g', 'staff', 'u2', 5, 'aide');
     expect(result).toEqual({ success: true, before: 4, after: 9 });
+    expect(mockDb.$executeRaw.mock.calls[0]?.[1]).toBe('reputation:receiver:u2');
     const data = (mockDb.reputationVote.create.mock.calls[0][0] as { data: Record<string, unknown> }).data;
     expect(data).toEqual({ guildId: 'g', giverId: 'staff', receiverId: 'u2', kind: 'ADJUSTMENT', value: 5, reason: 'aide', day: null });
   });

@@ -5,12 +5,13 @@
 import type { Context } from 'hono';
 import type { IncomingHttpHeaders } from 'node:http';
 import { verifyAuthHeaders, checkRateLimit, type AuthClaims } from '../../../shared.js';
+import { clientIp } from '../../../shared/clientIp.js';
 
 export { send, readBody, fail } from '../../dashboard/kit.js';
 
 /** IP derrière le reverse-proxy ; sans en-tête, la boucle locale comme avant. */
 export const ipOf = (c: Context): string =>
-  c.req.header('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
+  clientIp(c) ?? '127.0.0.1';
 
 /** En-têtes dans la forme qu'attendent `isBrowserPageRequest` & co. */
 export const headersOf = (c: Context): IncomingHttpHeaders => {

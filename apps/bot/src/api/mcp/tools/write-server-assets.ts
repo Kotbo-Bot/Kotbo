@@ -6,11 +6,20 @@ import { MAX_XP } from '@kotbo/shared';
 import prisma from '../../../utils/db.js';
 import { PermissionFlagsBits, type GuildDefaultMessageNotifications, type GuildEditOptions, type GuildVerificationLevel, type Locale } from 'discord.js';
 import { z } from 'zod';
-import { MENTION_CHANNEL, type McpToolContext, SNOWFLAKE, err, ok, resolveChannel, resolveMember, toolError } from '../toolkit.js';
+import { MENTION_CHANNEL, type McpToolContext, SNOWFLAKE, err, findThread, ok, resolveChannel, resolveMember, toolError } from '../toolkit.js';
 import { INVITE_SOURCE, recordBotInvite } from '../../../services/analytics/inviteService.js';
 import { annoncerIntentionVocale } from '../../../services/moderation/voiceIntentRegistry.js';
 
 import { consumeApproval } from '../staffApproval.js';
+import { APPROVAL_ID_DESCRIPTION, elevationRefusal, gainedElevatedPermissions } from '../elevatedPermissions.js';
+import { downloadPublicFile } from '../../../services/studio/studioExtras.js';
+import { getOrCreateAutoModConfig, invalidateAutoModCache, syncDiscordAutoModRules } from '../../../services/moderation/autoModService.js';
+import { logger } from '../../../utils/logger.js';
+
+const EMOJI_MAX_BYTES = 256 * 1024;
+const STICKER_MAX_BYTES = 512 * 1024;
+const GUILD_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+
 export function registerWriteServerAssetsTools(ctx: McpToolContext) {
   const { server, guildId, client, shouldRegister, guard, audit, toolMeta } = ctx;
 
@@ -26,11 +35,12 @@ export function registerWriteServerAssetsTools(ctx: McpToolContext) {
           allow: z.array(z.string()).default([]).describe('Permissions à ajouter (ex: ["ManageGuild","KickMembers"])'),
           deny: z.array(z.string()).default([]).describe('Permissions à retirer (ex: ["BanMembers"])'),
           reason: z.string().optional().describe('Raison de la modification'),
+          approval_id: z.string().optional().describe(APPROVAL_ID_DESCRIPTION),
           key_name: z.string().optional(),
         },
         _meta: toolMeta,
       },
-      guard('WRITE_MEMBERS', async ({ role, allow, deny, reason, key_name }) => {
+      guard('WRITE_MEMBERS', async ({ role, allow, deny, reason, approval_id, key_name }) => {
         try {
           const guild = client.guilds.cache.get(guildId);
           if (!guild) return err('Serveur Discord introuvable');
@@ -76,6 +86,10 @@ export function registerWriteServerAssetsTools(ctx: McpToolContext) {
               });
             }
           }
+
+          const gained = gainedElevatedPermissions(discordRole.permissions.bitfield, bits);
+          const refusal = await elevationRefusal(guildId, approval_id, `update_role_permissions:${discordRole.id}:${gained.join(',')}`, gained);
+          if (refusal) return refusal;
 
           await discordRole.setPermissions(bits, reason || 'Permissions modifiées via MCP');
 
@@ -343,7 +357,7 @@ export function registerWriteServerAssetsTools(ctx: McpToolContext) {
         description: 'Crée un emoji personnalisé sur le serveur. Requiert WRITE_MEMBERS.',
         inputSchema: {
           name: z.string().describe('Nom de l\'emoji (sans les deux-points)'),
-          image_url: z.string().describe('URL de l\'image (PNG, JPG, GIF - max 256 Ko)'),
+          image_url: z.string().describe('URL https directe de l\'image, sans redirection (PNG, JPG, GIF - max 256 Ko)'),
           reason: z.string().optional().describe('Raison de la création'),
           key_name: z.string().optional(),
         },
@@ -354,7 +368,7 @@ export function registerWriteServerAssetsTools(ctx: McpToolContext) {
           const guild = client.guilds.cache.get(guildId);
           if (!guild) return err('Serveur Discord introuvable');
 
-          const emoji = await guild.emojis.create({ attachment: image_url, name, reason: reason || 'Créé via MCP' });
+          const emoji = await guild.emojis.create({ attachment: await downloadPublicFile(image_url, EMOJI_MAX_BYTES), name, reason: reason || 'Créé via MCP' });
 
           await audit(key_name, 'Création emoji MCP', name, `ID: ${emoji.id}`);
           return ok({ ok: true, emojiId: emoji.id, name: emoji.name, url: emoji.url });
@@ -438,7 +452,7 @@ export function registerWriteServerAssetsTools(ctx: McpToolContext) {
         description: 'Crée un sticker personnalisé sur le serveur. Requiert WRITE_MEMBERS.',
         inputSchema: {
           name: z.string().describe('Nom du sticker'),
-          image_url: z.string().describe('URL de l\'image (PNG, APNG, Lottie - max 512 Ko)'),
+          image_url: z.string().describe('URL https directe de l\'image, sans redirection (PNG, APNG, Lottie - max 512 Ko)'),
           tags: z.string().describe('Emoji associé / tags (ex: "wave")'),
           description: z.string().optional().describe('Description du sticker'),
           reason: z.string().optional().describe('Raison de la création'),
@@ -452,7 +466,7 @@ export function registerWriteServerAssetsTools(ctx: McpToolContext) {
           if (!guild) return err('Serveur Discord introuvable');
 
           const sticker = await guild.stickers.create({
-            file: image_url,
+            file: { attachment: await downloadPublicFile(image_url, STICKER_MAX_BYTES), name: new URL(image_url).pathname.split('/').pop() || 'sticker.png' },
             name,
             tags,
             description: description || '',
@@ -558,8 +572,8 @@ export function registerWriteServerAssetsTools(ctx: McpToolContext) {
           const guild = client.guilds.cache.get(guildId);
           if (!guild) return err('Serveur Discord introuvable');
 
-          const threadChannel = guild.channels.cache.get(thread);
-          if (!threadChannel?.isThread()) return err(`Thread « ${thread} » introuvable`);
+          const threadChannel = await findThread(guild, thread);
+          if (!threadChannel) return err(`Thread « ${thread} » introuvable`);
 
           const threadName = threadChannel.name;
           await threadChannel.delete(reason || 'Supprimé via MCP');
@@ -712,9 +726,9 @@ export function registerWriteServerAssetsTools(ctx: McpToolContext) {
 
           const editData: GuildEditOptions = {};
           if (name !== undefined) editData.name = name;
-          if (icon_url !== undefined) editData.icon = icon_url;
-          if (banner_url !== undefined) editData.banner = banner_url;
-          if (splash_url !== undefined) editData.splash = splash_url;
+          if (icon_url !== undefined) editData.icon = await downloadPublicFile(icon_url, GUILD_IMAGE_MAX_BYTES);
+          if (banner_url !== undefined) editData.banner = await downloadPublicFile(banner_url, GUILD_IMAGE_MAX_BYTES);
+          if (splash_url !== undefined) editData.splash = await downloadPublicFile(splash_url, GUILD_IMAGE_MAX_BYTES);
           if (verification_level !== undefined) editData.verificationLevel = parseInt(verification_level, 10) as GuildVerificationLevel;
           if (default_message_notifications !== undefined) editData.defaultMessageNotifications = parseInt(default_message_notifications, 10) as GuildDefaultMessageNotifications;
           if (preferred_locale !== undefined) editData.preferredLocale = preferred_locale as Locale;
@@ -867,31 +881,41 @@ export function registerWriteServerAssetsTools(ctx: McpToolContext) {
       })
     );
 
+    /** Écrit la liste, puis la rend effective : cache de l'AutoMod et règle native de Discord. */
+    const saveCustomWords = async (edit: (words: string[]) => string[]) => {
+      invalidateAutoModCache(guildId);
+      const current = await getOrCreateAutoModConfig(guildId);
+      const config = await prisma.autoModConfig.update({
+        where: { guildId },
+        data: { customWords: edit(current.customWords) },
+      });
+      invalidateAutoModCache(guildId);
+      const synced = await syncDiscordAutoModRules(client, guildId, config).then(() => true, (e) => {
+        logger.error('MCP', `Synchronisation AutoMod en échec sur ${guildId}:`, e);
+        return false;
+      });
+      if (!config.customWordsEnabled) return { warning: "Liste enregistrée, mais le filtre des mots personnalisés est éteint : elle n'a pas d'effet pour l'instant." };
+      if (!synced) return { warning: "Liste enregistrée, mais la règle AutoMod de Discord n'a pas pu être mise à jour : vérifie que le bot a « Gérer le serveur »." };
+      return {};
+    };
+
     // 14. add_automod_regex_rule / remove_automod_regex_rule
     server.registerTool(
       'add_automod_regex_rule',
       {
-        description: 'Ajoute un filtre regex ou un mot banni à l\'AutoMod.',
+        description: 'Ajoute un mot banni à l\'AutoMod (60 caractères au plus, * accepté au début ou à la fin ; pas d\'expression régulière).',
         inputSchema: {
-          word: z.string().describe('Le mot ou le motif regex banni'),
+          word: z.string().trim().min(1).max(60).describe('Le mot banni'),
           key_name: z.string().optional(),
         },
         _meta: toolMeta,
       },
       guard('WRITE_MEMBERS', async ({ word, key_name }) => {
         try {
-          const config = await prisma.autoModConfig.findUnique({ where: { guildId } });
-          const currentWords = config?.customWords || [];
-          if (!currentWords.includes(word)) {
-            currentWords.push(word);
-            await prisma.autoModConfig.update({
-              where: { guildId },
-              data: { customWords: currentWords }
-            });
-          }
+          const effect = await saveCustomWords((words) => (words.includes(word) ? words : [...words, word]));
 
-          await audit(key_name, 'AutoMod règle MCP', word, 'Règle regex ajoutée');
-          return ok({ ok: true, word });
+          await audit(key_name, 'AutoMod règle MCP', word, 'Mot banni ajouté');
+          return ok({ ok: true, word, ...effect });
         } catch (e) {
           return toolError(e);
         }
@@ -901,7 +925,7 @@ export function registerWriteServerAssetsTools(ctx: McpToolContext) {
     server.registerTool(
       'remove_automod_regex_rule',
       {
-        description: 'Retire une règle de mot banni/regex de l\'AutoMod.',
+        description: 'Retire un mot banni de l\'AutoMod.',
         inputSchema: {
           word: z.string().describe('La règle à retirer'),
           key_name: z.string().optional(),
@@ -910,16 +934,10 @@ export function registerWriteServerAssetsTools(ctx: McpToolContext) {
       },
       guard('WRITE_MEMBERS', async ({ word, key_name }) => {
         try {
-          const config = await prisma.autoModConfig.findUnique({ where: { guildId } });
-          const currentWords = config?.customWords || [];
-          const filtered = currentWords.filter(w => w !== word);
-          await prisma.autoModConfig.update({
-            where: { guildId },
-            data: { customWords: filtered }
-          });
+          const effect = await saveCustomWords((words) => words.filter((w) => w !== word));
 
-          await audit(key_name, 'AutoMod règle MCP', word, 'Règle regex retirée');
-          return ok({ ok: true, word });
+          await audit(key_name, 'AutoMod règle MCP', word, 'Mot banni retiré');
+          return ok({ ok: true, word, ...effect });
         } catch (e) {
           return toolError(e);
         }

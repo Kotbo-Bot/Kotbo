@@ -44,6 +44,15 @@ export function registerStarboardListener(client: Client): void {
   client.on(Events.MessageReactionAdd, onReaction);
   client.on(Events.MessageReactionRemove, onReaction);
 
+  // Un emoji retiré d'un coup par un modérateur : aucun `MessageReactionRemove` ne part.
+  client.on(Events.MessageReactionRemoveEmoji, async (reaction) => {
+    try {
+      await handleStarboardReaction(client, reaction);
+    } catch (err) {
+      logger.error('Starlight', `Erreur sur le retrait d'un emoji de ${reaction.message.id}`, err);
+    }
+  });
+
   // Purge complète des réactions : le score retombe à zéro d'un coup.
   client.on(Events.MessageReactionRemoveAll, async (message: Message | PartialMessage) => {
     if (!message.guildId) return;
@@ -68,9 +77,17 @@ export function registerStarboardListener(client: Client): void {
   client.on(Events.MessageDelete, async (message: Message | PartialMessage) => {
     if (!message.guildId) return;
     try {
-      await handleStarboardMessageDelete(client, message.guildId, message.channelId, message.id);
+      await handleStarboardMessageDelete(client, message.guildId, [message.id]);
     } catch (err) {
       logger.error('Starlight', `Erreur sur la suppression du message ${message.id}`, err);
+    }
+  });
+
+  client.on(Events.MessageBulkDelete, async (messages, channel) => {
+    try {
+      await handleStarboardMessageDelete(client, channel.guildId, [...messages.keys()]);
+    } catch (err) {
+      logger.error('Starlight', `Erreur sur la purge du salon ${channel.id}`, err);
     }
   });
 

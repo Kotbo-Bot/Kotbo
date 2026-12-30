@@ -9,17 +9,18 @@ import { resolveViewTimezone } from '../../../utils/timezone.js';
 import * as altAccountService from '../../../services/moderation/altAccountService.js';
 import { invalidateLinkedCaches, onAccountsLinked, setPrimaryAccount } from '../../../services/moderation/linkedSanctionService.js';
 import { pickPrimary } from '../../../services/moderation/linkedSanctionSettings.js';
-import { scanGuildMembersForYoungAccounts, getDetectionEvidence, type DetectionEvidence } from '../../../services/moderation/dcDetectionService.js';
+import { scanGuildMembersForYoungAccounts, getDetectionEvidence, loadRecentUsernames, type DetectionEvidence } from '../../../services/moderation/dcDetectionService.js';
 import { recordDecision, undoFalsePositive } from '../../../services/moderation/dc/learning.js';
 import { getMemberIdentities, memberProfileIdentity, resolveMemberAvatarUrl, resolveMissingMemberIdentities } from '../../../services/moderation/memberIdentityService.js';
 
 /** Assez pour une page de liste ; au-delà le dashboard découpe ses demandes. */
 const MAX_IDENTITY_LOOKUP = 100;
 const DETECTION_EVIDENCE_CONCURRENCY = 8;
+const DETECTION_PAGE_SIZE = 50;
 import { findPresenceOptOuts } from '../../../services/core/presencePrivacyService.js';
 import { LinkedAccountType, LinkedAccountStatus } from '@prisma/client';
 import { withInviterAvatars } from '../../../services/analytics/inviterAvatars.js';
-import { getGuildName, getGuildMembers, buildMemberCaseData, pushAudit, safePushAudit, broadcastDashboardStateChange, formatDurationFr, getDashboardUrl, type MemberCaseQuickAction, type FeatureAccessMap } from '../../shared.js';
+import { getGuildName, buildMemberCaseData, pushAudit, safePushAudit, broadcastDashboardStateChange, formatDurationFr, getDashboardUrl, type MemberCaseQuickAction, type FeatureAccessMap } from '../../shared.js';
 import {
   recordAppliedSanction,
   registerBanSanction,
@@ -311,18 +312,6 @@ export function createMembersRouter(client: Client) {
         return send(c, { error: "Accès refusé. Le module Détections n'est pas accessible." }, 403);
       }
 
-      const discordGuild = client.guilds.cache.get(guildId);
-      const discordMembers = new Map<string, GuildMember>();
-
-      if (discordGuild) {
-        const allServerMembers = await getGuildMembers(discordGuild).catch(() => null);
-        if (allServerMembers) {
-          for (const member of allServerMembers.values()) {
-            discordMembers.set(member.id, member);
-          }
-        }
-      }
-
       const suspiciousMembersRaw = await prisma.memberProfile.findMany({
         where: { guildId, isSuspectedDC: true },
         orderBy: [{ lastSeenAt: 'desc' }, { guildJoinedAt: 'desc' }],
@@ -337,11 +326,37 @@ export function createMembersRouter(client: Client) {
       // Garde-fou : évite les userId en double (ex. lignes member_profiles dupliquées en base)
       // qui feraient planter le keyed #each côté dashboard (each_key_duplicate).
       const seenUserIds = new Set<string>();
-      const suspiciousMembers = suspiciousMembersRaw.filter((member) => {
+      const allSuspects = suspiciousMembersRaw.filter((member) => {
         if (seenUserIds.has(member.userId)) return false;
         seenUserIds.add(member.userId);
         return true;
       });
+
+      // La page s'affiche par lots : le premier appel rend les premiers suspects et la
+      // liste des suivants, redemandés par `?ids=`. Par identifiant et non par décalage,
+      // pour qu'un suspect écarté entre deux lots n'en fasse pas sauter un autre.
+      const ids = c.req.query('ids');
+      const wanted = ids ? new Set(ids.split(',')) : null;
+      const suspiciousMembers = wanted
+        ? allSuspects.filter((member) => wanted.has(member.userId))
+        : allSuspects.slice(0, DETECTION_PAGE_SIZE);
+      const pendingIds = wanted ? [] : allSuspects.slice(DETECTION_PAGE_SIZE).map((member) => member.userId);
+
+      // Seuls les suspects sont demandés à Discord : charger tout le serveur prenait
+      // des dizaines de secondes sur les gros serveurs.
+      const discordGuild = client.guilds.cache.get(guildId);
+      const discordMembers = new Map<string, GuildMember>();
+      if (discordGuild) {
+        for (const { userId } of suspiciousMembers) {
+          const member = discordGuild.members.cache.get(userId);
+          if (member) discordMembers.set(userId, member);
+        }
+        const missing = suspiciousMembers.map((member) => member.userId).filter((id) => !discordMembers.has(id));
+        if (missing.length > 0) {
+          const found = await discordGuild.members.fetch({ user: missing, time: 5_000 }).catch(() => null);
+          for (const member of found?.values() ?? []) discordMembers.set(member.id, member);
+        }
+      }
 
       // Confidentialité : un membre ayant coupé le suivi de sa présence
       // n'expose pas son statut en ligne, même dans une vue de modération.
@@ -357,13 +372,20 @@ export function createMembersRouter(client: Client) {
       // dépasser le délai du dashboard, qui affichait alors une liste vide.
       // Elle se lit suspect par suspect, sur GET /detections/:userId.
       const limit = pLimit(DETECTION_EVIDENCE_CONCURRENCY);
+      const recentUsernames = loadRecentUsernames(guildId);
+      recentUsernames.catch(() => null); // l'échec est rattrapé par suspect, ci-dessous
       const evidences = await Promise.all(
-        suspiciousMembers.map((member) => limit(() => getDetectionEvidence(guildId, member.userId, { deep: false }).catch(() => null))),
+        suspiciousMembers.map((member) => limit(() => getDetectionEvidence(guildId, member.userId, { deep: false, recentUsernames }).catch(() => null))),
       );
 
       const altIds = new Set<string>();
       for (const evidence of evidences) {
         for (const altId of evidence?.suspectedAlts?.slice(0, 5) ?? []) altIds.add(altId);
+      }
+
+      for (const altId of altIds) {
+        const member = discordGuild?.members.cache.get(altId);
+        if (member) discordMembers.set(altId, member);
       }
 
       const altProfiles = altIds.size > 0
@@ -404,7 +426,7 @@ export function createMembersRouter(client: Client) {
         };
       });
 
-      return send(c, { total: detections.length, detections });
+      return send(c, { total: allSuspects.length, detections, pendingIds });
     } catch (err) {
       logger.error('MembersAPI', 'Error fetching suspected detections:', err);
       return fail(c, err, 'Erreur lors du chargement des détections', 'MembersAPI');

@@ -1,4 +1,4 @@
-// Sans import : la télémétrie et main.ts en dépendent, hors du cycle du client API.
+// Sans import : la télémétrie et dashboard.ts en dépendent, hors du cycle du client API.
 const envApiUrl = (import.meta.env.VITE_API_URL ?? '').trim().replace(/\/$/, '');
 
 /**

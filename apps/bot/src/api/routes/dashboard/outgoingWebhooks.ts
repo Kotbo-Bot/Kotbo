@@ -13,6 +13,7 @@ import {
   PING_EVENT,
   normalizeSubscribedEvents,
 } from '../../../services/integrations/outgoingWebhookEvents.js';
+import { withLock } from '../../../utils/keyedLock.js';
 import { WebhookUrlError, assertWebhookUrlShape, generateWebhookSecret } from '../../../services/integrations/outgoingWebhookSecurity.js';
 import {
   MAX_ATTEMPTS,
@@ -124,7 +125,8 @@ export function createOutgoingWebhooksRouter(client: Client) {
   });
 
   // à la rotation et sur demande explicite.
-  router.post(`${base}/outgoing-webhooks`, ...gate, async (c) => {
+  // « compter puis créer » : sans file, deux créations simultanées dépassaient la limite.
+  router.post(`${base}/outgoing-webhooks`, ...gate, createMiddleware(async (c, next) => withLock(c.req.path, next)), async (c) => {
     const guildId = c.req.param('guildId');
     const user = c.var.dashboardUser;
     const { audit } = helpers(c);

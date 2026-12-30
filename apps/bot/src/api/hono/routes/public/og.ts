@@ -1,5 +1,6 @@
 import { OpenAPIHono } from '@hono/zod-openapi';
 import type { Context } from 'hono';
+import { relayedClientIp } from '../../../shared/clientIp.js';
 import type { Client } from 'discord.js';
 import { logger } from '../../../../utils/logger.js';
 import { getApiUrl, getDashboardUrl } from '../../../shared.js';
@@ -36,14 +37,8 @@ const OG_MAX_PER_WINDOW = 60;
 const OG_MAX_TRACKED_CLIENTS = 10_000;
 const requestLog = new Map<string, number[]>();
 
-function clientKey(c: Context): string {
-  const forwarded = c.req.header('x-forwarded-for');
-  if (forwarded) return forwarded.split(',')[0].trim();
-  return c.req.header('cf-connecting-ip') ?? c.req.header('x-real-ip') ?? 'unknown';
-}
-
 function rateLimited(c: Context): boolean {
-  const key = clientKey(c);
+  const key = relayedClientIp(c) ?? 'unknown';
   const now = Date.now();
   const hits = (requestLog.get(key) ?? []).filter((at) => now - at < OG_WINDOW_MS);
   hits.push(now);

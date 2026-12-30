@@ -26,7 +26,7 @@
   import SanctionDossier from '../lib/components/sanctions/SanctionDossier.svelte';
   import SanctionReportView from '../lib/components/sanctions/SanctionReportView.svelte';
   import ColumnSortFilter, { type ColumnFilterOption } from '../lib/components/sanctions/ColumnSortFilter.svelte';
-  import MemberCaseModal from '../lib/components/MemberCaseModal.svelte';
+  import MemberCaseModal from '../lib/components/LazyMemberCaseModal.svelte';
   import { MemberCaseState } from '../lib/memberCase.svelte';
   import { createSanctionReport, deleteSanction, updateSanctionReport, updateGlobalSettings, fetchFeatureConfigurations, updateSanctionTables, dashboardFetch } from '../lib/api';
   import ToggleSwitch from '../lib/components/ToggleSwitch.svelte';
@@ -1867,7 +1867,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
                 names={[selectedSanction?.targetTag ?? '', selectedSanction?.moderatorTag ?? '']}
                 context={() => [
                   selectedSanction && `Sanction : ${selectedSanction.type}, membre ${selectedSanction.targetTag}`,
-                  selectedDraftRules.length && m.sanc_ai_targeted_rules({ rules: selectedDraftRules.map((rule) => rule.label).join(', ') }),
+                  selectedDraftRules.length && m.sc_ai_targeted_rules({ rules: selectedDraftRules.map((rule) => rule.label).join(', ') }),
                   detailedReason && `Brouillon : ${detailedReason}`,
                   additionalNotes && `Contexte : ${additionalNotes}`,
                 ].filter(Boolean).join('\n')}

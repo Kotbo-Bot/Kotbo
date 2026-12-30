@@ -65,8 +65,8 @@
   /** Comme le bot : sans message principal, un message de rechange passe avant le texte par défaut. */
   const previewTemplate = $derived(form.message.trim() ? form.message : form.extraMessages.find((text) => text.trim()) ?? '');
   const previewText = $derived(previewGroup
-    ? fillBirthdayTemplate(form.groupMessage, m.bdy_default_group(), sample)
-    : fillBirthdayTemplate(previewTemplate, m.bdy_default_message(), sample));
+    ? fillBirthdayTemplate(form.groupMessage, m.bdy_default_group({ users: '{users}' }), sample)
+    : fillBirthdayTemplate(previewTemplate, m.bdy_default_message({ user: '{user}' }), sample));
 
   let sendingTest = $state(false);
 
@@ -174,7 +174,7 @@
       labelled
       multiline
       rows={2}
-      placeholder={m.bdy_default_group()}
+      placeholder={m.bdy_default_group({ users: '{users}' })}
       disabled={!canManageSettings}
       error={tooLongError(form.groupMessage)}
     />

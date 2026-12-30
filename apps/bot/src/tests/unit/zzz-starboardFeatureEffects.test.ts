@@ -16,9 +16,12 @@ const AUTHOR = '111111111111111111';
 const ROLE = '555555555555555555';
 
 let featuredCount = 3;
+/** Lignes prises par l'écriture conditionnelle : 0 quand un autre retrait est passé avant. */
+let claimed = 1;
 const mockDb = {
   starboardEntry: {
     update: mock(async (args: { data: Record<string, unknown> }) => ({ ...ENTRY, ...args.data })),
+    updateMany: mock(async (_args: { data: Record<string, unknown> }) => ({ count: claimed })),
     count: mock(async (_args?: unknown) => featuredCount),
   },
   guild: { findUnique: mock(async () => null) },
@@ -92,10 +95,11 @@ kotboEventBus.subscribe('starboard:featured', (payload) => { published.push(payl
 
 beforeEach(() => {
   featuredCount = 3;
+  claimed = 1;
   granted = { xp: 50, coins: 0 };
   sent.length = 0;
   published.length = 0;
-  for (const fn of [...Object.values(rewards), ...Object.values(tierService), mockDb.starboardEntry.update, mockDb.starboardEntry.count, member.send]) {
+  for (const fn of [...Object.values(rewards), ...Object.values(tierService), mockDb.starboardEntry.update, mockDb.starboardEntry.updateMany, mockDb.starboardEntry.count, member.send]) {
     (fn as { mockClear: () => void }).mockClear();
   }
 });
@@ -138,8 +142,14 @@ describe('onEntryBlocked', () => {
     featuredCount = 2;
     await onEntryBlocked(client, CONFIG as never, { ...ENTRY, rewardedAt: new Date(), xpGranted: 50, coinsGranted: 10 } as never);
     expect(rewards.reclaimMemberGains.mock.calls[0]?.[3]).toEqual({ xp: 50, coins: 10 });
-    expect(mockDb.starboardEntry.update.mock.calls[0]?.[0].data).toEqual({ rewardedAt: null, xpGranted: 0, coinsGranted: 0 });
+    expect(mockDb.starboardEntry.updateMany.mock.calls[0]?.[0].data).toEqual({ rewardedAt: null, xpGranted: 0, coinsGranted: 0 });
     expect(tierService.revokeLostTiers.mock.calls[0]?.[2]).toBe(2);
+  });
+
+  test('deux retraits simultanés : le second ne reprend rien', async () => {
+    claimed = 0;
+    await onEntryBlocked(client, CONFIG as never, { ...ENTRY, rewardedAt: new Date(), xpGranted: 50, coinsGranted: 10 } as never);
+    expect(rewards.reclaimMemberGains).not.toHaveBeenCalled();
   });
 
   test('jamais payé : rien à reprendre, paliers tout de même recalculés', async () => {

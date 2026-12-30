@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { userPrefs } from '../stores/userPreferences.svelte';
   import { dialogFocus } from '../actions/dialogFocus';
   import { portal } from '../actions/portal';
   import { tick } from 'svelte';
@@ -11,8 +10,6 @@
   import { themeStore } from '../stores/theme.svelte';
   import { feedbackModal } from '../stores/feedbackModal.svelte';
   import { searchStore } from '../stores/search.svelte';
-  import { serverSwitcherStore } from '../stores/serverSwitcher.svelte';
-  import { onboardingStore } from '../stores/tutorial.svelte';
   import { navigationStore } from '../stores/navigation.svelte';
   import { tabsForPage } from '../config/pageTabs';
   import { TICKET_SETTING_SECTIONS } from '../ticketSections';
@@ -395,33 +392,7 @@ import { getLocale } from '../i18n';
       runItem(items[selectedIndex]);
     }
   }
-
-  /**
-   * « / » et Ctrl+K ouvrent la meme recherche. Ils visaient avant un champ de
-   * la barre laterale (`.sidebar input`) qui n'existait plus, et un double
-   * Ctrl+K basculait sur la palette : deux recherches, deux gestes, pour les
-   * memes pages. La barre laterale n'a plus de champ ; tout passe par ici.
-   */
-  function handleGlobalKeydown(e: KeyboardEvent) {
-    const active = document.activeElement;
-    const isEditing = active && (
-      active.tagName === 'INPUT' ||
-      active.tagName === 'TEXTAREA' ||
-      active.getAttribute('contenteditable') === 'true'
-    );
-
-    const isSlash = userPrefs.prefs.singleKeyShortcuts && e.key === '/' && !open && !isEditing;
-    const isCtrlK = (e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K');
-    if (!isSlash && !isCtrlK) return;
-
-    e.preventDefault();
-    serverSwitcherStore.close();
-    if (isCtrlK) onboardingStore.markShortcutUsed();
-    searchStore.toggle();
-  }
 </script>
-
-<svelte:window onkeydown={handleGlobalKeydown} />
 
 {#if open}
   <div

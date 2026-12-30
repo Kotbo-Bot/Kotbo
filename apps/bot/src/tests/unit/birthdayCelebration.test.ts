@@ -23,6 +23,9 @@ type Row = { id: string; guildId: string; userId: string; day: number; month: nu
 type Celebration = { guildId: string; userId: string; year: number; announcedAt: Date | null; announceAttempts: number; createdAt: Date };
 
 let rows: Row[] = [];
+/** Réseau du serveur : son principal, et si le membre est encore sur ce principal. */
+let primary: { id: string; hasMember: boolean } | null = null;
+let staffFails = false;
 let celebrations: Celebration[];
 let config: Record<string, unknown>;
 let moduleOn = true;
@@ -42,7 +45,10 @@ const send = mock(async () => {
   if (announceFails) throw new Error('Missing Access');
   return { id: '555555555555555555' };
 });
-const staffSend = mock(async (_options: { content: string; allowedMentions: unknown }) => ({ id: '666666666666666666' }));
+const staffSend = mock(async (_options: { content: string; allowedMentions: unknown }) => {
+  if (staffFails) throw new Error('503');
+  return { id: '666666666666666666' };
+});
 const dmSend = mock(async (_options: { content: string }) => {
   if (dmClosed) throw new Error('Cannot send messages to this user');
   return {};
@@ -76,7 +82,20 @@ function matches(row: Celebration, where: Record<string, unknown>): boolean {
   });
 }
 
+function unknownMember(): DiscordAPIError {
+  return Object.assign(Object.create(DiscordAPIError.prototype) as DiscordAPIError, { code: RESTJSONErrorCodes.UnknownMember });
+}
+
+const configUpdateMany = mock(async (_args: { data: Record<string, unknown> }) => ({ count: 1 }));
+
 const prismaMock = {
+  guildNetworkMember: {
+    // `in` : principal de chaque serveur ; sinon, les autres serveurs du réseau.
+    findMany: mock(async ({ where }: { where: { guildId: { in?: string[] } } }) => {
+      if (!primary) return [];
+      return where.guildId.in ? [{ guildId: GUILD_ID, network: { members: [{ guildId: primary.id }] } }] : [{ guildId: primary.id }];
+    }),
+  },
   memberBirthday: {
     findMany,
     updateMany: mock(async ({ where, data }: { where: { id: string }; data: { lastCelebratedYear: number } }) => {
@@ -102,7 +121,7 @@ const prismaMock = {
       }
       return [];
     }),
-    updateMany: mock(async () => ({ count: 1 })),
+    updateMany: configUpdateMany,
     update: calendarSave,
   },
   birthdayAnnouncement: {
@@ -183,7 +202,8 @@ function client(): Client {
     },
     channels: { fetch: channel },
   };
-  return { guilds: { cache: new Map([[GUILD_ID, guild]]) }, channels: { fetch: channel } } as unknown as Client;
+  const primaryGuild = { members: { fetch: async () => { if (!primary?.hasMember) throw unknownMember(); return {}; } } };
+  return { guilds: { cache: new Map([[GUILD_ID, guild]]), fetch: async () => primaryGuild }, channels: { fetch: channel } } as unknown as Client;
 }
 
 async function sweep(at: Date): Promise<void> {
@@ -194,6 +214,9 @@ async function sweep(at: Date): Promise<void> {
 beforeEach(() => {
   rows = [{ id: 'b1', guildId: GUILD_ID, userId: USER_ID, day: 14, month: 7, lastCelebratedYear: null }];
   celebrations = [];
+  primary = null;
+  staffFails = false;
+  configUpdateMany.mockClear();
   moduleOn = true;
   config = {
     guildId: GUILD_ID,
@@ -328,6 +351,49 @@ describe('celebrateBirthdays', () => {
   });
 });
 
+describe('réseau de serveurs', () => {
+  const PRIMARY_ID = '111111111111111111';
+
+  test('un serveur rattaché fête une fois les dates rangées sous le principal', async () => {
+    primary = { id: PRIMARY_ID, hasMember: true };
+    rows[0].guildId = PRIMARY_ID;
+    await sweep(NOW);
+    await sweep(new Date(NOW.getTime() + 5 * MINUTES));
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(celebrations.map((row) => row.guildId)).toEqual([GUILD_ID]);
+    // Marque commune au réseau : posée, elle priverait le principal de sa fête.
+    expect(rows[0].lastCelebratedYear).toBeNull();
+  });
+
+  test('absent ici mais présent ailleurs : sa date reste ; absent partout : elle est oubliée', async () => {
+    primary = { id: PRIMARY_ID, hasMember: true };
+    rows[0].guildId = PRIMARY_ID;
+    present = new Set();
+    await sweep(NOW);
+    expect(rows).toHaveLength(1);
+
+    primary = { id: PRIMARY_ID, hasMember: false };
+    await sweep(NOW);
+    expect(rows).toHaveLength(0);
+  });
+});
+
+describe('limite de longueur', () => {
+  test('un message groupé trop long est réparti, sans perdre personne', async () => {
+    config.groupMessage = `${'x'.repeat(900)} {users} {users}`;
+    const ids = Array.from({ length: 40 }, (_, index) => String(100000000000000000n + BigInt(index)));
+    rows = ids.map((userId, index) => ({ id: `r${index}`, guildId: GUILD_ID, userId, day: 14, month: 7, lastCelebratedYear: null }));
+    present = new Set(ids);
+    await sweep(NOW);
+
+    const contents = (send.mock.calls as unknown as Array<[{ content: string }]>).map(([options]) => options.content);
+    expect(contents.length).toBeGreaterThan(1);
+    for (const content of contents) expect(content.length).toBeLessThanOrEqual(2000);
+    for (const id of ids) expect(contents.join('')).toContain(`<@${id}>`);
+  });
+});
+
 describe('boost d\'XP offert', () => {
   test('un boost personnel de 24 heures, sans annonce, offert une seule fois', async () => {
     config.giftXpBoost = 2;
@@ -427,9 +493,19 @@ describe('rappel de la veille', () => {
     await sweep(NOW);
 
     expect(memberBatches).toEqual([100, 50]);
-    const content = staffSend.mock.calls[0]?.[0].content ?? '';
-    expect(content).not.toContain(`<@${ids[0]}>`);
-    expect(content).toContain(`<@${ids[149]}>`);
+    const contents = staffSend.mock.calls.map(([options]) => options.content);
+    for (const content of contents) expect(content.length).toBeLessThanOrEqual(2000);
+    expect(contents.join('')).not.toContain(`<@${ids[0]}>`);
+    expect(contents.join('')).toContain(`<@${ids[149]}>`);
+  });
+
+  test('envoi refusé : la réservation du jour est rendue pour réessayer', async () => {
+    config.reminderChannelId = STAFF_CHANNEL_ID;
+    rows = [{ id: 'b1', guildId: GUILD_ID, userId: USER_ID, day: 15, month: 7, lastCelebratedYear: null }];
+    staffFails = true;
+    await sweep(NOW);
+
+    expect(configUpdateMany.mock.calls.at(-1)?.[0].data).toEqual({ lastReminderOn: null });
   });
 
   test('personne à fêter demain : aucun rappel', async () => {

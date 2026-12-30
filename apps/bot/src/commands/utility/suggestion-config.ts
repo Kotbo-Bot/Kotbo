@@ -14,6 +14,7 @@ import { SUGGESTION_STATUS_COLORS } from '@kotbo/shared';
 import { getOrCreateFeatureConfigs, updateFeatureConfig } from '../../services/core/dashboardManagementService.js';
 import { setDashboardModuleStatus } from '../../services/core/moduleActivationService.js';
 import { successEmbed, errorEmbed } from '../../utils/embeds.js';
+import { fetchGuildChannel } from '../../utils/panelMessage.js';
 import { SlashCommandDefinition } from '../../commands.js';
 import { getCommandMetadata, getEffectiveLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
@@ -139,7 +140,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
         return;
       }
 
-      const targetChannel = interaction.guild?.channels.cache.get(channel.id);
+      const targetChannel = await fetchGuildChannel(interaction.client, guildId, channel.id);
       if (!targetChannel || !targetChannel.isTextBased()) {
         await fail(m.b5_suggestcfg_embed_invalid_channel({}, o));
         return;

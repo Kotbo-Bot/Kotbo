@@ -1,26 +1,19 @@
 /**
- * Mise en route de la démo. Importé en tout premier par `main.ts`.
+ * Mise en route de la démo. Chargé par `main.ts`, en démo seulement.
  *
  * L'ordre compte : le store d'authentification lit la session dès son import,
  * avant même que l'App soit montée. Ce module doit donc avoir remplacé `fetch`
- * avant que le reste du graphe d'imports s'évalue - d'où sa place en tête de
- * `main.ts`, et le test sur `import.meta.env` plutôt qu'un import conditionnel
- * qui arriverait trop tard.
- *
- * Hors démo, la condition vaut `false` à la construction et tout ce qui suit
- * disparaît du paquet de production.
+ * avant que le reste du graphe d'imports s'évalue : `main.ts` l'attend avant de
+ * charger `dashboard.ts`. Ne l'importe jamais statiquement ailleurs, les données
+ * fictives reviendraient dans le paquet de production.
  */
 import { router } from 'tinro';
 import { installDemoBackend } from './backend';
-import { DEMO_BASE, DEMO_GUILD_ID } from './mode';
+import { DEMO_BASE, DEMO_GUILD_ID, DEMO_MODE } from './mode';
 import { registerDemoRoutes } from './routes';
 import { installDemoLinks } from './demoLinks';
 
-const isDemoRuntime =
-  import.meta.env.VITE_DEMO === '1' ||
-  (typeof window !== 'undefined' && (window.location.pathname.startsWith('/demo') || window.location.port === '5199'));
-
-if (isDemoRuntime) {
+if (DEMO_MODE) {
   registerDemoRoutes();
   installDemoBackend();
 

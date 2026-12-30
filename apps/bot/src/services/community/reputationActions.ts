@@ -7,10 +7,12 @@
  * parlent à Discord, et une interaction doit répondre en moins de trois
  * secondes. Leur échec est journalisé, jamais remonté au vote.
  */
-import type { Client, GuildMember } from 'discord.js';
+import { PermissionFlagsBits, type Client, type GuildMember } from 'discord.js';
 import { kotboEventBus } from '@kotbo/core';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
+import { isModuleEnabled } from '../core/moduleGate.js';
+import { isProgressionBlocked } from '../progression/progressionBlacklist.js';
 import {
   adjustReputation,
   deleteReputationVote,
@@ -47,6 +49,24 @@ async function fetchMember(client: Client, guildId: string, userId: string): Pro
 }
 
 /**
+ * Module éteint, ou donneur sur la blacklist de progression. `/rep` passe déjà
+ * par ces contrôles dans `index.ts` ; le menu contextuel et les réactions, non.
+ * Mêmes règles qu'eux : les administrateurs passent outre la blacklist.
+ */
+async function accessRefusal(client: Client, { guildId, giverId, channelId }: RecordRepInput): Promise<'MODULE_OFF' | 'PROGRESSION_BLOCKED' | null> {
+  if (!(await isModuleEnabled(guildId, 'reputation'))) return 'MODULE_OFF';
+  const giver = await fetchMember(client, guildId, giverId);
+  if (giver?.permissions.any([PermissionFlagsBits.Administrator, PermissionFlagsBits.ManageGuild])) return null;
+  const channel = channelId ? client.guilds?.cache.get(guildId)?.channels.cache.get(channelId) : undefined;
+  const blocked = await isProgressionBlocked(guildId, {
+    userId: giverId,
+    roleIds: giver?.roles.cache.keys() ?? [],
+    channelIds: [channelId, channel?.parentId, channel?.isThread() ? channel.parent?.parentId : null],
+  });
+  return blocked ? 'PROGRESSION_BLOCKED' : null;
+}
+
+/**
  * Garde-fous du serveur. Un membre introuvable (parti, serveur hors du cache
  * de ce shard) ne bloque pas : seul ce qui est connu peut refuser.
  */
@@ -72,6 +92,9 @@ async function guardRefusal(client: Client, input: RecordRepInput, settings: Rep
 
 export async function recordRep(client: Client, input: RecordRepInput): Promise<GiveRepResult> {
   const { guildId, giverId, receiverId, reason, receiverIsBot, channelId, messageId, reactionEmoji } = input;
+  const denied = await accessRefusal(client, input);
+  if (denied) return { success: false, code: denied };
+
   // Soi-même ou un bot : le motif propre de `giveRep` est plus clair qu'un garde-fou.
   if (giverId !== receiverId && !receiverIsBot) {
     const refusal = await guardRefusal(client, input, await getReputationConfig(guildId));

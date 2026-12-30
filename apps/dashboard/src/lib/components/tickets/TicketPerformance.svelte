@@ -215,6 +215,8 @@
           />
         {/if}
         <AnalyticsChartCard
+          views={[]}
+          smoothable={false}
           {metrics}
           bind:active
           bind:view

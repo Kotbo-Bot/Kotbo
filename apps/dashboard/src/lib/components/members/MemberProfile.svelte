@@ -19,7 +19,7 @@
   import { router } from 'tinro';
   import Papicon from '../Papicon.svelte';
   import Skeleton from '../Skeleton.svelte';
-  import MemberCaseModal from '../MemberCaseModal.svelte';
+  import MemberCaseModal from '../LazyMemberCaseModal.svelte';
   import BarList from '../analytics/BarList.svelte';
   import MemberClimateCard from '../aegis/MemberClimateCard.svelte';
   import MemberMessageSearch from './MemberMessageSearch.svelte';

@@ -10,7 +10,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { channelArgValues } from '../../api/mcp/wellbeingGuard.js';
 import { getModuleDefinition, isRestrictedModule } from '@kotbo/contracts';
-import { mcpToolModule, mcpToolRight, withKeyAccessGate, withModuleGate, type McpKeyRight, type McpKeyRule } from '../../api/mcp/toolModules.js';
+import { mcpKeyModule, mcpToolModule, mcpToolRight, withKeyAccessGate, withModuleGate, type McpKeyRight, type McpKeyRule } from '../../api/mcp/toolModules.js';
 
 /** Noms réellement enregistrés, lus dans les sources des outils. */
 function registeredToolNames(): string[] {
@@ -32,6 +32,8 @@ describe('module d\'un outil MCP', () => {
     for (const name of registeredToolNames()) {
       const moduleKey = mcpToolModule(name);
       if (moduleKey) expect(getModuleDefinition(moduleKey)?.key).toBe(moduleKey);
+      const keyModule = mcpKeyModule(name);
+      if (keyModule) expect(getModuleDefinition(keyModule)?.key).toBe(keyModule);
     }
   });
 
@@ -147,12 +149,14 @@ describe('droits d\'une clé MCP par module', () => {
     expect(refused.isError).toBe(true);
   });
 
-  test('clé avec règles : un module sans règle est fermé, un outil sans module reste ouvert', async () => {
+  test('clé avec règles : un module sans règle est fermé, un geste générique aussi', async () => {
     handler.mockClear();
     const rules = [rule('tickets', { canView: true })];
     const refused = await withKeyAccessGate('get_giveaways', handler, async () => rules)({});
     expect(refused.isError).toBe(true);
-    expect(withKeyAccessGate('send_message', handler, async () => rules)).toBe(handler);
+    const generic = await withKeyAccessGate('send_message', handler, async () => rules)({});
+    expect(generic.isError).toBe(true);
+    expect(handler).not.toHaveBeenCalled();
   });
 });
 

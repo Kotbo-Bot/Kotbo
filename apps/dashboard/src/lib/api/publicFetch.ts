@@ -1,4 +1,4 @@
-import { getLocale } from '../i18n';
+import { getLocale } from '../paraglide/runtime.js';
 
 /**
  * Requête hors `authorizedFetch` : page publique, ou jeton facultatif. Le bot rend ses

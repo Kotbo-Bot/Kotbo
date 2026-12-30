@@ -41,9 +41,14 @@ export function download(url: string, maxBytes: number): Promise<Buffer> {
   });
 }
 
+/** Fichier d'une adresse https publique : ni réseau interne, ni fichier local. */
+export async function downloadPublicFile(url: string, maxBytes: number): Promise<Buffer> {
+  return download(await assertWebhookUrlReachable(url), maxBytes);
+}
+
 /** Image publique en https. */
 export async function fetchStudioImage(url: string, budget: ImageBudget = imageBudget()): Promise<Image> {
-  const bytes = await download(await assertWebhookUrlReachable(url), Math.min(IMAGE_MAX_BYTES, budget.bytes));
+  const bytes = await downloadPublicFile(url, Math.min(IMAGE_MAX_BYTES, budget.bytes));
   budget.bytes -= bytes.length;
   const image = await loadImage(bytes);
   // shortcut: dimensions lues après décodage ; lire l'en-tête si la mémoire du bot s'en ressent.

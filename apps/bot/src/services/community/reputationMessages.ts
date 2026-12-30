@@ -1,3 +1,4 @@
+import { getModuleDefinition } from '@kotbo/contracts';
 import * as m from '../../lib/paraglide/messages.js';
 import type { BotLocale } from '../../utils/i18n.js';
 import type { ReputationSettings, RepRefusalCode } from './reputationService.js';
@@ -18,6 +19,10 @@ export function repRefusalMessage(code: RepRefusalCode, locale: BotLocale, limit
       return m.b2_rep_err_already_today({}, { locale });
     case 'COOLDOWN':
       return m.b2_rep_err_cooldown({ days: limits.sameMemberCooldownDays }, { locale });
+    case 'MODULE_OFF':
+      return m.y3_index_module_disabled({ module: getModuleDefinition('reputation')?.name ?? 'reputation' }, { locale });
+    case 'PROGRESSION_BLOCKED':
+      return m.y3_index_progression_blocked({}, { locale });
     case 'CHANNEL_EXCLUDED':
       return m.b2_rep_err_channel_excluded({}, { locale });
     case 'GIVER_EXCLUDED':

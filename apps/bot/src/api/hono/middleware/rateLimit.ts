@@ -1,5 +1,6 @@
 import { createMiddleware } from 'hono/factory';
 import { HTTPException } from 'hono/http-exception';
+import { clientIp } from '../../shared/clientIp.js';
 
 /**
  * Crée un middleware de rate-limiting basé sur la Map existante de shared.ts.
@@ -19,7 +20,7 @@ export function rateLimit(
   let lastCleanup = Date.now();
 
   return createMiddleware(async (c, next) => {
-    const ip = getClientIp(c);
+    const ip = clientIp(c) ?? '127.0.0.1';
     const now = Date.now();
 
     // Purge stale IPs every 5 minutes to prevent memory leak
@@ -44,14 +45,4 @@ export function rateLimit(
 
     await next();
   });
-}
-
-/** Extrait l'IP réelle du client (compatible reverse-proxy) */
-function getClientIp(c: Parameters<Parameters<typeof createMiddleware>[0]>[0]): string {
-  const forwarded = c.req.header('x-forwarded-for');
-  if (forwarded) {
-    return forwarded.split(',')[0].trim();
-  }
-  // Hono sur Bun expose l'IP via le contexte
-  return (c.env as { ip?: string } | undefined)?.ip ?? '127.0.0.1';
 }

@@ -5,6 +5,7 @@ import { logger } from '../../../../utils/logger.js';
 import { registerBotInstanceStats, cleanUpStaleStats } from '../../../../services/system/statsService.js';
 import { isInstanceAuthEnforced, isRegistryIssuer, signLease } from '../../../../services/system/instanceRegistry.js';
 import { isKotboPublicOrigin } from '../../../shared.js';
+import { clientIp } from '../../../shared/clientIp.js';
 
 // Rate limiter for stats pings (memory-based)
 const statsPingRateLimiter = new Map<string, number[]>();
@@ -307,7 +308,7 @@ export function createPublicStatsRouter(client: Client) {
     }
 
     // Apply IP-based rate limiting
-    const ip = c.req.header('x-forwarded-for') || c.req.header('x-real-ip') || 'unknown';
+    const ip = clientIp(c) ?? 'unknown';
     const now = Date.now();
     const timestamps = statsPingRateLimiter.get(ip) ?? [];
     const validTimestamps = timestamps.filter((t) => now - t < PING_LIMIT_WINDOW);

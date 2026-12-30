@@ -6,6 +6,7 @@ import { isSiteModuleKey } from '@kotbo/shared';
 import { readCustomEventSettings } from '@kotbo/shared';
 import prisma from '../../../../utils/db.js';
 import { cache } from '../../../../utils/cache.js';
+import { clientIp } from '../../../shared/clientIp.js';
 import { logger } from '../../../../utils/logger.js';
 import * as m from '../../../../lib/paraglide/messages.js';
 import { optionalAuth } from '../../middleware/auth.js';
@@ -64,12 +65,6 @@ function rateLimited(key: string, max: number, windowMs: number): boolean {
     for (const [k, times] of limiter) if (times.every((t) => now - t >= 10 * 60_000)) limiter.delete(k);
   }
   return recent.length > max;
-}
-
-function clientIp(c: Context): string {
-  const forwarded = c.req.header('x-forwarded-for');
-  if (forwarded) return forwarded.split(',')[0].trim();
-  return c.req.header('cf-connecting-ip') ?? c.req.header('x-real-ip') ?? 'unknown';
 }
 
 function localeOf(c: Context) {
@@ -243,7 +238,7 @@ export function createSiteApiRouter(client: Client): OpenAPIHono {
   app.post('/api/site/:siteId/join', async (c) => {
     const site = await liveSite(c);
     if (!site) return c.body(null, 204);
-    const ip = clientIp(c);
+    const ip = clientIp(c) ?? 'unknown';
     if (rateLimited(`join:${ip}`, 20, 60_000)) return c.body(null, 204);
     const body = await readBody(c);
     await recordSiteJoinClick({ siteId: site.id, guildId: site.guildId, source: isSiteJoinSource(body.source) ? body.source : 'other', ip, userAgent: c.req.header('user-agent') ?? null }).catch(() => null);
@@ -353,7 +348,7 @@ export function createSiteApiRouter(client: Client): OpenAPIHono {
           if (!CUID.test(id)) return c.json({ error: m.site_err_invalid({}, o) }, 400);
           if (rateLimited(`vote:${viewer.userId}`, 10, 10 * 60_000)) return c.json({ error: m.site_err_too_many({}, o) }, 429);
           try {
-            const result = await checkMemberVote(client, guildId, id, viewer.userId, clientIp(c) === 'unknown' ? null : clientIp(c));
+            const result = await checkMemberVote(client, guildId, id, viewer.userId, clientIp(c));
             if (!result.verified) return c.json({ error: m.site_vote_not_found({}, o) }, 409);
             if (!result.counted) return c.json({ ok: true, message: m.site_vote_already({}, o) });
             const gains = [result.coins ? m.site_reward_coins({ count: result.coins }, o) : '', result.xp ? m.site_reward_xp({ count: result.xp }, o) : ''].filter(Boolean).join(' · ');

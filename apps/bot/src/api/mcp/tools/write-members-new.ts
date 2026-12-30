@@ -3,19 +3,21 @@ import { adminDeleteShopItem } from '../../../services/features/economyService.j
 import { clearWidgetForUser, pushWidgetForUser, refreshAllStaffWidgets } from '../../../services/integrations/widgetService.js';
 import { guardAdminGrant, roleGrantsAdministrator } from '../../../services/moderation/adminLockService.js';
 import { invalidateLevelConfigCache } from '../../../services/progression/levelingService.js';
-import { createXpBoost, listXpBoosts, stopOrDeleteXpBoost } from '../../../services/progression/xpBoostService.js';
+import { createXpBoost, stopOrDeleteXpBoost } from '../../../services/progression/xpBoostService.js';
 import { generateAllStaffEvaluations, generateStaffEvaluation, updateEvaluationNote } from '../../../services/staff/staffEvaluationService.js';
 import { updateCallPermissionConfig } from '../../../services/staff/staffLeadershipService.js';
 import { addStaffMember, removeStaffMember } from '../../../services/staff/staffManagementService.js';
 import prisma from '../../../utils/db.js';
 import { PermissionFlagsBits } from 'discord.js';
 import { z } from 'zod';
+import { APPROVAL_ID_DESCRIPTION, elevationRefusal, gainedElevatedPermissions } from '../elevatedPermissions.js';
+import { downloadPublicFile } from '../../../services/studio/studioExtras.js';
 import { type McpToolContext, SNOWFLAKE, err, ok, resolveMember, toolError } from '../toolkit.js';
 
 import { RPG_ITEM_RARITIES, RPG_ITEM_TYPES, type RpgItemPayload } from '@kotbo/contracts';
 import { saveGuildShopItem } from '../../../services/features/rpg/rpgShopItemService.js';
 import { ANNOUNCE_MODE_VALUES, updateEconomySettings } from '../../../services/features/rpg/rpgEconomyConfigService.js';
-import { XP_BOOST_MAX_DAYS, XP_BOOST_MAX_MULTIPLIER, XP_BOOST_MIN_MULTIPLIER, parseXpBoostInput, xpBoostStatus, type XpBoostError, DAILY_COOLDOWN_HOURS_RANGE, ECONOMY_REWARD_RANGE, RPG_RULE_RANGES, WORK_COOLDOWN_MINUTES_RANGE, WORK_LEVEL_BONUS_RANGE, WORK_XP_RANGE, type RpgRuleKey } from '@kotbo/shared';
+import { XP_BOOST_MAX_DAYS, XP_BOOST_MAX_MULTIPLIER, XP_BOOST_MIN_MULTIPLIER, parseXpBoostInput, type XpBoostError, DAILY_COOLDOWN_HOURS_RANGE, ECONOMY_REWARD_RANGE, RPG_RULE_RANGES, WORK_COOLDOWN_MINUTES_RANGE, WORK_LEVEL_BONUS_RANGE, WORK_XP_RANGE, type RpgRuleKey } from '@kotbo/shared';
 import { RAID_TEAM_MODES } from '../../../services/features/rpg/rpgRaidPolicy.js';
 import { FIRST_KILL_ANNOUNCE_MODES } from '../../../services/features/rpg/rpgBestiaryPolicy.js';
 import { setGamblingState } from '../../../services/features/gamblingCommandsService.js';
@@ -136,8 +138,10 @@ const ROLE_STYLE_SCHEMA = {
 
 type RoleStyleInput = { color?: string; gradient_end_color?: string; holographic?: boolean; icon_url?: string; unicode_emoji?: string };
 
+const ROLE_ICON_MAX_BYTES = 256 * 1024;
+
 /** Options discord.js du style d'un rôle ; undefined pour ce qui n'est pas demandé. */
-function roleStyleOptions(input: RoleStyleInput) {
+async function roleStyleOptions(input: RoleStyleInput) {
   const colors = input.holographic
     ? { ...HOLOGRAPHIC }
     : input.gradient_end_color
@@ -145,7 +149,7 @@ function roleStyleOptions(input: RoleStyleInput) {
       : undefined;
   return {
     ...(colors ? { colors } : {}),
-    ...(input.icon_url ? { icon: input.icon_url } : {}),
+    ...(input.icon_url ? { icon: await downloadPublicFile(input.icon_url, ROLE_ICON_MAX_BYTES) } : {}),
     ...(input.unicode_emoji ? { unicodeEmoji: input.unicode_emoji } : {}),
   };
 }
@@ -200,11 +204,12 @@ export function registerWriteMembersNewTools(ctx: McpToolContext) {
           member: z.string().describe('Nom, mention ou ID du membre'),
           roles: z.array(z.string()).describe('Liste des rôles à attribuer ou retirer (nom ou ID)'),
           action: z.enum(['add', 'remove']).describe('Action à réaliser : ajouter ou retirer les rôles'),
+          approval_id: z.string().optional().describe(APPROVAL_ID_DESCRIPTION),
           key_name: z.string().optional(),
         },
         _meta: toolMeta,
       },
-      guard('WRITE_MEMBERS', async ({ member, roles, action, key_name }) => {
+      guard('WRITE_MEMBERS', async ({ member, roles, action, approval_id, key_name }) => {
         const resolved = await resolveMember(guildId, member);
         if (!resolved.ok) return resolved.response;
 
@@ -249,6 +254,16 @@ export function registerWriteMembersNewTools(ctx: McpToolContext) {
                 }
               }
               allowedRoles.push(role);
+            }
+
+            const elevated = allowedRoles.filter((role) => gainedElevatedPermissions(discordMember.permissions.bitfield, role.permissions.bitfield).length > 0);
+            const gained = gainedElevatedPermissions(discordMember.permissions.bitfield, elevated.reduce((bits, role) => bits | role.permissions.bitfield, 0n));
+            const refusal = await elevationRefusal(guildId, approval_id, `manage_member_roles:${resolved.userId}:${elevated.map((role) => role.id).sort().join(',')}`, gained);
+            if (refusal) {
+              // Des demandes sont déjà parties pour les rôles Administrateur : les redemander en créerait d'autres.
+              return pendingRequestIds.length > 0
+                ? err(`${refusal.content.map((part) => (part.type === 'text' ? part.text : '')).join('')} Les rôles Administrateur attendent déjà leur validation : ne les remets pas dans l'appel.`)
+                : refusal;
             }
 
             if (allowedRoles.length > 0) await discordMember.roles.add(allowedRoles);
@@ -532,31 +547,6 @@ export function registerWriteMembersNewTools(ctx: McpToolContext) {
 
     // 4. get_nickname_moderation_config / update_nickname_moderation_config
     server.registerTool(
-      'get_nickname_moderation_config',
-      {
-        description: 'Récupère les réglages de modération automatique de pseudos.',
-        inputSchema: {},
-        _meta: toolMeta,
-      },
-      guard('WRITE_MEMBERS', async () => {
-        const guild = await prisma.guild.findUnique({
-          where: { id: guildId },
-          select: {
-            autoNicknameModerationEnabled: true,
-            nicknameModerationWhitelist: true,
-            nicknameModerationBypass: true,
-            nickModOnJoin: true,
-            nickModOnUpdate: true,
-            nickModCheckInvisible: true,
-            nickModCheckGlobal: true,
-            nickModCheckCustom: true,
-          }
-        });
-        return ok(guild);
-      })
-    );
-
-    server.registerTool(
       'update_nickname_moderation_config',
       {
         description: 'Met à jour la configuration de modération automatique de pseudos.',
@@ -676,33 +666,6 @@ export function registerWriteMembersNewTools(ctx: McpToolContext) {
 
     // 7. get_leveling_config / update_leveling_config
     server.registerTool(
-      'get_leveling_config',
-      {
-        description: 'Récupère la configuration du système de progression et leveling (XP).',
-        inputSchema: {},
-        _meta: toolMeta,
-      },
-      guard('WRITE_MEMBERS', async () => {
-        const config = await prisma.levelConfig.findUnique({
-          where: { guildId },
-          select: {
-            enabled: true,
-            xpMin: true,
-            xpMax: true,
-            cooldownSeconds: true,
-            vocalXpPerMin: true,
-            levelUpChannelId: true,
-            levelUpMessage: true,
-            stackRewards: true,
-            ignoredChannels: true,
-            ignoredRoles: true,
-          }
-        });
-        return ok(config);
-      })
-    );
-
-    server.registerTool(
       'update_leveling_config',
       {
         description: 'Met à jour les paramètres de progression/gains d\'XP du serveur.',
@@ -746,32 +709,6 @@ export function registerWriteMembersNewTools(ctx: McpToolContext) {
     );
 
     // Boosts d'XP : périodes où chaque gain d'XP est multiplié.
-    server.registerTool(
-      'get_xp_boosts',
-      {
-        description: 'Liste les boosts d\'XP à venir, en cours et terminés depuis moins de 30 jours.',
-        inputSchema: {},
-        _meta: toolMeta,
-      },
-      guard('WRITE_MEMBERS', async () => {
-        try {
-          const now = new Date();
-          const boosts = await listXpBoosts(guildId, now);
-          return ok(boosts.map((boost) => ({
-            id: boost.id,
-            multiplier: boost.multiplier,
-            label: boost.label,
-            startsAt: boost.startsAt.toISOString(),
-            endsAt: boost.endsAt.toISOString(),
-            announceChannelId: boost.announceChannelId,
-            status: xpBoostStatus(boost, now),
-          })));
-        } catch (e) {
-          return toolError(e);
-        }
-      })
-    );
-
     server.registerTool(
       'create_xp_boost',
       {
@@ -1088,11 +1025,12 @@ export function registerWriteMembersNewTools(ctx: McpToolContext) {
           mentionable: z.boolean().optional().describe('Permettre à tout le monde de mentionner ce rôle'),
           permissions: z.array(z.string()).optional().describe('Liste de permissions Discord à accorder (ex: ["ManageGuild","KickMembers","BanMembers"])'),
           reason: z.string().optional().describe('Raison de la création (pour l\'audit Discord)'),
+          approval_id: z.string().optional().describe(APPROVAL_ID_DESCRIPTION),
           key_name: z.string().optional(),
         },
         _meta: toolMeta,
       },
-      guard('WRITE_MEMBERS', async ({ name, color, hoist, mentionable, permissions, gradient_end_color, holographic, icon_url, unicode_emoji, reason, key_name }) => {
+      guard('WRITE_MEMBERS', async ({ name, color, hoist, mentionable, permissions, gradient_end_color, holographic, icon_url, unicode_emoji, reason, approval_id, key_name }) => {
         try {
           const guild = client.guilds.cache.get(guildId);
           if (!guild) return err('Serveur Discord introuvable');
@@ -1136,7 +1074,11 @@ export function registerWriteMembersNewTools(ctx: McpToolContext) {
             }
           }
 
-          const style = roleStyleOptions({ color, gradient_end_color, holographic, icon_url, unicode_emoji });
+          const style = await roleStyleOptions({ color, gradient_end_color, holographic, icon_url, unicode_emoji });
+          const gained = gainedElevatedPermissions(0n, permBits ?? 0n);
+          const refusal = await elevationRefusal(guildId, approval_id, `create_role:${name}:${gained.join(',')}`, gained);
+          if (refusal) return refusal;
+
           const role = await guild.roles.create({
             name,
             // Avec `colors`, la couleur simple est redondante et refusée par Discord.
@@ -1184,7 +1126,7 @@ export function registerWriteMembersNewTools(ctx: McpToolContext) {
 
           if (!discordRole) return err(`Rôle « ${role} » introuvable`);
 
-          const style = roleStyleOptions({ color, gradient_end_color, holographic, icon_url, unicode_emoji });
+          const style = await roleStyleOptions({ color, gradient_end_color, holographic, icon_url, unicode_emoji });
           const updated = await discordRole.edit({
             name: name !== undefined ? name : undefined,
             ...(style.colors ? {} : { color: color !== undefined ? color : undefined }),

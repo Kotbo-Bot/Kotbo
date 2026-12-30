@@ -74,27 +74,27 @@
   }
 
   const welcomePresets = $derived([
-    { label: m.e2_preset_welcome_classic(),   icon: 'DoorOpen', text: m.e2_preset_welcome_classic_text() },
-    { label: m.e2_preset_welcome_festive(),      icon: 'Sparkles', text: m.e2_preset_welcome_festive_text() },
-    { label: m.e2_preset_welcome_immersive(),    icon: 'Shield',   text: m.e2_preset_welcome_immersive_text() },
-    { label: m.e2_preset_welcome_warm(),  icon: 'Users',    text: m.e2_preset_welcome_warm_text() },
-    { label: m.e2_preset_welcome_gaming(),      icon: 'Gamepad2', text: m.e2_preset_welcome_gaming_text() },
+    { label: m.e2_preset_welcome_classic(),   icon: 'DoorOpen', text: m.e2_preset_welcome_classic_text({ user: '{user}', server: '{server}', memberCount: '{memberCount}' }) },
+    { label: m.e2_preset_welcome_festive(),      icon: 'Sparkles', text: m.e2_preset_welcome_festive_text({ user: '{user}', server: '{server}', memberCount: '{memberCount}' }) },
+    { label: m.e2_preset_welcome_immersive(),    icon: 'Shield',   text: m.e2_preset_welcome_immersive_text({ user: '{user}', server: '{server}' }) },
+    { label: m.e2_preset_welcome_warm(),  icon: 'Users',    text: m.e2_preset_welcome_warm_text({ user: '{user}', server: '{server}' }) },
+    { label: m.e2_preset_welcome_gaming(),      icon: 'Gamepad2', text: m.e2_preset_welcome_gaming_text({ user: '{user}', server: '{server}' }) },
   ]);
 
   const leavePresets = $derived([
-    { label: m.e2_preset_leave_simple(),       icon: 'Logout',   text: m.e2_preset_leave_simple_text() },
-    { label: m.e2_preset_leave_sad(),       icon: 'Frown',    text: m.e2_preset_leave_sad_text() },
-    { label: m.e2_preset_leave_neutral(),       icon: 'Smile',    text: m.e2_preset_leave_neutral_text() },
-    { label: m.e2_preset_leave_poetic(),     icon: 'Cloud',    text: m.e2_preset_leave_poetic_text() },
-    { label: m.e2_preset_leave_dramatic(),   icon: 'Play',     text: m.e2_preset_leave_dramatic_text() },
+    { label: m.e2_preset_leave_simple(),       icon: 'Logout',   text: m.e2_preset_leave_simple_text({ username: '{username}', server: '{server}' }) },
+    { label: m.e2_preset_leave_sad(),       icon: 'Frown',    text: m.e2_preset_leave_sad_text({ username: '{username}', memberCount: '{memberCount}' }) },
+    { label: m.e2_preset_leave_neutral(),       icon: 'Smile',    text: m.e2_preset_leave_neutral_text({ username: '{username}', server: '{server}', memberCount: '{memberCount}' }) },
+    { label: m.e2_preset_leave_poetic(),     icon: 'Cloud',    text: m.e2_preset_leave_poetic_text({ username: '{username}' }) },
+    { label: m.e2_preset_leave_dramatic(),   icon: 'Play',     text: m.e2_preset_leave_dramatic_text({ username: '{username}', server: '{server}' }) },
   ]);
 
   const boostPresets = $derived([
-    { label: m.e2_preset_boost_standard(),      icon: 'Zap',      text: m.e2_preset_boost_standard_text() },
-    { label: m.e2_preset_boost_premium(),       icon: 'Gem',      text: m.e2_preset_boost_premium_text() },
-    { label: m.e2_preset_boost_epic(),      icon: 'Zap',      text: m.e2_preset_boost_epic_text() },
-    { label: m.e2_preset_boost_festive(),      icon: 'Sparkles', text: m.e2_preset_boost_festive_text() },
-    { label: m.e2_preset_boost_heroic(),   icon: 'Trophy',   text: m.e2_preset_boost_heroic_text() },
+    { label: m.e2_preset_boost_standard(),      icon: 'Zap',      text: m.e2_preset_boost_standard_text({ user: '{user}', server: '{server}', boostCount: '{boostCount}' }) },
+    { label: m.e2_preset_boost_premium(),       icon: 'Gem',      text: m.e2_preset_boost_premium_text({ user: '{user}', server: '{server}' }) },
+    { label: m.e2_preset_boost_epic(),      icon: 'Zap',      text: m.e2_preset_boost_epic_text({ user: '{user}', server: '{server}', boostCount: '{boostCount}' }) },
+    { label: m.e2_preset_boost_festive(),      icon: 'Sparkles', text: m.e2_preset_boost_festive_text({ user: '{user}', boostCount: '{boostCount}' }) },
+    { label: m.e2_preset_boost_heroic(),   icon: 'Trophy',   text: m.e2_preset_boost_heroic_text({ user: '{user}', server: '{server}', boostCount: '{boostCount}' }) },
   ]);
 
   let showWelcomePresets = $state(false);
@@ -162,16 +162,16 @@
   let config = $state({
     welcomeEnabled: false,
     welcomeChannelId: null as string | null,
-    welcomeMessage: m.announcements_default_welcome_msg(),
+    welcomeMessage: m.announcements_default_welcome_msg({ user: '{user}' }) as string,
     welcomeImageEnabled: false,
     welcomeImageUrl: null as string | null,
     ...EMPTY_APPEARANCE,
     leaveEnabled: false,
     leaveChannelId: null as string | null,
-    leaveMessage: m.announcements_default_leave_msg(),
+    leaveMessage: m.announcements_default_leave_msg({ user: '{user}' }) as string,
     boostEnabled: false,
     boostChannelId: null as string | null,
-    boostMessage: m.announcements_default_boost_msg(),
+    boostMessage: m.announcements_default_boost_msg({ user: '{user}' }) as string,
     boostImageEnabled: false,
     boostImageUrl: null as string | null,
     leaveImageEnabled: false,
@@ -192,16 +192,16 @@
   let savedConfig = $state({
     welcomeEnabled: false,
     welcomeChannelId: null as string | null,
-    welcomeMessage: m.announcements_default_welcome_msg(),
+    welcomeMessage: m.announcements_default_welcome_msg({ user: '{user}' }) as string,
     welcomeImageEnabled: false,
     welcomeImageUrl: null as string | null,
     ...EMPTY_APPEARANCE,
     leaveEnabled: false,
     leaveChannelId: null as string | null,
-    leaveMessage: m.announcements_default_leave_msg(),
+    leaveMessage: m.announcements_default_leave_msg({ user: '{user}' }) as string,
     boostEnabled: false,
     boostChannelId: null as string | null,
-    boostMessage: m.announcements_default_boost_msg(),
+    boostMessage: m.announcements_default_boost_msg({ user: '{user}' }) as string,
     boostImageEnabled: false,
     boostImageUrl: null as string | null,
     leaveImageEnabled: false,

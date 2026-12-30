@@ -376,7 +376,7 @@ Les noms de commandes sont en anglais par défaut et localisés en français cô
 
 ### 5. Les flux RSS ne se mettent pas à jour
 * Regardez si le worker BullMQ tourne sans erreur.
-* Vérifiez les logs avec `LOG_LEVEL=debug` pour analyser les retours de `rss-parser`.
+* Vérifiez les logs avec `LOG_LEVEL=debug` pour analyser la lecture des flux.
 
 ---
 

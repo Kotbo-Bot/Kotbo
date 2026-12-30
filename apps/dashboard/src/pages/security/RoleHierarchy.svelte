@@ -30,7 +30,7 @@
           report.missing.ban && m.rhx_perm_ban(),
           report.missing.kick && m.rhx_perm_kick(),
           report.missing.timeout && m.rhx_perm_timeout(),
-        ].filter((p): p is string => Boolean(p))
+        ].filter(Boolean) as string[]
       : []
   );
 

@@ -6,6 +6,8 @@
  * les appellent sans Discord.
  */
 import { AttachmentBuilder, PermissionsBitField } from 'discord.js';
+import * as m from '../lib/paraglide/messages.js';
+import type { BotLocale } from './i18n.js';
 
 export type DiffLine = { op: ' ' | '-' | '+'; line: string };
 
@@ -64,12 +66,12 @@ function neutralizeFences(line: string): string {
  * Bloc ```diff``` des seules lignes changées, borné à `max` caractères. Les
  * lignes communes sont résumées par leur nombre.
  */
-export function changedLinesBlock(before: string, after: string, max = 1024): string {
+export function changedLinesBlock(before: string, after: string, max = 1024, locale: BotLocale = 'fr'): string {
   const changes = diffLines(before, after).filter((entry) => entry.op !== ' ');
-  if (changes.length === 0) return 'Aucune ligne changée (espaces ou mise en forme).';
+  if (changes.length === 0) return m.alog_no_line_changed({}, { locale });
   const open = '```diff\n';
   const close = '\n```';
-  const budget = max - open.length - close.length - 20;
+  const budget = max - open.length - close.length - 24;
   const lines: string[] = [];
   let used = 0;
   let hidden = 0;
@@ -82,7 +84,7 @@ export function changedLinesBlock(before: string, after: string, max = 1024): st
     lines.push(text);
     used += text.length + 1;
   }
-  const tail = hidden > 0 ? `\n… ${hidden} ligne${hidden > 1 ? 's' : ''} de plus` : '';
+  const tail = hidden > 0 ? `\n${(hidden > 1 ? m.alog_lines_hidden_many : m.alog_lines_hidden_one)({ count: hidden }, { locale })}` : '';
   return `${open}${lines.join('\n')}${tail}${close}`;
 }
 

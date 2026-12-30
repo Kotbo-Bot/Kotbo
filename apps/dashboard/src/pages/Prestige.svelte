@@ -2174,13 +2174,13 @@
               <textarea
                 id="promoMessage"
                 rows="3"
-                placeholder={m.prg_message_default_promotion()}
+                placeholder={m.prg_message_default_promotion({ user: '{user}', tier: '{tier}' })}
                 bind:value={config.announcePromotionMessage}
                 class="prestige-input font-mono text-xs"
                 disabled={!canManageSettings}
               ></textarea>
               <p class="text-2xs text-on-surface-variant bg-surface-container-high/20 border border-outline-variant/5 rounded-lg px-3 py-2">
-                {announcePreview(config.announcePromotionMessage ?? '', m.prg_message_default_promotion())}
+                {announcePreview(config.announcePromotionMessage ?? '', m.prg_message_default_promotion({ user: '{user}', tier: '{tier}' }))}
               </p>
             </div>
 
@@ -2189,13 +2189,13 @@
               <textarea
                 id="demoMessage"
                 rows="3"
-                placeholder={m.prg_message_default_demotion()}
+                placeholder={m.prg_message_default_demotion({ user: '{user}', from: '{from}', tier: '{tier}' })}
                 bind:value={config.announceDemotionMessage}
                 class="prestige-input font-mono text-xs"
                 disabled={!canManageSettings}
               ></textarea>
               <p class="text-2xs text-on-surface-variant bg-surface-container-high/20 border border-outline-variant/5 rounded-lg px-3 py-2">
-                {announcePreview(config.announceDemotionMessage ?? '', m.prg_message_default_demotion())}
+                {announcePreview(config.announceDemotionMessage ?? '', m.prg_message_default_demotion({ user: '{user}', from: '{from}', tier: '{tier}' }))}
               </p>
             </div>
           </div>

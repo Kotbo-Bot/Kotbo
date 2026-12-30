@@ -1,9 +1,9 @@
 /** Outils MCP - write staff leadership (permission WRITE_MEMBERS). */
 import { castPollVote, createAbsence, createCall, createManagerNote, createMeeting, createPoll, createTask, deleteAbsence, deleteCall, deleteManagerNote, deleteMeeting, deleteTask, markAllNotificationsRead, markNotificationRead, updateAbsenceStatus, updateCall, updateCallPermissionConfig, updateMeeting, updateTask } from '../../../services/staff/staffLeadershipService.js';
-import { addMemberToHierarchy, createAPIKey, createStaffHierarchy, createStaffRole, deleteAPIKey, deleteStaffHierarchy, deleteStaffRole, generateAPIKey, hashAPIKey, importRoleMembers, removeMemberFromHierarchy, reorderStaffRoles, syncStaffHierarchyMemberships, updateStaffHierarchy, updateStaffRole } from '../../../services/staff/staffManagementService.js';
+import { ALLOWED_API_KEY_PERMISSIONS, addMemberToHierarchy, createAPIKey, createStaffHierarchy, createStaffRole, deleteAPIKey, deleteStaffHierarchy, deleteStaffRole, generateAPIKey, hashAPIKey, importRoleMembers, removeMemberFromHierarchy, reorderStaffRoles, syncStaffHierarchyMemberships, updateStaffHierarchy, updateStaffRole } from '../../../services/staff/staffManagementService.js';
 import prisma from '../../../utils/db.js';
 import { z } from 'zod';
-import { type McpToolContext, err, ok, resolveMember, resolveStaffMemberRecord, toolError } from '../toolkit.js';
+import { type McpToolContext, err, ok, requireOwnerIsDashboardAdmin, resolveMember, resolveStaffMemberRecord, toolError } from '../toolkit.js';
 
 export function registerWriteStaffLeadershipTools(ctx: McpToolContext) {
   const { server, guildId, client, shouldRegister, guard, toolMeta } = ctx;
@@ -550,9 +550,17 @@ export function registerWriteStaffLeadershipTools(ctx: McpToolContext) {
         },
         _meta: toolMeta,
       },
-      guard('WRITE_MEMBERS', async ({ role_id, ...body }) => {
+      guard('WRITE_MEMBERS', async ({ role_id, name, level, discord_role_id, color, hierarchy_id, is_responsable, sort_order }) => {
         try {
-          const role = await updateStaffRole(guildId, role_id, body);
+          const role = await updateStaffRole(guildId, role_id, {
+            name,
+            level,
+            discordRoleId: discord_role_id,
+            color,
+            hierarchyId: hierarchy_id,
+            isResponsable: is_responsable,
+            sortOrder: sort_order,
+          });
           if (!role) return err('Rôle staff introuvable');
           return ok({ ok: true, role });
         } catch (e) {
@@ -639,9 +647,19 @@ export function registerWriteStaffLeadershipTools(ctx: McpToolContext) {
         },
         _meta: toolMeta,
       },
-      guard('WRITE_MEMBERS', async ({ hierarchy_id, ...body }) => {
+      guard('WRITE_MEMBERS', async ({ hierarchy_id, name, description, color, icon, discord_role_id, responsable_user_id, parent_hierarchy_id, enabled, sort_order }) => {
         try {
-          const hierarchy = await updateStaffHierarchy(guildId, hierarchy_id, body);
+          const hierarchy = await updateStaffHierarchy(guildId, hierarchy_id, {
+            name,
+            description,
+            color,
+            icon,
+            discordRoleId: discord_role_id,
+            responsableUserId: responsable_user_id,
+            parentHierarchyId: parent_hierarchy_id,
+            enabled,
+            sortOrder: sort_order,
+          });
           if (!hierarchy) return err('Hiérarchie introuvable');
           return ok({ ok: true, hierarchy });
         } catch (e) {
@@ -754,19 +772,31 @@ export function registerWriteStaffLeadershipTools(ctx: McpToolContext) {
     server.registerTool(
       'create_staff_api_key',
       {
-        description: 'Crée une clé API staff.',
+        description: "Crée une clé API staff, limitée au recrutement. Pour un autre membre que le propriétaire de la clé MCP, celui-ci doit être administrateur du dashboard. Un membre n'a qu'une clé active : replace_existing désactive l'ancienne.",
         inputSchema: {
           creator_member: z.string(),
           name: z.string().optional(),
-          permissions: z.array(z.string()).optional(),
+          permissions: z.array(z.enum(ALLOWED_API_KEY_PERMISSIONS)).optional(),
+          replace_existing: z.boolean().default(false).describe('Désactiver la clé active du membre, s\'il en a une'),
         },
         _meta: toolMeta,
       },
-      guard('WRITE_MEMBERS', async ({ creator_member, name, permissions }) => {
+      guard('WRITE_MEMBERS', async ({ creator_member, name, permissions, replace_existing }) => {
         const creator = await resolveStaffMemberRecord(guildId, client, creator_member);
         if (!creator.ok) return creator.response;
 
+        // Une clé agit au nom de son porteur : en créer une pour autrui revient à emprunter son identité.
+        if (creator.staffMember.userId !== ctx.ownerId) {
+          const allowed = await requireOwnerIsDashboardAdmin(ctx);
+          if (!allowed.allowed) return err(allowed.reason);
+        }
+
         try {
+          const active = await prisma.aPIKey.count({ where: { guildId, createdByUserId: creator.staffMember.id, isActive: true } });
+          if (active > 0 && !replace_existing) {
+            return err(`${creator.staffMember.label} a déjà une clé API active : en créer une autre la désactiverait. Rappelle avec replace_existing=true si c'est voulu.`);
+          }
+
           const { fullKey, displayKey } = generateAPIKey();
           const keyHash = hashAPIKey(fullKey);
           const apiKey = await createAPIKey(
@@ -777,7 +807,7 @@ export function registerWriteStaffLeadershipTools(ctx: McpToolContext) {
             name ?? 'Mon clé API',
             permissions ?? []
           );
-          return ok({ ok: true, apiKey, fullKey });
+          return ok({ ok: true, id: apiKey.id, name: apiKey.name, permissions: apiKey.permissions, displayKey, fullKey });
         } catch (e) {
           return toolError(e);
         }
@@ -794,7 +824,7 @@ export function registerWriteStaffLeadershipTools(ctx: McpToolContext) {
       guard('WRITE_MEMBERS', async ({ key_id }) => {
         try {
           const key = await deleteAPIKey(guildId, key_id);
-          return ok({ ok: true, key });
+          return ok({ ok: true, id: key.id, name: key.name, displayKey: key.displayKey });
         } catch (e) {
           return toolError(e);
         }

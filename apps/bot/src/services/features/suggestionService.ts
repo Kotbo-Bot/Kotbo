@@ -1,6 +1,6 @@
 import { Client, MessageFlags, PermissionFlagsBits, ThreadAutoArchiveDuration, type ButtonInteraction, type Guild, type Message } from 'discord.js';
 import { kotboEventBus } from '@kotbo/core';
-import type { Suggestion } from '@prisma/client';
+import { Prisma, type Suggestion } from '@prisma/client';
 import {
   SUGGESTION_TITLE_MAX,
   crossedSuggestionThreshold,
@@ -24,6 +24,7 @@ import { buildSuggestionMessage, buildSuggestionNotice, isSuggestionMessageFor }
 import { suggestionMessageLabels, suggestionNoticeLabels, suggestionRefusalMessage } from './suggestionMessageLabels.js';
 import { getSuggestionSettings, SUGGESTIONS_REALTIME_REASON, type SuggestionSettings } from './suggestionSettings.js';
 import { grantMemberGains, reclaimMemberGains } from '../progression/memberRewards.js';
+import { isModuleEnabled } from '../core/moduleGate.js';
 
 const GAINS_CONTEXT = { scope: 'Suggestions', reason: 'de suggestion acceptée' };
 
@@ -36,7 +37,6 @@ export class SuggestionRefusedError extends UserFacingError {
 
 type SuggestionFeatureConfig = {
   featureKey?: string;
-  enabled?: boolean;
   channelId?: string | null;
 };
 
@@ -252,7 +252,8 @@ export async function countPublishedSuggestionMessages(guildId: string): Promise
 }
 
 /**
- * Crée et publie une nouvelle suggestion dans le salon dédié
+ * Crée et publie une nouvelle suggestion dans le salon dédié. `messageId` vaut
+ * `null` quand Discord a refusé le message : elle n'est que sur le dashboard.
  */
 export async function createSuggestion(
   guildId: string,
@@ -263,6 +264,10 @@ export async function createSuggestion(
   options: { title?: string | null; category?: string | null } = {},
 ) {
   const title = options.title?.trim().slice(0, SUGGESTION_TITLE_MAX) || null;
+  if (!(await isModuleEnabled(guildId, 'suggestions'))) {
+    throw new Error('Le système de suggestions est désactivé sur ce serveur.');
+  }
+
   // 1. Déterminer le salon de suggestions
   const [guildConfig, settings] = await Promise.all([
     prisma.guild.findUnique({
@@ -274,9 +279,6 @@ export async function createSuggestion(
 
   const featureConfigs = Array.isArray(guildConfig?.dashboardFeatureConfigs) ? guildConfig.dashboardFeatureConfigs : [];
   const featureConfig = featureConfigs.find(isSuggestionFeatureConfig);
-  if (featureConfig && featureConfig.enabled === false) {
-    throw new Error('Le système de suggestions est désactivé sur ce serveur.');
-  }
   let targetChannelId = featureConfig?.channelId || guildConfig?.publicChannelId;
 
   const discordGuild = await fetchGuild(client, guildId);
@@ -310,7 +312,7 @@ export async function createSuggestion(
     }
   }
 
-  const channel = discordGuild.channels.cache.get(targetChannelId);
+  const channel = await discordGuild.channels.fetch(targetChannelId).catch(() => null);
   if (!channel?.isTextBased()) {
     throw new Error("Le salon de suggestions configuré est invalide ou introuvable.");
   }
@@ -334,7 +336,10 @@ export async function createSuggestion(
 
   // 4. Publier le message sur Discord
   const payload = await renderSuggestion(discordGuild, suggestion, settings.voteWhileApproved);
-  const message = await channel.send({ ...payload, allowedMentions: { parse: [] } }).catch(() => null);
+  const message = await channel.send({ ...payload, allowedMentions: { parse: [] } }).catch((e: unknown) => {
+    logger.error('Suggestions', `Suggestion ${suggestion.id} enregistrée mais non publiée:`, e);
+    return null;
+  });
 
   if (message) {
     // Un fil refusé (permissions, salon d'annonces, message déjà dans un fil)
@@ -368,7 +373,7 @@ export async function createSuggestion(
   });
 
   publishGuildSignal(guildId, 'module:suggestions');
-  return suggestion;
+  return { ...suggestion, messageId: message?.id ?? null };
 }
 
 type SuggestionVoteResult =
@@ -680,11 +685,16 @@ export async function deleteSuggestion(client: Client, guildId: string, suggesti
     }
   }
 
+  // La ligne part avant la reprise : de deux suppressions simultanées, une seule l'obtient et reprend.
+  const deleted = await prisma.suggestion.delete({ where: { id: suggestion.id } }).catch((e: unknown) => {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2025') return null;
+    throw e;
+  });
+  if (!deleted) return null;
   // Une suggestion supprimée (doublon, abus) ne laisse pas sa récompense derrière elle.
-  if (suggestion.xpGranted > 0 || suggestion.coinsGranted > 0) {
-    await reclaimMemberGains(client, guildId, suggestion.userId, { xp: suggestion.xpGranted, coins: suggestion.coinsGranted }, GAINS_CONTEXT);
+  if (deleted.xpGranted > 0 || deleted.coinsGranted > 0) {
+    await reclaimMemberGains(client, guildId, deleted.userId, { xp: deleted.xpGranted, coins: deleted.coinsGranted }, GAINS_CONTEXT);
   }
-  await prisma.suggestion.delete({ where: { id: suggestion.id } });
   notifySuggestionsChanged(guildId);
-  return suggestion;
+  return deleted;
 }

@@ -21,9 +21,11 @@ import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  DiscordAPIError,
   EmbedBuilder,
   MessageType,
   PermissionFlagsBits,
+  RESTJSONErrorCodes,
   StickerFormatType,
   type Client,
   type GuildTextBasedChannel,
@@ -51,7 +53,6 @@ import { broadcastDashboardStateChange } from '../../api/shared/sharding.js';
 import { normalizeEmojiKey, tallyVotes } from './starboardTally.js';
 import { onEntryBlocked, onEntryFeatured, publishEntryRemoved } from './starboardFeatureEffects.js';
 
-import { fetchGuildChannel } from '../../utils/panelMessage.js';
 export { normalizeEmojiKey } from './starboardTally.js';
 
 /** TTL du cache de configuration. Invalidé explicitement par le dashboard. */
@@ -68,6 +69,8 @@ const REFRESH_DEBOUNCE_MS = 4000;
 const pendingRefreshes = new Map<string, ReturnType<typeof setTimeout>>();
 /** Recalculs en cours : empêche deux passes concurrentes sur le même message. */
 const refreshing = new Set<string>();
+/** Recalculs demandés pendant qu'un autre tournait : repris dès sa fin. */
+const refreshAgain = new Set<string>();
 
 function cacheKey(guildId: string): string {
   return `guild:${guildId}:starboard`;
@@ -75,6 +78,17 @@ function cacheKey(guildId: string): string {
 
 function refreshKey(guildId: string, messageId: string): string {
   return `${guildId}:${messageId}`;
+}
+
+/**
+ * Pour un `.catch` : seul le code attendu prouve que l'objet n'existe plus et
+ * rend `null`. Une panne passagère remonte, pour ne rien effacer à tort.
+ */
+function nullIfUnknown(code: RESTJSONErrorCodes): (error: unknown) => null {
+  return (error) => {
+    if (error instanceof DiscordAPIError && Number(error.code) === code) return null;
+    throw error;
+  };
 }
 
 // ── Configuration ────────────────────────────────────────────────────────────
@@ -193,12 +207,13 @@ async function tallyMessage(
 /**
  * Discord liste les votants par id croissant, par pages de 100 : demander le
  * premier votant situé juste après `userId - 1` répond en un seul appel, quel
- * que soit le nombre de réactions.
+ * que soit le nombre de réactions. Une panne de Discord remonte : la lire comme
+ * « n'a pas voté » compterait la voix de l'auteur.
  */
 async function hasReacted(reaction: MessageReaction, userId: string): Promise<boolean> {
   if (reaction.users.cache.has(userId)) return true;
   const after = (BigInt(userId) - 1n).toString();
-  const users = await reaction.users.fetch({ limit: 1, after }).catch(() => null);
+  const users = await reaction.users.fetch({ limit: 1, after }).catch(nullIfUnknown(RESTJSONErrorCodes.UnknownEmoji));
   return users?.has(userId) ?? false;
 }
 
@@ -361,6 +376,10 @@ export async function handleStarboardMessage(client: Client, message: Message): 
 
 // ── Boucle de recalcul ───────────────────────────────────────────────────────
 
+function findEntryByHighlight(guildId: string, starMessageId: string): Promise<StarboardEntry | null> {
+  return prisma.starboardEntry.findFirst({ where: { guildId, starMessageId } });
+}
+
 /**
  * Point d'entrée des événements de réaction (ajout comme retrait). Détermine le
  * message source concerné - le highlight republié renvoie vers lui - puis
@@ -377,18 +396,17 @@ export async function handleStarboardReaction(
   if (!config?.enabled || !config.channelId) return;
   if (!isVoteEmoji(config, reactionEmojiKey(reaction.emoji))) return;
 
-  // Réaction posée sur un highlight : on remonte au message d'origine.
-  if (reaction.message.channelId === config.channelId) {
-    if (!config.countEmbedReactions) return;
-    const entry = await prisma.starboardEntry.findFirst({
-      where: { guildId, starMessageId: reaction.message.id },
-    }).catch(() => null);
-    if (!entry) return;
-    scheduleRefresh(client, guildId, entry.channelId, entry.messageId);
-    return;
+  // Réaction posée sur un highlight : on remonte au message d'origine. Il est
+  // reconnu par son identifiant : le salon configuré a pu changer depuis. Un
+  // message d'un membre n'est jamais un highlight, inutile de le chercher.
+  const message = reaction.message;
+  const onBoard = message.channelId === config.channelId;
+  if (onBoard || !message.author || message.author.id === client.user?.id) {
+    const entry = await findEntryByHighlight(guildId, message.id);
+    if (entry && config.countEmbedReactions) scheduleRefresh(client, guildId, entry.channelId, entry.messageId);
+    if (entry || onBoard) return;
   }
 
-  const message = reaction.message;
   const parentId = message.channel?.isThread?.() ? message.channel.parentId : null;
   if (!isWatchedChannel(config, message.channelId, parentId)) return;
 
@@ -408,23 +426,19 @@ export async function handleStarboardReactionPurge(
   const config = await getStarboardConfig(guildId);
   if (!config?.enabled || !config.channelId) return;
 
-  if (channelId === config.channelId) {
-    const entry = await prisma.starboardEntry.findFirst({
-      where: { guildId, starMessageId: messageId },
-    }).catch(() => null);
-    if (!entry) return;
-    scheduleRefresh(client, guildId, entry.channelId, entry.messageId);
-    return;
-  }
-
-  scheduleRefresh(client, guildId, channelId, messageId);
+  const entry = await findEntryByHighlight(guildId, messageId);
+  if (entry) scheduleRefresh(client, guildId, entry.channelId, entry.messageId);
+  else if (channelId !== config.channelId) scheduleRefresh(client, guildId, channelId, messageId);
 }
 
-/** Agrège les rafales de réactions en un seul recalcul par message. */
+/**
+ * Agrège les rafales de réactions en un seul recalcul par message. Le délai part
+ * de la première : le relancer à chaque réaction repousserait sans fin la
+ * publication d'un message très actif.
+ */
 export function scheduleRefresh(client: Client, guildId: string, channelId: string, messageId: string): void {
   const key = refreshKey(guildId, messageId);
-  const existing = pendingRefreshes.get(key);
-  if (existing) clearTimeout(existing);
+  if (pendingRefreshes.has(key)) return;
 
   pendingRefreshes.set(key, setTimeout(() => {
     pendingRefreshes.delete(key);
@@ -454,21 +468,26 @@ export async function refreshEntry(
   options: { force?: boolean } = {},
 ): Promise<void> {
   const key = refreshKey(guildId, messageId);
-  if (refreshing.has(key)) return;
+  if (refreshing.has(key)) {
+    refreshAgain.add(key);
+    return;
+  }
   refreshing.add(key);
 
   try {
     const config = await getStarboardConfig(guildId);
     if (!config?.enabled || !config.channelId) return;
+    const guild = client.guilds.cache.get(guildId);
+    if (!guild) return;
 
     const entry = await prisma.starboardEntry.findUnique({
       where: { guildId_messageId: { guildId, messageId } },
-    }).catch(() => null);
+    });
 
     const sourceChannel = resolveTextChannel(client, channelId, guildId)
-      ?? (await fetchGuildChannel(client, guildId, channelId)) as GuildTextBasedChannel | null;
+      ?? (await guild.channels.fetch(channelId).catch(nullIfUnknown(RESTJSONErrorCodes.UnknownChannel))) as GuildTextBasedChannel | null;
     const message = sourceChannel
-      ? await sourceChannel.messages.fetch(messageId).catch(() => null)
+      ? await sourceChannel.messages.fetch(messageId).catch(nullIfUnknown(RESTJSONErrorCodes.UnknownMessage))
       : null;
 
     // Message source disparu : on retire le highlight, il ne mène plus nulle part.
@@ -509,7 +528,7 @@ export async function refreshEntry(
     if (config.countEmbedReactions && entry?.starMessageId) {
       const starChannel = resolveTextChannel(client, entry.starChannelId ?? config.channelId, entry.guildId);
       const starMessage = starChannel
-        ? await starChannel.messages.fetch(entry.starMessageId).catch(() => null)
+        ? await starChannel.messages.fetch(entry.starMessageId).catch(nullIfUnknown(RESTJSONErrorCodes.UnknownMessage))
         : null;
       if (starMessage) {
         const starTally = await tallyMessage(starMessage, config, excludedUserId);
@@ -574,6 +593,7 @@ export async function refreshEntry(
     }).catch(() => null);
   } finally {
     refreshing.delete(key);
+    if (refreshAgain.delete(key)) scheduleRefresh(client, guildId, channelId, messageId);
   }
 }
 
@@ -639,7 +659,7 @@ async function editHighlight(
 
   const channel = resolveTextChannel(client, entry.starChannelId ?? config.channelId!, entry.guildId);
   const starMessage = channel
-    ? await channel.messages.fetch(entry.starMessageId).catch(() => null)
+    ? await channel.messages.fetch(entry.starMessageId).catch(nullIfUnknown(RESTJSONErrorCodes.UnknownMessage))
     : null;
 
   // Highlight supprimé à la main : on le republie plutôt que d'échouer en boucle.
@@ -689,38 +709,32 @@ async function removeEntry(
 }
 
 /**
- * Message source supprimé : le highlight pointe dans le vide, on le retire.
- * Couvre aussi la suppression du highlight lui-même (l'entrée est alors
- * détachée, un futur vote la republiera).
+ * Messages supprimés, un seul ou une purge. Message source : le highlight pointe
+ * dans le vide, on le retire. Highlight lui-même : l'entrée est détachée, un
+ * futur vote la republiera.
  */
 export async function handleStarboardMessageDelete(
   client: Client,
   guildId: string,
-  channelId: string,
-  messageId: string,
+  messageIds: string[],
 ): Promise<void> {
   const config = await getStarboardConfig(guildId);
   if (!config?.enabled) return;
 
-  if (config.channelId === channelId) {
-    const entry = await prisma.starboardEntry.findFirst({
-      where: { guildId, starMessageId: messageId },
-    }).catch(() => null);
-    if (!entry) return;
+  const entries = await prisma.starboardEntry.findMany({
+    where: { guildId, OR: [{ messageId: { in: messageIds } }, { starMessageId: { in: messageIds } }] },
+  });
+  for (const entry of entries) {
+    if (messageIds.includes(entry.messageId)) {
+      await removeEntry(client, entry, { reason: 'SOURCE_DELETED' });
+      continue;
+    }
     await prisma.starboardEntry.update({
       where: { id: entry.id },
       data: { starMessageId: null, starChannelId: null, postedAt: null },
     }).catch(() => null);
     notifyStarboardChange(guildId);
-    return;
   }
-
-  const entry = await prisma.starboardEntry.findUnique({
-    where: { guildId_messageId: { guildId, messageId } },
-  }).catch(() => null);
-  if (!entry) return;
-
-  await removeEntry(client, entry, { reason: 'SOURCE_DELETED' });
 }
 
 // ── Gestes du staff (dashboard) ──────────────────────────────────────────────
@@ -764,7 +778,10 @@ export async function unblockStarboardEntry(
   const entry = await prisma.starboardEntry.findFirst({ where: { id: entryId, guildId } });
   if (!entry) return null;
   await prisma.starboardEntry.update({ where: { id: entry.id }, data: { blockedAt: null, blockedById: null } });
-  await refreshEntry(client, guildId, entry.channelId, entry.messageId);
+  // L'annulation est déjà enregistrée : si Discord ne répond pas, un prochain vote recomptera.
+  await refreshEntry(client, guildId, entry.channelId, entry.messageId).catch((err) =>
+    logger.warn('Starlight', `Recalcul du message ${entry.messageId} impossible`, err),
+  );
   notifyStarboardChange(guildId);
   return prisma.starboardEntry.findUnique({ where: { id: entry.id } });
 }

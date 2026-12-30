@@ -28,7 +28,7 @@ import type { Prisma } from '@prisma/client';
 import { deliverOnce, type DeliveryStatus } from '../../utils/deliverOnce.js';
 import { publishCustomEventAnnouncement, queueCustomDiscordEventSync, removeCustomEventFromDiscord, syncCustomDiscordEvent } from './customEventDiscord.js';
 import { replyRegistrationOutcome } from './customEventRegistration.js';
-import { mergeEventConfig } from './customEventUpdate.js';
+import { assertEventDates, mergeEventConfig } from './customEventUpdate.js';
 import { closeOpenEggs, finishSeasonalEvent, publishSeasonalEvent } from './seasonalEventService.js';
 export type EventQuizConfig = {
   themeColor?: string;
@@ -113,26 +113,28 @@ export async function publishEvent(client: Client, eventId: string) {
   const channel = (await fetchGuildChannel(client, event.guildId, event.channelId)) as TextChannel | null;
   if (!channel) throw new Error('Salon Discord introuvable');
 
+  const locale = await getEffectiveLocale({ guildId: event.guildId, guildLocale: channel.guild?.preferredLocale });
+
   if (event.type === 'CTF') {
     const embed = new EmbedBuilder()
-      .setTitle(resolveEmojiShortcodes(`🚩 Capture The Flag : ${event.title}`))
-      .setDescription(resolveEmojiShortcodes(resolveTextMentions(channel.guild, event.description) || 'Le CTF a commencé ! Trouvez les flags et soumettez-les.'))
+      .setTitle(resolveEmojiShortcodes(m.ctf_start_title({ title: event.title }, { locale })))
+      .setDescription(resolveEmojiShortcodes(resolveTextMentions(channel.guild, event.description) || m.ctf_start_desc({}, { locale })))
       .setColor(COLORS.info)
       .setTimestamp();
 
     const submitBtn = new ButtonBuilder()
       .setCustomId(`event-ctf-submit-flag-btn:${event.id}`)
-      .setLabel('🚩 Soumettre un Flag')
+      .setLabel(m.ctf_btn_submit({}, { locale }))
       .setStyle(ButtonStyle.Primary);
 
     const progressBtn = new ButtonBuilder()
       .setCustomId(`event-ctf-progress-btn:${event.id}`)
-      .setLabel('🎯 Ma Progression')
+      .setLabel(m.ctf_btn_progress({}, { locale }))
       .setStyle(ButtonStyle.Secondary);
 
     const lbBtn = new ButtonBuilder()
       .setCustomId(`event-ctf-leaderboard-btn:${event.id}`)
-      .setLabel('📊 Classement')
+      .setLabel(m.ctf_btn_leaderboard({}, { locale }))
       .setStyle(ButtonStyle.Success);
 
     const row = new ActionRowBuilder<ButtonBuilder>().addComponents(submitBtn, progressBtn, lbBtn);
@@ -147,7 +149,6 @@ export async function publishEvent(client: Client, eventId: string) {
     });
   }
 
-  const locale = await getEffectiveLocale({ guildId: event.guildId, guildLocale: channel.guild?.preferredLocale });
   const description = resolveEmojiShortcodes(resolveTextMentions(channel.guild, event.description) || m.quiz_msg_default_description({}, { locale }));
   const message = await channel.send(quizAnnouncement(locale, event.title, description));
 
@@ -554,20 +555,18 @@ export async function finishEvent(client: Client, eventId: string) {
   if (!channel) throw new Error('Salon Discord introuvable');
 
   const message = await channel.messages.fetch(event.messageId).catch(() => null);
+  const locale = await getEffectiveLocale({ guildId: event.guildId, guildLocale: channel.guild?.preferredLocale });
 
   const leaderboard = event.participants
     .slice(0, 10)
     .map((p: Record<string, unknown>, i: number) => `${i + 1}. **${p.userTag || p.userId}** — ${p.score} pts`)
-    .join('\n') || 'Aucun participant.';
+    .join('\n') || m.ctf_no_participant({}, { locale });
 
-  const description = `Bravo à tous les participants !
-
-**Classement Final :**
-${leaderboard}`;
+  const description = m.ctf_end_desc({ leaderboard }, { locale });
 
   if (event.type === 'CTF') {
     const embed = new EmbedBuilder()
-      .setTitle(resolveEmojiShortcodes(`🏆 Capture The Flag terminé : ${event.title}`))
+      .setTitle(resolveEmojiShortcodes(m.ctf_end_title({ title: event.title }, { locale })))
       .setDescription(resolveEmojiShortcodes(description))
       .setColor(COLORS.success)
       .setTimestamp();
@@ -590,7 +589,6 @@ ${leaderboard}`;
     where: { eventId },
     orderBy: { sortOrder: 'desc' },
   });
-  const locale = await getEffectiveLocale({ guildId: event.guildId, guildLocale: channel.guild?.preferredLocale });
   const DASHBOARD_URL = process.env.DASHBOARD_URL || 'http://localhost:5173';
   const results = quizResultsMessage(locale, {
     eventId,
@@ -613,6 +611,7 @@ ${leaderboard}`;
 export async function buildEventResultsView(interaction: RepliableInteraction, eventId: string, page: number = 0) {
   const userId = interaction.user.id;
   const guildId = interaction.guildId;
+  const locale = await getEffectiveLocale(interaction);
 
   if (!eventId) {
     const participations = await prisma.eventParticipant.findMany({
@@ -622,21 +621,21 @@ export async function buildEventResultsView(interaction: RepliableInteraction, e
     });
 
     if (participations.length === 0) {
-      return { content: "❌ Tu n'as participé à aucun quiz pour le moment.", embeds: [], components: [] };
+      return { content: m.evt_res_none({}, { locale }), embeds: [], components: [] };
     }
 
     const embed = new EmbedBuilder()
-      .setTitle('📈 Tes Résultats Quiz')
-      .setDescription('Sélectionne un événement pour voir le détail de tes réponses.')
+      .setTitle(m.evt_res_list_title({}, { locale }))
+      .setDescription(m.evt_res_list_desc({}, { locale }))
       .setColor(COLORS.info);
 
     const select = new StringSelectMenuBuilder()
       .setCustomId('event-result-select')
-      .setPlaceholder('Choisir un événement...')
+      .setPlaceholder(m.evt_res_pick({}, { locale }))
       .addOptions(
         participations.slice(0, 25).map(p => ({
           label: truncate(p.event.title, 100),
-          description: `Score: ${p.score} - ${p.event.createdAt.toLocaleDateString()}`,
+          description: m.evt_res_score({ score: p.score, date: p.event.createdAt.toLocaleDateString(locale) }, { locale }),
           value: p.event.id
         }))
       );
@@ -660,7 +659,7 @@ export async function buildEventResultsView(interaction: RepliableInteraction, e
     }
   });
 
-  if (!event) return { content: '❌ Événement introuvable.', embeds: [], components: [] };
+  if (!event) return { content: m.x2_ih_event_not_found({}, { locale }), embeds: [], components: [] };
 
   const pageSize = 10;
   const totalPages = Math.ceil(event.questions.length / pageSize) || 1;
@@ -669,8 +668,8 @@ export async function buildEventResultsView(interaction: RepliableInteraction, e
   const visibleQuestions = event.questions.slice(start, end);
 
   const embed = new EmbedBuilder()
-    .setTitle(`📈 Résultats : ${event.title}`)
-    .setDescription(`Voici le détail de tes réponses (Page ${page + 1}/${totalPages}).`)
+    .setTitle(m.evt_res_title({ title: event.title }, { locale }))
+    .setDescription(m.evt_res_desc({ page: page + 1, total: totalPages }, { locale }))
     .setColor(COLORS.info)
     .setTimestamp();
 
@@ -684,7 +683,7 @@ export async function buildEventResultsView(interaction: RepliableInteraction, e
     const options = q.options as string[];
     const correctLabel = options[q.correctOptionIndex];
     
-    let userLabel = '*Pas de réponse*';
+    let userLabel: string = m.evt_res_no_answer({}, { locale });
     let icon = '⚪';
 
     if (userResponse) {
@@ -694,7 +693,7 @@ export async function buildEventResultsView(interaction: RepliableInteraction, e
 
     embed.addFields({
       name: `${start + i + 1}. ${truncate(q.text, 200)}`,
-      value: `Ta réponse : ${icon} **${truncate(userLabel, 100)}**\nBonne réponse : **${truncate(correctLabel, 100)}**`
+      value: m.evt_res_answer({ icon, mine: truncate(userLabel, 100), correct: truncate(correctLabel, 100) }, { locale })
     });
   });
 
@@ -703,7 +702,7 @@ export async function buildEventResultsView(interaction: RepliableInteraction, e
     row.addComponents(
       new ButtonBuilder()
         .setCustomId(`event-result-page:${eventId}:${page - 1}`)
-        .setLabel('Précédent')
+        .setLabel(m.b1_previous({}, { locale }))
         .setStyle(ButtonStyle.Secondary)
     );
   }
@@ -711,7 +710,7 @@ export async function buildEventResultsView(interaction: RepliableInteraction, e
     row.addComponents(
       new ButtonBuilder()
         .setCustomId(`event-result-page:${eventId}:${page + 1}`)
-        .setLabel('Suivant')
+        .setLabel(m.b1_next({}, { locale }))
         .setStyle(ButtonStyle.Secondary)
     );
   }
@@ -719,7 +718,7 @@ export async function buildEventResultsView(interaction: RepliableInteraction, e
   row.addComponents(
     new ButtonBuilder()
       .setCustomId('event-result-back')
-      .setLabel('Retour à la liste')
+      .setLabel(m.evt_res_back({}, { locale }))
       .setStyle(ButtonStyle.Danger)
   );
 
@@ -753,18 +752,19 @@ export async function deleteEvent(client: Client, eventId: string) {
 }
 
 export async function handleCtfFlagSubmission(interaction: RepliableInteraction, eventId: string, flag: string) {
+  const locale = await getEffectiveLocale(interaction);
   const event = await prisma.event.findUnique({
     where: { id: eventId },
     include: { ctfChallenges: true }
   });
 
   if (!event || event.status !== 'ONGOING') {
-    return interaction.reply({ content: "❌ Ce CTF n'est pas actif.", ephemeral: true });
+    return interaction.reply({ content: m.ctf_inactive({}, { locale }), ephemeral: true });
   }
 
   const challenge = event.ctfChallenges.find((c) => c.flag.trim().toLowerCase() === flag.trim().toLowerCase());
   if (!challenge) {
-    return interaction.reply({ content: '❌ Flag incorrect. Essayez encore !', ephemeral: true });
+    return interaction.reply({ content: m.ctf_wrong_flag({}, { locale }), ephemeral: true });
   }
 
   await prisma.memberProfile.upsert({
@@ -820,7 +820,7 @@ export async function handleCtfFlagSubmission(interaction: RepliableInteraction,
   });
 
   if (existingSolve) {
-    return interaction.reply({ content: '⚠️ Vous avez déjà résolu ce challenge !', ephemeral: true });
+    return interaction.reply({ content: m.ctf_already_solved({}, { locale }), ephemeral: true });
   }
 
   const previousSolvesCount = await prisma.eventCtfSolve.count({
@@ -853,7 +853,7 @@ export async function handleCtfFlagSubmission(interaction: RepliableInteraction,
         await member.roles.add(role).catch((err: unknown) => {
           logger.error('CtfService', 'Failed to add reward role:', err);
         });
-        roleFeedback = ` et le rôle **${role.name}** vous a été attribué`;
+        roleFeedback = m.ctf_role_won({ role: role.name }, { locale });
       }
     }
   }
@@ -874,19 +874,20 @@ export async function handleCtfFlagSubmission(interaction: RepliableInteraction,
     const channel = interaction.guild?.channels.cache.get(event.channelId) as TextChannel | null;
     if (channel) {
       await channel.send({
-        content: `🩸 **First Blood !** <@${interaction.user.id}> est le premier à résoudre le challenge **${challenge.title}** !`
+        content: m.ctf_first_blood({ user: interaction.user.id, challenge: challenge.title }, { locale })
       }).catch(() => null);
     }
   }
 
   return interaction.reply({
-    content: `🎉 **Correct !** Vous avez résolu le challenge **${challenge.title}** (+${challenge.points} pts)${roleFeedback}${xpFeedback} !`,
+    content: m.ctf_solved({ challenge: challenge.title, points: challenge.points, role: roleFeedback, xp: xpFeedback }, { locale }),
     ephemeral: true,
   });
 }
 
 
 export async function buildCtfLeaderboard(interaction: RepliableInteraction, eventId: string) {
+  const locale = await getEffectiveLocale(interaction);
   const participants = await prisma.eventParticipant.findMany({
     where: { eventId },
     orderBy: [
@@ -899,12 +900,17 @@ export async function buildCtfLeaderboard(interaction: RepliableInteraction, eve
   const leaderboard = participants
     .map((p, idx) => {
       const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx + 1}.`;
-      return `${medal} **${p.userTag || p.username || p.userId}** - ${p.score} pts (résolu le : ${p.lastSolveAt ? p.lastSolveAt.toLocaleDateString('fr-FR') + ' à ' + p.lastSolveAt.toLocaleTimeString('fr-FR') : 'N/A'})`;
+      return m.ctf_lb_line({
+        medal,
+        name: p.userTag || p.username || p.userId,
+        score: p.score,
+        date: p.lastSolveAt ? p.lastSolveAt.toLocaleString(locale) : 'N/A',
+      }, { locale });
     })
-    .join('\n') || 'Aucun participant pour le moment.';
+    .join('\n') || m.ctf_lb_empty({}, { locale });
 
   const embed = new EmbedBuilder()
-    .setTitle('📊 Classement CTF')
+    .setTitle(m.ctf_lb_title({}, { locale }))
     .setDescription(leaderboard)
     .setColor(COLORS.success)
     .setTimestamp();
@@ -913,6 +919,7 @@ export async function buildCtfLeaderboard(interaction: RepliableInteraction, eve
 }
 
 export async function buildCtfParticipantProgress(interaction: RepliableInteraction, eventId: string) {
+  const locale = await getEffectiveLocale(interaction);
   const event = await prisma.event.findUnique({
     where: { id: eventId },
     include: {
@@ -922,7 +929,7 @@ export async function buildCtfParticipantProgress(interaction: RepliableInteract
     },
   });
 
-  if (!event) return interaction.reply({ content: '❌ CTF introuvable.', ephemeral: true });
+  if (!event) return interaction.reply({ content: m.ctf_not_found({}, { locale }), ephemeral: true });
 
   const participant = await prisma.eventParticipant.findUnique({
     where: {
@@ -942,14 +949,14 @@ export async function buildCtfParticipantProgress(interaction: RepliableInteract
     const isSolved = solvedChallengeIds.has(c.id);
     const statusIcon = isSolved ? '✅' : '❌';
     return `${statusIcon} **${c.title}** (${c.points} pts) ${c.xpReward > 0 ? `[+${c.xpReward} XP]` : ''}`;
-  }).join('\n') || 'Aucun challenge dans ce CTF.';
+  }).join('\n') || m.ctf_no_challenge({}, { locale });
 
   const totalPoints = event.ctfChallenges.reduce((acc, c) => acc + c.points, 0);
   const userPoints = participant?.score || 0;
 
   const embed = new EmbedBuilder()
-    .setTitle(`🎯 Votre Progression : ${event.title}`)
-    .setDescription(`Score actuel : **${userPoints}** / **${totalPoints}** pts\n\n${list}`)
+    .setTitle(m.ctf_progress_title({ title: event.title }, { locale }))
+    .setDescription(m.ctf_progress_desc({ score: userPoints, total: totalPoints, list }, { locale }))
     .setColor(COLORS.info)
     .setTimestamp();
 
@@ -1029,6 +1036,9 @@ export async function createCustomEvent(
   }
 ) {
   await assertGuildForm(guildId, data.formId);
+  // Une date illisible serait enregistrée et l'événement jamais publié.
+  if (data.startTime && Number.isNaN(Date.parse(data.startTime))) throw new UserFacingError('Date de début invalide');
+  assertEventDates({ start: data.startTime, end: data.endTime });
   const event = await prisma.event.create({
     data: {
       guildId,

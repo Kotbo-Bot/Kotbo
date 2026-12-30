@@ -57,6 +57,18 @@ for (const suffix of ['../../services/community/reputationRewards.ts', '../../se
   mock.module(path.resolve(__dirname, suffix), () => completeModuleMock(rewardsPath, rewards));
 }
 
+let moduleOn = true;
+let blacklisted = false;
+for (const [relative, overrides] of [
+  ['../../services/core/moduleGate', { isModuleEnabled: async () => moduleOn }],
+  ['../../services/progression/progressionBlacklist', { isProgressionBlocked: async () => blacklisted }],
+] as const) {
+  const source = path.resolve(__dirname, `${relative}.ts`);
+  for (const suffix of ['.ts', '.js']) {
+    mock.module(path.resolve(__dirname, `${relative}${suffix}`), () => completeModuleMock(source, overrides));
+  }
+}
+
 const { recordRep, revokeRep, adjustRep, resetMemberRep, resetGuildRep } = await import('../../services/community/reputationActions.js');
 
 const client = {} as Client;
@@ -67,7 +79,7 @@ const published: ReputationGivenEvent[] = [];
 kotboEventBus.subscribe('reputation:given', async (payload) => { published.push(payload); }, 'test-reputation');
 
 /** Client dont le serveur connaît ces membres (rôles, dates). */
-function clientWithMembers(members: Record<string, { roles?: string[]; accountDays?: number; joinedDays?: number }>): Client {
+function clientWithMembers(members: Record<string, { roles?: string[]; accountDays?: number; joinedDays?: number; admin?: boolean }>): Client {
   const fetch = async (userId: string) => {
     const member = members[userId];
     if (!member) throw new Error('Unknown Member');
@@ -75,10 +87,11 @@ function clientWithMembers(members: Record<string, { roles?: string[]; accountDa
       id: userId,
       joinedAt: new Date(Date.now() - (member.joinedDays ?? 365) * DAY_MS),
       user: { createdAt: new Date(Date.now() - (member.accountDays ?? 365) * DAY_MS) },
+      permissions: { any: () => member.admin ?? false },
       roles: { cache: new Map((member.roles ?? []).map((roleId) => [roleId, {}])) },
     };
   };
-  return { guilds: { cache: new Map([['g', { members: { fetch } }]]) } } as unknown as Client;
+  return { guilds: { cache: new Map([['g', { members: { fetch }, channels: { cache: new Map() } }]]) } } as unknown as Client;
 }
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -88,6 +101,8 @@ beforeEach(() => {
   settings = SETTINGS;
   adjustResult = { success: true, before: 4, after: 9 };
   published.length = 0;
+  moduleOn = true;
+  blacklisted = false;
   for (const fn of [...Object.values(service), ...Object.values(tiers), ...Object.values(rewards)]) fn.mockClear();
 });
 
@@ -165,6 +180,22 @@ describe('recordRep, automatisations', () => {
   test('un ajustement du staff n\'est pas un remerciement : rien n\'est publié', async () => {
     await adjustRep(client, { guildId: 'g', staffId: 's', userId: 'b', amount: 5, reason: null });
     expect(published).toHaveLength(0);
+  });
+});
+
+describe('recordRep, accès', () => {
+  const vote = { guildId: 'g', giverId: 'a', receiverId: 'b' };
+
+  test('module éteint : refusé d\'où que vienne le vote', async () => {
+    moduleOn = false;
+    expect(await recordRep(client, vote)).toEqual({ success: false, code: 'MODULE_OFF' });
+    expect(service.giveRep).not.toHaveBeenCalled();
+  });
+
+  test('un membre sur la blacklist de progression est refusé, un administrateur passe', async () => {
+    blacklisted = true;
+    expect(await recordRep(clientWithMembers({ a: {} }), vote)).toEqual({ success: false, code: 'PROGRESSION_BLOCKED' });
+    expect((await recordRep(clientWithMembers({ a: { admin: true } }), vote)).success).toBe(true);
   });
 });
 

@@ -105,7 +105,10 @@ export function registerActivityRoleScheduler(client: Client): void {
       running = false;
     }
   };
-  client.on(Events.ClientReady, () => {
-    setInterval(() => void pass(), INTERVAL_MS).unref();
-  });
+  const start = () => {
+    setInterval(() => void pass().catch((err) => logger.error('ActivityRoles', 'Passage en échec :', err)), INTERVAL_MS).unref();
+  };
+  // Enregistré pendant `ClientReady`, émis une seule fois : l'attendre ne démarrerait jamais.
+  if (client.isReady()) start();
+  else client.once(Events.ClientReady, start);
 }

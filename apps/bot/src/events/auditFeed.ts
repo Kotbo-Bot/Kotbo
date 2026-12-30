@@ -16,6 +16,8 @@
  * seul cas, refaire une lecture.
  */
 import { PermissionFlagsBits, type AuditLogEvent, type Guild, type GuildAuditLogsEntry } from 'discord.js';
+import * as m from '../lib/paraglide/messages.js';
+import type { BotLocale } from '../utils/i18n.js';
 
 export type AuditEntry = GuildAuditLogsEntry;
 
@@ -104,11 +106,11 @@ export function awaitAuditEntry(guild: Guild, action: AuditLogEvent, match: Audi
 }
 
 /** Auteur d'une entrée, sous la forme attendue par `sendLogEmbed`. */
-export function auditExecutor(entry: AuditEntry | null): { tag: string; id: string; reason: string | null } | null {
+export function auditExecutor(entry: AuditEntry | null, locale: BotLocale = 'fr'): { tag: string; id: string; reason: string | null } | null {
   if (!entry?.executorId) return null;
   const user = entry.executor;
   return {
-    tag: user?.tag ?? user?.username ?? `Utilisateur ${entry.executorId}`,
+    tag: user?.tag ?? user?.username ?? m.y5_advancedLogs_user_fallback({ id: entry.executorId }, { locale }),
     id: entry.executorId,
     reason: entry.reason ?? null,
   };

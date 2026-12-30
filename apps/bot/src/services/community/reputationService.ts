@@ -7,6 +7,7 @@ import {
   type ReputationPeriod,
   type ReputationTier,
 } from '@kotbo/shared';
+import type { Prisma } from '@prisma/client';
 import prisma, { prismaRead } from '../../utils/db.js';
 import { cache } from '../../utils/cache.js';
 import { broadcastDashboardStateChange } from '../../api/shared/sharding.js';
@@ -68,7 +69,7 @@ export interface ReputationProfile {
 }
 
 /** Motif d'un refus de vote. Traduit par l'appelant, dans la langue du serveur. */
-export type RepRefusalCode = 'SELF' | 'BOT' | 'DAILY_LIMIT' | 'ALREADY_TODAY' | 'COOLDOWN' | RepGuardCode;
+export type RepRefusalCode = 'SELF' | 'BOT' | 'DAILY_LIMIT' | 'ALREADY_TODAY' | 'COOLDOWN' | 'MODULE_OFF' | 'PROGRESSION_BLOCKED' | RepGuardCode;
 
 export type GiveRepResult =
   | { success: true; newTotal: number; voteId: string }
@@ -168,6 +169,14 @@ export async function getVotesGivenToday(guildId: string, userId: string): Promi
   });
 }
 
+/**
+ * Verrou jusqu'à la fin de la transaction. La clé porte le membre sans le
+ * serveur : les serveurs d'un réseau partagent leurs votes, donc leur verrou.
+ */
+function lockMember(tx: Prisma.TransactionClient, side: 'giver' | 'receiver', userId: string) {
+  return tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`reputation:${side}:${userId}`}))`;
+}
+
 export async function giveRep(
   guildId: string,
   giverId: string,
@@ -183,8 +192,8 @@ export async function giveRep(
   // Un verrou par donneur : deux réactions posées d'un coup (deux emojis, un
   // double clic) sont vérifiées l'une après l'autre, sans dépasser la limite
   // du jour ni l'attente avant de remercier le même membre.
-  const outcome = await prisma.$transaction(async (tx): Promise<{ code: RepRefusalCode } | { voteId: string }> => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`reputation:${guildId}:${giverId}`}))`;
+  const outcome = await prisma.$transaction(async (tx): Promise<{ code: RepRefusalCode } | { voteId: string; newTotal: number }> => {
+    await lockMember(tx, 'giver', giverId);
 
     const votesToday = await tx.reputationVote.count({ where: { guildId, giverId, day } });
     if (votesToday >= dailyLimit) return { code: 'DAILY_LIMIT' };
@@ -210,6 +219,8 @@ export async function giveRep(
       if (same) return { code: 'ALREADY_TODAY' };
     }
 
+    // Un vote à la fois pour ce receveur : chacun lit son propre total, aucun palier n'est sauté.
+    await lockMember(tx, 'receiver', receiverId);
     const vote = await tx.reputationVote.create({
       data: {
         guildId,
@@ -224,12 +235,10 @@ export async function giveRep(
       },
       select: { id: true },
     });
-    return { voteId: vote.id };
+    return { voteId: vote.id, newTotal: await receivedTotal(guildId, receiverId, tx) };
   });
   if ('code' in outcome) return { success: false, code: outcome.code };
-  const { voteId } = outcome;
-
-  const newTotal = await receivedTotal(guildId, receiverId, prisma);
+  const { voteId, newTotal } = outcome;
 
   logger.debug('Reputation', `${giverId} → +rep → ${receiverId} (guild: ${guildId})`);
   broadcastDashboardStateChange(guildId, REPUTATION_REALTIME_REASON);
@@ -250,7 +259,7 @@ export async function recordVoteGains(voteId: string, gains: { xp: number; coins
 }
 
 /** Réputation reçue par un membre sur ce serveur. */
-export async function receivedTotal(guildId: string, userId: string, db: typeof prismaRead = prismaRead): Promise<number> {
+export async function receivedTotal(guildId: string, userId: string, db: Pick<Prisma.TransactionClient, 'reputationVote'> = prismaRead): Promise<number> {
   const agg = await db.reputationVote.aggregate({
     where: { guildId, receiverId: userId },
     _sum: { value: true },
@@ -308,6 +317,8 @@ export async function getReputationLeaderboard(
       by: ['receiverId'],
       where,
       _sum: { value: true },
+      // Un membre ramené à zéro n'a pas sa place dans un classement.
+      having: { value: { _sum: { gt: 0 } } },
       orderBy: { _sum: { value: 'desc' } },
       take: limit,
     }),
@@ -433,14 +444,18 @@ export async function adjustReputation(
   amount: number,
   reason: string | null,
 ): Promise<AdjustReputationResult> {
-  const before = await receivedTotal(guildId, userId, prisma);
-  if (before + amount < 0) return { success: false, code: 'BELOW_ZERO', total: before };
+  const result = await prisma.$transaction(async (tx): Promise<AdjustReputationResult> => {
+    await lockMember(tx, 'receiver', userId);
+    const before = await receivedTotal(guildId, userId, tx);
+    if (before + amount < 0) return { success: false, code: 'BELOW_ZERO', total: before };
 
-  await prisma.reputationVote.create({
-    data: { guildId, giverId: staffId, receiverId: userId, kind: 'ADJUSTMENT', value: amount, reason, day: null },
+    await tx.reputationVote.create({
+      data: { guildId, giverId: staffId, receiverId: userId, kind: 'ADJUSTMENT', value: amount, reason, day: null },
+    });
+    return { success: true, before, after: before + amount };
   });
-  broadcastDashboardStateChange(guildId, REPUTATION_REALTIME_REASON);
-  return { success: true, before, after: before + amount };
+  if (result.success) broadcastDashboardStateChange(guildId, REPUTATION_REALTIME_REASON);
+  return result;
 }
 
 /** Remet à zéro la réputation reçue par un membre. Les votes qu'il a donnés restent. Rend le nombre de lignes retirées. */

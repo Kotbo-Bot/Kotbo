@@ -7,7 +7,7 @@
  * page (issue 671). La persistance reste celle de Paraglide (localStorage).
  *
  * Module a part de i18n.ts : les tests Bun importent `m` sans compiler les
- * runes. Il est charge des l'entree (main.ts), avant le premier rendu.
+ * runes. Il est charge des l'entree (dashboard.ts), avant le premier rendu.
  */
 import { getLocale, locales, overwriteGetLocale, setLocale, type Locale } from './paraglide/runtime.js';
 import { fetchGuildLanguage } from './api/guild';

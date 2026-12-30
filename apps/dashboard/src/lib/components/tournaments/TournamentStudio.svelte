@@ -131,7 +131,7 @@
   const suggestions = $derived(tournamentSuggestions(parsed, flow));
   /** Le chemin des meilleurs, de tranche en tranche : « 32 joueurs → Poules → 16 → Élimination directe ». */
   const pathLabel = $derived.by(() => {
-    const steps = [m.trn_studio_plays({ count: flow.entrants.plays })];
+    const steps: string[] = [m.trn_studio_plays({ count: flow.entrants.plays })];
     let node = flow.entrants;
     for (let guard = 0; guard < parsed.length; guard++) {
       const route = node.routes.find((r) => r.first === 1);

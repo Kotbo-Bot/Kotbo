@@ -10,6 +10,7 @@
  */
 import { m } from './paraglide/messages.js';
 import { getLocale, locales, baseLocale, type Locale } from './paraglide/runtime.js';
+import { DYNAMIC_MESSAGES } from './dynamicMessages';
 
 /** Locale BCP 47 pour `toLocaleDateString`/`toLocaleTimeString`. */
 export function dateLocale(): string {
@@ -18,10 +19,7 @@ export function dateLocale(): string {
 
 /** Message sans paramètre dont la clé n'est connue qu'à l'exécution ; `undefined` si elle n'existe pas. */
 export function dynamicMessage(key: string): string | undefined {
-  if (!Object.hasOwn(m, key)) return undefined;
-  const messages: object = m;
-  const message: unknown = Reflect.get(messages, key);
-  return typeof message === 'function' ? String(message()) : undefined;
+  return Object.hasOwn(DYNAMIC_MESSAGES, key) ? DYNAMIC_MESSAGES[key]() : undefined;
 }
 
 export { m, getLocale, locales, baseLocale };

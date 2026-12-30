@@ -604,6 +604,7 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     defaultEnabled: false,
     apiSegments: ['birthdays'],
     paths: ['/birthdays'],
+    interactionPrefixes: ['bday:'],
   },
   {
     key: 'fun',
@@ -673,7 +674,7 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     defaultEnabled: true,
     apiSegments: ['suggestions'],
     paths: ['/suggestions'],
-    interactionPrefixes: ['suggest_vote:'],
+    interactionPrefixes: ['suggest_vote:', 'suggest_form_'],
   },
   {
     key: 'starboard',

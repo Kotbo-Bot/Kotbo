@@ -8,8 +8,8 @@
     Record<string, never>,
     { default: { meta: ReturnType<typeof meta> } }
   >;
-  import MainLayout from "./lib/components/MainLayout.svelte";
-  import AdminShellHost from "./lib/components/admin/AdminShellHost.svelte";
+  import LazyShell from "./lib/components/LazyShell.svelte";
+  import { isPublicPath } from "./lib/publicPaths";
   import { authStore } from "./lib/stores/auth.svelte";
   import { rememberLoginReturn } from "./lib/loginReturn";
   import { dashboardStore } from "./lib/stores/dashboard.svelte";
@@ -28,10 +28,11 @@
   import InstanceBlockedBanner from "./lib/components/InstanceBlockedBanner.svelte";
   import GlobalConfirmDialog from "./lib/components/GlobalConfirmDialog.svelte";
   import GlobalNoticeModal from "./lib/components/GlobalNoticeModal.svelte";
-  import CommandPalette from "./lib/components/CommandPalette.svelte";
+  import CommandPaletteHost from "./lib/components/CommandPaletteHost.svelte";
   import NotFound from "./pages/NotFound.svelte";
   import GlobalErrorOverlay from "./lib/components/GlobalErrorOverlay.svelte";
   import LazyRoute from "./lib/components/LazyRoute.svelte";
+  import Skeleton from "./lib/components/Skeleton.svelte";
   import LegacySiteGate from "./lib/components/site/LegacySiteGate.svelte";
   import ModuleDisabledNotice from "./lib/components/ModuleDisabledNotice.svelte";
   import NoAccessNotice from "./lib/components/NoAccessNotice.svelte";
@@ -100,39 +101,16 @@
   // autres passent par <LazyRoute> et sont chargees a la demande - voir
   // src/lib/lazyRoutes.ts.
   import Login from "./pages/Login.svelte";
-  // Le parcours de configuration est le premier - et longtemps le seul - ecran
-  // d'un serveur qui vient d'installer le bot : le charger a la demande
-  // afficherait un vide la ou il faut precisement rassurer.
-  import Onboarding from "./pages/Onboarding.svelte";
+
+  const loadMainLayout = () => import("./lib/components/MainLayout.svelte");
+  const loadAdminShell = () => import("./lib/components/admin/AdminShellHost.svelte");
 
   const isPublicPage = $derived(
-    /^\/\d{17,19}\/news\/?$/.test($router.path) ||
-      /^\/\d{17,19}\/leveling\/classement(\/\d{17,20})?\/?$/.test($router.path) ||
-      /^\/\d{17,19}\/prestige\/classement\/?$/.test($router.path) ||
-      /^\/\d{17,19}\/leveling\/clan\/?$/.test($router.path) ||
-      /^\/\d{17,19}\/clan\/?$/.test($router.path) ||
-      /^\/\d{17,19}\/rpg\/?$/.test($router.path) ||
-      /^\/\d{17,19}\/clan-rpg\/?$/.test($router.path) ||
-      /^\/\d{17,19}\/giveaways(\/[A-Za-z0-9_-]+)?\/?$/.test($router.path) ||
-      /^\/\d{17,19}\/lotteries(\/[A-Za-z0-9_-]+)?\/?$/.test($router.path) ||
-      /^\/\d{17,19}\/tournaments\/[A-Za-z0-9_-]+\/?$/.test($router.path) ||
-      /^\/\d{17,19}\/brackets\/[A-Za-z0-9_-]+\/?$/.test($router.path) ||
-      /^\/\d{17,19}\/quiz\/[A-Za-z0-9_-]+(\/presentation)?\/?$/.test($router.path) ||
+    isPublicPath($router.path) ||
       // Un membre sans role de staff n'a pas de tableau de bord autour du
       // profil : il le voit comme un visiteur, depuis « Mon espace ».
       ($router.path.startsWith("/profile/") &&
-        (!authStore.isAuthenticated || (authStore.initialized && !authStore.hasGuildAccess))) ||
-      $router.path.startsWith("/transcripts/") ||
-      $router.path.startsWith("/t/") ||
-      $router.path.startsWith("/sanction-evidence/") ||
-      $router.path.startsWith("/form/") ||
-      $router.path.startsWith("/appeal/") ||
-      // Formulaire de support et boutique : ouverts sans compte Discord.
-      $router.path.startsWith("/support/") ||
-      $router.path.startsWith("/boutique/") ||
-      $router.path.startsWith("/verify/") ||
-      // Wrapped partagé : lien public d'un membre, ou version publique d'un serveur.
-      $router.path.startsWith("/w/"),
+        (!authStore.isAuthenticated || (authStore.initialized && !authStore.hasGuildAccess))),
   );
 
   // `/profile/<id>` cible un autre membre, `/profile/<onglet>` mon propre profil :
@@ -861,21 +839,30 @@
                du dashboard - il n'y a rien a piloter tant que rien n'est
                monte. Ce qu'on ouvre en payant, c'est le pilotage. -->
           <Route path="/*">
-            <Onboarding />
+            <!-- Pas de LazyPage : elle remonte la page à chaque module activé, et le parcours en active. -->
+            {#await import("./pages/Onboarding.svelte")}
+              <div class="mx-auto max-w-xl space-y-4 p-6" aria-busy="true">
+                <Skeleton height="h-8" width="max-w-xs" />
+                <Skeleton height="h-48" />
+              </div>
+            {:then module}
+              {@const Onboarding = module.default}
+              <Onboarding />
+            {/await}
           </Route>
         {:else if noGuildAccess || routeFeatureDenied || routeNeedsAdmin}
-          <MainLayout>
+          <LazyShell load={loadMainLayout}>
             <NoAccessNotice reason={noGuildAccess ? "guild" : "feature"} />
-          </MainLayout>
+          </LazyShell>
         {:else if disabledModuleForRoute}
-          <MainLayout>
+          <LazyShell load={loadMainLayout}>
             <ModuleDisabledNotice moduleKey={disabledModuleForRoute} />
-          </MainLayout>
+          </LazyShell>
         {:else if $router.path === "/admin" || $router.path.startsWith("/admin/")}
           {#if authStore.isBotAdmin}
             <!-- Coquille admin persistante : la barre laterale, le bandeau d'en-tete
                  et la sonde de sante restent montes pendant toute la navigation. -->
-            <AdminShellHost>
+            <LazyShell load={loadAdminShell}>
             <LazyRoute
               path="/admin"
               load={() => import("./pages/admin/Overview.svelte")}
@@ -997,18 +984,18 @@
             <Route fallback>
               <NotFound />
             </Route>
-            </AdminShellHost>
+            </LazyShell>
           {:else if !authStore.initialized}
             <div class="min-h-screen bg-surface flex items-center justify-center">
               <div class="w-8 h-8 rounded-full border-2 border-primary border-t-transparent animate-spin"></div>
             </div>
           {:else}
-            <MainLayout>
+            <LazyShell load={loadMainLayout}>
               <NoAccessNotice reason="feature" />
-            </MainLayout>
+            </LazyShell>
           {/if}
         {:else}
-          <MainLayout>
+          <LazyShell load={loadMainLayout}>
             <LazyRoute
               path="/"
               load={() => import("./pages/Home.svelte")}
@@ -1507,7 +1494,7 @@
             <Route fallback>
               <NotFound />
             </Route>
-          </MainLayout>
+          </LazyShell>
         {/if}
       {:else if $router.path !== "/login"}
         <!-- Fallback for unauthenticated users -->
@@ -1535,7 +1522,7 @@
 <ToastContainer />
 <GlobalConfirmDialog />
 <GlobalNoticeModal />
-<CommandPalette />
+<CommandPaletteHost />
 {#if !isPublicPage}<SeasonalSkin />{/if}
 
 {#if inviteDetailsModal.open}

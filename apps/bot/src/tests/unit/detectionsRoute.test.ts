@@ -50,6 +50,7 @@ const dcServicePath = path.resolve(__dirname, '../../services/moderation/dcDetec
 for (const ext of ['ts', 'js']) {
   mock.module(path.resolve(__dirname, `../../services/moderation/dcDetectionService.${ext}`), () =>
     completeModuleMock(dcServicePath, {
+      loadRecentUsernames: async () => [],
       getDetectionEvidence: async (_guildId: string, userId: string, options?: { deep?: boolean }) => {
         evidenceCalls.push({ userId, deep: options?.deep });
         return evidenceResult;
@@ -90,6 +91,13 @@ describe('GET /detections', () => {
     expect(status).toBe(200);
     expect(body.detections.map((d: { id: string }) => d.id)).toEqual(SUSPECTS);
     expect(evidenceCalls).toEqual(SUSPECTS.map((userId) => ({ userId, deep: false })));
+  });
+
+  test('un lot suivant ne rend que les suspects demandes', async () => {
+    const { body } = await dashboardCall(createMembersRouter(client), 'GET', `/api/dashboard/guilds/${GUILD}/detections?ids=${SUSPECTS[1]}`);
+
+    expect(body.detections.map((d: { id: string }) => d.id)).toEqual([SUSPECTS[1]]);
+    expect(body.pendingIds).toEqual([]);
   });
 
   test("le detail d'un suspect rend l'analyse complete", async () => {
