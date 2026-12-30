@@ -112,9 +112,13 @@ propriétaire y est refusée.
 |---|---|---|
 | Loterie | `lotteries.ts` | `READ_COMMUNITY` / `WRITE_COMMUNITY` |
 | Tournois | `tournaments.ts` | idem |
+| Rôles par réaction | `reaction-roles.ts` | idem |
+| Confessions | `confessions.ts` | idem |
+| Drops | `drops.ts` | idem |
 
 Restent dans le dashboard :
 
+- confessions : l'auteur, les révélations et l'affichage des auteurs au staff ;
 - tournois : les codes d'équipe ;
 
 ## Mode compact

@@ -81,6 +81,9 @@ describe('module d\'un outil MCP', () => {
     ['get_lotteries', 'lottery'],
     ['settle_lottery_prize', 'lottery'],
     ['get_tournament', 'tournaments'],
+    ['create_reaction_role_menu', 'reaction_roles'],
+    ['get_confessions', 'confessions'],
+    ['update_drop_type', 'drops'],
   ])('%s relève de %s', (name, moduleKey) => {
     expect(mcpToolModule(name)).toBe(moduleKey);
   });

@@ -60,6 +60,9 @@ import { registerStudioTools } from './tools/studio.js';
 import { registerReadConfigsTools } from './tools/read-configs.js';
 import { registerLotteryTools } from './tools/lotteries.js';
 import { registerTournamentTools } from './tools/tournaments.js';
+import { registerReactionRoleTools } from './tools/reaction-roles.js';
+import { registerConfessionTools } from './tools/confessions.js';
+import { registerDropTools } from './tools/drops.js';
 import { withKeyAccessGate, withModuleGate, type McpKeyRule } from './toolModules.js';
 import { withCellRoleGuard, withWellbeingChannelGuard, type AlertChannel, type RoleRef } from './wellbeingGuard.js';
 import { markAudited, withAuditTrail, withKeyName } from './auditTrail.js';
@@ -270,4 +273,7 @@ export function registerMcpTools(
   registerReadConfigsTools(ctx);
   registerLotteryTools(ctx);
   registerTournamentTools(ctx);
+  registerReactionRoleTools(ctx);
+  registerConfessionTools(ctx);
+  registerDropTools(ctx);
 }
