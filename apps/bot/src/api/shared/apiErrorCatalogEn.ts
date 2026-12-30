@@ -5,6 +5,13 @@
  * « Erreur lors de … » n'y sont pas, elles sont rendues selon l'opération.
  */
 export const API_ERRORS_EN: Readonly<Record<string, string>> = {
+  'Rédaction impossible': "Couldn't write the text.",
+  'Champs invalides.': 'Invalid fields.',
+  'Ce rôle ne peut pas être donné par Kotbo.': "Kotbo can't give this role.",
+  'HelloAsso n’est pas connecté.': "HelloAsso isn't connected.",
+  'Liaison impossible.': "Couldn't link this payment.",
+  'Paiement introuvable.': 'Payment not found.',
+  'HelloAsso a refusé les clés API.': 'HelloAsso rejected the API keys.',
   'Accès refusé. Votre rôle ne donne pas accès aux journaux': 'Access denied. Your role doesn\'t give access to the logs',
   'Accès refusé. Votre rôle ne donne pas accès à cette transcription': 'Access denied. Your role doesn\'t give access to this transcript',
   'Accès refusé. Droit de modération des journaux requis': 'Access denied. The log moderation permission is required',
@@ -1555,6 +1562,7 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
 
 /** Textes à variables : `{0}` et suivants reprennent les valeurs dans l'ordre du français. */
 export const API_ERROR_PATTERNS_EN: Readonly<Record<string, string>> = {
+  'HelloAsso ne répond pas ({0}).': "HelloAsso isn't responding ({0}).",
   'Un texte du panneau est vide ou trop long pour Discord ({0})': 'A panel text is empty or too long for Discord ({0})',
   'Discord refuse un élément du panneau ({0}, {1})': 'Discord refused a panel item ({0}, {1})',
   'Action invalide "{0}" dans le tableau "{1}"': 'Invalid action "{0}" in the table "{1}"',

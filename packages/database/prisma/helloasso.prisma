@@ -1,0 +1,63 @@
+// HelloAsso : les paiements d'une association déclenchent des automatisations
+// une fois le payeur rattaché à un membre Discord.
+
+model HelloAssoConnection {
+  guildId          String @id
+  organizationSlug String
+  clientId         String
+  // Chiffré au repos (utils/secretBox).
+  clientSecret     String
+  // Jeton de l'URL de notification : il désigne le serveur et tient lieu de
+  // secret, HelloAsso ne signant que les notifications de ses partenaires.
+  urlToken         String @unique
+  // Deux règles indépendantes, l'une ou l'autre suffit : un seuil (vide = pas
+  // de règle de montant, limitable à une campagne) et les adhésions HelloAsso.
+  minAmountCents    Int?
+  formSlug          String?
+  acceptMemberships Boolean @default(false)
+
+  // Les six fonctionnalités (services/integrations/helloAssoFeatures).
+  features Json @default("{}")
+
+  lastNotificationAt DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@map("helloasso_connections")
+}
+
+/// Commande HelloAsso payée. `userId` vide = pas encore rattachée à un membre.
+model HelloAssoPayment {
+  id          String    @id @default(cuid())
+  guildId     String
+  orderId     String
+  // Empreinte SHA-256 de l'email du payeur, comparée par /adhesion.
+  emailHash   String
+  // Affichés aux administrateurs tant que la commande n'est pas reliée à la bonne
+  // personne ; effacés au bout de 13 mois et à la déconnexion.
+  payerName   String?
+  payerEmail  String?
+  formName    String?
+  formType    String?
+  grantedRoleIds String[] @default([])
+  // Le déclencheur ne part qu'une fois, même après une nouvelle liaison.
+  publishedAt DateTime?
+  // Fin d'adhésion, rappels déjà envoyés (en jours), retrait du rôle fait.
+  expiresAt    DateTime?
+  remindedDays Int[]     @default([])
+  expiredAt    DateTime?
+  amountCents Int
+  formSlug    String
+  isMembership Boolean  @default(false)
+  userId      String?
+  claimedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@unique([guildId, orderId])
+  @@index([userId])
+  @@map("helloasso_payments")
+}

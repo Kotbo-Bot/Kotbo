@@ -66,6 +66,7 @@ export * from './billing';
 export * from './servers';
 export * from './adminAnalytics';
 export * from './outgoingWebhooks';
+export * from './helloAsso';
 export * from './publicTheme';
 export * from './site';
 export * from './automodSimulation';

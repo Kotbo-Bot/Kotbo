@@ -245,6 +245,7 @@ export const configItems: PageConfig[] = [
 export const integrationItems: PageConfig[] = [
   { get name() { return m.nav_mcp_api(); },             icon: "cpu",           href: "/mcp-settings",         featureKey: "mcp_integrations", beta: false, wip: false, plan: "plus" },
   { get name() { return m.nav_outgoing_webhooks(); },   icon: "arrow-up-right", href: "/webhooks",             featureKey: "settings", beta: true, wip: false },
+  { get name() { return m.nav_extensions(); },          icon: "puzzle",           href: "/extensions",           featureKey: "settings", beta: true, wip: false },
   { get name() { return m.nav_network(); },             icon: "network",       href: "/network",              featureKey: "settings", beta: false, wip: false, plan: "plus" },
 ];
 

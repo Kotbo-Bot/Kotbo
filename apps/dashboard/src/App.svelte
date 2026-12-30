@@ -1165,6 +1165,14 @@
                 load={() => import("./pages/OutgoingWebhooks.svelte")}
               />
               <LazyRoute
+                path="/extensions"
+                load={() => import("./pages/Extensions.svelte")}
+              />
+              <LazyRoute
+                path="/extensions/helloasso"
+                load={() => import("./pages/HelloAsso.svelte")}
+              />
+              <LazyRoute
                 path="/custom-bot"
                 load={() => import("./pages/CustomBot.svelte")}
               />

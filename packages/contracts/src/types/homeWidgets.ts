@@ -38,6 +38,12 @@ export const HOME_WIDGET_ACCESS: Record<string, HomeWidgetAccess> = {
   myTasks: { feature: 'doing_lists' },
   boosts: { feature: 'members' },
   climate: { feature: 'analytics' },
+  // Montants et noms de payeurs : même règle que la page HelloAsso.
+  helloasso: { adminOnly: true },
+  helloassoTotal: { adminOnly: true },
+  helloassoGoal: { adminOnly: true },
+  helloassoLatest: { adminOnly: true },
+  helloassoUnlinked: { adminOnly: true },
 };
 
 export function homeWidgetFeatureKey(widgetId: string): string | undefined {

@@ -10,6 +10,7 @@
 | Sécurité et erreurs | Responsable | Utilisateurs : IP de vérification, événements de sécurité, erreurs et contexte | Intérêt légitime à sécuriser et maintenir le service | Équipe Kotbo, Cloudflare, Sentry si activé |
 | Statistiques techniques globales | Responsable | Compteurs agrégés de modules et performances | Intérêt légitime à piloter le service | Équipe Kotbo |
 | Mesure d'audience et tunnel d'acquisition | Responsable | Visiteurs et admins : identifiant session éphémère (visitorId), HMAC d'acteur, canal de provenance | Intérêt légitime & exemption CNIL (sans traceur publicitaire, durée brève, opt-out direct) | Équipe Kotbo |
+| Paiements d'association (HelloAsso) | Sous-traitant | Payeurs : nom, e-mail, montant, campagne, numéro de commande, membre Discord relié | Instruction de l'association qui connecte son compte ; nom et e-mail effacés après 13 mois ou à la déconnexion | Administrateurs du dashboard, HelloAsso (source) |
 | Facturation et commandes | Responsable | Acheteurs : identifiant client Stripe, factures, consentement horodaté | Exécution du contrat (art. 6-1-b) & obligations comptables (L123-22 C. com.) | Équipe Kotbo, Stripe |
 
 ## Agrégats d'activité par membre

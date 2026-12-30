@@ -865,6 +865,34 @@ export async function buildTriggerOutputs(
       };
     }
 
+    case 'OnHelloAssoGoal':
+    case 'OnHelloAssoUnknown':
+      return {
+        amount: Number(payload.amountCents ?? 0) / 100,
+        campaign: String(payload.formSlug ?? ''),
+        order: String(payload.orderId ?? ''),
+      };
+
+    case 'OnHelloAssoExpiring': {
+      const member = await memberOf(payload.userId);
+      return member ? { member, daysLeft: Number(payload.daysLeft ?? 0), campaign: String(payload.formSlug ?? '') } : null;
+    }
+
+    case 'OnHelloAssoMembership':
+    case 'OnHelloAssoDonation':
+    case 'OnHelloAssoTicket':
+    case 'OnHelloAssoPayment': {
+      const member = await memberOf(payload.userId);
+      if (!member) return null;
+      return {
+        member,
+        amount: Number(payload.amountCents ?? 0) / 100,
+        campaign: String(payload.formSlug ?? ''),
+        order: String(payload.orderId ?? ''),
+        isMembership: Boolean(payload.isMembership),
+      };
+    }
+
     case 'OnShopOrderRefused': {
       const member = await memberOf(payload.recipientId);
       if (!member) return null;
