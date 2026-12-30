@@ -21,6 +21,7 @@ const ticket = {
 let permissions = ['READ_TICKETS'];
 let rules: Array<Record<string, unknown>> = [];
 let lastWhere: unknown;
+let lastMessagesQuery: Record<string, unknown> = {};
 let saved: Record<string, unknown> | null = null;
 
 const fauxPrisma = {
@@ -41,6 +42,12 @@ const fauxPrisma = {
   ticketKbArticle: {
     findFirst: mock(async ({ where }: { where: { id: string } }) => (where.id === 'a1' ? { id: 'a1', title: 'Titre', content: 'Texte', keywords: ['k'], ticketTypeIds: [], category: null, enabled: true, position: 0 } : null)),
     update: mock(async ({ data }: { data: Record<string, unknown> }) => { saved = data; return { id: 'a1', ...data }; }),
+  },
+  ticketWebMessage: {
+    findMany: mock(async (args: Record<string, unknown>) => {
+      lastMessagesQuery = args;
+      return [{ id: 'recent', createdAt: new Date(2) }, { id: 'ancien', createdAt: new Date(1) }];
+    }),
   },
   ticketMacro: {
     findFirst: mock(async ({ where }: { where: { id: string } }) => ({ id: where.id, name: 'Macro', content: 'Texte', addRoleId: POWER_ROLE })),
@@ -109,6 +116,14 @@ describe('API REST des tickets', () => {
   test('un ticket d\'un autre serveur est introuvable', async () => {
     expect((await call('/tickets/autre')).status).toBe(404);
     expect((await call('/tickets/t1')).status).toBe(200);
+  });
+
+  test("un ticket web rend ses derniers messages, dans l'ordre, et `before` remonte plus haut", async () => {
+    const res = await call('/tickets/t1/messages?limit=2');
+    expect((await res.json() as { data: Array<{ id: string }> }).data.map((row) => row.id)).toEqual(['ancien', 'recent']);
+    expect(lastMessagesQuery).toMatchObject({ take: 2, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] });
+    await call('/tickets/t1/messages?before=ancien');
+    expect(lastMessagesQuery).toMatchObject({ cursor: { id: 'ancien' }, skip: 1 });
   });
 
   test('une macro ne peut pas donner un rôle puissant', async () => {

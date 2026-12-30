@@ -783,7 +783,7 @@ export async function reopenTournament(client: Client, tournamentId: string, gui
     await tx.tournamentEntrant.updateMany({ where: { tournamentId, withdrawnAt: { not: null } }, data: { withdrawnAt: null } });
     await tx.tournament.update({
       where: { id: tournamentId },
-      data: { status: publishedAt ? 'REGISTRATION' : 'DRAFT', startedAt: null, finishedAt: null, drawStartsAt: null, drawStepMs: 0, drawMessageId: null, ...(publishedAt ? {} : { messageId: null }) },
+      data: { status: publishedAt ? 'REGISTRATION' : 'DRAFT', startedAt: null, finishedAt: null, announcedChampionId: null, drawStartsAt: null, drawStepMs: 0, drawMessageId: null, ...(publishedAt ? {} : { messageId: null }) },
     });
     // Un brouillon n'a pas de message : celui du suivi des votes s'en va.
     return { orphan: publishedAt ? null : messageId, channelId };

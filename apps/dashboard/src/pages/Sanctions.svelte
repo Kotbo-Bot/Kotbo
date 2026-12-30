@@ -39,6 +39,7 @@
   import DeletedSanctions from '../lib/components/sanctions/DeletedSanctions.svelte';
   import ImportSanctionsModal from '../lib/components/sanctions/ImportSanctionsModal.svelte';
   import { normalizeEvidenceLinks, sanitizeEvidenceLinks } from '../lib/sanctions/evidenceLinks';
+  import { toLocalInputValue } from '../lib/datetimeLocal';
   import { durationLabel, statusLabel, toDateTimeLocal, typeLabel } from '../lib/sanctions/formatters';
   import { DEFAULT_TIER_DURATION_SECONDS, MAX_TIER_REPEAT, actionPatch, groupTiers, patchGroup, removeGroup, resizeGroup, type TierLike } from '../lib/sanctions/tierGroups';
   import { filterAndSortSanctions, type SanctionFilters, type SortField, type SortOption, type Sanction } from '../lib/sanctions/filterSort';
@@ -484,7 +485,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
   ]);
 
   let selectedSanctionId = $state('');
-  let incidentAt = $state(new Date().toISOString().slice(0, 16));
+  let incidentAt = $state(toLocalInputValue(new Date()));
   let sanctionDurationLabel = $state('');
   let brokenRules = $state('');
   let selectedRuleIds = $state<string[]>([]);

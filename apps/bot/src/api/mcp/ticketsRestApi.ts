@@ -217,14 +217,20 @@ export function createTicketsRestRouter(client: Client) {
   router.get(`${base}/:ticketId/messages`, async (c) => {
     const { ticket } = c.var;
     const limit = Math.min(100, Math.max(1, Number(c.req.query('limit')) || 50));
+    const before = c.req.query('before');
     const channelId = ticket.channelId ?? ticket.threadId;
     if (!channelId) {
-      const rows = await prisma.ticketWebMessage.findMany({ where: { ticketId: ticket.id }, orderBy: { createdAt: 'asc' }, take: limit });
-      return c.json({ data: rows.map((r) => ({ id: r.id, authorId: r.authorId, authorName: r.authorName, isStaff: r.isStaff, content: r.content, createdAt: r.createdAt })) });
+      // Comme pour un salon : les plus récents, ou ceux qui précèdent `before`, rendus dans l'ordre.
+      const rows = await prisma.ticketWebMessage.findMany({
+        where: { ticketId: ticket.id },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: limit,
+        ...(before ? { cursor: { id: before }, skip: 1 } : {}),
+      });
+      return c.json({ data: rows.reverse().map((r) => ({ id: r.id, authorId: r.authorId, authorName: r.authorName, isStaff: r.isStaff, content: r.content, createdAt: r.createdAt })) });
     }
     const channel = await client.channels.fetch(channelId).catch(() => null);
     if (!channel?.isTextBased()) return fail(c, 404, 'not_found', 'Salon du ticket introuvable.');
-    const before = c.req.query('before');
     const messages = await channel.messages.fetch({ limit, ...(before && SNOWFLAKE.test(before) ? { before } : {}) });
     return c.json({
       data: [...messages.values()].reverse().map((msg) => {
