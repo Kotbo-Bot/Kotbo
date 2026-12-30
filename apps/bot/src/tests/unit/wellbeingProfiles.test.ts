@@ -4,7 +4,6 @@ import {
   PROFILE_RETENTION_DEFAULT_MONTHS,
   PROFILE_RETENTION_MAX_MONTHS,
   PROFILE_SENSITIVE_MONTHS,
-  addMonths,
   cleanProfileRetention,
   departureCap,
   profileNoteExpiry,
@@ -15,6 +14,7 @@ import {
   profileStats,
   shortenedExpiry,
 } from '../../services/staff/wellbeingProfilePolicy';
+import { addMonths } from '../../utils/calendar.js';
 import {
   UNUSUAL_ACCESS_WINDOW_MS,
   alertText,

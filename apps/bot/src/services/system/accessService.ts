@@ -618,6 +618,19 @@ export async function expireAccess(client: Client, guildId: string): Promise<voi
   if (!status || status.accessExpiredAt) return;
 
   const { setGuildPlan } = await import('./planService.js');
+
+  // Fin d'un abonnement alors qu'un cadeau court encore : le serveur le retrouve.
+  const guild = await prisma.guild.findUnique({ where: { id: guildId }, select: { stripeSubscriptionStatus: true } });
+  if (ENTITLING_STATUSES.has(guild?.stripeSubscriptionStatus ?? '')) {
+    const { runningGift } = await import('../billing/runningGift.js');
+    const gift = await runningGift(guildId);
+    if (gift) {
+      await setGuildPlan(guildId, gift.plan, 'reprise du cadeau après un abonnement');
+      await grantAccess(guildId, { type: 'SUBSCRIPTION', durationMinutes: minutesUntil(gift.expiresAt) });
+      return;
+    }
+  }
+
   await setGuildPlan(guildId, 'FREE', `accès ${status.accessType} expiré`);
 
   if (!(await markAccessExpired(guildId))) return;

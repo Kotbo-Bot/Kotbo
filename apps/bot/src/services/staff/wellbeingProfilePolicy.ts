@@ -10,6 +10,7 @@
  * personne quitte le serveur. Avant l'effacement, la cellule est prévenue et
  * peut prolonger une note en disant pourquoi : la prolongation est tracée.
  */
+import { addMonths } from '../../utils/calendar.js';
 import { DAY_MS } from './wellbeingPolicyShared.js';
 import { PURGE_NOTICE_DAYS } from './wellbeingRetentionPolicy.js';
 
@@ -31,17 +32,6 @@ export const PROFILE_EXTEND_REASON_MAX = 500;
 export function cleanProfileRetention(value: unknown): number | undefined {
   if (typeof value !== 'number' || !Number.isInteger(value)) return undefined;
   return Math.min(Math.max(value, PROFILE_RETENTION_MIN_MONTHS), PROFILE_RETENTION_MAX_MONTHS);
-}
-
-/** `months` mois après `date`, au calendrier : le 31 janvier plus un mois donne le 28 février. */
-export function addMonths(date: Date, months: number): Date {
-  const result = new Date(date.getTime());
-  const day = result.getUTCDate();
-  result.setUTCDate(1);
-  result.setUTCMonth(result.getUTCMonth() + months);
-  const lastDay = new Date(Date.UTC(result.getUTCFullYear(), result.getUTCMonth() + 1, 0)).getUTCDate();
-  result.setUTCDate(Math.min(day, lastDay));
-  return result;
 }
 
 export interface ProfileNoteContext {
