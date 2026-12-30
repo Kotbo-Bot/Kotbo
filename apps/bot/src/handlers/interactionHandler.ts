@@ -91,7 +91,7 @@ async function cleanupFields(guild: Guild, userId: string, type: CleanupSanction
 
 async function canModerate(member: GuildMember | null, guildId: string): Promise<boolean> {
   if (!member) return false;
-  if (member.permissions.has(PermissionFlagsBits.Administrator)) return true;
+  if (member.permissions.has(PermissionFlagsBits.ModerateMembers)) return true;
 
   const guild = await getCachedGuild(guildId);
   if (guild?.moderatorRoleId && member.roles.cache.has(guild.moderatorRoleId)) {
