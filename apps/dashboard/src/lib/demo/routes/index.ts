@@ -7,6 +7,7 @@
  */
 import { registerAutoModRoutes } from './automod';
 import { registerEconomyRoutes } from './economy';
+import { registerHelloAssoRoutes } from './helloasso';
 import { registerHomeRoutes } from './home';
 import { registerLevelingRoutes } from './leveling';
 import { registerLogsRoutes } from './logs';
@@ -86,6 +87,7 @@ export function registerDemoRoutes(): void {
   registerRpgRoutes();
   registerSessionRoutes();
   registerHomeRoutes();
+  registerHelloAssoRoutes();
   registerTelemetryRoutes();
   registerMembersRoutes();
   registerSanctionsRoutes();
