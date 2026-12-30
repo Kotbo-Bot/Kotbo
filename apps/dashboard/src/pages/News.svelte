@@ -78,7 +78,7 @@
   let content = $state('');
   let summary = $state('');
   let imageUrl = $state('');
-  let category = $state(m.news_cat_update());
+  let category = $state<string>(m.news_cat_update());
   let subcategory = $state('');
   let published = $state(false);
   let publishMode = $state<'summary' | 'full_embed'>('summary');

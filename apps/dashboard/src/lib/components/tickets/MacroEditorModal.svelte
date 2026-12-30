@@ -190,7 +190,7 @@
       (form.addRoleId || form.removeRoleId) && m.tkm2_step_roles(),
       form.requestSatisfaction && m.tkm2_step_survey(),
       form.closeTicket && m.tkm2_step_close(),
-    ].filter((s): s is string => !!s),
+    ].filter(Boolean) as string[],
   );
 </script>
 

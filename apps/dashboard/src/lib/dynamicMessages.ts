@@ -202,8 +202,6 @@ export const DYNAMIC_MESSAGES: Record<string, () => string> = {
   wr_arch_night_owl_label: m.wr_arch_night_owl_label,
   wr_arch_night_owl_phrase: m.wr_arch_night_owl_phrase,
   wr_arch_night_owl_phrase_pub: m.wr_arch_night_owl_phrase_pub,
-  wr_arch_night_percent: m.wr_arch_night_percent,
-  wr_arch_night_percent_pub: m.wr_arch_night_percent_pub,
   wr_arch_regular_label: m.wr_arch_regular_label,
   wr_arch_regular_phrase: m.wr_arch_regular_phrase,
   wr_arch_regular_phrase_pub: m.wr_arch_regular_phrase_pub,

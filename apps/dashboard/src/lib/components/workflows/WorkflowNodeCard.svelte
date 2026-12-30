@@ -29,7 +29,7 @@
 
   let showMessageModal = $state(false);
   let modalConfigKey = $state('text');
-  let modalTitle = $state(m.wfm_edit_message());
+  let modalTitle = $state<string>(m.wfm_edit_message());
 
   const def = $derived(getNodeDef(data.nodeType));
   /** Le nœud tel qu'il est configuré, seule forme qui porte les ports variables. */

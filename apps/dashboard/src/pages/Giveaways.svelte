@@ -713,7 +713,7 @@
    * pour un vrai lot jusque dans l'annonce. C'est le seul endroit à corriger le
    * jour où le marquer en base vaudra le détour.
    */
-  const CONFIG_PRIZE_LABELS = new Set(
+  const CONFIG_PRIZE_LABELS = new Set<string>(
     locales.map((locale) => m.giv_tpl_config_prize({}, { locale })),
   );
 

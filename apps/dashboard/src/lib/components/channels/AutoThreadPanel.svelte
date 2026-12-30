@@ -712,7 +712,7 @@
                       class="input"
                       rows="3"
                       maxlength={AUTO_THREAD_LIMITS.rejectMessage}
-                      placeholder={draft!.rejectAction === 'delete' ? m.at_reject_message_placeholder_delete({ user: '{user}', channel: '{channel}', delay: '{delay}' }) : m.at_reject_message_placeholder_warn({ user: '{user}', channel: '{channel}', delay: '{delay}' })}
+                      placeholder={draft!.rejectAction === 'delete' ? m.at_reject_message_placeholder_delete({ user: '{user}', delay: '{delay}' }) : m.at_reject_message_placeholder_warn({ user: '{user}', delay: '{delay}' })}
                       value={draft!.rejectMessage ?? ''}
                       oninput={(e) => draft && (draft.rejectMessage = (e.currentTarget as HTMLTextAreaElement).value || null)}
                     ></textarea>
