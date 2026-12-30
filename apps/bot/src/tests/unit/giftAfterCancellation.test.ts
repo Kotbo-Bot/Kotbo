@@ -15,6 +15,8 @@ const TARGET_ID = '100000000000000002';
 type Row = Record<string, unknown>;
 /** Lignes `Guild` par serveur. */
 let rows: Record<string, Row> = {};
+/** Cadeau encore en cours, s'il y en a un. */
+let gift: { plan: string; expiresAt: Date } | null = null;
 
 /** Comme Prisma : une valeur `undefined` laisse la colonne intacte. */
 function write(id: string, data: Row): Row {
@@ -33,6 +35,7 @@ const fakePrisma = {
       write(where.id, rows[where.id] ? update : create),
     update: async ({ where, data }: { where: { id: string }; data: Row }) => write(where.id, data),
   },
+  billingGift: { findFirst: async () => gift },
   $transaction: (writes: Promise<unknown>[]) => Promise.all(writes),
 };
 
@@ -61,7 +64,9 @@ mockModule('../../services/system/planService', {
     write(guildId, { plan });
   },
 });
-mockModule('../../services/system/accessService', { markAccessExpired: async () => false });
+const grantAccess = mock(async (_guildId: string, _grant: { durationMinutes: number }) => {});
+const markAccessExpired = mock(async () => false);
+mockModule('../../services/system/accessService', { grantAccess, markAccessExpired, minutesUntil: (date: Date) => Math.ceil((date.getTime() - Date.now()) / 60_000) });
 mockModule('../../services/system/customBotRetire', { retireCustomBotIfIneligible: async () => {} });
 mockModule('../../services/billing/trialService', {});
 // Stripe accepte tout : seul transferSubscription peut refuser le transfert.
@@ -75,6 +80,9 @@ mockModule('../../services/billing/stripeService', {
 const { syncSubscription, transferSubscription } = await import('../../services/billing/subscriptionSync.js');
 
 beforeEach(() => {
+  gift = null;
+  grantAccess.mockClear();
+  markAccessExpired.mockClear();
   // Abonnement résilié, puis code cadeau PRO activé.
   rows = {
     [GUILD_ID]: { id: GUILD_ID, plan: 'PRO', stripeCustomerId: 'cus_1', stripeSubscriptionId: 'sub_1', stripeSubscriptionStatus: 'canceled' },
@@ -94,6 +102,27 @@ describe('cadeau activé après une résiliation', () => {
     await syncSubscription(abonnementClos(GUILD_ID));
 
     expect(rows[GUILD_ID].plan).toBe('FREE');
+  });
+
+  test("un cadeau encore en cours reprend à la fin de l'abonnement", async () => {
+    rows[GUILD_ID] = { ...rows[GUILD_ID], plan: 'PLUS', stripeSubscriptionStatus: 'active' };
+    gift = { plan: 'PRO', expiresAt: new Date(Date.now() + 60 * 60_000) };
+
+    await syncSubscription(abonnementClos(GUILD_ID));
+
+    expect(rows[GUILD_ID].plan).toBe('PRO');
+    expect(grantAccess.mock.calls[0]?.[1].durationMinutes).toBe(60);
+    expect(markAccessExpired).not.toHaveBeenCalled();
+  });
+
+  test('un paiement abandonné sur le serveur choisi ne bloque pas le transfert', async () => {
+    rows[GUILD_ID] = { ...rows[GUILD_ID], stripeSubscriptionStatus: 'active' };
+    // Le client Stripe est créé dès l'ouverture de la page de paiement.
+    rows[TARGET_ID] = { id: TARGET_ID, plan: 'FREE', stripeCustomerId: 'cus_abandonne' };
+
+    await transferSubscription(GUILD_ID, TARGET_ID, null);
+
+    expect(rows[TARGET_ID].stripeSubscriptionId).toBe('sub_1');
   });
 
   test("l'abonnement clos ne se transfère pas : rien ne bouge et le cadeau reste", async () => {
