@@ -160,6 +160,16 @@ describe('vœux', () => {
     expect(labels(update.mock.calls[0]?.[0].components ?? [])).toEqual(['Souhaiter un bon anniversaire (3)', 'Offrir un cadeau (1)']);
   });
 
+  test('annonce en Components V2 : le texte est renvoyé avec les boutons', async () => {
+    const container = { type: ComponentType.Container, components: [] };
+    const message = { ...announcementMessage, components: [container, ...announcementMessage.components] };
+    await handleBirthdayWishButton({ ...wish(), message } as unknown as ButtonInteraction);
+
+    const { components } = update.mock.calls[0]![0];
+    expect(components[0] as unknown).toBe(container);
+    expect(components).toHaveLength(2);
+  });
+
   test('module éteint : le vœu est refusé, comme le cadeau', async () => {
     moduleOn = false;
     await handleBirthdayWishButton(wish());

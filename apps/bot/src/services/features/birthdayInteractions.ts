@@ -78,11 +78,13 @@ async function refuseIfDisabled(interaction: ButtonInteraction | ModalSubmitInte
 }
 
 /**
- * Boutons de l'annonce avec leurs compteurs à jour, dans la langue du serveur.
+ * L'annonce avec les compteurs de ses boutons à jour, dans la langue du serveur.
+ * Une annonce avec embed ou image est en Components V2 : son texte est un
+ * composant, que Discord effacerait s'il n'était pas renvoyé avec les boutons.
  * Seuls les boutons déjà présents sont gardés : un réglage changé depuis
  * l'annonce ne les ajoute ni ne les retire.
  */
-async function countedButtons(message: Message, guildId: string) {
+async function countedComponents(message: Message, guildId: string) {
   const has = (customId: string) => message.components.some((row) =>
     row.type === ComponentType.ActionRow && row.components.some((component) => 'customId' in component && component.customId === customId));
   const [wishes, gifts, locale] = await Promise.all([
@@ -90,7 +92,10 @@ async function countedButtons(message: Message, guildId: string) {
     has(BIRTHDAY_GIFT_BUTTON_ID) ? prisma.birthdayGift.count({ where: { messageId: message.id } }) : null,
     resolveGuildLocale(guildId),
   ]);
-  return announcementButtons({ wishes, gifts, locale });
+  return [
+    ...message.components.filter((component) => component.type !== ComponentType.ActionRow),
+    ...announcementButtons({ wishes, gifts, locale }),
+  ];
 }
 
 /** Bouton « Souhaiter un bon anniversaire » : un vœu par personne et par annonce. */
@@ -120,7 +125,7 @@ export async function handleBirthdayWishButton(interaction: ButtonInteraction): 
   }
 
   // Le compteur se lit sur le bouton : le membre fêté voit combien l'ont souhaité.
-  await interaction.update({ components: await countedButtons(interaction.message, announcement.guildId) });
+  await interaction.update({ components: await countedComponents(interaction.message, announcement.guildId) });
 }
 
 /** Les membres fêtés par cette annonce à qui `giverId` peut offrir, ou la raison du refus. */
@@ -220,7 +225,7 @@ export async function handleBirthdayGiftSubmit(interaction: ModalSubmitInteracti
   // Le nombre de cadeaux se lit sur le bouton, comme celui des vœux.
   const { message } = interaction;
   if (message) {
-    await message.edit({ components: await countedButtons(message, guildId) })
+    await message.edit({ components: await countedComponents(message, guildId) })
       .catch((error) => logger.warn('Birthdays', `Compteur de cadeaux non mis à jour sur ${messageId} :`, error));
   }
 
