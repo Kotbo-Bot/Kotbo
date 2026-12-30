@@ -2,8 +2,9 @@
  * Écrans de `/archipelago` : la mer, l'île accostée, une rencontre, le bateau, ses
  * décorations, l'énigme du trésor, le classement et les règles.
  *
- * Tout se joue aux boutons, sur un seul message. Un bouton d'action porte la mer et la version
- * du marin : cliqué deux fois ou depuis un vieil écran, il ne rejoue rien.
+ * Tout se joue aux boutons, sur un seul message, et dans une liste pour mettre le cap. Chaque
+ * action porte la mer et la version du marin : cliquée deux fois ou depuis un vieil écran, elle
+ * ne rejoue rien.
  */
 
 import {
@@ -16,8 +17,10 @@ import {
   MessageFlags,
   SeparatorBuilder,
   SeparatorSpacingSize,
+  StringSelectMenuBuilder,
   TextDisplayBuilder,
   type OverflowMenuBuilder,
+  type StringSelectMenuInteraction,
 } from 'discord.js';
 import { overflowMenu, type ActionInteraction } from '../../../utils/actionMenu.js';
 import { getEffectiveLocale } from '../../../utils/i18n.js';
@@ -45,6 +48,7 @@ import {
   cargoWorth,
   castawayInReach,
   contractCounts,
+  coursesOf,
   dailyContracts,
   foeInReach,
   islandActions,
@@ -127,12 +131,20 @@ const ACTION_CODES: Record<string, ArchipelagoAction> = {
 
 export function actionCode(action: ArchipelagoAction): string {
   if (action.kind === 'MOVE') return `m${action.direction}`;
+  if (action.kind === 'COURSE') return `c${action.island}`;
   if (action.kind === 'SEARCH') return action.daring ? 'dare' : 'safe';
   if (action.kind === 'MEET') return `meet${action.choice}`;
   if (action.kind === 'UPGRADE') return action.part;
   if (action.kind === 'PET') return action.pet.toLowerCase();
   if (action.kind === 'DECOR') return action.decor.toLowerCase();
   return action.kind.toLowerCase();
+}
+
+/** L'action d'un code. Un cap porte le numéro de son île : lui seul n'est pas dans la table. */
+function actionOf(code: string): ArchipelagoAction | null {
+  const island = /^c(\d+)$/.exec(code)?.[1];
+  if (island !== undefined) return { kind: 'COURSE', island: Number(island) };
+  return Object.hasOwn(ACTION_CODES, code) ? ACTION_CODES[code] : null;
 }
 
 type Screen = 'sea' | 'isle' | 'ship' | 'decor' | 'riddle' | 'top' | 'beasts' | 'rules';
@@ -146,7 +158,7 @@ export function parseArchipelagoRoute(customId: string): ArchipelagoRoute | null
   const [prefix, step, ownerId, sea, version, code] = customId.split(':');
   if (`${prefix}:` !== ARCHIPELAGO_PREFIX || !ownerId) return null;
   if (SCREENS.includes(step)) return { kind: 'screen', ownerId, screen: step as Screen };
-  const action = Object.hasOwn(ACTION_CODES, code ?? '') ? ACTION_CODES[code] : undefined;
+  const action = actionOf(code ?? '');
   const numbers = [Number(sea), Number(version)];
   if (step !== 'do' || !action || !numbers.every(Number.isInteger)) return null;
   return { kind: 'act', ownerId, seaNumber: numbers[0], version: numbers[1], action };
@@ -351,8 +363,12 @@ export function outcomeLines(action: ArchipelagoAction, outcome: ArchipelagoOutc
   if (action.kind === 'SOS') lines.push(m.arc_out_sos({}, { locale }));
   if (outcome.rescued) lines.push(m.arc_out_rescued({ count: SOS_SUPPLIES }, { locale }));
   if (outcome.dive) lines.push(DIVE_RESULTS[outcome.dive]({ reward: doubloonsText(outcome.doubloons, locale) }, { locale }));
+  if (outcome.course) {
+    const { island, cells, arrived } = outcome.course;
+    lines.push((arrived ? m.arc_out_course_arrived : m.arc_out_course_stopped)({ name: game.sea.islands[island].name, count: cells }, { locale }));
+  }
   if (outcome.lost.length > 0) {
-    const text = action.kind === 'MOVE' ? m.arc_out_storm : action.kind === 'MEET' ? m.arc_out_left : action.kind === 'FIGHT' ? m.arc_out_kraken_grabbed
+    const text = action.kind === 'MOVE' || action.kind === 'COURSE' ? m.arc_out_storm : action.kind === 'MEET' ? m.arc_out_left : action.kind === 'FIGHT' ? m.arc_out_kraken_grabbed
       : action.kind === 'HUNT' || action.kind === 'DEFEND' ? m.arc_out_hunt_grabbed : m.arc_out_failed_lost;
     lines.push(text({ items: cargoText(outcome.lost, locale) }, { locale }));
   } else if ((action.kind === 'CLIMB' || action.kind === 'SEARCH') && outcome.gained.length === 0) {
@@ -492,7 +508,29 @@ function footerRow(ownerId: string, locale: Locale, lead: ButtonBuilder): PanelR
 /** Boutons que Discord accepte sur une rangée. */
 const ROW_MAX = 5;
 
-/** Boutons de la mer : les six directions, disposées comme sur l'image, puis ce qu'offre la case. */
+/** Choix que Discord accepte dans une liste. */
+const OPTIONS_MAX = 25;
+
+/** La liste des îles connues à rallier, la ville toujours comprise. Chaque choix porte son action, comme un bouton. */
+function courseRow(game: ArchipelagoGame, ownerId: string, locale: Locale): PanelRow[] {
+  const known = coursesOf(game.sea, game.progress, game.sailor.position);
+  if (known.length === 0) return [];
+  const courses = known.slice(0, OPTIONS_MAX);
+  const town = known.slice(OPTIONS_MAX).find(({ island }) => isTown(game.sea, island));
+  if (town) courses.splice(-1, 1, town);
+  const { supplies } = refillSupplies(game.sailor, game.context.now);
+  return [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(new StringSelectMenuBuilder()
+    .setCustomId(`${ARCHIPELAGO_PREFIX}course:${ownerId}`)
+    .setPlaceholder(m.arc_course_pick({}, { locale }))
+    .setDisabled(supplies < 1)
+    .addOptions(courses.map(({ island, cost }) => ({
+      label: island.name,
+      description: (cost > supplies ? m.arc_course_short : m.arc_course_cost)({ type: islandLabel(game, island, locale), count: cost }, { locale }),
+      value: actionId(ownerId, game, { kind: 'COURSE', island: island.id }),
+    }))))];
+}
+
+/** Boutons de la mer : les six directions, disposées comme sur l'image, la liste des caps, puis ce qu'offre la case. */
 export function seaComponents(game: ArchipelagoGame, ownerId: string, locale: Locale): PanelRow[] {
   const offered = availableActions(game.sea, game.progress, game.sailor, game.context);
   const open = new Set(offered.flatMap((action) => (action.kind === 'MOVE' ? [action.direction] : [])));
@@ -518,7 +556,7 @@ export function seaComponents(game: ArchipelagoGame, ownerId: string, locale: Lo
   if (castawayInReach(progress, position)) show('RESCUE', ButtonStyle.Success);
   if (offered.some((action) => action.kind === 'SOS')) show('SOS', ButtonStyle.Danger);
   if (whaleInReach(sea, progress, position, game.context.dayKey)) show('PHOTO', ButtonStyle.Success);
-  return [compass([0, 1, 2]), compass([5, 4, 3]), ...(here.length > 0 ? [row(...here.slice(0, ROW_MAX))] : []), footerRow(ownerId, locale, screenButton(ownerId, 'sea', m.arc_nav_refresh({}, { locale })))];
+  return [compass([0, 1, 2]), compass([5, 4, 3]), ...courseRow(game, ownerId, locale), ...(here.length > 0 ? [row(...here.slice(0, ROW_MAX))] : []), footerRow(ownerId, locale, screenButton(ownerId, 'sea', m.arc_nav_refresh({}, { locale })))];
 }
 
 /** Assaillants dessinés devant la ville assiégée. */
@@ -860,11 +898,14 @@ export async function buildArchipelagoHome(guildId: string, ownerId: string, loc
 // Clics
 // ─────────────────────────────────────────────────────────────
 
+/** Un bouton, une entrée du menu, ou un cap choisi dans la liste. */
+type GameInteraction = ActionInteraction | StringSelectMenuInteraction;
+
 const TOWN_NEWS: Record<number, SeaNews> = { 1: 'TOWN_1', 2: 'TOWN_2', 3: 'TOWN_3' };
 const RAID_NEWS: Record<RaidNotice, SeaNews> = { RAID: 'RAID', RAID_LOST: 'RAID_LOST' };
 
 /** Ce qui concerne tout le serveur s'annonce dans le salon réglé, sinon là où cela vient d'arriver. */
-async function announceNews(interaction: ActionInteraction, seaNumber: number, { milestones, outcome, sea, progress, dayKey, notices }: ArchipelagoActResult, locale: Locale): Promise<void> {
+async function announceNews(interaction: GameInteraction, seaNumber: number, { milestones, outcome, sea, progress, dayKey, notices }: ArchipelagoActResult, locale: Locale): Promise<void> {
   const reached = milestones.at(-1);
   const all: SeaNews[] = [
     ...notices.map((notice) => RAID_NEWS[notice]),
@@ -895,7 +936,7 @@ async function announceNews(interaction: ActionInteraction, seaNumber: number, {
 }
 
 /** Un appel se publie dans le salon, et prévient le marin quand on lui répond. */
-async function publishRescue(interaction: ActionInteraction, action: ArchipelagoAction, { outcome, sea }: ArchipelagoActResult, locale: Locale): Promise<void> {
+async function publishRescue(interaction: GameInteraction, action: ArchipelagoAction, { outcome, sea }: ArchipelagoActResult, locale: Locale): Promise<void> {
   const sailor = `<@${interaction.user.id}>`;
   const message = action.kind === 'SOS' ? { content: m.arc_sos_call({ sailor, name: sea.name }, { locale }), allowedMentions: { parse: [] } }
     : outcome.rescued ? { content: m.arc_sos_answered({ sailor, castaway: `<@${outcome.rescued}>`, count: SOS_SUPPLIES }, { locale }), allowedMentions: { users: [outcome.rescued] } }
@@ -905,7 +946,7 @@ async function publishRescue(interaction: ActionInteraction, action: Archipelago
 
 const PHOTO_FILENAME = 'archipel-baleine.png';
 /** La première photo du jour se montre à tout le salon, sans dire où nage la baleine. */
-async function publishPhoto(interaction: ActionInteraction, { outcome, sea }: ArchipelagoActResult, locale: Locale): Promise<void> {
+async function publishPhoto(interaction: GameInteraction, { outcome, sea }: ArchipelagoActResult, locale: Locale): Promise<void> {
   if (!outcome.photo?.first) return;
   const { id } = interaction.user;
   const name = (await sailorNames(interaction.guildId!, [id])).get(id) || interaction.user.displayName;
@@ -922,7 +963,7 @@ async function publishPhoto(interaction: ActionInteraction, { outcome, sea }: Ar
 }
 
 /** Écran qui suit chaque action ; une action d'île reste sur l'île. */
-const SCREEN_AFTER: Partial<Record<ArchipelagoAction['kind'], Screen>> = { MOVE: 'sea', LOOT: 'sea', FIGHT: 'sea', HUNT: 'sea', MEET: 'sea', UPGRADE: 'ship', SAIL: 'ship', PET: 'ship', DECOR: 'decor', SOS: 'sea', RESCUE: 'sea', PHOTO: 'sea', DIVE: 'riddle' };
+const SCREEN_AFTER: Partial<Record<ArchipelagoAction['kind'], Screen>> = { MOVE: 'sea', COURSE: 'sea', LOOT: 'sea', FIGHT: 'sea', HUNT: 'sea', MEET: 'sea', UPGRADE: 'ship', SAIL: 'ship', PET: 'ship', DECOR: 'decor', SOS: 'sea', RESCUE: 'sea', PHOTO: 'sea', DIVE: 'riddle' };
 
 /** Depuis une annonce, chacun ouvre sa partie, visible de lui seul : le salon des annonces reste lisible. */
 async function boardFromNews(interaction: ActionInteraction, guildId: string): Promise<void> {
@@ -937,7 +978,17 @@ async function boardFromNews(interaction: ActionInteraction, guildId: string): P
 
 export async function handleArchipelagoButton(interaction: ActionInteraction): Promise<void> {
   if (interaction.customId === BOARD_ID && interaction.guildId) return boardFromNews(interaction, interaction.guildId);
-  const route = parseArchipelagoRoute(interaction.customId);
+  return follow(interaction, interaction.customId);
+}
+
+/** Un cap choisi : la valeur de la liste est l'identifiant de l'action. */
+export async function handleArchipelagoSelect(interaction: StringSelectMenuInteraction): Promise<void> {
+  return follow(interaction, interaction.values[0] ?? '');
+}
+
+/** Ouvre l'écran ou joue l'action que désigne `id`. */
+async function follow(interaction: GameInteraction, id: string): Promise<void> {
+  const route = parseArchipelagoRoute(id);
   if (!route || !interaction.guildId) return;
   const { guildId } = interaction;
   const { ownerId } = route;

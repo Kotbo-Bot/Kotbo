@@ -8,6 +8,7 @@
  */
 
 import type { SeededRng } from '../../../utils/seededRng.js';
+import { coursesFrom, type Course } from './archipelagoCourse.js';
 import { bestiaryGain, type BeastKind, type Bestiary } from './archipelagoBestiary.js';
 import { THEME_FOE, foeSeen, foesOf, type Foe, type FoeKind } from './archipelagoFoes.js';
 import { DIRECTION_COUNT, SEA_RULES, cellsWithin, hexDistance, lairCells, momentRng, neighbors, townOf, whaleCell, type Island, type Sea, type SeaSize } from './archipelagoMap.js';
@@ -81,6 +82,8 @@ export type SeaProgress = {
 
 export type ArchipelagoAction =
   | { kind: 'MOVE'; direction: number }
+  /** Rallie une île connue, case après case. `island` est son identifiant. */
+  | { kind: 'COURSE'; island: number }
   | { kind: 'LOOT' }
   | { kind: 'FIGHT' }
   | { kind: 'SELL' }
@@ -150,6 +153,8 @@ export type ArchipelagoOutcome = {
   townStage: number | null;
   /** `first` : personne ne l'avait encore photographiée ce jour-là. */
   photo: { day: string; first: boolean } | null;
+  /** `cells` : cases parcourues vers l'île, `arrived` : elle est atteinte. */
+  course: { island: number; cells: number; arrived: boolean } | null;
 };
 
 export type RefusalCode =
@@ -462,9 +467,13 @@ function reveal(turn: Turn, cells: readonly string[]): void {
     if (left > 0 && cells.every((key) => !progress.discovered.has(key))) outcome.sightedKraken = true;
   }
 
-  outcome.revealed = [...seen].filter((key) => !progress.discovered.has(key));
-  outcome.foundIslands = [...islands].filter((id) => !progress.founders.has(id));
-  earnRenown(turn, outcome.revealed.length * RENOWN.cell + outcome.foundIslands.length * RENOWN.island);
+  // Un cap écarte les nuages plusieurs fois dans le même geste : rien ne se compte deux fois.
+  const known = new Set(outcome.revealed);
+  const revealed = [...seen].filter((key) => !progress.discovered.has(key) && !known.has(key));
+  const found = [...islands].filter((id) => !progress.founders.has(id) && !outcome.foundIslands.includes(id));
+  outcome.revealed.push(...revealed);
+  outcome.foundIslands.push(...found);
+  earnRenown(turn, revealed.length * RENOWN.cell + found.length * RENOWN.island);
 }
 
 /** Ce qu'on voit en arrivant. Dans la brume, seulement devant soi, mais jamais sans voir ce qu'on frôle. */
@@ -523,6 +532,29 @@ function move(turn: Turn, direction: number): void {
   if (cell.kind === 'STORM' && context.rng.next() < STORM_HIT_CHANCE - hullBonus(sailor)) loseCargo(turn, STORM_LOSS);
   reveal(turn, sight(turn, target, direction));
   if (cell.kind === 'CALM' && context.rng.next() < ENCOUNTER_CHANCE) sailor.encounter = rollEncounter(turn);
+}
+
+/** Les îles connues que le marin peut rallier, de la plus proche à la plus lointaine. */
+export function coursesOf(sea: Sea, progress: SeaProgress, position: string): Course[] {
+  const barred = krakens(sea, progress).flatMap(({ lair, left }) => (left > 0 ? lairCells(lair) : []));
+  return coursesFrom(sea, progress.discovered, new Set(barred), position);
+}
+
+/** Avance vers l'île comme au bouton, case par case, et s'arrête dès qu'il se passe quelque chose ou que les vivres manquent. */
+function sailTo(turn: Turn, islandId: number): void {
+  const { sea, progress, sailor, outcome } = turn;
+  const course = coursesOf(sea, progress, sailor.position).find(({ island }) => island.id === islandId);
+  if (!course) throw new ArchipelagoRefused('EDGE');
+  let cells = 0;
+  for (const direction of course.directions) {
+    const stopped = sailor.encounter !== null || outcome.lost.length > 0 || outcome.foundIslands.length > 0 || outcome.sightedKraken;
+    const stranded = sailor.supplies < 1 && sea.cells.get(neighbors(sailor.position)[direction])?.kind !== 'CURRENT';
+    // La première case suit la règle du bouton : sans vivres, le départ se refuse.
+    if (cells > 0 && (stopped || stranded)) break;
+    move(turn, direction);
+    cells += 1;
+  }
+  outcome.course = { island: islandId, cells, arrived: cells === course.directions.length };
 }
 
 type EncounterChoice = {
@@ -850,7 +882,7 @@ function dig(turn: Turn, island: Island): void {
   earnRenown(turn, RENOWN.treasure);
 }
 
-type IslandActionKind = Exclude<ArchipelagoAction['kind'], 'MOVE' | 'LOOT' | 'FIGHT' | 'HUNT' | 'MEET' | 'UPGRADE' | 'SAIL' | 'PET' | 'DECOR' | 'SOS' | 'RESCUE' | 'DIVE' | 'PHOTO'>;
+type IslandActionKind = Exclude<ArchipelagoAction['kind'], 'MOVE' | 'COURSE' | 'LOOT' | 'FIGHT' | 'HUNT' | 'MEET' | 'UPGRADE' | 'SAIL' | 'PET' | 'DECOR' | 'SOS' | 'RESCUE' | 'DIVE' | 'PHOTO'>;
 const ISLAND_ACTION: Record<IslandActionKind, Island['type']> = {
   SELL: 'VILLAGE',
   GIVE: 'VILLAGE',
@@ -866,6 +898,7 @@ function perform(turn: Turn, action: ArchipelagoAction): void {
   if (action.kind === 'MEET') return meet(turn, action.choice);
   if (turn.sailor.encounter) throw new ArchipelagoRefused('ENCOUNTER');
   if (action.kind === 'MOVE') return move(turn, action.direction);
+  if (action.kind === 'COURSE') return sailTo(turn, action.island);
   if (action.kind === 'LOOT') return loot(turn);
   if (action.kind === 'FIGHT') return fight(turn);
   if (action.kind === 'HUNT') return hunt(turn);
@@ -910,7 +943,7 @@ export function resolveAction(
     outcome: {
       doubloons: 0, gained: [], lost: [], fragments: 0, supplies: 0, renown: 0, revealed: [], foundIslands: [], litIsland: null, lootedCell: null, meeting: null,
       sightedKraken: false, strike: null, krakenHits: [], bounty: null, raidHits: [], raid: null, hunt: null, contracts: [], bestiary: null,
-      rescued: null, dive: null, gifts: 0, townStage: null, photo: null,
+      rescued: null, dive: null, gifts: 0, townStage: null, photo: null, course: null,
     },
   };
   perform(turn, action);
