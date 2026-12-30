@@ -3,25 +3,28 @@
   import Papicon from '../Papicon.svelte';
   import { Button, Segmented } from '../ui';
   import { downloadCsv } from './csv';
-  import { typeLabel } from './format';
+  import { relativeDay, typeLabel } from './format';
   import { m, dateLocale } from '../../i18n';
   import type { HelloAssoPayment } from '../../api';
   import PaymentRow from './PaymentRow.svelte';
 
-  const {
+  let {
     payments,
     selected,
+    filter = $bindable(),
+    rolesOf,
     onopen,
     onshown,
   }: {
     payments: HelloAssoPayment[];
     selected: string | null;
+    filter: 'all' | 'membership' | 'donation' | 'ticket' | 'unlinked';
+    rolesOf: (payment: HelloAssoPayment) => string;
     onopen: (id: string) => void;
     onshown: (ids: string[]) => void;
   } = $props();
 
   let query = $state('');
-  let filter = $state<'all' | 'membership' | 'donation' | 'unlinked'>('all');
 
   const shown = $derived.by(() => {
     const wanted = query.trim().toLowerCase();
@@ -50,15 +53,14 @@
       ]),
     ]);
   }
-
-  const dayOf = (p: HelloAssoPayment) => new Date(p.createdAt).toLocaleDateString(dateLocale(), { weekday: 'long', day: 'numeric', month: 'long' });
 </script>
 
-<div class="space-y-3">
-  <div class="flex flex-wrap items-center gap-2">
-    <label class="flex h-10 min-w-56 flex-1 items-center gap-2 rounded-full border border-outline-variant bg-surface-container-lowest px-4 text-on-surface-variant">
+<div class="space-y-3.5">
+  <div class="flex flex-wrap items-center gap-2.5">
+    <label class="flex h-10 min-w-56 flex-1 {selected ? 'xl:basis-full' : ''} items-center gap-2 rounded-full border border-outline-variant bg-surface-container-lowest pl-4 pr-2.5 text-on-surface-variant focus-within:ring-2 focus-within:ring-primary">
       <Papicon icon="search" size={16} />
-      <input type="search" class="min-w-0 flex-1 bg-transparent text-body-sm text-on-surface outline-none focus-visible:ring-2 focus-visible:ring-primary" placeholder={m.ha_search()} aria-label={m.ha_search()} bind:value={query} />
+      <input id="ha-search" type="search" class="min-w-0 flex-1 bg-transparent text-body-sm text-on-surface outline-none focus-visible:ring-0" placeholder={m.ha_search()} aria-label={m.ha_search()} bind:value={query} />
+      <kbd class="rounded-lg border border-outline-variant bg-surface-container-low px-2 text-2xs font-semibold">/</kbd>
     </label>
     <Segmented
       label={m.ha_tab_payments()}
@@ -68,6 +70,7 @@
         { value: 'all', label: m.ha_all() },
         { value: 'membership', label: m.ha_memberships_count() },
         { value: 'donation', label: m.ha_donations() },
+        { value: 'ticket', label: m.ha_tickets_filter() },
         { value: 'unlinked', label: m.ha_unlinked_filter({ count: payments.filter((p) => !p.member).length }) },
       ]}
     />
@@ -76,12 +79,19 @@
 
   <div class="section-card-flush">
     {#each shown as payment, i (payment.id)}
-      {#if i === 0 || dayOf(payment) !== dayOf(shown[i - 1]!)}
-        <h3 class="px-4 pb-1 pt-3 text-2xs font-semibold text-on-surface-variant first-letter:uppercase">{dayOf(payment)}</h3>
+      {#if i === 0 || relativeDay(payment.createdAt) !== relativeDay(shown[i - 1]!.createdAt)}
+        <h3 class="px-4 pb-1 pt-3 text-2xs font-semibold text-on-surface-variant first-letter:uppercase">{relativeDay(payment.createdAt)}</h3>
       {/if}
-      <PaymentRow {payment} active={payment.id === selected} onclick={() => onopen(payment.id)} />
+      <PaymentRow {payment} roles={rolesOf(payment)} active={payment.id === selected} onclick={() => onopen(payment.id)} />
     {:else}
-      <p class="p-4 text-body-sm text-on-surface-variant">{m.ha_none()}</p>
+      <div class="flex flex-wrap items-center gap-3 p-4 text-body-sm text-on-surface-variant">
+        {#if payments.length}
+          {m.ha_no_match()}
+          <Button size="sm" variant="ghost" onclick={() => { query = ''; filter = 'all'; }}>{m.ha_clear_filters()}</Button>
+        {:else}
+          {m.ha_none_yet()}
+        {/if}
+      </div>
     {/each}
   </div>
 </div>
