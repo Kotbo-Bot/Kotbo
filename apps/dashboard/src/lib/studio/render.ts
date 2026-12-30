@@ -4,7 +4,7 @@ import { ICON_SIZE } from '@kotbo/shared/studio';
 /** Discord refuse au-delà de 256 Ko, pour les emojis comme pour les icônes de rôle. */
 export const MAX_IMAGE_BYTES = 256 * 1024;
 
-/** `data:` et non `blob:` : la CSP de production (nginx.conf) n'autorise pas les images `blob:`. */
+/** `data:` et non `blob:` : un `foreignObject` chargé en `blob:` bloque l'export du canevas. */
 export const svgDataUrl = (svg: string): string => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 
 /** Charge une image et la peint sur un canvas. `crossOrigin` évite un canvas illisible avec le CDN Discord. */
