@@ -1299,6 +1299,7 @@
   "sc_announced_duration": "Durée annoncée",
   "sc_not_applicable": "N/A",
   "sc_broken_rules": "Règles enfreintes",
+  "sc_ai_targeted_rules": "Règles visées : {rules}",
   "sc_detailed_reason": "Raison détaillée",
   "sc_additional_notes": "Notes complémentaires",
   "sc_report_by": "Rapport rédigé par",
