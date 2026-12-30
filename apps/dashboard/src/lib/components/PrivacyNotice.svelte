@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { m } from '../i18n';
+  import { m } from '../loginMessages';
   const {
     text,
     compact = false,

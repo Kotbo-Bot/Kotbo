@@ -1,16 +1,15 @@
 <script lang="ts">
   import { pageTitle } from '../lib/pageFocus';
   import { onMount } from 'svelte';
-  import { authStore } from '../lib/stores/auth.svelte';
-  import { API_BASE_URL } from '../lib/api';
+  import { API_BASE_URL } from '../lib/api/base';
   import { publicFetch } from '../lib/api/publicFetch';
   import { consumeLoginReturn } from '../lib/loginReturn';
-  import { router } from 'tinro';
-  import Papicon from '../lib/components/Papicon.svelte';
+  import DiscordIcon from '../lib/components/DiscordIcon.svelte';
+  import LoginIcon from '../lib/components/login/LoginIcon.svelte';
   import { brandingStore } from '../lib/stores/branding.svelte';
   import PrivacyNotice from '../lib/components/PrivacyNotice.svelte';
   import DashboardSketch from '../lib/components/login/DashboardSketch.svelte';
-  import { m } from '../lib/i18n';
+  import { m } from '../lib/loginMessages';
   import '../lib/components/admin/admin-theme.css';
 
   /*
@@ -120,10 +119,6 @@
   onMount(async () => {
     await hydrateOAuthConfig();
 
-    if (authStore.isAuthenticated) {
-      router.goto('/');
-    }
-
     const urlParams = new URLSearchParams(window.location.search);
     const errorParam = urlParams.get('error');
     if (errorParam) {
@@ -153,9 +148,9 @@
    * SVG etant decoratif, c'est elle qui en porte le sens.
    */
   const highlights = $derived([
-    { icon: 'server', label: m.login_sketch_servers() },
-    { icon: 'chart', label: m.login_sketch_analytics() },
-    { icon: 'shield', label: m.login_sketch_logs() }
+    { icon: 'server' as const, label: m.login_sketch_servers() },
+    { icon: 'chart' as const, label: m.login_sketch_analytics() },
+    { icon: 'shield' as const, label: m.login_sketch_logs() }
   ]);
 </script>
 
@@ -230,7 +225,7 @@
           {#if errorMessage}
             <div role="alert" class="mb-5 px-4 py-3.5 rounded-2xl bg-error/10 border border-error/20">
               <div class="flex items-start gap-2.5">
-                <Papicon icon="warning" size={16} class="text-error shrink-0 mt-0.5" />
+                <LoginIcon icon="warning" size={16} class="text-error shrink-0 mt-0.5" />
                 <div class="min-w-0">
                   <p class="text-sm font-semibold text-error">{m.login_error_heading()}</p>
                   <p class="mt-1 text-xs text-error/90 wrap-break-word">{errorMessage}</p>
@@ -258,7 +253,7 @@
               <span class="spinner" aria-hidden="true"></span>
               {m.login_redirecting()}
             {:else}
-              <Papicon icon="discord" size={18} />
+              <DiscordIcon size={18} />
               {m.login_with_discord()}
             {/if}
           </button>
@@ -275,7 +270,7 @@
         <ul class="mt-6 lg:sr-only flex flex-wrap gap-2">
           {#each highlights as highlight (highlight.label)}
             <li class="flex items-center gap-2 h-9 px-3.5 rounded-full bg-surface border border-on-surface/8 text-sm text-on-surface-variant">
-              <Papicon icon={highlight.icon} size={15} class="text-primary shrink-0" />
+              <LoginIcon icon={highlight.icon} size={15} class="text-primary shrink-0" />
               {highlight.label}
             </li>
           {/each}

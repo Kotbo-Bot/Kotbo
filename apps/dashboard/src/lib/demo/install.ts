@@ -1,10 +1,10 @@
 /**
- * Mise en route de la démo. Importé en tout premier par `main.ts`.
+ * Mise en route de la démo. Importé en tout premier par `dashboard.ts`.
  *
  * L'ordre compte : le store d'authentification lit la session dès son import,
  * avant même que l'App soit montée. Ce module doit donc avoir remplacé `fetch`
  * avant que le reste du graphe d'imports s'évalue - d'où sa place en tête de
- * `main.ts`, et le test sur `import.meta.env` plutôt qu'un import conditionnel
+ * `dashboard.ts`, et le test sur `import.meta.env` plutôt qu'un import conditionnel
  * qui arriverait trop tard.
  *
  * Hors démo, la condition vaut `false` à la construction et tout ce qui suit
