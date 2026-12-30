@@ -47,3 +47,69 @@ export type RestorePreview = {
   messages: number;
   modules: RestoreModulePreview[];
 };
+
+/** Annulation ciblée : changements récents lus dans le journal d'audit Discord. */
+export type RecentChangeKind =
+  | 'channelCreate' | 'channelUpdate' | 'channelDelete'
+  | 'overwriteCreate' | 'overwriteUpdate' | 'overwriteDelete'
+  | 'roleCreate' | 'roleUpdate' | 'roleDelete'
+  | 'memberRoles' | 'ban' | 'webhookCreate' | 'emojiCreate';
+
+export type RecentChange = {
+  /** Identifiant de l'entrée d'audit : la seule chose que le client renvoie. */
+  id: string;
+  kind: RecentChangeKind;
+  at: string;
+  authorId: string | null;
+  targetName: string;
+  /** Rôles ajoutés (« +Nom ») ou retirés (« -Nom »). */
+  detail: string[];
+};
+
+export type RevertVerb =
+  | 'unban' | 'delete_channel' | 'delete_role' | 'delete_webhook' | 'delete_emoji'
+  | 'create_role' | 'create_channel' | 'update_role' | 'update_channel' | 'move_channel'
+  | 'permissions' | 'add_role' | 'remove_role';
+
+/** Ce qui reviendra incomplet (ou mérite d'être relu) après l'annulation. */
+export type RevertGap = 'messages' | 'permissions' | 'parent' | 'position' | 'icon' | 'members' | 'channelPermissions' | 'duplicate';
+
+/** Pourquoi Kotbo refuse une action au demandeur. */
+export type RevertBlock = 'hierarchy' | 'permissions' | 'adminLock';
+
+export type RevertPreviewLine = {
+  verb: RevertVerb;
+  name: string;
+  /** Nombre de membres concernés par une ligne de rôle. */
+  count: number;
+  changes: RestoreChangeKey[];
+  gaps: RevertGap[];
+  blocked: RevertBlock | null;
+};
+
+export type RevertPreview = {
+  lines: RevertPreviewLine[];
+  /** Date de la sauvegarde qui a complété le journal d'audit, s'il a fallu. */
+  backupDate: string | null;
+  /** Entrées demandées mais introuvables ou hors de la fenêtre. */
+  missing: number;
+};
+
+export type RevertJob = {
+  running: boolean;
+  total: number;
+  done: number;
+  failures: { verb: RevertVerb; name: string; message: string }[];
+};
+
+export type RecentChanges = {
+  changes: RecentChange[];
+  authors: { id: string; name: string }[];
+  windowDays: number;
+  /** Le journal était trop long pour être lu en entier sur la fenêtre. */
+  truncated: boolean;
+  canExecute: boolean;
+  isOwner: boolean;
+  adminsAllowed: boolean;
+  job: RevertJob | null;
+};

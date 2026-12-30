@@ -48,13 +48,20 @@ export async function restoreBackup(
   options: RestoreOptions,
   interaction?: ChatInputCommandInteraction,
 ): Promise<void> {
-  if (restoring.has(guild.id)) throw new RestoreInProgressError();
-  restoring.add(guild.id);
+  const release = lockGuildRestore(guild.id);
+  if (!release) throw new RestoreInProgressError();
   try {
     await runRestore(guild, backupData, options, interaction);
   } finally {
-    restoring.delete(guild.id);
+    release();
   }
+}
+
+/** Verrou partagé avec l'annulation ciblée. Rend la libération, ou null s'il est pris. */
+export function lockGuildRestore(guildId: string): (() => void) | null {
+  if (restoring.has(guildId)) return null;
+  restoring.add(guildId);
+  return () => { restoring.delete(guildId); };
 }
 
 async function runRestore(

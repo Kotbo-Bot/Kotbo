@@ -413,3 +413,9 @@ export function giftPriceCents(plan: PlanKey, months: number): number | null {
   // coûter plus cher que s'abonner un an soi-même.
   return months === 12 ? prices.year : prices.month * months;
 }
+
+/**
+ * Ancienneté maximale, en jours, d'un changement annulable depuis les
+ * sauvegardes. Discord garde son journal d'audit 45 jours.
+ */
+export const REVERT_WINDOW_DAYS = { free: 2, paid: 30 } as const;

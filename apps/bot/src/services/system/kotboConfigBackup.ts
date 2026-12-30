@@ -36,7 +36,7 @@ export const KOTBO_LIST_MODELS = [
 
 // Champs de la ligne Guild qui relèvent de l'abonnement, de l'activation ou d'un état
 // interne : ils ne doivent jamais revenir en arrière avec une sauvegarde.
-const GUILD_EXCLUDED_FIELD = /^(id|instanceId|activat.*|access.*|plan|stripe.*|billing.*|renewalNoticeSentFor|lifecycleRemindersSent|lastLifecycleReminderAt|onboarding.*|createdAt|updatedAt|messageLoggingStatus|.*BackfillStatus)$/;
+const GUILD_EXCLUDED_FIELD = /^(id|instanceId|activat.*|access.*|plan|stripe.*|billing.*|renewalNoticeSentFor|lifecycleRemindersSent|lastLifecycleReminderAt|onboarding.*|createdAt|updatedAt|messageLoggingStatus|revert.*|.*BackfillStatus)$/;
 
 type Row = Record<string, unknown>;
 

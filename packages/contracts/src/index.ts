@@ -126,6 +126,7 @@ export {
   GIFT_DURATIONS_MONTHS,
   PLAN_KEYS,
   PLAN_REGISTRY,
+  REVERT_WINDOW_DAYS,
   REFERRAL_DISCOUNT_PERCENT,
   SALES_CONTACT_URL,
   TRIAL_DAYS,
@@ -220,6 +221,15 @@ export type {
   RestoreItemsPreview,
   RestoreModulePreview,
   RestorePreview,
+  RecentChange,
+  RecentChangeKind,
+  RecentChanges,
+  RevertBlock,
+  RevertGap,
+  RevertJob,
+  RevertPreview,
+  RevertPreviewLine,
+  RevertVerb,
 } from './types/backups.js';
 
 export type { RpgItemType, RpgItemRarity, RpgItemPayload } from './types/economy.js';

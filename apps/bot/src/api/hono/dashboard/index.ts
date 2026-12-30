@@ -76,6 +76,7 @@ import { createWorkflowsRouter } from '../../routes/dashboard/workflows.js';
 import { createOutgoingWebhooksRouter } from '../../routes/dashboard/outgoingWebhooks.js';
 import { createHelloAssoRouter } from '../../routes/dashboard/helloAsso.js';
 import { createBackupsRouter } from '../../routes/dashboard/backups.js';
+import { createRecentChangesRouter } from '../../routes/dashboard/recentChanges.js';
 import { createCampaignsRouter } from '../../routes/dashboard/campaigns.js';
 import { createSchedulesRouter } from '../../routes/dashboard/schedules.js';
 import { createMigrationRouter } from '../../routes/dashboard/migration.js';
@@ -157,6 +158,7 @@ export function createDashboardRouter(client: Client) {
   router.route('/', createSchedulesRouter(client));
   router.route('/', createCampaignsRouter(client));
   router.route('/', createBackupsRouter(client));
+  router.route('/', createRecentChangesRouter(client));
   router.route('/', createOutgoingWebhooksRouter(client));
   router.route('/', createHelloAssoRouter(client));
   router.route('/', createWorkflowsRouter(client));

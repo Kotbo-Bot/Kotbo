@@ -11130,5 +11130,10 @@
   "threadspam_fail_gone": "already deleted",
   "threadspam_fail_other": "refused by Discord (code {code})",
   "threadspam_delete_only": "Threads deleted only",
-  "threadspam_sanction_failed": "{sanction} not applied (permissions, hierarchy or recent sanction)"
+  "threadspam_sanction_failed": "{sanction} not applied (permissions, hierarchy or recent sanction)",
+  "revert_audit_reason": "Revert requested by {user} on Kotbo",
+  "revert_failed": "Discord refused",
+  "revert_blocked_hierarchy": "Role above yours",
+  "revert_blocked_permissions": "Permissions you don't have",
+  "revert_blocked_admin_lock": "Blocked by Admin Lock"
 }

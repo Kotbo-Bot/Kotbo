@@ -6,6 +6,8 @@ enum DigestFrequency {
 
 model Guild {
   id String @id
+  // Annulation ciblée : le propriétaire ouvre-t-il l'exécution aux administrateurs ?
+  revertAdminsAllowed Boolean @default(false)
   propagateSanctions Boolean @default(false)
   // Vue "casier cross-serveur" : partage/consultation de l'historique des sanctions
   // entre serveurs d'une même instance white-label. Réciproque : un serveur désactivé
