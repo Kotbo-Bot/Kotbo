@@ -58,6 +58,8 @@ class AuthStore {
                         // Mark authenticated as soon as the session is confirmed valid, so UI
                         // relying on isAuthenticated doesn't wait on the slower user/guilds calls.
                         this.token = 'cookie-session';
+                        // Lu par main.ts : évite de revérifier la session avant de charger.
+                        localStorage.setItem('kotbo_signed_in', '1');
                     }
                     await Promise.all([this.fetchUser(), this.fetchGuilds()]);
                 } else {
@@ -82,6 +84,7 @@ class AuthStore {
 
     private clearLocalSession() {
         this.sessionEpoch += 1;
+        localStorage.removeItem('kotbo_signed_in');
         this.token = null;
         this.user = null;
         this.member = null;
