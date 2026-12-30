@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { isEligible, orderIdOfNotification, parseOrder } from '../../services/integrations/helloAssoService.js';
+import { isEligible, orderIdOfNotification, parseOrder, rolesForPayment } from '../../services/integrations/helloAssoService.js';
 
 const rule = { organizationSlug: 'mon-asso', formSlug: null, minAmountCents: 1000, acceptMemberships: false };
 const order = (payments: Array<{ state: string; amount: number }>) => parseOrder({
@@ -49,5 +49,15 @@ describe('HelloAsso', () => {
 
   test('ne retient que le champ Discord', () => {
     expect(order([]).discordAnswers).toEqual(['@membre']);
+  });
+
+  test('donne le rôle adhérent et chaque palier de don atteint', () => {
+    const rules = { memberRoleId: 'adh', donorTiers: [{ minCents: 1000, roleId: 'don' }, { minCents: 5000, roleId: 'gros' }] };
+    const pay = (formType: string, amountCents: number, isMembership = false) => ({ formType, amountCents, isMembership });
+    expect(rolesForPayment(pay('Membership', 6000, true), rules)).toEqual(['adh']);
+    expect(rolesForPayment(pay('Donation', 1000), rules)).toEqual(['don']);
+    expect(rolesForPayment(pay('CrowdFunding', 6000), rules)).toEqual(['don', 'gros']);
+    expect(rolesForPayment(pay('Event', 6000), rules)).toEqual([]);
+    expect(rolesForPayment(pay('Donation', 999), rules)).toEqual([]);
   });
 });

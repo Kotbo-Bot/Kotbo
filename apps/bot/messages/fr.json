@@ -10907,6 +10907,6 @@
   "adh_not_ready": "La validation n’est pas encore prête ici. Préviens le staff.",
   "adh_not_found": "Aucun paiement ne correspond. Vérifie le numéro de commande et l’email du reçu.",
   "adh_already_claimed": "Ce paiement a déjà été validé. Si ce n’est pas par toi, préviens le staff.",
-  "adh_attached": "Merci ! Ton paiement est validé.",
+  "adh_attached": "Merci ! Ton paiement est relié à ton compte.",
   "adh_error": "Impossible de vérifier ce paiement pour le moment."
 }

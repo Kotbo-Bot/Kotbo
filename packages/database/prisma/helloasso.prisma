@@ -16,6 +16,10 @@ model HelloAssoConnection {
   formSlug          String?
   acceptMemberships Boolean @default(false)
 
+  // Rôle des adhérents, et paliers de don `[{ minCents, roleId }]`.
+  memberRoleId String?
+  donorTiers   Json    @default("[]")
+
   lastNotificationAt DateTime?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
@@ -30,8 +34,17 @@ model HelloAssoPayment {
   id          String    @id @default(cuid())
   guildId     String
   orderId     String
-  // Empreinte SHA-256 de l'email du payeur : l'email lui-même n'est pas gardé.
+  // Empreinte SHA-256 de l'email du payeur, comparée par /adhesion.
   emailHash   String
+  // Affichés aux administrateurs tant que la commande n'est pas reliée à la bonne
+  // personne ; effacés au bout de 13 mois et à la déconnexion.
+  payerName   String?
+  payerEmail  String?
+  formName    String?
+  formType    String?
+  grantedRoleIds String[] @default([])
+  // Le déclencheur ne part qu'une fois, même après une nouvelle liaison.
+  publishedAt DateTime?
   amountCents Int
   formSlug    String
   isMembership Boolean  @default(false)
