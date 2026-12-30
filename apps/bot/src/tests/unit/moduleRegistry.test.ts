@@ -138,6 +138,9 @@ describe('resolution du module proprietaire', () => {
     expect(getModuleForCustomId('modal:ticket:open:123')).toBe('tickets');
     expect(getModuleForCustomId('ticket:claim:abc')).toBe('tickets');
     expect(getModuleForCustomId('rpg_drop_claim:1')).toBe('economy');
+    expect(getModuleForCustomId('suggest_form_open')).toBe('suggestions');
+    expect(getModuleForCustomId('suggest_form_modal')).toBe('suggestions');
+    expect(getModuleForCustomId('bday:wish')).toBe('birthdays');
     expect(getModuleForCustomId('inconnu:42')).toBeUndefined();
   });
 
