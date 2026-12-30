@@ -87,6 +87,10 @@ describe('module d\'un outil MCP', () => {
     ['reset_fun_game', 'fun'],
     ['get_archipelago', 'archipelago'],
     ['set_prestige_tier_role', 'prestige'],
+    ['launch_campaign', 'campaigns'],
+    ['publish_news_article', 'news'],
+    ['save_github_social_follow', 'social_networks'],
+    ['get_bump_status', 'bump_reminder'],
   ])('%s relève de %s', (name, moduleKey) => {
     expect(mcpToolModule(name)).toBe(moduleKey);
   });

@@ -66,6 +66,10 @@ import { registerDropTools } from './tools/drops.js';
 import { registerFunChannelTools } from './tools/fun-channels.js';
 import { registerArchipelagoTools } from './tools/archipelago.js';
 import { registerPrestigeTools } from './tools/prestige.js';
+import { registerCampaignTools } from './tools/campaigns.js';
+import { registerNewsTools } from './tools/news.js';
+import { registerSocialFollowTools } from './tools/social-follows.js';
+import { registerBumpTools } from './tools/bump.js';
 import { withKeyAccessGate, withModuleGate, type McpKeyRule } from './toolModules.js';
 import { withCellRoleGuard, withWellbeingChannelGuard, type AlertChannel, type RoleRef } from './wellbeingGuard.js';
 import { markAudited, withAuditTrail, withKeyName } from './auditTrail.js';
@@ -282,4 +286,8 @@ export function registerMcpTools(
   registerFunChannelTools(ctx);
   registerArchipelagoTools(ctx);
   registerPrestigeTools(ctx);
+  registerCampaignTools(ctx);
+  registerNewsTools(ctx);
+  registerSocialFollowTools(ctx);
+  registerBumpTools(ctx);
 }

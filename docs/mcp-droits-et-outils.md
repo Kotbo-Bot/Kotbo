@@ -118,11 +118,16 @@ propriétaire y est refusée.
 | Salons fun | `fun-channels.ts` | idem |
 | L'Archipel | `archipelago.ts` | idem |
 | Prestige | `prestige.ts` | idem |
+| Campagnes | `campaigns.ts` | idem |
+| Actualités | `news.ts` | idem |
+| Réseaux sociaux | `social-follows.ts` | idem |
+| Rappel de bump | `bump.ts` | `READ_COMMUNITY`, lecture seule, sans passer par une route |
 
 Restent dans le dashboard :
 
 - confessions : l'auteur, les révélations et l'affichage des auteurs au staff ;
 - tournois : les codes d'équipe ;
+- campagnes : l'envoi vers d'autres serveurs ;
 - prestige : l'échelle des paliers, la création des rôles en série et l'érosion.
 
 ## Mode compact
