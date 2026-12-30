@@ -24,6 +24,7 @@ import {
   updateWorkflow,
 } from '../../../services/features/workflow/workflowService.js';
 import { type McpToolContext, err, ok, toolError } from '../toolkit.js';
+import { workflowOwnerRefusal } from '../workflowOwnerGuard.js';
 import { z } from 'zod';
 
 /**
@@ -208,15 +209,16 @@ export function registerWriteWorkflowsTools(ctx: McpToolContext) {
       try {
         const graph = compileRecipe(toRecipe(recipe));
         const issues = validateGraph(graph);
+        const refusal = await workflowOwnerRefusal(ctx, graph);
 
         return ok({
           // `hasBlockingIssue` est la meme lecture que celle de
           // l'enregistrement : ce que cet outil declare valide passe donc
           // reellement a la creation.
-          valid: !hasBlockingIssue(issues),
+          valid: !hasBlockingIssue(issues) && !refusal,
           // Les avertissements n'empechent pas l'enregistrement : les separer
           // evite qu'un agent renonce a une recette parfaitement valable.
-          errors: issues.filter((issue) => issue.severity === 'error').map((issue) => issue.message),
+          errors: [...issues.filter((issue) => issue.severity === 'error').map((issue) => issue.message), ...(refusal ? [refusal] : [])],
           warnings: issues.filter((issue) => issue.severity !== 'error').map((issue) => issue.message),
           triggerType: graph.nodes.find((node) => node.type.startsWith('On'))?.type ?? null,
           stepCount: recipe.steps.length,
@@ -247,6 +249,9 @@ export function registerWriteWorkflowsTools(ctx: McpToolContext) {
     guard('WRITE_WORKFLOWS', async ({ name, description, enabled, recipe, key_name }) => {
       try {
         const graph = compileRecipe(toRecipe(recipe));
+        const refusal = await workflowOwnerRefusal(ctx, graph);
+        if (refusal) return err(refusal);
+
         const workflow = await createWorkflow(guildId, { name, description, enabled, graph }, `mcp:${key_name ?? 'inconnue'}`);
 
         await audit(
@@ -294,6 +299,9 @@ export function registerWriteWorkflowsTools(ctx: McpToolContext) {
       // À relayer à l'humain avant toute activation : le code peut venir d'un inconnu.
       const moderation = moderationActions(shared.graph);
       try {
+        const refusal = await workflowOwnerRefusal(ctx, shared.graph);
+        if (refusal) return err(refusal);
+
         const workflow = await createWorkflow(
           guildId,
           { name: name ?? shared.name, description: shared.description, enabled: false, graph: shared.graph },
@@ -344,6 +352,9 @@ export function registerWriteWorkflowsTools(ctx: McpToolContext) {
     guard('WRITE_WORKFLOWS', async ({ workflow_id, name, description, enabled, recipe, key_name }) => {
       try {
         const graph = compileRecipe(toRecipe(recipe));
+        const refusal = await workflowOwnerRefusal(ctx, graph);
+        if (refusal) return err(refusal);
+
         const workflow = await updateWorkflow(guildId, workflow_id, { name, description, enabled, graph });
         if (!workflow) return err('Automatisation introuvable');
 

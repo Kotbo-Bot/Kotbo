@@ -59,3 +59,29 @@ export function planStaffRoles(input: StaffRolePlanInput): { add: string[]; remo
 
   return { add: [...new Set(add)], remove: [...new Set(remove)] };
 }
+
+/**
+ * Tous les rôles que ces grades peuvent faire donner, y compris quand le nom est
+ * ambigu ou absent : sert à demander un accord avant, jamais à attribuer.
+ * `grade` nul vaut « n'importe quel grade », `hierarchyId` nul « toute hiérarchie ».
+ */
+export function reachableStaffRoleIds(
+  input: Pick<StaffRolePlanInput, 'staffRoles' | 'hierarchies' | 'baseStaffRoleId' | 'testStaffRoleId'> & {
+    grades: { hierarchyId: string | null; grade: string | null }[];
+  },
+): string[] {
+  const { grades, staffRoles, hierarchies } = input;
+  const normalize = (name: string) => name.trim().toLowerCase();
+  const matching = staffRoles.filter((role) => grades.some((wanted) =>
+    (wanted.grade === null || normalize(role.name) === normalize(wanted.grade))
+    && (wanted.hierarchyId === null || role.hierarchyId === wanted.hierarchyId)));
+
+  const hierarchyIds = new Set([...matching, ...grades].map((entry) => entry.hierarchyId));
+  const ids = [
+    ...matching.map((role) => role.discordRoleId),
+    ...hierarchies.filter((h) => h.enabled && hierarchyIds.has(h.id)).map((h) => h.poleRoleId),
+    input.baseStaffRoleId,
+    input.testStaffRoleId,
+  ];
+  return [...new Set(ids.filter((id): id is string => !!id))];
+}

@@ -32,9 +32,20 @@ refusent d'accorder `Administrator`, `ManageGuild` ou `ManageRoles` sans
 `request_staff_approval` ; l'accord vaut une heure, pour cette action et une
 seule fois. Une permission que le membre ou le rôle a déjà ne demande rien.
 
+`promote_staff`, `add_staff_member_to_hierarchy` et `import_staff_role_members`
+suivent la même règle : le bot donne ensuite les rôles Discord du grade, de sa
+hiérarchie et du staff. Les grades que le membre tient déjà comptent aussi, car
+la synchronisation lui en rend les rôles.
+
 Un réglage qui ferait donner un tel rôle par le bot (grade ou hiérarchie staff,
-palier de niveau, saison, boutique, anniversaire, RPG, réponse automatique, menu
-d'accueil, automatisation) est refusé : il se fait depuis le dashboard.
+palier de niveau, saison, boutique, anniversaire, RPG, quête, macro de ticket,
+réponse automatique, menu d'accueil, automatisation, lot de loterie, menu de rôles,
+palier de prestige, vérification de sécurité) est refusé : il se fait
+depuis le dashboard. L'API REST des tickets refuse de même la macro.
+
+Une automatisation qui sanctionne, ferme un salon ou touche à un rôle suit les
+droits Discord du propriétaire de la clé, comme dans le dashboard. Une clé sans
+propriétaire ne peut pas en enregistrer.
 
 Les rôles de la cellule de suivi ne se modifient pas par le MCP, et le salon de
 ses alertes reste fermé, fils compris.
@@ -88,6 +99,44 @@ L'état du raid mode (actif ou non) se lit mais ne se modifie pas par ces outils
 
 `create_giveaway` et `update_giveaway` acceptent les conditions de participation
 et l'événement Discord (voir [`giveaways-conditions.md`](./giveaways-conditions.md)).
+
+## Outils adossés au dashboard
+
+Ces modules passent par les routes du dashboard, appelées en interne au nom du
+propriétaire de la clé (`apps/bot/src/api/mcp/dashboardRoutes.ts`). Bornes, états,
+droits et journal sont donc ceux de la page du module, et le propriétaire ne fait
+rien par le MCP qu'il ne pourrait faire dans le dashboard. Une clé sans
+propriétaire y est refusée.
+
+| Module | Fichier de `tools/` | Lecture / écriture |
+|---|---|---|
+| Loterie | `lotteries.ts` | `READ_COMMUNITY` / `WRITE_COMMUNITY` |
+| Tournois | `tournaments.ts` | idem |
+| Rôles par réaction | `reaction-roles.ts` | idem |
+| Confessions | `confessions.ts` | idem |
+| Drops | `drops.ts` | idem |
+| Salons fun | `fun-channels.ts` | idem |
+| L'Archipel | `archipelago.ts` | idem |
+| Prestige | `prestige.ts` | idem |
+| Campagnes | `campaigns.ts` | idem |
+| Actualités | `news.ts` | idem |
+| Réseaux sociaux | `social-follows.ts` | idem |
+| Rappel de bump | `bump.ts` | `READ_COMMUNITY`, lecture seule, sans passer par une route |
+| Listes de suivi | `doing-lists.ts` | `READ_STAFF` / `WRITE_MEMBERS` |
+| Tutorat | `tutoring.ts` | idem |
+| Logs | `server-logs.ts` | `READ_MODERATION` / `WRITE_MEMBERS` |
+| Vérification de sécurité | `security-verification.ts` | idem |
+
+Restent dans le dashboard :
+
+- confessions : l'auteur, les révélations et l'affichage des auteurs au staff ;
+- tournois : les codes d'équipe ;
+- campagnes : l'envoi vers d'autres serveurs ;
+- tutorat : la validation d'un objectif et la décision finale, qui peuvent donner
+  des rôles et des accès ;
+- logs : la recherche dans le texte des messages, qui couvre des salons privés ;
+- vérification : la conservation de l'adresse IP et de l'appareil ;
+- prestige : l'échelle des paliers, la création des rôles en série et l'érosion.
 
 ## Mode compact
 

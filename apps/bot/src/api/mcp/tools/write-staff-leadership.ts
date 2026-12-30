@@ -3,6 +3,8 @@ import { castPollVote, createAbsence, createCall, createManagerNote, createMeeti
 import { ALLOWED_API_KEY_PERMISSIONS, addMemberToHierarchy, createAPIKey, createStaffHierarchy, createStaffRole, deleteAPIKey, deleteStaffHierarchy, deleteStaffRole, generateAPIKey, hashAPIKey, importRoleMembers, removeMemberFromHierarchy, reorderStaffRoles, syncStaffHierarchyMemberships, updateStaffHierarchy, updateStaffRole } from '../../../services/staff/staffManagementService.js';
 import prisma from '../../../utils/db.js';
 import { z } from 'zod';
+import { APPROVAL_ID_DESCRIPTION } from '../elevatedPermissions.js';
+import { staffGradeRefusal } from '../staffGradeApproval.js';
 import { type McpToolContext, err, ok, requireOwnerIsDashboardAdmin, resolveMember, resolveStaffMemberRecord, toolError } from '../toolkit.js';
 
 export function registerWriteStaffLeadershipTools(ctx: McpToolContext) {
@@ -694,13 +696,17 @@ export function registerWriteStaffLeadershipTools(ctx: McpToolContext) {
           member: z.string(),
           hierarchy_id: z.string().optional(),
           grade: z.string().optional(),
+          approval_id: z.string().optional().describe(APPROVAL_ID_DESCRIPTION),
         },
         _meta: toolMeta,
       },
-      guard('WRITE_MEMBERS', async ({ member, hierarchy_id, grade }) => {
+      guard('WRITE_MEMBERS', async ({ member, hierarchy_id, grade, approval_id }) => {
         const resolved = await resolveMember(guildId, member);
         if (!resolved.ok) return resolved.response;
         try {
+          const refusal = await staffGradeRefusal(ctx, { toolName: 'add_staff_member_to_hierarchy', userId: resolved.userId, grade, hierarchyId: hierarchy_id, approvalId: approval_id });
+          if (refusal) return refusal;
+
           const result = await addMemberToHierarchy(guildId, resolved.userId, hierarchy_id ?? null, grade ?? null);
           return ok({ ok: true, result });
         } catch (e) {
@@ -739,11 +745,15 @@ export function registerWriteStaffLeadershipTools(ctx: McpToolContext) {
           hierarchy_id: z.string(),
           discord_role_id: z.string(),
           grade: z.string(),
+          approval_id: z.string().optional().describe(APPROVAL_ID_DESCRIPTION),
         },
         _meta: toolMeta,
       },
-      guard('WRITE_MEMBERS', async ({ hierarchy_id, discord_role_id, grade }) => {
+      guard('WRITE_MEMBERS', async ({ hierarchy_id, discord_role_id, grade, approval_id }) => {
         try {
+          const refusal = await staffGradeRefusal(ctx, { toolName: 'import_staff_role_members', grade, hierarchyId: hierarchy_id, approvalId: approval_id });
+          if (refusal) return refusal;
+
           const result = await importRoleMembers(guildId, hierarchy_id, discord_role_id, grade);
           return ok({ ok: true, result });
         } catch (e) {

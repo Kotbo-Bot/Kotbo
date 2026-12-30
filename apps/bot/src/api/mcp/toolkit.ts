@@ -17,15 +17,12 @@ import type { McpKeyPermission } from '@prisma/client';
 // `ok`, `err` et `McpToolHandler` vivent dans `toolResult.ts`, sans dépendance :
 // la garde de module des outils (`toolModules.ts`) les emploie et doit rester
 // testable sans base.
-import { ok, err, type McpToolHandler } from './toolResult.js';
+import { ok, err, PANNE_INTERNE_META, type McpToolHandler } from './toolResult.js';
 
-export { ok, err, type McpToolHandler };
+export { ok, err, PANNE_INTERNE_META, type McpToolHandler };
 export type ToolSecurityScheme = { type: 'noauth' } | { type: 'oauth2'; scopes: string[] };
 
 export { publicErrorMessage };
-
-/** Marque une panne, par opposition à un refus métier : l'API REST en fait une 500. */
-export const PANNE_INTERNE_META = 'kotbo/internal_failure';
 
 /**
  * Échec d'un outil : le message brut de l'erreur ne remonte que s'il est écrit
@@ -448,6 +445,8 @@ export type McpToolContext = {
    * Nul pour les cles distribuees avant que ce champ existe.
    */
   ownerId: string | null;
+  /** Nom de la clé, pour le journal. */
+  keyName: string | null;
   /** Refus du module (éteint, ou fermé à la clé) qu'opposerait cet outil, sinon `null`. */
   refusal: (toolName: string) => Promise<CallToolResult | null>;
 };

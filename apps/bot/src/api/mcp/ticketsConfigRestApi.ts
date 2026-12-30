@@ -11,6 +11,7 @@ import { auditApi, fail, readBody, SNOWFLAKE, type TicketsApiEnv } from './ticke
 import { listTicketPanelTypes, sendTicketSetupEmbed } from '../../services/features/ticketService.js';
 import { sanitizeTicketType } from '../../services/features/ticketTypeInput.js';
 import { parseMacroInput } from '../../services/features/ticketMacroService.js';
+import { autoGrantRoleRefusal } from './elevatedPermissions.js';
 import { getTicketStats } from '../../services/features/ticketStatsService.js';
 import { getSatisfactionTrend } from '../../services/features/ticketSatisfactionService.js';
 
@@ -127,6 +128,10 @@ export function registerTicketConfigRoutes(router: Hono<TicketsApiEnv>, client: 
     return c.json({ data: { channelId } }, 201);
   });
 
+  /** Une macro donne son rôle à l'auteur du ticket : même refus que les outils MCP. */
+  const macroRoleRefusal = async (guildId: string, roleId: string | null) =>
+    (roleId ? autoGrantRoleRefusal(client, guildId, roleId) : null);
+
   router.get(`${base}/ticket-macros`, async (c) => {
     const data = await prisma.ticketMacro.findMany({ where: { guildId: c.var.guildId }, orderBy: [{ position: 'asc' }, { name: 'asc' }] });
     return c.json({ data });
@@ -135,6 +140,8 @@ export function registerTicketConfigRoutes(router: Hono<TicketsApiEnv>, client: 
   router.post(`${base}/ticket-macros`, async (c) => {
     const parsed = parseMacroInput(await readBody(c));
     if ('error' in parsed) return fail(c, 400, 'invalid_params', parsed.error);
+    const refusal = await macroRoleRefusal(c.var.guildId, parsed.data.addRoleId);
+    if (refusal) return fail(c, 403, 'forbidden', refusal);
     const macro = await prisma.ticketMacro.create({ data: { guildId: c.var.guildId, ...parsed.data } });
     await auditApi(c, 'Macro créée par API', macro.id);
     return c.json({ data: macro }, 201);
@@ -145,6 +152,8 @@ export function registerTicketConfigRoutes(router: Hono<TicketsApiEnv>, client: 
     if (!existing) return fail(c, 404, 'not_found', 'Macro introuvable.');
     const parsed = parseMacroInput({ ...existing, ...(await readBody(c)) });
     if ('error' in parsed) return fail(c, 400, 'invalid_params', parsed.error);
+    const refusal = parsed.data.addRoleId === existing.addRoleId ? null : await macroRoleRefusal(c.var.guildId, parsed.data.addRoleId);
+    if (refusal) return fail(c, 403, 'forbidden', refusal);
     const macro = await prisma.ticketMacro.update({ where: { id: existing.id }, data: parsed.data });
     await auditApi(c, 'Macro modifiée par API', macro.id);
     return c.json({ data: macro });

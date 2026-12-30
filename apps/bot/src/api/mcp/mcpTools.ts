@@ -58,11 +58,27 @@ import { registerStickyMessageTools } from './tools/sticky-messages.js';
 import { registerGuideTools } from './tools/guides.js';
 import { registerStudioTools } from './tools/studio.js';
 import { registerReadConfigsTools } from './tools/read-configs.js';
+import { registerLotteryTools } from './tools/lotteries.js';
+import { registerTournamentTools } from './tools/tournaments.js';
+import { registerReactionRoleTools } from './tools/reaction-roles.js';
+import { registerConfessionTools } from './tools/confessions.js';
+import { registerDropTools } from './tools/drops.js';
+import { registerFunChannelTools } from './tools/fun-channels.js';
+import { registerArchipelagoTools } from './tools/archipelago.js';
+import { registerPrestigeTools } from './tools/prestige.js';
+import { registerCampaignTools } from './tools/campaigns.js';
+import { registerNewsTools } from './tools/news.js';
+import { registerSocialFollowTools } from './tools/social-follows.js';
+import { registerBumpTools } from './tools/bump.js';
+import { registerDoingListTools } from './tools/doing-lists.js';
+import { registerTutoringTools } from './tools/tutoring.js';
+import { registerServerLogTools } from './tools/server-logs.js';
+import { registerSecurityVerificationTools } from './tools/security-verification.js';
 import { withKeyAccessGate, withModuleGate, type McpKeyRule } from './toolModules.js';
 import { withCellRoleGuard, withWellbeingChannelGuard, type AlertChannel, type RoleRef } from './wellbeingGuard.js';
 import { markAudited, withAuditTrail, withKeyName } from './auditTrail.js';
-import { gainedElevatedPermissions, withAutoGrantGuard } from './elevatedPermissions.js';
-import { CELL_ROLE_REFUSAL, cellRoleIds } from '../../services/staff/wellbeingRoles.js';
+import { autoGrantRoleRefusal, withAutoGrantGuard } from './elevatedPermissions.js';
+import { cellRoleIds } from '../../services/staff/wellbeingRoles.js';
 import { cache } from '../../utils/cache.js';
 import { isModuleEnabled } from '../../services/core/moduleGate.js';
 
@@ -116,26 +132,13 @@ export function registerMcpTools(
     return [...(await cellRoleIds(guildId))].map((id) => ({ id, name: roles?.get(id)?.name ?? null }));
   };
 
-  // Un rôle inconnu passe : c'est à l'outil de le signaler.
-  const autoGrantRefusal = async (ref: string): Promise<string | null> => {
-    const roles = client.guilds.cache.get(guildId)?.roles.cache;
-    const wanted = ref.trim().replace(/^@/, '').toLowerCase();
-    const role = roles?.get(ref.match(/\d{16,20}/)?.[0] ?? '') ?? roles?.find((r) => r.name.toLowerCase() === wanted);
-    if (!role) return null;
-    if ((await cellRoleIds(guildId)).has(role.id)) return CELL_ROLE_REFUSAL;
-    const powers = gainedElevatedPermissions(0n, role.permissions.bitfield);
-    return powers.length > 0
-      ? `Le rôle ${role.name} donne ${powers.join(', ')} : un réglage qui l'attribue automatiquement se fait depuis le dashboard.`
-      : null;
-  };
-
   const tracked = (name: string, config: McpToolConfig, cb: McpToolHandler) =>
     withCellRoleGuard(
       name,
       withAutoGrantGuard(
         name,
         withAuditTrail(name, withKeyName(config, cb, options.keyName), (details) => audit(undefined, `Outil MCP - ${name}`, '', details)),
-        autoGrantRefusal,
+        (ref) => autoGrantRoleRefusal(client, guildId, ref),
       ),
       loadCellRoles,
     );
@@ -220,7 +223,7 @@ export function registerMcpTools(
       .catch(() => undefined);
   };
 
-  const ctx: McpToolContext = { server, guildId, client, permissions, has, shouldRegister, guard, audit, toolMeta, ownerId: options.ownerId ?? null,
+  const ctx: McpToolContext = { server, guildId, client, permissions, has, shouldRegister, guard, audit, toolMeta, ownerId: options.ownerId ?? null, keyName: options.keyName ?? null,
     // Pour un outil qui lit les données d'un autre : le refus que cet autre opposerait.
     refusal: async (toolName) => {
       let allowed = false;
@@ -279,4 +282,20 @@ export function registerMcpTools(
   registerGuideTools(ctx);
   registerStudioTools(ctx);
   registerReadConfigsTools(ctx);
+  registerLotteryTools(ctx);
+  registerTournamentTools(ctx);
+  registerReactionRoleTools(ctx);
+  registerConfessionTools(ctx);
+  registerDropTools(ctx);
+  registerFunChannelTools(ctx);
+  registerArchipelagoTools(ctx);
+  registerPrestigeTools(ctx);
+  registerCampaignTools(ctx);
+  registerNewsTools(ctx);
+  registerSocialFollowTools(ctx);
+  registerBumpTools(ctx);
+  registerDoingListTools(ctx);
+  registerTutoringTools(ctx);
+  registerServerLogTools(ctx);
+  registerSecurityVerificationTools(ctx);
 }
