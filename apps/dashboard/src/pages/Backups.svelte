@@ -12,6 +12,8 @@
   import Modal from '../lib/components/Modal.svelte';
   import Skeleton from '../lib/components/Skeleton.svelte';
   import RestorePreview from '../lib/components/backups/RestorePreview.svelte';
+  import RecentChanges from '../lib/components/backups/RecentChanges.svelte';
+  import { Segmented } from '../lib/components/ui';
   import { memberCaseModal } from '../lib/stores/memberCaseModal.svelte';
   import { fetchBackups, createBackup, deleteBackup, exportBackup, importBackup, restoreBackup } from '../lib/api';
 
@@ -22,6 +24,7 @@
   const restoreAction = createAsyncActionState();
 
   let loading = $state(false);
+  let tab = $state<'backups' | 'changes'>('backups');
   type Backup = {
     id: string;
     name: string;
@@ -320,11 +323,23 @@
   featureKey="settings"
 >
   {#snippet actions()}
-    {#if canManageBackups}
+    {#if canManageBackups && tab === 'backups'}
       <ActionButton onClick={() => showCreateModal = true} variant="primary" label={m.backups_new_btn()} icon="plus" />
     {/if}
   {/snippet}
 
+  {#if canManageBackups}
+    <Segmented
+      label={m.backups_page_title()}
+      value={tab}
+      onchange={(value) => tab = value}
+      options={[{ value: 'backups', label: m.backups_tab_backups() }, { value: 'changes', label: m.backups_tab_changes() }]}
+    />
+  {/if}
+
+  {#if tab === 'changes'}
+    <RecentChanges />
+  {:else}
   <!-- Grid Layout -->
   <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
     {#if loading}
@@ -507,6 +522,7 @@
       </div>
       <ActionButton onClick={() => showImportModal = true} variant="muted" label={m.backups_import_section_btn()} icon="upload" />
     </section>
+  {/if}
   {/if}
 </ModulePage>
 

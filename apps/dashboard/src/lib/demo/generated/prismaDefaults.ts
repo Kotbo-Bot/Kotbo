@@ -3428,6 +3428,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "globalIgnoredKeywords": [],
     "preferencesMigrated": false,
     "autoNicknameModerationEnabled": false,
+    "revertAdminsAllowed": false,
     "nicknameModerationWhitelist": [],
     "nicknameModerationBypass": [],
     "nickModOnJoin": true,

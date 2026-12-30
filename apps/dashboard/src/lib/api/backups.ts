@@ -1,5 +1,5 @@
 /** Sauvegardes de configuration. */
-import type { RestorePreview } from '@kotbo/contracts';
+import type { RecentChanges, RestorePreview, RevertJob, RevertPreview } from '@kotbo/contracts';
 import { authStore } from '../stores/auth.svelte';
 import { BASE_URL, authorizedFetch, getGuildId, dashboardMutation, dashboardRequest } from './client';
 
@@ -70,4 +70,25 @@ export async function fetchRestorePreview(backupId: string, guildId = authStore.
     guildId,
     errorContext: 'API Error (Restore Preview):'
   });
+}
+
+/** Annulation ciblée des changements récents. */
+export async function fetchRecentChanges() {
+  return dashboardRequest<RecentChanges>('/backups/changes', { method: 'GET', errorContext: 'API Error (Recent Changes):' });
+}
+
+export async function fetchRevertJob() {
+  return dashboardRequest<{ job: RevertJob | null }>('/backups/changes/job', { method: 'GET', errorContext: 'API Error (Revert Job):' });
+}
+
+export async function fetchRevertPreview(entryIds: string[]) {
+  return dashboardRequest<RevertPreview>('/backups/changes/preview', { method: 'POST', payload: { entryIds }, errorContext: 'API Error (Revert Preview):' });
+}
+
+export async function startRevert(entryIds: string[]) {
+  return dashboardRequest('/backups/changes/revert', { method: 'POST', payload: { entryIds }, successMessage: m.rvt_started(), errorContext: 'API Error (Revert):' });
+}
+
+export async function setRevertAdmins(adminsAllowed: boolean) {
+  return dashboardRequest<{ adminsAllowed: boolean }>('/backups/changes/settings', { method: 'PUT', payload: { adminsAllowed }, errorContext: 'API Error (Revert Settings):' });
 }

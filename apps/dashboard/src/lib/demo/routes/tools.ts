@@ -5,7 +5,7 @@
  * c'est pour cela que le repli générique de la démo laissait les pages vides
  * même après une création.
  */
-import type { RestorePreview } from '@kotbo/contracts';
+import type { RecentChanges, RestorePreview, RevertPreview } from '@kotbo/contracts';
 import { route } from '../backend';
 import { demoDb, demoId } from '../db';
 import { row } from '../model';
@@ -166,6 +166,32 @@ export function registerToolsRoutes(): void {
     ],
   }));
   route('POST', `${G}/backups/:backupId/restore`, () => ({ success: true }));
+  route('GET', `${G}/backups/changes`, (): RecentChanges => ({
+    changes: [
+      { id: '1300000000000000003', kind: 'ban', at: new Date(Date.now() - 20 * 60_000).toISOString(), authorId: ME.id, targetName: 'lina', detail: [] },
+      { id: '1300000000000000002', kind: 'channelDelete', at: new Date(Date.now() - 22 * 60_000).toISOString(), authorId: ME.id, targetName: 'annonces', detail: [] },
+      { id: '1300000000000000001', kind: 'memberRoles', at: new Date(Date.now() - 26 * 60_000).toISOString(), authorId: ME.id, targetName: 'tom', detail: ['-Modérateur'] },
+    ],
+    authors: [{ id: ME.id, name: ME.username }],
+    windowDays: 30,
+    truncated: false,
+    canExecute: true,
+    isOwner: true,
+    adminsAllowed: false,
+    job: null,
+  }));
+  route('GET', `${G}/backups/changes/job`, () => ({ job: { running: false, total: 3, done: 3, failures: [] } }));
+  route('POST', `${G}/backups/changes/preview`, (): RevertPreview => ({
+    lines: [
+      { verb: 'unban', name: 'lina', count: 1, changes: [], gaps: [], blocked: null },
+      { verb: 'create_channel', name: 'annonces', count: 1, changes: [], gaps: ['messages'], blocked: null },
+      { verb: 'add_role', name: 'Modérateur', count: 1, changes: [], gaps: [], blocked: null },
+    ],
+    backupDate: ago(2 * DAY),
+    missing: 0,
+  }));
+  route('POST', `${G}/backups/changes/revert`, () => ({ started: true }));
+  route('PUT', `${G}/backups/changes/settings`, ({ body }) => ({ adminsAllowed: body?.adminsAllowed === true }));
   route('DELETE', `${G}/backups/:backupId`, ({ params }) => {
     backups.save(backups.all().filter((b) => b.id !== params.backupId));
     return { success: true };
