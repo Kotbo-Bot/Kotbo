@@ -4,11 +4,16 @@
   import { router } from 'tinro';
   import ModulePage from '../lib/components/ModulePage.svelte';
   import Skeleton from '../lib/components/Skeleton.svelte';
-  import { Button, Callout, Field, SectionCard, ToggleSwitch } from '../lib/components/ui';
+  import { Button, Callout, Field, SectionCard, Tabs, ToggleSwitch } from '../lib/components/ui';
+  import Overview from '../lib/components/helloasso/Overview.svelte';
+  import Journal from '../lib/components/helloasso/Journal.svelte';
+  import PaymentDrawer from '../lib/components/helloasso/PaymentDrawer.svelte';
+  import RoleRules from '../lib/components/helloasso/RoleRules.svelte';
+  import { dashboardStore } from '../lib/stores/dashboard.svelte';
   import { confirmDialog } from '../lib/stores/confirmDialog.svelte';
   import { toast } from '../lib/stores/toast.svelte';
   import { m, dateLocale } from '../lib/i18n';
-  import { deleteHelloAsso, fetchHelloAsso, saveHelloAsso, type HelloAssoState } from '../lib/api';
+  import { deleteHelloAsso, fetchHelloAsso, fetchHelloAssoPayments, saveHelloAsso, type HelloAssoPayment, type HelloAssoState } from '../lib/api';
 
   let state = $state<HelloAssoState | null>(null);
   let loading = $state(true);
@@ -16,6 +21,33 @@
   let form = $state({ organizationSlug: '', clientId: '', clientSecret: '', formSlug: '', minAmount: null as number | null, acceptMemberships: true });
 
   const connection = $derived(state?.connection ?? null);
+
+  let tab = $state('overview');
+  let payments = $state<HelloAssoPayment[]>([]);
+  let selectedId = $state<string | null>(null);
+  let shownIds: string[] = [];
+  const selected = $derived(payments.find((p) => p.id === selectedId) ?? null);
+  const activeTab = $derived(connection ? tab : 'settings');
+  const roleName = (roleId: string) =>
+    `@${((dashboardStore.state.discordRoles || []) as { id: string; name: string }[]).find((role) => role.id === roleId)?.name ?? roleId}`;
+
+  async function loadPayments() {
+    try {
+      payments = (await fetchHelloAssoPayments())?.payments ?? [];
+    } catch {
+      toast.error(m.ha_load_error());
+    }
+  }
+
+  function openPayment(id: string) {
+    tab = 'payments';
+    selectedId = id;
+  }
+
+  function step(by: number) {
+    const at = shownIds.indexOf(selectedId ?? '');
+    selectedId = shownIds[Math.max(0, Math.min(shownIds.length - 1, at + by))] ?? selectedId;
+  }
 
   function apply(next: HelloAssoState | null) {
     state = next;
@@ -33,6 +65,7 @@
   onMount(async () => {
     try {
       apply(await fetchHelloAsso());
+      if (state?.connection) await loadPayments();
     } catch {
       toast.error(m.ha_load_error());
     } finally {
@@ -75,7 +108,31 @@
     <Skeleton height="h-64" />
   {:else if state}
     <div class="space-y-4">
-      {#if connection && !state.workflowReady}
+      {#if connection}
+        <Tabs
+          label={m.ha_title()}
+          tabs={[
+            { id: 'overview', label: m.ha_tab_overview() },
+            { id: 'payments', label: m.ha_tab_payments() },
+            { id: 'settings', label: m.ha_tab_settings() },
+          ]}
+          active={activeTab}
+          onchange={(id) => {
+            tab = id;
+            selectedId = null;
+          }}
+        />
+      {/if}
+
+      {#if activeTab === 'overview'}
+        <Overview {payments} onopen={openPayment} />
+      {:else if activeTab === 'payments'}
+        <Journal {payments} selected={selectedId} onopen={openPayment} onshown={(ids) => (shownIds = ids)} />
+        {#if selected}
+          <PaymentDrawer payment={selected} {roleName} onclose={() => (selectedId = null)} onstep={step} onchanged={loadPayments} />
+        {/if}
+      {:else}
+      {#if connection && !state.workflowReady && !connection.memberRoleId && !connection.donorTiers.length}
         <Callout variant="warning" title={m.ha_workflow_missing()}>
           {#snippet actions()}
             <Button size="sm" onclick={() => router.goto('/workflows')}>{m.ha_workflow_open()}</Button>
@@ -139,9 +196,12 @@
           </div>
         </SectionCard>
 
+        <RoleRules {state} onsaved={apply} />
+
         <SectionCard title={m.ha_member_title()} icon="users">
           <p class="px-5 pb-5 pt-3 text-body-sm text-on-surface-variant">{m.ha_member_help()}</p>
         </SectionCard>
+      {/if}
       {/if}
     </div>
   {/if}
