@@ -85,7 +85,7 @@
         "@getpapillon/papicons": "^0.2.3",
         "@kotbo/contracts": "workspace:*",
         "@kotbo/shared": "workspace:*",
-        "@kotbo/ui": "^0.1.11",
+        "@kotbo/ui": "^0.1.12",
         "@sentry/browser": "^10.78.0",
         "@tiptap/core": "^3.35.0",
         "@tiptap/extension-bubble-menu": "^3.35.0",
@@ -371,7 +371,7 @@
 
     "@kotbo/shared": ["@kotbo/shared@workspace:packages/shared"],
 
-    "@kotbo/ui": ["@kotbo/ui@0.1.11", "", { "dependencies": { "@getpapillon/papicons": "^0.2.3", "lucide-svelte": "^1.0.1", "react": "^19.3.1" }, "peerDependencies": { "chart.js": "^4.0.0", "svelte": "^5.0.0" }, "optionalPeers": ["chart.js"] }, "sha512-vKOuyys4CPwt9s5i7vHxI8Fwhz81G/eeKsGoE3vF0YxDI6bI+BdG1fB7xNUe8UPjY0YRBxVg0OlW6+fgx1WUTQ=="],
+    "@kotbo/ui": ["@kotbo/ui@0.1.12", "", { "dependencies": { "@getpapillon/papicons": "^0.2.3", "lucide-svelte": "^1.0.1", "react": "^19.3.1" }, "peerDependencies": { "chart.js": "^4.0.0", "svelte": "^5.0.0" }, "optionalPeers": ["chart.js"] }, "sha512-qnEZbCK3yqeU0rHsZA+s5eu2DDcuP+/2HhbVyeYwDeRcijl7WfzhxMmEYh13GjYoVe4dMQF2DPeQ28b0epAy0w=="],
 
     "@kurkle/color": ["@kurkle/color@0.3.4", "", {}, "sha512-M5UknZPHRu3DEDWoipU6sE8PdkZ6Z/S+v4dD+Ke8IaNlpdSQah50lz1KtcFBa2vsdOnwbbnxJwVM4wty6udA5w=="],
 
