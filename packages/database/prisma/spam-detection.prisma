@@ -69,6 +69,14 @@ model SpamDetectionConfig {
   /// Similarité (0-1) au-delà de laquelle deux messages sont « quasi identiques ».
   duplicateSimilarity Float @default(0.85)
 
+  // ── Fils et posts de forum ─────────────────────────────────────────────────
+  /// Règle à seuil, indépendante de `enabled` et `shadowMode`.
+  threadSpamEnabled Boolean @default(false)
+  /// Fils créés en 60 s qui déclenchent : 3, 5, 10 ou 20.
+  threadSpamLimit   Int     @default(5)
+  /// AutoSanction ; DELETE = supprimer les fils seulement.
+  threadSpamAction  String  @default("DELETE")
+
   guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
 
   createdAt DateTime @default(now())

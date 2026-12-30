@@ -1,0 +1,3 @@
+ALTER TABLE "spam_detection_configs" ADD COLUMN "threadSpamEnabled" BOOLEAN NOT NULL DEFAULT false,
+ADD COLUMN "threadSpamLimit" INTEGER NOT NULL DEFAULT 5,
+ADD COLUMN "threadSpamAction" TEXT NOT NULL DEFAULT 'DELETE';
