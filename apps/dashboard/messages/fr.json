@@ -5011,7 +5011,7 @@
   "nm_exceptions_desc": "Gère les pseudos et les membres qui échappent à la modération automatique, pour éviter les faux positifs.",
   "nm_allowed_nicks": "Pseudos autorisés (exacts)",
   "nm_allowed_nicks_desc": "Ces pseudos complets ne seront jamais modérés, même s'ils contiennent un mot banni.",
-  "nm_nick_placeholder": "Ex : xavier085409, fichier.py…",
+  "nm_nick_placeholder": "Ex : Luna, Capitaine Nova…",
   "nm_remove_item": "Supprimer {item}",
   "nm_no_allowed_nick": "Aucun pseudo autorisé configuré.",
   "nm_bypass_members": "Membres exemptés (bypass)",

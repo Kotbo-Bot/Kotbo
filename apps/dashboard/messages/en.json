@@ -5011,7 +5011,7 @@
   "nm_exceptions_desc": "Manage the nicknames and members that should bypass automatic moderation, to avoid false positives.",
   "nm_allowed_nicks": "Allowed nicknames (exact)",
   "nm_allowed_nicks_desc": "These full nicknames will never be moderated, even if they contain a banned word.",
-  "nm_nick_placeholder": "E.g. xavier085409, fichier.py…",
+  "nm_nick_placeholder": "E.g. Luna, Captain Nova…",
   "nm_remove_item": "Remove {item}",
   "nm_no_allowed_nick": "No allowed nickname configured.",
   "nm_bypass_members": "Exempt members (bypass)",
