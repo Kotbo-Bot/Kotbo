@@ -7,11 +7,16 @@ import { logger } from '../../../utils/logger.js';
 import { SecretBoxUnavailableError, openSecret, sealSecret } from '../../../utils/secretBox.js';
 import { getApiUrl, getGuildName, pushAudit } from '../../shared.js';
 import { auditUserOf, fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
-import { HelloAssoApiError, fetchAccessToken, hasListeningWorkflow } from '../../../services/integrations/helloAssoService.js';
+import { HelloAssoApiError, fetchAccessToken, hasListeningWorkflow, linkPayment, parseTiers, unlinkPayment } from '../../../services/integrations/helloAssoService.js';
+import { getMemberIdentities } from '../../../services/moderation/memberIdentityService.js';
+import { isAutoGrantableRole } from '../../../utils/adminLockPermissions.js';
 
 const LOG = 'HelloAssoAPI';
 const SLUG = /^[a-z0-9-]{1,100}$/;
 const MAX_AMOUNT_CENTS = 10_000_000;
+const MAX_TIERS = 10;
+// shortcut: les 500 derniers paiements, à paginer si une association en reçoit davantage.
+const JOURNAL_SIZE = 500;
 
 /** Connexion HelloAsso du serveur. Les clés ne ressortent jamais : seul leur état est rendu. */
 export function createHelloAssoRouter(client: Client) {
@@ -34,6 +39,8 @@ export function createHelloAssoRouter(client: Client) {
         formSlug: connection.formSlug,
         minAmount: connection.minAmountCents === null ? null : connection.minAmountCents / 100,
         acceptMemberships: connection.acceptMemberships,
+        memberRoleId: connection.memberRoleId,
+        donorTiers: parseTiers(connection.donorTiers).map((tier) => ({ min: tier.minCents / 100, roleId: tier.roleId })),
         webhookUrl: `${getApiUrl().replace(/\/$/, '')}/api/helloasso/webhook/${connection.urlToken}`,
         lastNotificationAt: connection.lastNotificationAt,
       },
@@ -97,9 +104,85 @@ export function createHelloAssoRouter(client: Client) {
     return send(c, await view(guildId));
   });
 
+  router.put(`${path}/roles`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    const body = await readBody<{ memberRoleId?: unknown; donorTiers?: unknown }>(c);
+    const memberRoleId = typeof body?.memberRoleId === 'string' && body.memberRoleId ? body.memberRoleId : null;
+    const raw = Array.isArray(body?.donorTiers) ? body.donorTiers : [];
+    const donorTiers = parseTiers(raw.map((tier) => ({ roleId: tier?.roleId, minCents: Math.round(Number(tier?.min) * 100) })));
+    const guild = client.guilds.cache.get(guildId);
+    const refused = [memberRoleId, ...donorTiers.map((tier) => tier.roleId)].some((roleId) => {
+      if (!roleId) return false;
+      const role = guild?.roles.cache.get(roleId);
+      return !role || role.managed || !role.editable || !isAutoGrantableRole(role);
+    });
+    if (refused) return send(c, { error: 'Ce rôle ne peut pas être donné par Kotbo.', code: 'bad-role' }, 400);
+    if (raw.length > MAX_TIERS || donorTiers.length !== raw.length || donorTiers.some((tier) => tier.minCents > MAX_AMOUNT_CENTS)) {
+      return send(c, { error: 'Champs invalides.', code: 'bad-fields' }, 400);
+    }
+    const { count } = await prisma.helloAssoConnection.updateMany({
+      where: { guildId },
+      data: { memberRoleId, donorTiers: donorTiers.sort((a, b) => a.minCents - b.minCents).map((tier) => ({ ...tier })) },
+    });
+    if (!count) return send(c, { error: 'HelloAsso n’est pas connecté.' }, 404);
+    await audit(guildId, auditUserOf(c), 'Rôles HelloAsso', `Rôle adhérent ${memberRoleId ?? 'aucun'}, ${donorTiers.length} palier(s) de don.`);
+    return send(c, await view(guildId));
+  });
+
+  router.get(`${path}/payments`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    const rows = await prisma.helloAssoPayment.findMany({ where: { guildId }, orderBy: { createdAt: 'desc' }, take: JOURNAL_SIZE });
+    const identities = await getMemberIdentities(client, guildId, rows.flatMap((row) => row.userId ?? []));
+    return send(c, {
+      payments: rows.map((row) => {
+        const identity = row.userId ? identities.get(row.userId) : undefined;
+        return {
+          id: row.id,
+          orderId: row.orderId,
+          amount: row.amountCents / 100,
+          campaign: row.formName ?? row.formSlug,
+          type: row.isMembership ? 'membership' : row.formType === 'Donation' || row.formType === 'CrowdFunding' ? 'donation' : 'other',
+          createdAt: row.createdAt,
+          payerName: row.payerName,
+          payerEmail: row.payerEmail,
+          roleIds: row.grantedRoleIds,
+          member: row.userId
+            ? {
+                userId: row.userId,
+                name: identity?.displayName ?? row.userId,
+                username: identity?.username ?? null,
+                avatarUrl: identity?.avatarUrl ?? null,
+              }
+            : null,
+        };
+      }),
+    });
+  });
+
+  router.put(`${path}/payments/:paymentId/member`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    const body = await readBody<{ userId?: unknown }>(c);
+    const userId = typeof body?.userId === 'string' && /^\d{17,20}$/.test(body.userId) ? body.userId : '';
+    const guild = client.guilds.cache.get(guildId);
+    if (!userId || !guild) return send(c, { error: 'Champs invalides.', code: 'bad-fields' }, 400);
+    const outcome = await linkPayment(guild, c.req.param('paymentId'), userId);
+    if (outcome !== 'attached') return send(c, { error: 'Liaison impossible.', code: outcome }, outcome === 'already-claimed' ? 409 : 404);
+    await audit(guildId, auditUserOf(c), 'Paiement HelloAsso relié', `Membre ${userId}.`);
+    return send(c, { ok: true });
+  });
+
+  router.delete(`${path}/payments/:paymentId/member`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    const guild = client.guilds.cache.get(guildId);
+    if (!guild || !(await unlinkPayment(guild, c.req.param('paymentId')))) return send(c, { error: 'Paiement introuvable.' }, 404);
+    await audit(guildId, auditUserOf(c), 'Paiement HelloAsso détaché', 'Membre dissocié, rôles repris.');
+    return send(c, { ok: true });
+  });
+
   router.delete(path, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
     const { count } = await prisma.helloAssoConnection.deleteMany({ where: { guildId } });
+    await prisma.helloAssoPayment.updateMany({ where: { guildId }, data: { payerName: null, payerEmail: null } });
     if (count) await audit(guildId, auditUserOf(c), 'Déconnexion HelloAsso', 'Clés et URL de notification supprimées.');
     return send(c, await view(guildId));
   });
