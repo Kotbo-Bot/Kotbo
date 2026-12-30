@@ -250,16 +250,17 @@ export async function craftRecipe(guildId: string, userId: string, recipeId: str
   }
 
   const ingredients = recipe.ingredients as unknown as RecipeIngredient[];
-  const entriesByName = new Map(profile.inventory.map((entry) => [entry.item.name, entry]));
 
   // Vérification complète AVANT toute écriture : on ne consomme jamais partiellement.
-  const consumptions: { itemId: string; itemName: string; quantity: number }[] = [];
+  // Un objet du serveur peut porter le nom d'un objet livré : leurs exemplaires comptent ensemble.
+  const consumptions: { itemIds: string[]; itemName: string; quantity: number }[] = [];
   for (const ingredient of ingredients) {
-    const entry = entriesByName.get(ingredient.itemName);
-    if (!entry || entry.quantity < ingredient.quantity) {
-      throw new LocalizedError((locale) => m.rpg_err_material_short({ item: ingredient.itemName, owned: entry?.quantity ?? 0, needed: ingredient.quantity }, { locale }));
+    const entries = profile.inventory.filter((entry) => entry.item.name === ingredient.itemName);
+    const owned = entries.reduce((sum, entry) => sum + entry.quantity, 0);
+    if (owned < ingredient.quantity) {
+      throw new LocalizedError((locale) => m.rpg_err_material_short({ item: ingredient.itemName, owned, needed: ingredient.quantity }, { locale }));
     }
-    consumptions.push({ itemId: entry.itemId, itemName: ingredient.itemName, quantity: ingredient.quantity });
+    consumptions.push({ itemIds: entries.map((entry) => entry.itemId), itemName: ingredient.itemName, quantity: ingredient.quantity });
   }
 
   // Tout se rejoue sous verrou, par décréments conditionnels : la quantité restante était
@@ -272,14 +273,16 @@ export async function craftRecipe(guildId: string, userId: string, recipeId: str
     // exemplaire forgé ne se consomment. Sinon l'emplacement désignerait un objet que le
     // joueur ne possède plus, ou une forge payée partirait dans le creuset.
     for (const consumption of consumptions) {
-      if ((await freePlainCopies(tx, profile.id, consumption.itemId)) < consumption.quantity) {
-        throw new LocalizedError((locale) => m.rpg_err_material_plain({ item: consumption.itemName }, { locale }));
+      let left = consumption.quantity;
+      for (const itemId of consumption.itemIds) {
+        const quantity = Math.min(left, await freePlainCopies(tx, profile.id, itemId));
+        if (quantity <= 0) continue;
+        const taken = await takeInventoryQuantity(tx, profile.id, itemId, quantity);
+        if (!taken) throw new LocalizedError((locale) => m.rpg_err_material_missing({ item: consumption.itemName }, { locale }));
+        left -= quantity;
       }
-    }
-
-    for (const consumption of consumptions) {
-      const taken = await takeInventoryQuantity(tx, profile.id, consumption.itemId, consumption.quantity);
-      if (!taken) throw new LocalizedError((locale) => m.rpg_err_material_missing({ item: consumption.itemName }, { locale }));
+      // Lever annule aussi ce qui vient d'être pris.
+      if (left > 0) throw new LocalizedError((locale) => m.rpg_err_material_plain({ item: consumption.itemName }, { locale }));
     }
 
     const paid = await tx.rpgProfile.updateMany({

@@ -332,6 +332,26 @@ async function lastQuestReward(questId: string, userId: string): Promise<Date | 
 }
 
 /**
+ * Verse les pièces et l'XP d'une quête, et rend les pièces réellement créditées.
+ *
+ * Les pièces appartiennent à l'économie : éteinte, la quête se solde quand même, sans
+ * créditer un solde que plus rien n'affiche. L'upsert : un membre qui n'a jamais touché au
+ * RPG n'a pas encore de profil, et la quête passerait payée sans qu'il reçoive rien.
+ */
+async function payQuestShare(guildId: string, userId: string, rewardCoins: number, xp: number): Promise<number> {
+  const coins = rewardCoins > 0 && (await isModuleEnabled(guildId, 'economy')) ? rewardCoins : 0;
+  if (coins > 0 || xp > 0) {
+    await prisma.rpgProfile.upsert({
+      where: { guildId_userId: { guildId, userId } },
+      update: { balance: { increment: coins }, xp: { increment: xp } },
+      create: { guildId, userId, balance: coins, xp },
+    });
+    await checkLevelUp(guildId, userId);
+  }
+  return coins;
+}
+
+/**
  * Paie une quête personnelle terminée.
  *
  * Le passage au statut payé précède le versement et sert de verrou : au pire un joueur n'est
@@ -362,18 +382,7 @@ async function rewardMemberQuest(
   });
   if (claimed.count === 0) return;
 
-  // Les pièces appartiennent à l'économie : éteinte, la quête se solde quand même, sans
-  // créditer un solde que plus rien n'affiche. L'upsert : un membre qui n'a jamais touché au
-  // RPG n'a pas encore de profil, et la quête passerait payée sans qu'il reçoive rien.
-  const coins = quest.rewardCoins > 0 && (await isModuleEnabled(quest.guildId, 'economy')) ? quest.rewardCoins : 0;
-  if (coins > 0 || quest.rewardXp > 0) {
-    await prisma.rpgProfile.upsert({
-      where: { guildId_userId: { guildId: quest.guildId, userId } },
-      update: { balance: { increment: coins }, xp: { increment: quest.rewardXp } },
-      create: { guildId: quest.guildId, userId, balance: coins, xp: quest.rewardXp },
-    });
-    await checkLevelUp(quest.guildId, userId);
-  }
+  const coins = await payQuestShare(quest.guildId, userId, quest.rewardCoins, quest.rewardXp);
   await grantQuestRewards(client, quest, readQuestRewards(quest.rewards), userId, channelId);
   kotboEventBus.publish('quest:completed', {
     guildId: quest.guildId,
@@ -469,13 +478,7 @@ async function rewardTeamQuest(client: Client, quest: QuestRow, teamKey: string,
     const xp = xpShares.get(userId) ?? 0;
 
     try {
-      if (coins > 0 || xp > 0) {
-        await prisma.rpgProfile.update({
-          where: { guildId_userId: { guildId: quest.guildId, userId } },
-          data: { balance: { increment: coins }, xp: { increment: xp } },
-        });
-        await checkLevelUp(quest.guildId, userId);
-      }
+      await payQuestShare(quest.guildId, userId, coins, xp);
       // Les récompenses libres ne se partagent pas : chaque contributeur reçoit les siennes.
       await grantQuestRewards(client, quest, readQuestRewards(quest.rewards), userId);
       await trackQuestCompleted(client, quest, userId);
