@@ -2206,7 +2206,7 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
         // Le lien de contestation part avant l'expulsion : ensuite le membre ne
         // partage plus forcément de serveur avec le bot.
         const { sendPreActionAppealDM } = await import('../services/moderation/banAppealService.js');
-        await sendPreActionAppealDM(client, guild.id, targetUserId, SanctionType.KICK).catch(() => false);
+        await sendPreActionAppealDM(client, guild.id, targetUserId, SanctionType.KICK, reason).catch(() => false);
         await targetMember.kick(gvwMessages.x2_ih_sanction_audit_reason({ reason, tag: executor.tag }, { locale }));
         const recorded = await recordAppliedSanction(guild.id, 'Kick', () => registerKickSanction({
           guildId: interaction.guildId!,
@@ -2225,7 +2225,7 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
           return;
         }
         const { sendPreActionAppealDM } = await import('../services/moderation/banAppealService.js');
-        await sendPreActionAppealDM(client, guild.id, targetUserId, SanctionType.BAN).catch(() => false);
+        await sendPreActionAppealDM(client, guild.id, targetUserId, SanctionType.BAN, reason).catch(() => false);
         await runGuildBan(guild, targetUserId, gvwMessages.x2_ih_sanction_audit_reason({ reason, tag: executor.tag }, { locale }));
         const recorded = await recordAppliedSanction(guild.id, 'Ban', () => registerBanSanction({
           guildId: interaction.guildId!,

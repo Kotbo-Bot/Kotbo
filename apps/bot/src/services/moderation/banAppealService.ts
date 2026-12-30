@@ -817,13 +817,17 @@ export async function sendMemberDM(
   }
 }
 
+function withReason(message: string, reason: string, locale: BotLocale): string {
+  return `${message}\n\n${m.y6_appeal_sanction_reason({ reason: reason.slice(0, 500) }, { locale })}`;
+}
+
 /**
  * Envoie au membre le lien public de l'appel de bannissement par DM, si la
  * configuration l'active. À appeler AVANT d'exécuter le ban Discord (une fois
  * banni, l'utilisateur peut ne plus partager de serveur avec le bot et le DM
  * échouera silencieusement selon ses réglages de confidentialité).
  */
-export async function sendBanAppealNotificationDM(client: Client, guildId: string, userId: string): Promise<boolean> {
+export async function sendBanAppealNotificationDM(client: Client, guildId: string, userId: string, reason: string): Promise<boolean> {
   const config = await getAppealConfig(guildId);
   if (!config?.enabled || !config?.notifyOnBanDM) return false;
 
@@ -835,7 +839,7 @@ export async function sendBanAppealNotificationDM(client: Client, guildId: strin
   return sendMemberDM(
     client,
     userId,
-    m.y6_appeal_ban_dm({ server: serverName, link }, { locale }),
+    withReason(m.y6_appeal_ban_dm({ server: serverName, link }, { locale }), reason, locale),
     guildId, 'moderation.sanction_notice',
   );
 }
@@ -859,7 +863,8 @@ export async function sendPreActionAppealDM(
   client: Client,
   guildId: string,
   userId: string,
-  type: SanctionType
+  type: SanctionType,
+  reason: string
 ): Promise<boolean> {
   const config = await getAppealConfig(guildId);
   if (!config?.enabled) return false;
@@ -879,7 +884,7 @@ export async function sendPreActionAppealDM(
   return sendMemberDM(
     client,
     userId,
-    m.y6_appeal_pre_dm({ intro, link }, { locale }),
+    withReason(m.y6_appeal_pre_dm({ intro, link }, { locale }), reason, locale),
     guildId, 'moderation.sanction_notice',
   );
 }

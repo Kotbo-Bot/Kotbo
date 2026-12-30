@@ -748,7 +748,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
 
       // Le lien de contestation doit partir avant l'expulsion : ensuite le
       // membre ne partage plus forcément de serveur avec le bot.
-      await sendPreActionAppealDM(interaction.client, interaction.guildId, targetUser.id, SanctionType.KICK).catch(() => false);
+      await sendPreActionAppealDM(interaction.client, interaction.guildId, targetUser.id, SanctionType.KICK, reason).catch(() => false);
       await targetMember.kick(m.x1_sanction_audit_reason({reason, mod: interaction.user.tag}, { locale }));
       const sanction = await recordAppliedSanction(interaction.guildId, 'Kick', () =>
         registerKickSanction({ guildId: interaction.guildId, target, moderator, reason, client: interaction.client }));
@@ -777,7 +777,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
 
       // Le DM avec le lien d'appel doit partir avant le ban : une fois banni,
       // l'utilisateur ne partage plus forcément de serveur avec le bot.
-      await sendBanAppealNotificationDM(interaction.client, interaction.guildId, targetUser.id).catch(() => false);
+      await sendBanAppealNotificationDM(interaction.client, interaction.guildId, targetUser.id, reason).catch(() => false);
       await runGuildBan(interaction.guild, targetUser.id, m.x1_sanction_audit_reason({reason, mod: interaction.user.tag}, { locale }));
       const sanction = await recordAppliedSanction(interaction.guildId, 'Ban', () =>
         registerBanSanction({ guildId: interaction.guildId, target, moderator, reason, client: interaction.client }));
@@ -811,7 +811,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
         return;
       }
 
-      await sendPreActionAppealDM(interaction.client, interaction.guildId, targetUser.id, SanctionType.TEMP_BAN).catch(() => false);
+      await sendPreActionAppealDM(interaction.client, interaction.guildId, targetUser.id, SanctionType.TEMP_BAN, reason).catch(() => false);
       await runGuildBan(interaction.guild, targetUser.id, m.x1_sanction_audit_reason({reason, mod: interaction.user.tag}, { locale }));
       const sanction = await recordAppliedSanction(interaction.guildId, 'Tempban', () =>
         registerBanSanction({
@@ -851,7 +851,7 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
         return;
       }
 
-      await sendPreActionAppealDM(interaction.client, interaction.guildId, targetUser.id, SanctionType.SOFTBAN).catch(() => false);
+      await sendPreActionAppealDM(interaction.client, interaction.guildId, targetUser.id, SanctionType.SOFTBAN, reason).catch(() => false);
 
       // 1. Bannir le membre avec suppression des messages de 7 jours (604800 secondes)
       await interaction.guild.members.ban(targetUser.id, {

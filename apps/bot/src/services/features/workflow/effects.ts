@@ -291,9 +291,9 @@ function sanctions() {
  * ou le bannissement : une fois sorti, le membre ne partage plus forcément de
  * serveur avec le bot et ne recevrait jamais le lien de demande de débannissement.
  */
-async function sendAppealLinkBeforeRemoval(guild: Guild, member: GuildMember, type: SanctionType): Promise<void> {
+async function sendAppealLinkBeforeRemoval(guild: Guild, member: GuildMember, type: SanctionType, reason: string): Promise<void> {
   const { sendPreActionAppealDM } = await import('../../moderation/banAppealService.js');
-  await sendPreActionAppealDM(guild.client, guild.id, member.id, type).catch(() => false);
+  await sendPreActionAppealDM(guild.client, guild.id, member.id, type, reason).catch(() => false);
 }
 
 const MODULE_REQUIREMENTS: Partial<Record<string, { module: string; label: string }>> = {
@@ -626,7 +626,7 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
 
           const reason = coerceToString(inputs.reason) || m.x6_wf_automation({}, { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) });
           const target = { id: member.id, tag: member.user.tag };
-          await sendAppealLinkBeforeRemoval(guild, member, SanctionType.KICK);
+          await sendAppealLinkBeforeRemoval(guild, member, SanctionType.KICK, reason);
           await member.kick(reason);
           await (await sanctions()).registerKickSanction({
             guildId: guild.id,
@@ -645,7 +645,7 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
           const reason = coerceToString(inputs.reason) || m.x6_wf_automation({}, { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) });
           const target = { id: member.id, tag: member.user.tag };
 
-          await sendAppealLinkBeforeRemoval(guild, member, days > 0 ? SanctionType.TEMP_BAN : SanctionType.BAN);
+          await sendAppealLinkBeforeRemoval(guild, member, days > 0 ? SanctionType.TEMP_BAN : SanctionType.BAN, reason);
           await member.ban({ reason, deleteMessageSeconds: 0 });
           await (await sanctions()).registerBanSanction({
             guildId: guild.id,

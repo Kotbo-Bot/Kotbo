@@ -1178,7 +1178,7 @@ export function createMembersRouter(client: Client) {
 
         // Le DM avec le lien d'appel doit partir avant le ban (sinon le bot
         // peut ne plus partager de serveur avec le membre pour lui écrire).
-        await sendBanAppealNotificationDM(client, guildId, userId).catch(() => false);
+        await sendBanAppealNotificationDM(client, guildId, userId, reason).catch(() => false);
         await runGuildBan(discordGuild, userId, `${reason} | Modération: ${user.username ?? user.userId}`);
         const sanction = await recordAppliedSanction(guildId, 'Ban', () => registerBanSanction({ guildId, target, moderator, reason }));
 

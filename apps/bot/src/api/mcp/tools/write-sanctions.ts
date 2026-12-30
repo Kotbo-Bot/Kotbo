@@ -73,7 +73,7 @@ export function registerWriteSanctionsTools(ctx: McpToolContext) {
             if (!target.kickable) return err('Le bot ne peut pas expulser ce membre (hiérarchie des rôles).');
             // Le lien de contestation part avant l'expulsion : ensuite le membre
             // ne partage plus forcément de serveur avec le bot.
-            await sendPreActionAppealDM(client, guildId, member_id, 'KICK').catch(() => false);
+            await sendPreActionAppealDM(client, guildId, member_id, 'KICK', reason).catch(() => false);
             await target.kick(`${reason} | ${actorTag}`);
             sanction = await recordAppliedSanction(guildId, 'Kick', () => registerKickSanction({ guildId, target: targetData, moderator: actor, reason, client }));
           } else if (type === 'TIMEOUT') {
@@ -88,7 +88,7 @@ export function registerWriteSanctionsTools(ctx: McpToolContext) {
             });
           } else if (type === 'BAN' || type === 'TEMP_BAN') {
             if (!target.bannable) return err('Le bot ne peut pas bannir ce membre (hiérarchie des rôles).');
-            await sendPreActionAppealDM(client, guildId, member_id, type).catch(() => false);
+            await sendPreActionAppealDM(client, guildId, member_id, type, reason).catch(() => false);
             await runGuildBan(discordGuild, member_id, `${reason} | ${actorTag}`);
             sanction = await recordAppliedSanction(guildId, type === 'TEMP_BAN' ? 'Tempban' : 'Ban', () => registerBanSanction({
               guildId,
@@ -100,7 +100,7 @@ export function registerWriteSanctionsTools(ctx: McpToolContext) {
             }));
           } else if (type === 'SOFTBAN') {
             if (!target.bannable) return err('Le bot ne peut pas bannir ce membre (hiérarchie des rôles).');
-            await sendPreActionAppealDM(client, guildId, member_id, type).catch(() => false);
+            await sendPreActionAppealDM(client, guildId, member_id, type, reason).catch(() => false);
             const motif = `${reason} | ${actorTag}`;
             await discordGuild.members.ban(member_id, { deleteMessageSeconds: SOFTBAN_DELETE_SECONDS, reason: motif });
             const lifted = await discordGuild.members.unban(member_id, motif).then(() => true, (e) => {
