@@ -43,6 +43,7 @@ import {
 import { kotboEventBus } from '@kotbo/core';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
+import { servedGuildIds } from '../../utils/servedGuilds.js';
 import { actionCard, type ActionInteraction } from '../../utils/actionMenu.js';
 import { COLORS_RAW, joinFieldEntries } from '../../utils/embeds.js';
 import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
@@ -1127,6 +1128,7 @@ async function settleWinner(client: Client, winner: WinnerRow): Promise<void> {
 async function retryPendingPrizes(client: Client): Promise<void> {
   const pending = await prisma.lotteryWinner.findMany({
     where: {
+      guildId: { in: servedGuildIds(client) },
       paidAt: null,
       prizeKind: { not: 'CUSTOM' },
       attempts: { lt: LOTTERY_PAYOUT_MAX_ATTEMPTS },
@@ -1227,7 +1229,7 @@ async function announceReplacement(client: Client, winner: WinnerRow): Promise<v
 /** Tirage des loteries échues, puis reprise des lots en attente. Appelé chaque minute. */
 export async function runLotteryCycle(client: Client): Promise<void> {
   const due = await prisma.lottery.findMany({
-    where: { status: 'OPEN', endsAt: { lte: new Date() } },
+    where: { guildId: { in: servedGuildIds(client) }, status: 'OPEN', endsAt: { lte: new Date() } },
     orderBy: { endsAt: 'asc' },
     take: DRAW_BATCH,
     select: { id: true, guildId: true },

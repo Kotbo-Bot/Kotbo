@@ -334,6 +334,13 @@ export async function checkLevelUp(guildId: string, userId: string) {
   return null;
 }
 
+/** Règle la montée de niveau après un gain d'XP, et rend le niveau atteint s'il a changé. */
+export async function levelUpAfter(guildId: string, userId: string, levelBefore: number): Promise<number | null> {
+  await checkLevelUp(guildId, userId);
+  const after = await prisma.rpgProfile.findUnique({ where: { guildId_userId: { guildId, userId } }, select: { level: true } });
+  return after && after.level > levelBefore ? after.level : null;
+}
+
 /**
  * Claims the daily KotboCoins reward.
  */
@@ -589,14 +596,14 @@ export async function chooseAdventureOutcome(guildId: string, userId: string, ev
 
   // Add RNG scaling: 25% chance of critical success (extra coins/xp) or critical failure (more hp loss)
   const rng = Math.random();
-  let criticalMessage = '';
+  let critical: 'failure' | 'success' | null = null;
   if (rng < 0.2 && finalHpEffect < 0) {
     finalHpEffect = Math.floor(finalHpEffect * 1.5);
-    criticalMessage = "💥 Échec critique ! L'issue a été plus douloureuse que prévu...";
+    critical = 'failure';
   } else if (rng > 0.8 && (finalCoinEffect > 0 || finalXpEffect > 0)) {
     finalCoinEffect = Math.floor(finalCoinEffect * 1.5);
     finalXpEffect = Math.floor(finalXpEffect * 1.5);
-    criticalMessage = '🌟 Réussite critique ! Vous avez tiré le meilleur parti de cette situation !';
+    critical = 'success';
   }
 
   // Plafond aux PV max effectifs : celui des PV de base retirait les PV bonus de
@@ -661,7 +668,7 @@ export async function chooseAdventureOutcome(guildId: string, userId: string, ev
     newHp,
     newBalance,
     newXp,
-    criticalMessage,
+    critical,
     levelUp
   };
 }
@@ -740,7 +747,7 @@ export async function buyShopItem(guildId: string, userId: string, itemId: strin
   const unitPrice = discountedPrice(item.price, perks.shopDiscount);
   const total = unitPrice * qty;
 
-  const insufficient = () => new Error(`Vous n'avez pas assez de KotboCoins (requis: ${total} 🪙).`);
+  const insufficient = () => new LocalizedError((locale) => m.rpg_err_shop_cost({ total, currency: `${config.currencyEmoji ?? ''} ${config.currencyName}`.trim() }, { locale }));
   if (profile.balance < total) throw insufficient();
 
   // Débit conditionnel : le solde lu plus haut peut être périmé, et un double clic
@@ -1062,29 +1069,32 @@ export async function joinRpgGuild(guildId: string, userId: string, rpgGuildId: 
   const profile = await getOrCreateRpgProfile(guildId, userId);
   if (profile.rpgGuildId) throw new LocalizedError((locale) => m.rpg_err_guild_leave_first({}, { locale }));
 
-  const targetGuild = await prisma.rpgGuild.findUnique({
-    where: { id: rpgGuildId },
-    include: { _count: { select: { members: true } } }
-  });
+  return prisma.$transaction(async (tx) => {
+    // Guilde verrouillée le temps de compter : deux arrivées simultanées ne prennent pas la même place.
+    await tx.$queryRaw`SELECT 1 FROM "rpg_guilds" WHERE "id" = ${rpgGuildId} FOR UPDATE`;
+    const targetGuild = await tx.rpgGuild.findUnique({
+      where: { id: rpgGuildId },
+      include: { _count: { select: { members: true } } }
+    });
 
-  if (!targetGuild || targetGuild.guildId !== guildId) {
-    throw new LocalizedError((locale) => m.rpg_err_guild_missing({}, { locale }));
-  }
-
-  // Guild member limit: 10 members + 2 per guild level
-  const maxMembers = 10 + targetGuild.level * 2;
-  if (targetGuild._count.members >= maxMembers) {
-    throw new LocalizedError((locale) => m.rpg_err_guild_full({}, { locale }));
-  }
-
-  await prisma.rpgProfile.update({
-    where: { id: profile.id },
-    data: {
-      rpgGuildId: targetGuild.id
+    if (!targetGuild || targetGuild.guildId !== guildId) {
+      throw new LocalizedError((locale) => m.rpg_err_guild_missing({}, { locale }));
     }
-  });
 
-  return targetGuild;
+    // Guild member limit: 10 members + 2 per guild level
+    const maxMembers = 10 + targetGuild.level * 2;
+    if (targetGuild._count.members >= maxMembers) {
+      throw new LocalizedError((locale) => m.rpg_err_guild_full({}, { locale }));
+    }
+
+    const joined = await tx.rpgProfile.updateMany({
+      where: { id: profile.id, rpgGuildId: null },
+      data: { rpgGuildId: targetGuild.id }
+    });
+    if (joined.count === 0) throw new LocalizedError((locale) => m.rpg_err_guild_leave_first({}, { locale }));
+
+    return targetGuild;
+  });
 }
 
 /**
@@ -1934,35 +1944,40 @@ export async function getFishBook(guildId: string, userId: string): Promise<Fish
 
 export const FISH_COOLDOWN_MS = 5 * 60 * 1000;
 
+/** Refus tant que le délai depuis la dernière prise court encore, `null` sinon. */
+function fishCooldown(lastFish: Date | null) {
+  const left = lastFish ? FISH_COOLDOWN_MS - (Date.now() - lastFish.getTime()) : 0;
+  if (left <= 0) return null;
+  const remaining = Math.ceil(left / 1000);
+  return { success: false as const, cooldown: true as const, remainingMin: Math.floor(remaining / 60), remainingSec: remaining % 60 };
+}
+
 export async function fish(guildId: string, userId: string) {
   const config = await getOrCreateEconomyConfig(guildId);
   if (!config.enabled) throw new LocalizedError((locale) => m.eco_err_module_disabled({}, { locale }));
 
   const profile = await getOrCreateRpgProfile(guildId, userId);
 
-  if (profile.lastFish) {
-    const diff = Date.now() - profile.lastFish.getTime();
-    if (diff < FISH_COOLDOWN_MS) {
-      const remaining = Math.ceil((FISH_COOLDOWN_MS - diff) / 1000);
-      const mins = Math.floor(remaining / 60);
-      const secs = remaining % 60;
-      return { success: false as const, cooldown: true, remainingMin: mins, remainingSec: secs };
-    }
-  }
+  const cooldown = fishCooldown(profile.lastFish);
+  if (cooldown) return cooldown;
 
   // Coûte 5 énergie
   if (profile.energy < 5) {
-    return { success: false as const, cooldown: false, noEnergy: true };
+    return { success: false as const, cooldown: false as const, noEnergy: true };
   }
 
   const species = rollFishSpecies(await listActiveFish(guildId), Math.random, fishRarityWeights(await getRpgRules(guildId)));
-  if (!species) return { success: false as const, cooldown: false, noFish: true };
+  if (!species) return { success: false as const, cooldown: false as const, noFish: true };
   const caught = { name: species.name, emoji: species.emoji, rarity: species.rarity, value: species.value, xp: species.xp };
 
-  // Atomic guard: only spend energy if the row still has enough at write time.
+  // Garde atomique : énergie et délai revérifiés à l'écriture, deux clics simultanés ne font qu'une prise.
   const caughtAt = new Date();
   const spent = await prisma.rpgProfile.updateMany({
-    where: { id: profile.id, energy: { gte: 5 } },
+    where: {
+      id: profile.id,
+      energy: { gte: 5 },
+      OR: [{ lastFish: null }, { lastFish: { lte: new Date(caughtAt.getTime() - FISH_COOLDOWN_MS) } }],
+    },
     data: {
       balance: { increment: caught.value },
       xp: { increment: caught.xp },
@@ -1973,7 +1988,8 @@ export async function fish(guildId: string, userId: string) {
   });
 
   if (spent.count === 0) {
-    return { success: false as const, cooldown: false, noEnergy: true };
+    const current = await prisma.rpgProfile.findUnique({ where: { id: profile.id }, select: { lastFish: true } });
+    return fishCooldown(current?.lastFish ?? null) ?? { success: false as const, cooldown: false as const, noEnergy: true };
   }
 
   // Lu avant d'écrire la prise, sinon elle se compterait elle-même.

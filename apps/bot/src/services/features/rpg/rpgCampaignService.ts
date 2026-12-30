@@ -27,7 +27,8 @@ import {
   type CampaignStep,
 } from './rpgCampaign.js';
 import type { RpgQuestObjective } from './rpgQuestPolicy.js';
-import { getRpgRules } from '../economyService.js';
+import { checkLevelUp, getRpgRules } from '../economyService.js';
+import { findGuildItem } from './rpgItemLookup.js';
 
 /** Campagne ouverte ou non sur le serveur, et pourcentages appliqués au catalogue. */
 async function campaignSettings(guildId: string): Promise<{ enabled: boolean; scale: CampaignScale }> {
@@ -180,13 +181,7 @@ async function grantReward(guildId: string, userId: string, reward: CampaignRewa
   if (reward.itemName) {
     // L'objet est cherché dans le catalogue du serveur d'abord, puis dans le global : un
     // serveur qui a personnalisé « Potion de Vie » doit remettre la sienne.
-    const item = await prisma.rpgItem.findFirst({
-      where: { name: reward.itemName, OR: [{ guildId }, { guildId: null }] },
-      // Postgres range les NULL en tête d'un tri décroissant : sans `nulls: 'last'`, l'objet
-      // global passait devant la version du serveur.
-      orderBy: { guildId: { sort: 'desc', nulls: 'last' } },
-      select: { id: true },
-    });
+    const item = await findGuildItem(prisma, guildId, reward.itemName);
 
     if (item) {
       writes.push(prisma.rpgInventoryItem.upsert({
@@ -202,6 +197,8 @@ async function grantReward(guildId: string, userId: string, reward: CampaignRewa
   }
 
   await prisma.$transaction(writes);
+  // Réglé tout de suite : la prochaine étape peut attendre ce niveau.
+  if (reward.xp > 0) await checkLevelUp(guildId, userId);
 }
 
 /**

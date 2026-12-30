@@ -20,7 +20,7 @@ import { computeAttack } from './rpgCombatMath.js';
 import type { EffectiveStats } from './rpgStats.js';
 import type { RpgSkill } from './rpgClasses.js';
 import type { RpgRules } from '@kotbo/shared';
-import { getRpgRules } from '../economyService.js';
+import { checkLevelUp, getRpgRules } from '../economyService.js';
 import {
   ARENA_MAX_TURNS,
   ARENA_START_RATING,
@@ -28,6 +28,7 @@ import {
   arenaCooldownMs,
   arenaReward,
   arenaTier,
+  type ArenaTierKey,
   canEnterArena,
   eligibleOpponents,
   nextStreak,
@@ -68,7 +69,7 @@ export type ArenaRecordView = {
   wins: number;
   losses: number;
   streak: number;
-  tier: { name: string; emoji: string };
+  tier: { key: ArenaTierKey; emoji: string };
   lastMatchAt: Date | null;
 };
 
@@ -191,7 +192,7 @@ export type ArenaState = {
   rank: number;
   totalRanked: number;
   /** Adversaires proposables, les plus proches en classement d'abord. */
-  opponents: (ArenaCandidate & { tier: { name: string; emoji: string } })[];
+  opponents: (ArenaCandidate & { tier: { key: ArenaTierKey; emoji: string } })[];
   leaderboard: ArenaRecordView[];
   /** Duels subis récemment, que le défenseur n'a pas vus passer. */
   recentDefenses: { challengerId: string; won: boolean; ratingChange: number; at: Date }[];
@@ -405,6 +406,8 @@ export async function fightArenaDuel(guildId: string, userId: string, opponentId
 
     return { ratingChange, newRating, opponentNewRating, streak, reward };
   });
+
+  await checkLevelUp(guildId, userId);
 
   logger.info('RpgArena', `Duel ${userId} vs ${opponentId} sur ${guildId} : ${won ? 'victoire' : 'défaite'} (${ratingChange} pts).`);
   kotboEventBus.publish('rpg:arena-duel', {

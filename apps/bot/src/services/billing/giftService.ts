@@ -34,6 +34,7 @@ import {
   type PlanKey,
 } from '@kotbo/contracts';
 import crypto from 'node:crypto';
+import { addMonths } from '../../utils/calendar.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { getDashboardOrigin } from '../../api/shared/core.js';
@@ -73,9 +74,7 @@ export interface GiftView {
  * pas à une date décalée de deux jours dont personne ne comprendrait l'origine.
  */
 export function monthsToMinutes(months: number, from: Date = new Date()): number {
-  const end = new Date(from.getTime());
-  end.setMonth(end.getMonth() + months);
-  return Math.round((end.getTime() - from.getTime()) / 60_000);
+  return Math.round((addMonths(from, months).getTime() - from.getTime()) / 60_000);
 }
 
 /**
@@ -379,19 +378,27 @@ export async function applyGiftPayment(session: Stripe.Checkout.Session): Promis
   // Cadeau destiné à un serveur précis : il s'applique sans code, l'acheteur
   // n'a rien à transmettre.
   if (gift.targetGuildId) {
-    const applied = await applyGiftToGuild(gift.targetGuildId, plan, gift.months, {
-      reason: `cadeau ${gift.id} de ${gift.purchasedById}`,
+    // Marqué payé AVANT d'être appliqué : un webhook rejoué ou simultané ne crédite pas deux fois.
+    const claimed = await prisma.billingGift.updateMany({
+      where: { id: gift.id, paidAt: null },
+      data: { paidAt, redeemedByGuildId: gift.targetGuildId, redeemedById: gift.purchasedById, redeemedAt: paidAt },
     });
-    await prisma.billingGift.update({
-      where: { id: gift.id },
-      data: {
-        paidAt,
-        redeemedByGuildId: gift.targetGuildId,
-        redeemedById: gift.purchasedById,
-        redeemedAt: paidAt,
-        expiresAt: applied.expiresAt,
-      },
-    });
+    if (claimed.count === 0) return gift.targetGuildId;
+
+    let applied: GiftApplication;
+    try {
+      applied = await applyGiftToGuild(gift.targetGuildId, plan, gift.months, {
+        reason: `cadeau ${gift.id} de ${gift.purchasedById}`,
+      });
+    } catch (err) {
+      // L'octroi a échoué : le cadeau repasse impayé, le rejeu de Stripe l'appliquera.
+      await prisma.billingGift.update({
+        where: { id: gift.id },
+        data: { paidAt: null, redeemedByGuildId: null, redeemedById: null, redeemedAt: null },
+      });
+      throw err;
+    }
+    await prisma.billingGift.update({ where: { id: gift.id }, data: { expiresAt: applied.expiresAt } });
     logger.success('Billing', `Cadeau ${gift.id} appliqué à ${gift.targetGuildId} (${plan}, ${gift.months} mois).`);
     return gift.targetGuildId;
   }

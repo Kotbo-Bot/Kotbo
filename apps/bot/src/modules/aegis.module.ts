@@ -18,7 +18,11 @@ import {
   type Message,
   type PartialGuildMember,
   type PartialMessage,
+  type PartialUser,
+  type User,
 } from 'discord.js';
+import { isModuleEnabled } from '../services/core/moduleGate.js';
+import { membersRenamedByUserUpdate } from '../utils/memberDisplayName.js';
 import { logger } from '../utils/logger.js';
 import { getOrCreateAutoModConfig } from '../services/moderation/autoModService.js';
 import { isAnalyticsCollectionEnabled } from '../services/analytics/analyticsConsent.js';
@@ -173,6 +177,13 @@ async function onMemberUpdate(oldMember: GuildMember | PartialGuildMember, newMe
   await checkNickname(newMember);
 }
 
+/** Nouveau nom d'affichage Discord. L'événement ne porte aucun serveur : le module se vérifie ici. */
+async function onUserUpdate(client: Client, oldUser: User | PartialUser, newUser: User): Promise<void> {
+  for (const member of membersRenamedByUserUpdate(client, oldUser, newUser)) {
+    if (await isModuleEnabled(member.guild.id, 'automod')) await checkNickname(member);
+  }
+}
+
 /**
  * @param client  client brut : la file et la levée des modes lents tournent
  *                pour tous les serveurs.
@@ -191,6 +202,8 @@ export async function registerAegisModule(client: Client, scoped: Client): Promi
   scoped.on(Events.GuildMemberAdd, (member: GuildMember) => guard('GuildMemberAdd', () => checkNickname(member)));
   scoped.on(Events.GuildMemberUpdate, (oldMember: GuildMember | PartialGuildMember, newMember: GuildMember) =>
     guard('GuildMemberUpdate', () => onMemberUpdate(oldMember, newMember)));
+  scoped.on(Events.UserUpdate, (oldUser: User | PartialUser, newUser: User) =>
+    guard('UserUpdate', () => onUserUpdate(client, oldUser, newUser)));
 
   const sweep = () => void restoreDueSlowmodes(client).catch((err) => logger.warn('AegisAI', 'Levée des modes lents :', err));
   sweep();

@@ -10,6 +10,7 @@
 import { EmbedBuilder, type Client } from 'discord.js';
 import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
+import { servedGuildIds } from '../../../utils/servedGuilds.js';
 import { COLORS } from '../../../utils/embeds.js';
 import { isBlackMarketEligible, isShopItemAvailable } from '../economyPolicy.js';
 import { getOrCreateEconomyConfig, getOrCreateRpgProfile, getShopModuleState } from '../economyService.js';
@@ -268,7 +269,7 @@ export async function buyBlackMarketOffer(guildId: string, userId: string, offer
  */
 export async function runBlackMarketCycle(client: Client): Promise<void> {
   const configs = await prisma.economyConfig.findMany({
-    where: { enabled: true, blackMarketEnabled: true },
+    where: { guildId: { in: servedGuildIds(client) }, enabled: true, blackMarketEnabled: true },
   });
 
   for (const config of configs) {

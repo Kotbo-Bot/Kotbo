@@ -12,10 +12,12 @@ import { Prisma, type RpgTowerReward, type RpgTowerRun } from '@prisma/client';
 import prisma from '../../../utils/db.js';
 import { upsertRetryingRace } from '../../../utils/upsertRetry.js';
 import { logger } from '../../../utils/logger.js';
+import { servedGuildIds } from '../../../utils/servedGuilds.js';
 import { kotboEventBus } from '@kotbo/core';
 import { resolveGuildLocale } from '../../../utils/i18n.js';
 import { resolveGuildTimezone } from '../../../utils/timezone.js';
 import * as m from '../../../lib/paraglide/messages.js';
+import { findGuildItem } from './rpgItemLookup.js';
 import { RPG_BONUS_MAX_ENERGY_CAP, checkLevelUp, getOrCreateEconomyConfig, getOrCreateRpgProfile } from '../economyService.js';
 import { loadAvailableSkills, loadEffectiveStats, seedDefaultMonsters } from '../combatService.js';
 import { getRpgClass } from './rpgClasses.js';
@@ -844,15 +846,6 @@ async function clanEventOver(eventId: string | null): Promise<boolean> {
   return !event || event.status !== 'OPEN' || event.endsAt.getTime() <= Date.now();
 }
 
-/** Objet du catalogue désigné par son nom : celui du serveur l'emporte sur le livré du même nom. */
-async function findGuildItem(client: Prisma.TransactionClient, guildId: string, name: string) {
-  const items = await client.rpgItem.findMany({
-    where: { name, OR: [{ guildId: null }, { guildId }] },
-    select: { id: true, emoji: true, guildId: true },
-  });
-  return items.find((candidate) => candidate.guildId !== null) ?? items[0] ?? null;
-}
-
 /**
  * Verse une récompense de Tour au profil RPG. Chaque versement est isolé : un incident sur
  * le rôle ou les points de clan ne prive pas le joueur du reste, qu'il ne pourra plus réclamer.
@@ -1153,10 +1146,11 @@ const IDLE_SWEEP_BATCH = 200;
  * une partie n'était close qu'à la réouverture de la Tour : celle d'un joueur qui ne revenait
  * pas restait en cours pour toujours, sans record ni paliers versés.
  */
-export async function expireIdleTowerRuns(client: Client | null): Promise<number> {
+export async function expireIdleTowerRuns(client: Client): Promise<number> {
   const now = Date.now();
   const candidates = await prisma.rpgTowerRun.findMany({
     where: {
+      guildId: { in: servedGuildIds(client) },
       status: 'ACTIVE',
       lastActionAt: { lt: new Date(now - TOWER_RANGES.idleTimeoutMinutes.min * 60 * 1000) },
     },

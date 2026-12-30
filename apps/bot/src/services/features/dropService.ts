@@ -52,6 +52,7 @@ import {
 } from '@kotbo/shared';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
+import { servedGuildIds } from '../../utils/servedGuilds.js';
 import { kotboEventBus } from '@kotbo/core';
 import { isShopItemUnlocked } from './economyPolicy.js';
 import { COLORS } from '../../utils/embeds.js';
@@ -493,7 +494,7 @@ async function tickDropConfig(client: Client, guild: DropGuildContext, config: N
  */
 export async function runDropCycle(client: Client): Promise<void> {
   const guilds = await prisma.guild.findMany({
-    where: { dropsEnabled: true },
+    where: { id: { in: servedGuildIds(client) }, dropsEnabled: true },
     select: {
       id: true,
       dropChannelId: true,
@@ -620,6 +621,7 @@ async function closeDropMessage(client: Client, drop: DropRow): Promise<void> {
 async function purgeDeletedDropMessages(client: Client): Promise<void> {
   const pending = await prisma.drop.findMany({
     where: {
+      guildId: { in: servedGuildIds(client) },
       closedAt: { not: null },
       messageId: { not: null },
       deleteAfterMinutes: { gt: DROP_DELETE_AFTER_DISABLED },
@@ -657,7 +659,7 @@ async function purgeDeletedDropMessages(client: Client): Promise<void> {
 
 async function closeExpiredDrops(client: Client): Promise<void> {
   const expired = await prisma.drop.findMany({
-    where: { closedAt: null, expiresAt: { lte: new Date() } },
+    where: { guildId: { in: servedGuildIds(client) }, closedAt: null, expiresAt: { lte: new Date() } },
     // Les plus anciens d'abord : en cas d'arriéré, le lot suivant reprend là
     // où celui-ci s'arrête au lieu de retomber sur un tirage arbitraire.
     orderBy: { expiresAt: 'asc' },
@@ -885,7 +887,7 @@ async function releaseClaim(dropId: string, claimId: string): Promise<void> {
  */
 export async function settlePendingDropClaims(client: Client): Promise<void> {
   const pending = await prisma.dropClaim.findMany({
-    where: { paidAt: null, abandonedAt: null, attemptedAt: { lte: new Date(Date.now() - CLAIM_SETTLE_RETRY_MS) } },
+    where: { guildId: { in: servedGuildIds(client) }, paidAt: null, abandonedAt: null, attemptedAt: { lte: new Date(Date.now() - CLAIM_SETTLE_RETRY_MS) } },
     orderBy: { attemptedAt: 'asc' },
     take: CLAIM_SETTLE_BATCH,
     include: { drop: true },

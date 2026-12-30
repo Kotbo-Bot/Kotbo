@@ -17,7 +17,7 @@ import { isAutoGrantableRole } from '../../utils/adminLockPermissions.js';
 import { UserFacingError } from '../../utils/userFacingError.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
 import { membershipEnd, parseFeatures, paymentKind, rolesForPayment } from './helloAssoFeatures.js';
-import { onNewPayment, rolesStillDue } from './helloAssoActions.js';
+import { onNewPayment, onPaymentAmountChanged, rolesStillDue } from './helloAssoActions.js';
 
 const API = 'https://api.helloasso.com';
 /** Au-delà, le nom et l'e-mail du payeur sont effacés. */
@@ -191,7 +191,16 @@ async function recordOrder(connection: Connection, orderId: string) {
 
   const where = { guildId_orderId: { guildId: connection.guildId, orderId: order.orderId } };
   const known = await prisma.helloAssoPayment.findUnique({ where });
-  if (known) return { order, payment: known, isNew: false };
+  if (known) {
+    // Paiement en plusieurs fois : chaque échéance fait grandir la commande.
+    const previousCents = known.amountCents;
+    const { count } = previousCents === order.paidCents
+      ? { count: 0 }
+      : await prisma.helloAssoPayment.updateMany({ where: { id: known.id, amountCents: previousCents }, data: { amountCents: order.paidCents } });
+    return count > 0
+      ? { order, payment: { ...known, amountCents: order.paidCents }, isNew: false, previousCents }
+      : { order, payment: known, isNew: false, previousCents };
+  }
   const facts = { amountCents: order.paidCents, formSlug: order.formSlug, formType: order.formType || null, isMembership: order.isMembership };
   const payment = await prisma.helloAssoPayment.upsert({
     where,
@@ -207,10 +216,66 @@ async function recordOrder(connection: Connection, orderId: string) {
     },
     update: {},
   });
-  return { order, payment, isNew: true };
+  return { order, payment, isNew: true, previousCents: 0 };
 }
 
 type Payment = NonNullable<Awaited<ReturnType<typeof recordOrder>>>['payment'];
+
+/** Donne au membre les rôles que ce paiement justifie, et rend ceux qu'il porte désormais. */
+async function grantDueRoles(member: GuildMember, payment: Payment, connection: Connection): Promise<string[]> {
+  const features = parseFeatures(connection.features);
+  const expired = !!payment.expiresAt && payment.expiresAt.getTime() <= Date.now();
+  const previous = await prisma.helloAssoPayment.findMany({
+    where: { guildId: member.guild.id, userId: member.id, id: { not: payment.id } },
+    select: { grantedRoleIds: true },
+  });
+  const ours = new Set(previous.flatMap((other) => other.grantedRoleIds));
+  const granted = new Set(payment.grantedRoleIds);
+  for (const roleId of expired ? [] : rolesForPayment(payment, features)) {
+    const role = member.guild.roles.cache.get(roleId);
+    // Le rôle a pu gagner des droits depuis le réglage : revérifié à chaque fois.
+    if (!role || role.managed || !role.editable || !isAutoGrantableRole(role)) continue;
+    if (member.roles.cache.has(roleId)) {
+      // Donné par un paiement précédent : celui-ci le porte aussi désormais.
+      if (ours.has(roleId)) granted.add(roleId);
+      continue;
+    }
+    await member.roles.add(role, `HelloAsso, commande ${payment.orderId}`)
+      .then(() => granted.add(roleId))
+      .catch((err) => logger.warn('HelloAsso', `Rôle ${roleId} non donné sur ${member.guild.id} :`, err));
+  }
+  return [...granted];
+}
+
+/** Le paiement remplit-il la règle du déclencheur ? */
+function meetsRule(payment: Payment, connection: Connection): boolean {
+  return isEligible(
+    { ...payment, organizationSlug: connection.organizationSlug, email: 'x', payerName: '', formName: '', formType: '', discordAnswers: [], paidCents: payment.amountCents, totalCents: payment.amountCents },
+    connection,
+  );
+}
+
+const paidEvent = (member: GuildMember, payment: Payment) => ({
+  guildId: member.guild.id,
+  userId: member.id,
+  orderId: payment.orderId,
+  amountCents: payment.amountCents,
+  formSlug: payment.formSlug,
+  isMembership: payment.isMembership,
+  timestamp: Date.now(),
+});
+
+/** Nouvelle échéance d'une commande déjà reliée : rôles d'un palier atteint, et déclencheur si le seuil vient d'être passé. */
+async function settleInstallment(guild: Guild, payment: Payment, previousCents: number, connection: Connection): Promise<void> {
+  if (!payment.userId) return;
+  const member = await guild.members.fetch(payment.userId).catch(() => null);
+  if (!member) return;
+  const grantedRoleIds = await grantDueRoles(member, payment, connection);
+  await prisma.helloAssoPayment.update({ where: { id: payment.id }, data: { grantedRoleIds } });
+  if (meetsRule(payment, connection) && !meetsRule({ ...payment, amountCents: previousCents }, connection)) {
+    kotboEventBus.publish(HELLOASSO_EVENT, paidEvent(member, payment));
+  }
+}
 
 /** Rattache la commande au membre : rôles dus, puis déclencheur, une seule fois par commande. */
 async function attach(member: GuildMember, payment: Payment, connection: Connection): Promise<boolean> {
@@ -220,28 +285,7 @@ async function attach(member: GuildMember, payment: Payment, connection: Connect
   });
   if (count === 0) return false;
 
-  const features = parseFeatures(connection.features);
-  const expired = !!payment.expiresAt && payment.expiresAt.getTime() <= Date.now();
-  const previous = await prisma.helloAssoPayment.findMany({
-    where: { guildId: member.guild.id, userId: member.id, id: { not: payment.id } },
-    select: { grantedRoleIds: true },
-  });
-  const ours = new Set(previous.flatMap((other) => other.grantedRoleIds));
-  const granted: string[] = [];
-  for (const roleId of expired ? [] : rolesForPayment(payment, features)) {
-    const role = member.guild.roles.cache.get(roleId);
-    // Le rôle a pu gagner des droits depuis le réglage : revérifié à chaque fois.
-    if (!role || role.managed || !role.editable || !isAutoGrantableRole(role)) continue;
-    if (member.roles.cache.has(roleId)) {
-      // Donné par un paiement précédent : celui-ci le porte aussi désormais.
-      if (ours.has(roleId)) granted.push(roleId);
-      continue;
-    }
-    await member.roles.add(role, `HelloAsso, commande ${payment.orderId}`)
-      .then(() => granted.push(roleId))
-      .catch((err) => logger.warn('HelloAsso', `Rôle ${roleId} non donné sur ${member.guild.id} :`, err));
-  }
-
+  const granted = await grantDueRoles(member, payment, connection);
   const publish = !payment.publishedAt;
   await prisma.helloAssoPayment.update({
     where: { id: payment.id },
@@ -249,20 +293,8 @@ async function attach(member: GuildMember, payment: Payment, connection: Connect
   });
   if (!publish) return true;
 
-  const event = {
-    guildId: member.guild.id,
-    userId: member.id,
-    orderId: payment.orderId,
-    amountCents: payment.amountCents,
-    formSlug: payment.formSlug,
-    isMembership: payment.isMembership,
-    timestamp: Date.now(),
-  };
-  const eligible = isEligible(
-    { ...payment, organizationSlug: connection.organizationSlug, email: 'x', payerName: '', formName: '', formType: '', discordAnswers: [], paidCents: payment.amountCents, totalCents: payment.amountCents },
-    connection,
-  );
-  if (eligible) kotboEventBus.publish(HELLOASSO_EVENT, event);
+  const event = paidEvent(member, payment);
+  if (meetsRule(payment, connection)) kotboEventBus.publish(HELLOASSO_EVENT, event);
   const kind = paymentKind(payment);
   if (kind !== 'other') kotboEventBus.publish(`helloasso:${kind}`, event);
   return true;
@@ -322,7 +354,12 @@ export async function handleNotification(client: Client, urlToken: string, body:
       break;
     }
   }
-  if (recorded.isNew) await onNewPayment(guild, connection.features, recorded.payment.id);
+  if (recorded.isNew) {
+    await onNewPayment(guild, connection.features, recorded.payment.id);
+  } else if (recorded.payment.amountCents !== recorded.previousCents) {
+    await settleInstallment(guild, recorded.payment, recorded.previousCents, connection);
+    await onPaymentAmountChanged(guild, connection.features, recorded.payment, recorded.previousCents);
+  }
   return outcome;
 }
 

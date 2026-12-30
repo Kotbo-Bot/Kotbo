@@ -23,6 +23,7 @@ function pick(source: GuildRow, select?: Record<string, boolean>): GuildRow {
 }
 
 const fauxPrisma = {
+  billingGift: { findFirst: async () => null },
   guild: {
     findFirst: mock(async () => ({ id: GUILD_ID })),
     findUnique: mock(async ({ select }: { select?: Record<string, boolean> }) => pick(row, select)),

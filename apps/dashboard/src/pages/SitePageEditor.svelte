@@ -19,6 +19,7 @@
   import type { SectionPreset } from '../lib/components/site/editor/sectionPresets';
   import type { SlashItem } from '../lib/components/site/editor/slashMenu';
   import AgentLockBanner from '../lib/components/site/AgentLockBanner.svelte';
+  import { toLocalInputValue } from '../lib/datetimeLocal';
   import Skeleton from '../lib/components/Skeleton.svelte';
   import { Button, Callout, EmptyState, Field, Modal, Tabs } from '../lib/components/ui';
   import { authStore } from '../lib/stores/auth.svelte';
@@ -349,7 +350,7 @@
   }
 
   const wikiParents = $derived((siteState?.pages ?? []).filter((p) => p.kind === 'WIKI' && p.id !== page?.id));
-  const minScheduleValue = $derived(new Date(Date.now() + 5 * 60_000).toISOString().slice(0, 16));
+  const minScheduleValue = $derived(toLocalInputValue(new Date(Date.now() + 5 * 60_000)));
 </script>
 
 <svelte:head><title>{page?.title ?? m.ste_editor_title()} · Kotbo</title></svelte:head>

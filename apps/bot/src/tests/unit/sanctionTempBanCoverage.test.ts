@@ -314,7 +314,8 @@ describe('renouvellement des timeouts longs', () => {
     status: 'ACTIVE',
     createdAt: new Date(T0 - 27 * 24 * HOUR_MS),
     expiresAt: new Date(T0 + 24 * HOUR_MS),
-    nextActionAt: new Date(T0 - 60_000),
+    // La tranche posée court encore trente secondes.
+    nextActionAt: new Date(T0 - 30_000),
   });
 
   test('une panne en lisant le membre ne vaut pas départ : le timeout se renouvelle ensuite', async () => {
@@ -324,10 +325,38 @@ describe('renouvellement des timeouts longs', () => {
     await processScheduledSanctions(fakeClient());
     expect(sanction.status).toBe('ACTIVE');
 
-    fetchMember.mockImplementationOnce(async () => ({ timeout }));
+    fetchMember.mockImplementationOnce(async () => ({ timeout, isCommunicationDisabled: () => true }));
     await processScheduledSanctions(fakeClient());
     expect(timeout).toHaveBeenCalledTimes(1);
     expect(sanction.nextActionAt!.getTime()).toBeGreaterThan(T0);
+  });
+
+  test("une exclusion levée à la main sans que le bot l'ait su ne se repose pas", async () => {
+    const sanction = timeoutARenouveler();
+    const timeout = mock(async () => undefined);
+    fetchMember.mockImplementationOnce(async () => ({ timeout, isCommunicationDisabled: () => false }));
+
+    await processScheduledSanctions(fakeClient());
+
+    expect(timeout).not.toHaveBeenCalled();
+    expect(sanction.status).toBe('RESOLVED');
+  });
+
+  test('après une panne du bot, une tranche déjà échue se repose', async () => {
+    const sanction = seed({
+      type: 'TIMEOUT',
+      status: 'ACTIVE',
+      createdAt: new Date(T0 - 40 * 24 * HOUR_MS),
+      expiresAt: new Date(T0 + 24 * HOUR_MS),
+      nextActionAt: new Date(T0 - 10 * 24 * HOUR_MS),
+    });
+    const timeout = mock(async () => undefined);
+    fetchMember.mockImplementationOnce(async () => ({ timeout, isCommunicationDisabled: () => false }));
+
+    await processScheduledSanctions(fakeClient());
+
+    expect(timeout).toHaveBeenCalledTimes(1);
+    expect(sanction.status).toBe('ACTIVE');
   });
 
   test('un membre parti met fin au renouvellement', async () => {

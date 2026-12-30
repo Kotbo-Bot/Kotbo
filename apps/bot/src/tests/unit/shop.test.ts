@@ -7,7 +7,7 @@ import { DiscordAPIError } from 'discord.js';
 import { discountedShopPrice, normalizeShopCode, normalizeShopOffer } from '@kotbo/shared';
 import { completeModuleMock } from '../helpers/moduleMock.js';
 
-const counts = { orders: 0, debits: 0, subscription: null as null | { status: string; endedAt?: Date } };
+const counts = { orders: 0, debits: 0, refunds: 0, subscription: null as null | { status: string; endedAt?: Date } };
 type OrderRow = { status: string; source: string; createdAt: Date; decidedAt?: Date | null };
 let orderRows: OrderRow[] = [];
 type OrderWhere = { status?: string | { in: string[] }; source?: { not: string }; createdAt?: { gt: Date }; decidedAt?: { gt: Date }; OR?: OrderWhere[] };
@@ -18,10 +18,17 @@ const matches = (o: OrderRow, w: OrderWhere = {}): boolean =>
   && (w.decidedAt === undefined || (!!o.decidedAt && o.decidedAt > w.decidedAt.gt))
   && (w.OR === undefined || w.OR.some((branch) => matches(o, branch)));
 let offerRow: unknown = null;
+let pendingOrder: { status: string; [key: string]: unknown } | null = null;
 mock.module('../../utils/db.js', () => {
   const db = {
     guild: { findUnique: async () => null },
     shopOrder: {
+      findFirst: async () => (pendingOrder ? { ...pendingOrder } : null),
+      updateMany: async ({ where, data }: { where: { status: string }; data: { status: string } }) => {
+        if (pendingOrder?.status !== where.status) return { count: 0 };
+        pendingOrder.status = data.status;
+        return { count: 1 };
+      },
       count: async ({ where }: { where?: OrderWhere } = {}) => counts.orders + orderRows.filter((o) => matches(o, where)).length,
       create: async ({ data }: { data: OrderRow }) => { orderRows.push({ ...data, createdAt: new Date() }); return data; },
     },
@@ -29,6 +36,8 @@ mock.module('../../utils/db.js', () => {
       findUnique: async () => counts.subscription,
       findMany: async () => [{ id: 'sub1', guildId: 'g', userId: 'parti', offerId: 'offer1', roleId: 'role', price: 100, status: 'ACTIVE', cancelAtPeriodEnd: false, nextChargeAt: new Date(0), periodDays: 30 }],
       update: async () => ({}),
+      count: async () => 0,
+      updateMany: async () => ({ count: 1 }),
       upsert: async () => ({}),
       create: async () => ({}),
     },
@@ -36,7 +45,7 @@ mock.module('../../utils/db.js', () => {
     memberLevel: { findUnique: async () => null },
     shopSettings: { findUnique: async () => null },
     shopOffer: { findFirst: async () => offerRow, findUnique: async () => ({ id: 'offer1', name: 'VIP' }) },
-    rpgProfile: { updateMany: async () => { counts.debits += 1; return { count: 1 }; } },
+    rpgProfile: { findUnique: async () => ({ id: 'profil' }), update: async () => { counts.refunds += 1; return {}; }, updateMany: async () => { counts.debits += 1; return { count: 1 }; } },
     $executeRaw: async () => 0,
     $transaction: (fn: (tx: unknown) => unknown) => fn(db),
   };
@@ -49,7 +58,7 @@ for (const [module, overrides] of [
   mock.module(`../../services/${module}.js`, () => completeModuleMock(path.resolve(import.meta.dir, `../../services/${module}.ts`), overrides));
 }
 
-const { offerBlocker, processShopRenewals, purchaseShopOffer } = await import('../../services/shop/shopService.js');
+const { decideShopOrder, offerBlocker, processShopRenewals, purchaseShopOffer } = await import('../../services/shop/shopService.js');
 
 const ROLE = '111111111111111111';
 const OTHER_ROLE = '222222222222222222';
@@ -191,5 +200,18 @@ describe('prélèvement des abonnements', () => {
     const guild = { members: { cache: new Map(), fetch: async () => { throw parti; } } };
     const client = { guilds: { cache: new Map([['g', guild]]) } };
     expect(await processShopRenewals(client as never)).toEqual({ charged: 0, ended: 1, expired: 0 });
+  });
+});
+
+describe('décision du staff', () => {
+  test("un refus arrivé après une validation ne rembourse pas : la commande est déjà livrée", async () => {
+    counts.refunds = 0;
+    const row = { id: 'o1', guildId: 'g', buyerId: 'a', recipientId: 'a', price: 100, status: 'PENDING', offerId: null, promoCodeId: null };
+    pendingOrder = row;
+    // Le second membre du staff a lu la commande avant que le premier la valide.
+    const refusal = decideShopOrder({} as never, 'g', 'o1', 'staff', false, 'non');
+    row.status = 'COMPLETED';
+    await expect(refusal).rejects.toMatchObject({ code: 'order_decided' });
+    expect(counts.refunds).toBe(0);
   });
 });

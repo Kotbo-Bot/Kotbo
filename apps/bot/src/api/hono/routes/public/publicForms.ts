@@ -7,6 +7,8 @@ import type { Client } from 'discord.js';
 import { Prisma } from '@prisma/client';
 import prisma from '../../../../utils/db.js';
 import { logger } from '../../../../utils/logger.js';
+import { resolveGuildLocale } from '../../../../utils/i18n.js';
+import * as m from '../../../../lib/paraglide/messages.js';
 import { handleFormTrigger } from '../../../../services/features/autoResponseService.js';
 import { submitCustomForm } from '../../../../services/features/customFormService.js';
 import { sanitizeCustomCss, sanitizeFormTheme } from '../../../../utils/formCustomization.js';
@@ -196,13 +198,19 @@ export function createPublicFormsRouter(client: Client): Hono {
                 || await client.guilds.fetch(form.guildId).catch(() => null);
               const channel = discordGuild?.channels.cache.get(guildConfig.recruitmentLogChannelId);
               if (channel?.isSendable()) {
+                const o = { locale: await resolveGuildLocale(form.guildId, discordGuild?.preferredLocale) };
+                const missing = m.form_notice_missing({}, o);
                 await channel.send({
                   embeds: [{
-                    title: '📋 Nouvelle candidature reçue',
-                    description: `Formulaire: **${form.name}**\n\nDiscord: ${body.discordId ? `<@${body.discordId}>` : 'Non renseigné'}\nEmail: ${body.email || 'Non renseigné'}`,
+                    title: `📋 ${m.form_notice_title({}, o)}`,
+                    description: m.form_notice_desc({
+                      form: form.name,
+                      member: body.discordId ? `<@${body.discordId}>` : missing,
+                      email: body.email ? String(body.email) : missing,
+                    }, o),
                     color: 0x6366f1,
                     timestamp: new Date().toISOString(),
-                    footer: { text: `Candidature ID: ${candidature.id}` },
+                    footer: { text: m.form_notice_id({ id: candidature.id }, o) },
                   }],
                 });
               }

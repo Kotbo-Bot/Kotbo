@@ -1909,16 +1909,16 @@ export function registerAdvancedLogsListener(client: Client): void {
       return serverName ? `**${tag}** (${serverName})` : `**${tag}**`;
     };
 
-    const actionLabel = !payload.oldTag && payload.newTag
-      ? 'Tag de serveur ajouté'
+    const titleLabel = !payload.oldTag && payload.newTag
+      ? m.y5_advancedLogs_tag_added({}, o)
       : payload.oldTag && !payload.newTag
-        ? 'Tag de serveur retiré'
-        : 'Tag de serveur modifié';
+        ? m.y5_advancedLogs_tag_removed({}, o)
+        : m.y5_advancedLogs_tag_changed({}, o);
 
     void queueAuditLog({
       guildId: payload.guildId,
       user: `${payload.userTag} (${payload.userId})`,
-      action: actionLabel,
+      action: titleLabel,
       context: guild.name,
       module: 'Membres',
       eventType: 'Discord',
@@ -1926,12 +1926,6 @@ export function registerAdvancedLogsListener(client: Client): void {
     });
 
     if (!(await isLogEventEnabled(payload.guildId, 'member_tag_update'))) return;
-
-    const titleLabel = !payload.oldTag && payload.newTag
-      ? m.y5_advancedLogs_tag_added({}, o)
-      : payload.oldTag && !payload.newTag
-        ? m.y5_advancedLogs_tag_removed({}, o)
-        : m.y5_advancedLogs_tag_changed({}, o);
 
     const color = !payload.newTag ? 0xe76f51 : payload.isOwnGuild ? 0x2a9d8f : 0x5865f2;
     const badgeUrl = guildTagBadgeUrl(payload.newGuildId, payload.newBadge)

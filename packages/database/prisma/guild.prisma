@@ -84,6 +84,8 @@ model Guild {
   nickModCheckInvisible        Boolean   @default(true)
   nickModCheckGlobal           Boolean   @default(true)
   nickModCheckCustom           Boolean   @default(true)
+  /// Catégories de la liste globale que ce serveur n'applique pas à ses pseudos.
+  nickModDisabledCategories    String[]  @default([])
   nickModDiscordAutoModSync    Boolean   @default(false)
   bannedWords              BannedWord[]
 

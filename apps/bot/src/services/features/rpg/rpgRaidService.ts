@@ -15,6 +15,7 @@ import type { Client, GuildMember } from 'discord.js';
 import type { Prisma } from '@prisma/client';
 import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
+import { servedGuildIds } from '../../../utils/servedGuilds.js';
 import { kotboEventBus } from '@kotbo/core';
 import { resolveGuildLocale } from '../../../utils/i18n.js';
 import * as m from '../../../lib/paraglide/messages.js';
@@ -967,7 +968,7 @@ async function rewardTeam(
  * l'embed ; ce module ne décide que des transitions.
  */
 export async function runRaidCycle(client: Client): Promise<void> {
-  const configs = await prisma.economyConfig.findMany({ where: { enabled: true, raidEnabled: true } });
+  const configs = await prisma.economyConfig.findMany({ where: { guildId: { in: servedGuildIds(client) }, enabled: true, raidEnabled: true } });
 
   for (const config of configs) {
     try {

@@ -1,6 +1,7 @@
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
-import { checkLevelUp, getRpgRules } from './economyService.js';
+import { getRpgRules, levelUpAfter } from './economyService.js';
+import { findGuildItem } from './rpg/rpgItemLookup.js';
 import { getAvailableSkills, type RpgSkill } from './rpg/rpgClasses.js';
 import { loadSkillTreeEffects } from './rpg/rpgSkillTreeService.js';
 import { loadActiveTitleBonuses } from './rpg/rpgTitleService.js';
@@ -37,6 +38,8 @@ export type BattleResult = {
   /** Majoration appliquée, en %, réglée par le serveur (0 sans bonus). */
   firstWinBonusPercent: number;
   playerHpRemaining: number;
+  /** PV maximums réels, équipement et bonus compris. */
+  playerMaxHp: number;
   monsterHpRemaining: number;
   levelUp: number | null;
 };
@@ -327,10 +330,7 @@ export async function simulateBattle(
 
       // Le butin était annoncé dans l'embed mais jamais versé : les boss, qui passent
       // tous par cette simulation, ne rapportaient donc aucun objet.
-      const dropItem = await prisma.rpgItem.findFirst({
-        where: { OR: [{ guildId: null }, { guildId: profile.guildId }], name: loot.drop.itemName },
-        select: { id: true },
-      });
+      const dropItem = await findGuildItem(prisma, profile.guildId, loot.drop.itemName);
       if (dropItem) {
         await prisma.rpgInventoryItem.upsert({
           where: { rpgProfileId_itemId: { rpgProfileId: profile.id, itemId: dropItem.id } },
@@ -380,14 +380,8 @@ export async function simulateBattle(
     }
   });
 
-  let levelUp: number | null = null;
-  if (won) {
-    const before = await prisma.rpgProfile.findUnique({ where: { guildId_userId: { guildId: profile.guildId, userId: profile.userId } } });
-    const beforeLevel = before?.level ?? profile.level;
-    await checkLevelUp(profile.guildId, profile.userId);
-    const after = await prisma.rpgProfile.findUnique({ where: { guildId_userId: { guildId: profile.guildId, userId: profile.userId } } });
-    if (after && after.level > beforeLevel) levelUp = after.level;
-  }
+  // Une défaite rapporte aussi un peu d'XP : elle peut suffire à monter de niveau.
+  const levelUp = await levelUpAfter(profile.guildId, profile.userId, profile.level);
 
   return {
     won,
@@ -401,6 +395,7 @@ export async function simulateBattle(
     firstWinBonus,
     firstWinBonusPercent: firstWinBonus ? firstWinBonusPct : 0,
     playerHpRemaining: Math.max(0, playerHp),
+    playerMaxHp: stats.maxHealth,
     monsterHpRemaining: Math.max(0, monsterHp),
     levelUp
   };

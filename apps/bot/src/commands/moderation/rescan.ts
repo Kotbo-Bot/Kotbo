@@ -9,7 +9,7 @@ import {
 import prisma from '../../utils/db.js';
 import { infoEmbed, successEmbed, errorEmbed } from '../../utils/embeds.js';
 import { scanGuildMembersForYoungAccounts } from '../../services/moderation/dcDetectionService.js';
-import { scanAndModeratePseudos } from '../../services/moderation/nicknameModerationService.js';
+import { scanAndModeratePseudos } from '../../services/moderation/nicknameRenameService.js';
 import { getEffectiveLocale, getCommandMetadata } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
