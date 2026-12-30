@@ -668,7 +668,7 @@ export function registerWriteMembersNewTools(ctx: McpToolContext) {
         if (!guild) return err('Serveur Discord introuvable');
 
         try {
-          const { scanAndModeratePseudos } = await import('../../../services/moderation/nicknameModerationService.js');
+          const { scanAndModeratePseudos } = await import('../../../services/moderation/nicknameRenameService.js');
           const scanRes = await scanAndModeratePseudos(guild);
 
           await audit(key_name, 'Rescan pseudos MCP', 'Scan manuel déclenché par l\'IA', `Scannés: ${scanRes.scannedCount} | Renommés: ${scanRes.renamedCount}`);

@@ -15,6 +15,28 @@ model BannedWord {
   @@map("banned_words")
 }
 
+/// Pseudo remplacé par la modération des pseudos. Effacé après 90 jours.
+model NicknameRename {
+  id               String    @id @default(cuid())
+  guildId          String
+  userId           String
+  /// Nom visible au moment du renommage.
+  originalName     String
+  /// Pseudo de serveur d'alors ; null si le nom venait du profil Discord.
+  originalNickname String?
+  /// Mot de la liste en cause ; null pour un pseudo vide à l'œil.
+  word             String?
+  /// AUTO | SCAN
+  source           String
+  createdAt        DateTime  @default(now())
+  restoredAt       DateTime?
+  restoredBy       String?
+
+  @@index([guildId, createdAt])
+  @@index([createdAt])
+  @@map("nickname_renames")
+}
+
 
 /// Emoji, sticker ou serveur d'origine interdit, avec sa propre sanction.
 model EmojiBanRule {

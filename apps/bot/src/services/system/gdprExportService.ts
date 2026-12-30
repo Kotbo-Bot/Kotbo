@@ -137,6 +137,7 @@ const STATIC_SOURCES: GdprSource[] = [
   { category: 'identity', key: 'helloAssoPayment', label: 'Paiements HelloAsso', model: 'helloAssoPayment', where: ({ discordId }) => ({ userId: discordId }), project: ({ emailHash: _emailHash, ...payment }) => payment },
   { category: 'identity', key: 'boostEvent', label: 'Boosts du serveur', model: 'boostEvent', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'moderation', key: 'discordAutoModEvent', label: "Événements de l'automod Discord", model: 'discordAutoModEvent', where: ({ discordId }) => ({ userId: discordId }) },
+  { category: 'moderation', key: 'nicknameRename', label: 'Pseudos remplacés par la modération', model: 'nicknameRename', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'moderation', key: 'tagAutomodEvent', label: "Événements de l'automod des tags", model: 'tagAutomodEvent', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'dashboardCommandUsage', label: 'Usage des commandes dashboard', model: 'dashboardCommandUsage', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'dashboardUserSettings', label: 'Préférences dashboard', model: 'dashboardUserSettings', where: ({ discordId }) => ({ userId: discordId }) },

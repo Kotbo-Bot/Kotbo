@@ -156,7 +156,7 @@ function escapeRegex(str: string): string {
 }
 
 /**
- * Vérifie si un texte contient au moins un mot banni.
+ * Cherche un mot banni dans un texte.
  *
  * Stratégie à trois niveaux pour minimiser les faux positifs :
  *
@@ -183,9 +183,10 @@ function escapeRegex(str: string): string {
  *
  * @param text  Le texte à analyser (pseudo, message, etc.)
  * @param words Liste de mots bannis déjà chargée via `loadBannedWords`
+ * @returns Le premier mot trouvé, tel qu'écrit dans la liste, sinon `null`.
  */
-export function containsBannedWord(text: string, words: string[]): boolean {
-  if (!text || text.trim().length === 0) return false;
+export function findBannedWord(text: string, words: readonly string[]): string | null {
+  if (!text || text.trim().length === 0) return null;
 
   const normalized = text.toLowerCase();
   const tokens = normalized.split(TOKEN_SPLIT_REGEX).filter(Boolean);
@@ -195,7 +196,7 @@ export function containsBannedWord(text: string, words: string[]): boolean {
     if (!trimmed) continue;
 
     // 1. Exact token match (le pseudo découpé contient exactement ce mot)
-    if (tokens.includes(trimmed)) return true;
+    if (tokens.includes(trimmed)) return word;
 
     // 2. Regex avec frontières de caractères alphabétiques Unicode.
     //    Uniquement pour les mots de longueur suffisante (≥ 4c).
@@ -203,17 +204,22 @@ export function containsBannedWord(text: string, words: string[]): boolean {
       const pattern = `(?<![${ALPHA}])${escapeRegex(trimmed)}(?![${ALPHA}])`;
       try {
         const regex = new RegExp(pattern, 'i');
-        if (regex.test(normalized)) return true;
+        if (regex.test(normalized)) return word;
       } catch {
         // Fallback de sécurité si la regex échoue (mot avec caractères spéciaux)
-        if (normalized.includes(trimmed)) return true;
+        if (normalized.includes(trimmed)) return word;
       }
     }
 
     // 3. Substring match pour les mots bannis longs (≥ 5c).
     //    Un mot aussi long dans un pseudo composé est intentionnel.
-    if (trimmed.length >= MIN_SUBSTRING_WORD_LENGTH && normalized.includes(trimmed)) return true;
+    if (trimmed.length >= MIN_SUBSTRING_WORD_LENGTH && normalized.includes(trimmed)) return word;
   }
 
-  return false;
+  return null;
+}
+
+/** Le texte contient-il un mot banni ? */
+export function containsBannedWord(text: string, words: readonly string[]): boolean {
+  return findBannedWord(text, words) !== null;
 }

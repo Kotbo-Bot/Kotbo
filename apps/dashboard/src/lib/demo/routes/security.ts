@@ -225,6 +225,16 @@ const nicknameSeed = () => ({
   discordAutoModSync: false,
 });
 
+const renamesSeed = () => crowd().slice(0, 3).map((member, i) => ({
+  id: `demo-rename-${i}`,
+  userId: member.id,
+  originalName: ['c0nnard', 'Bombe Glacée', '\u3164'][i]!,
+  word: ['connard', 'bombe', null][i]!,
+  source: i === 1 ? 'SCAN' : 'AUTO',
+  createdAt: ago((i + 1) * DAY),
+  restoredAt: null as string | null,
+}));
+
 const wordsSeed = () => ({
   global: ['connard', 'pute', 'nazi', 'fdp'].map((word, i) => ({ id: `bwg-${i}`, word, category: 'insult', enabled: true, guildId: null })),
   custom: ['discord.gg/', 'free nitro', 'robux gratuit'].map((word, i) => ({ id: `bwc-${i}`, word, category: 'custom', enabled: true, guildId: DEMO_GUILD_ID })),
@@ -249,6 +259,25 @@ export function registerFilterRoutes(): void {
   route('PATCH', `${G}/nickname-moderation`, ({ body }) => {
     demoDb.update('nickname-moderation', nicknameSeed, (c) => ({ ...c, ...(body ?? {}) }));
     return { ok: true };
+  });
+
+  route('POST', `${G}/nickname-moderation/scan`, () => ({
+    scanned: MEMBERS.length,
+    skipped: 4,
+    total: 2,
+    matches: crowd().slice(3, 5).map((member, i) => ({
+      userId: member.id,
+      username: member.username,
+      avatarUrl: avatarOf(member),
+      name: ['Kill Bill', 'merd3ux'][i],
+      word: ['kill', 'merdeux'][i],
+    })),
+  }));
+  route('POST', `${G}/nickname-moderation/scan/apply`, ({ body }) => ({ renamed: body?.userIds?.length ?? 0, unchanged: 0, failed: 0 }));
+  route('GET', `${G}/nickname-moderation/renames`, () => ({ renames: demoDb.get('nickname-renames', renamesSeed), keptDays: 90 }));
+  route('POST', `${G}/nickname-moderation/renames/:id/restore`, ({ params }) => {
+    demoDb.update('nickname-renames', renamesSeed, (list) => list.map((x) => (x.id === params.id ? { ...x, restoredAt: ago(0) } : x)));
+    return { ok: true, authorized: true };
   });
 
   const words = () => demoDb.get('banned-words', wordsSeed);

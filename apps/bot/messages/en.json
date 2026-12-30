@@ -2644,6 +2644,7 @@
   "rpg_item_no_clan_desc": "**{item}** grants clan points: join a clan before consuming it, otherwise it would be wasted.",
   "nickmod_safe_nickname": "non-compliant nickname | automod",
   "nickmod_rename_reason": "Automod: non-compliant nickname - original: \"{original}\"",
+  "nickmod_restore_reason": "Nickname given back from the dashboard",
   "nickmod_log_title_auto": "Non-compliant nickname | Automod",
   "nickmod_log_title_rescan": "Non-compliant nickname | Rescan",
   "nickmod_log_member": "Member",

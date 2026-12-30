@@ -1,17 +1,14 @@
 /**
- * Service de modération automatique des pseudos Discord.
- * Délègue la détection des mots bannis à bannedWordsService (service générique partagé).
+ * Règles de la modération des pseudos : ce qui est refusé, ce qui est posé à la
+ * place, ce qui peut être rendu. Ni base ni appel Discord ici ; le renommage et
+ * l'historique sont dans nicknameRenameService.ts.
  */
 
-import { EmbedBuilder, PermissionFlagsBits, type Guild, type GuildMember } from 'discord.js';
-import { containsBannedWord, INVISIBLE_ONLY_REGEX, loadSelectedWords } from './bannedWordsService.js';
-import { containsDisguisedBannedWord } from './nicknameDisguise.js';
-import { logger } from '../../utils/logger.js';
-import { fetchAllMembers } from '../../utils/discord.js';
-import { effectiveMemberName } from '../../utils/memberDisplayName.js';
+import { PermissionFlagsBits, type GuildMember } from 'discord.js';
+import { findBannedWord, INVISIBLE_ONLY_REGEX } from './bannedWordsService.js';
+import { findDisguisedBannedWord } from './nicknameDisguise.js';
 import type { BotLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
-import { resolveEventLogChannel } from '../../utils/logDispatch.js';
 
 /** Limite Discord : un pseudo au-dela est refuse par l'API. */
 const NICKNAME_MAX_LENGTH = 32;
@@ -68,46 +65,94 @@ export function isReservedByNicknameModeration(word: string): boolean {
   return RESERVED_FRAGMENTS.some((fragment) => normalized.includes(fragment));
 }
 
+/** Ce qui rend un pseudo non conforme : un mot de la liste, ou `null` s'il est vide à l'œil. */
+export type NicknameIssue = { word: string | null };
+
 /**
- * Vérifie si un pseudo est non conforme.
+ * Cherche ce qui rend un pseudo non conforme, `null` s'il est correct.
  *
- * @param name  Le pseudo brut (nickname, globalName ou username) à analyser.
+ * @param name  Le pseudo visible à analyser.
  * @param words Liste de mots bannis chargée via `loadSelectedWords`.
- * @returns `true` si le pseudo doit être remplacé.
  */
-export function isNicknameProblematic(
+export function nicknameIssue(
   name: string,
-  words: string[],
-  options?: {
-    whitelist?: string[];
+  words: readonly string[],
+  options: {
+    whitelist?: readonly string[];
     userId?: string;
-    bypassUserIds?: string[];
+    bypassUserIds?: readonly string[];
     checkInvisible?: boolean;
-  }
-): boolean {
+  } = {},
+): NicknameIssue | null {
   // Avant tout autre critère : un membre exempté n'est jamais renommé, pseudo
   // invisible compris.
-  if (options?.userId && options.bypassUserIds?.includes(options.userId)) return false;
+  if (options.userId && options.bypassUserIds?.includes(options.userId)) return null;
 
-  if (!name || name.trim().length === 0) return options?.checkInvisible ?? true;
-  if ((options?.checkInvisible ?? true) && INVISIBLE_ONLY_REGEX.test(name)) return true;
-
-  const normalized = name.toLowerCase().trim();
+  if (!name || name.trim().length === 0 || INVISIBLE_ONLY_REGEX.test(name)) {
+    return (options.checkInvisible ?? true) ? { word: null } : null;
+  }
 
   // Protection anti-boucle : ignorer uniquement les pseudos de remplacement exacts
-  if (isSafeNickname(normalized)) {
-    return false;
-  }
+  if (isSafeNickname(name)) return null;
 
   // Pseudo sur la whitelist du serveur (comparaison exacte insensible à la casse)
-  if (options?.whitelist) {
-    const isWhitelisted = options.whitelist.some(
-      (w) => typeof w === 'string' && w.trim().toLowerCase() === normalized
-    );
-    if (isWhitelisted) return false;
-  }
+  const normalized = name.toLowerCase().trim();
+  if (options.whitelist?.some((allowed) => allowed.trim().toLowerCase() === normalized)) return null;
 
-  return containsBannedWord(name, words) || containsDisguisedBannedWord(name, words);
+  const word = findBannedWord(name, words) ?? findDisguisedBannedWord(name, words);
+  return word === null ? null : { word };
+}
+
+/** Taille maximale de la liste des pseudos autorisés d'un serveur. */
+export const NICKNAME_WHITELIST_MAX = 250;
+
+export type NicknameRestoreInput = {
+  userId: string;
+  /** Pseudo de serveur actuel du membre. */
+  currentNickname: string | null;
+  /** Nom de son profil Discord, visible dès qu'aucun pseudo de serveur ne le cache. */
+  profileName: string;
+  /** Nom visible au moment du renommage. */
+  originalName: string;
+  /** Pseudo de serveur d'alors, `null` si le nom venait du profil. */
+  originalNickname: string | null;
+  rules: { whitelist: readonly string[]; bypass: readonly string[]; checkInvisible: boolean };
+  words: readonly string[];
+  /** Mots ajoutés par le serveur : l'un d'eux ne peut pas être aussi un pseudo autorisé. */
+  customWords: readonly string[];
+};
+
+export type NicknameRestoreRefusal = 'NICKNAME_CHANGED' | 'PROFILE_CHANGED' | 'INVISIBLE' | 'CUSTOM_WORD' | 'WHITELIST_FULL';
+
+export type NicknameRestorePlan =
+  | { ok: true; nickname: string | null; authorize: string | null }
+  | { ok: false; reason: NicknameRestoreRefusal };
+
+/**
+ * Comment rendre son pseudo à un membre. Un pseudo toujours non conforme doit
+ * être autorisé en même temps, sinon il serait remplacé dans la seconde.
+ */
+export function planNicknameRestore(input: NicknameRestoreInput): NicknameRestorePlan {
+  if (!isSafeNickname(input.currentNickname ?? '')) return { ok: false, reason: 'NICKNAME_CHANGED' };
+
+  const { rules, words } = input;
+  const restoredName = input.originalNickname ?? input.profileName;
+  const issue = nicknameIssue(restoredName, words, {
+    whitelist: rules.whitelist,
+    userId: input.userId,
+    bypassUserIds: rules.bypass,
+    checkInvisible: rules.checkInvisible,
+  });
+  if (!issue) return { ok: true, nickname: input.originalNickname, authorize: null };
+
+  // Le modérateur a jugé l'ancien nom, pas celui que le profil porte aujourd'hui.
+  if (restoredName !== input.originalName) return { ok: false, reason: 'PROFILE_CHANGED' };
+  if (issue.word === null) return { ok: false, reason: 'INVISIBLE' };
+
+  const authorize = restoredName.trim().toLowerCase();
+  if (input.customWords.includes(authorize)) return { ok: false, reason: 'CUSTOM_WORD' };
+  if (rules.whitelist.length >= NICKNAME_WHITELIST_MAX) return { ok: false, reason: 'WHITELIST_FULL' };
+  return { ok: true, nickname: input.originalNickname, authorize };
 }
 
 /**
@@ -124,144 +169,4 @@ export function canModerateNickname(member: GuildMember): boolean {
  */
 export function buildRenameReason(originalName: string, locale: BotLocale): string {
   return m.nickmod_rename_reason({ original: originalName }, { locale });
-}
-
-// ---------------------------------------------------------------------------
-// Résultat du scan massif
-// ---------------------------------------------------------------------------
-
-export type PseudoScanResult = {
-  scannedCount: number;
-  renamedCount: number;
-  skippedCount: number;  // bots, admins, owner, sans permission
-  errorCount: number;
-  renamed: Array<{ userId: string; original: string }>;
-};
-
-/**
- * Scanne TOUS les membres du serveur et renomme ceux dont le pseudo est non conforme.
- * Envoie un log dans le channel de logs du serveur pour chaque renommage.
- *
- * @param guild  Le serveur Discord à scanner.
- * @returns Un résumé du scan.
- */
-export async function scanAndModeratePseudos(guild: Guild): Promise<PseudoScanResult> {
-  const { default: prisma } = await import('../../utils/db.js');
-
-  const result: PseudoScanResult = {
-    scannedCount: 0,
-    renamedCount: 0,
-    skippedCount: 0,
-    errorCount: 0,
-    renamed: [],
-  };
-
-  // Vérification des permissions du bot
-  const botMember = await guild.members.fetchMe().catch(() => null);
-  if (!botMember?.permissions.has(PermissionFlagsBits.ManageNicknames)) {
-    logger.warn('NicknameRescan', `Pas la permission ManageNicknames sur "${guild.name}"`);
-    return result;
-  }
-
-  // Charger le channel de logs et la configuration de la whitelist/bypass/toggles
-  const guildData = await prisma.guild.findUnique({
-    where: { id: guild.id },
-    select: {
-      logChannelId: true,
-      nicknameModerationWhitelist: true,
-      nicknameModerationBypass: true,
-      nickModCheckInvisible: true,
-      nickModCheckGlobal: true,
-      nickModCheckCustom: true,
-      nickModDisabledCategories: true,
-    },
-  }).catch(() => null);
-
-  const logChannel = await resolveEventLogChannel(guild, 'automod_nickname', 'NicknameRescan');
-
-  // Charger les mots bannis selon les toggles actifs
-  const checkInvisible = guildData?.nickModCheckInvisible ?? true;
-  const bannedWords = await loadSelectedWords(guild.id, {
-    checkGlobal: guildData?.nickModCheckGlobal ?? true,
-    checkCustom: guildData?.nickModCheckCustom ?? true,
-    disabledCategories: guildData?.nickModDisabledCategories ?? [],
-  });
-
-  // Récupérer tous les membres
-  const members = await fetchAllMembers(guild).catch(() => null);
-  if (!members) return result;
-
-  const whitelist = guildData?.nicknameModerationWhitelist ?? [];
-  const bypass = guildData?.nicknameModerationBypass ?? [];
-  // Import differe comme celui de Prisma juste au-dessus : `utils/i18n` tire le
-  // cache Redis et la base, dont ce module n'a pas besoin pour ses fonctions
-  // pures (celles que couvrent les tests unitaires).
-  const { resolveGuildLocale } = await import('../../utils/i18n.js');
-  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
-  const safe = safeNickname(locale);
-
-  for (const [, member] of members) {
-    if (!canModerateNickname(member)) { result.skippedCount++; continue; }
-
-    result.scannedCount++;
-
-    const effectiveName = effectiveMemberName(member);
-    if (!effectiveName) { result.skippedCount++; continue; }
-
-    // Déjà au pseudo de sécurité → skip
-    if (isSafeNickname(effectiveName)) continue;
-
-    if (!isNicknameProblematic(effectiveName, bannedWords, { whitelist, userId: member.id, bypassUserIds: bypass, checkInvisible })) continue;
-
-    try {
-      await member.setNickname(safe, buildRenameReason(effectiveName, locale));
-      result.renamedCount++;
-      result.renamed.push({ userId: member.id, original: effectiveName });
-
-      // Petite pause pour éviter de saturer la rate-limit de Discord (max ~10 requêtes par 10 secondes)
-      await new Promise((resolve) => setTimeout(resolve, 200));
-
-      logger.warn(
-        'NicknameRescan',
-        `Pseudo renommé: ${member.user.tag} - "${effectiveName}" → "${safe}"`,
-      );
-
-      // Log embed dans le channel de logs
-      if (logChannel) {
-        const embed = new EmbedBuilder()
-          .setColor(0xf4a261)
-          .setTitle(m.nickmod_log_title_rescan({}, { locale }))
-          .addFields(
-            { name: m.nickmod_log_member({}, { locale }), value: `<@${member.id}> \`${member.user.tag}\``, inline: false },
-            { name: m.nickmod_log_original({}, { locale }), value: `\`${effectiveName}\``, inline: true },
-            { name: m.nickmod_log_applied({}, { locale }), value: `\`${safe}\``, inline: true },
-          )
-          .setThumbnail(member.displayAvatarURL())
-          .setFooter({ text: m.nickmod_log_footer_rescan({}, { locale }) })
-          .setTimestamp();
-
-        await logChannel.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => null);
-      }
-
-      // Audit dashboard
-      await prisma.dashboardAuditLog.create({
-        data: {
-          guildId: guild.id,
-          channelId: guildData?.logChannelId ?? null,
-          user: 'Automod (Rescan)',
-          action: 'Renommage automatique de pseudo (rescan)',
-          context: guild.name,
-          module: 'Modération des pseudos',
-          eventType: 'Manuel',
-          details: `Pseudo "${effectiveName}" remplacé par "${safe}" pour ${member.user.tag}`,
-          dateIso: new Date(),
-        },
-      }).catch(() => null);
-    } catch (error) {
-      result.errorCount++;
-      logger.error('NicknameRescan', `Impossible de renommer ${member.user.tag}:`, error);
-    }
-  }
-
-  return result;
 }

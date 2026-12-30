@@ -4,8 +4,11 @@
  * aussi une occasion de renommer quelqu'un à tort.
  */
 import { describe, it, expect } from 'bun:test';
-import { containsDisguisedBannedWord } from '../../services/moderation/nicknameDisguise.js';
-import { isNicknameProblematic } from '../../services/moderation/nicknameModerationService.js';
+import { findDisguisedBannedWord } from '../../services/moderation/nicknameDisguise.js';
+import { nicknameIssue } from '../../services/moderation/nicknameModerationService.js';
+
+const isNicknameProblematic = (...args: Parameters<typeof nicknameIssue>): boolean => nicknameIssue(...args) !== null;
+const containsDisguisedBannedWord = (text: string, words: readonly string[]): boolean => findDisguisedBannedWord(text, words) !== null;
 
 const WORDS = [
   'connard', 'salope', 'pute', 'pédé', 'nègre', 'chatte', 'bite', 'kill', 'tuer', 'con', 'fdp', 'kkk',

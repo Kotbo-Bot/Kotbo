@@ -1179,6 +1179,12 @@ setInterval(() => {
     .catch((e) => logger.error('System', 'Erreur lors de la purge des bot error logs', e));
 }, 3_600_000).unref();
 
+setInterval(() => {
+  import('./services/moderation/nicknameRenameService.js')
+    .then(({ purgeNicknameRenames }) => purgeNicknameRenames())
+    .catch((e) => logger.error('NicknameAutomod', "Erreur lors de la purge de l'historique des pseudos", e));
+}, 3_600_000).unref();
+
 const FLUSH_INTERVAL_MS = Number.parseInt(process.env.FLUSH_INTERVAL_MS ?? '10000', 10) || 10000;
 const flushInterval = setInterval(() => {
   void flushIndexBuffers();

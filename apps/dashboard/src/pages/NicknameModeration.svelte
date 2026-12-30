@@ -15,6 +15,8 @@
   import LoadingHint from '../lib/components/LoadingHint.svelte';
   import MemberSearchSelect from '../lib/components/MemberSearchSelect.svelte';
   import UserDisplay from '../lib/components/UserDisplay.svelte';
+  import NicknameScanPanel from '../lib/components/nicknames/NicknameScanPanel.svelte';
+  import NicknameRenameHistory from '../lib/components/nicknames/NicknameRenameHistory.svelte';
   import { m, getLocale } from '../lib/i18n';
   import { createAsyncActionState } from '../lib/asyncAction.svelte';
   import { subscribeRealtime } from '../lib/stores/realtime.svelte';
@@ -88,6 +90,8 @@
   let bypass = $state<string[]>([]);
   let loading = $state(true);
   let loadError = $state('');
+  /** Incremente quand l'historique des renommages doit etre relu. */
+  let historyVersion = $state(0);
 
   let newWord = $state('');
   let newCategory = $state('custom');
@@ -181,6 +185,7 @@
       reasons: ['nickname_moderation_updated', 'banned_words_updated'],
       onUpdate: () => {
         void loadData(false);
+        historyVersion += 1;
       },
     });
   });
@@ -586,6 +591,8 @@
       </div>
     </section>
 
+    <NicknameScanPanel onRenamed={() => (historyVersion += 1)} />
+
     <!-- ============================================================ -->
     <!-- Section 2 - Mots bannis                                       -->
     <!-- ============================================================ -->
@@ -875,6 +882,14 @@
         </div>
       </div>
     </section>
+
+    <NicknameRenameHistory
+      version={historyVersion}
+      onRestored={() => {
+        historyVersion += 1;
+        void loadData(false);
+      }}
+    />
     </div>
   {/if}
 </ModulePage>
