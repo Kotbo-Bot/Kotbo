@@ -25541,5 +25541,14 @@
   "home_ha_not_connected": "HelloAsso n’est pas connecté",
   "home_ha_count": "{count} paiement(s)",
   "home_ha_no_goal": "Aucune jauge",
-  "sanc_ai_targeted_rules": "Règles visées : {rules}"
+  "sanc_ai_targeted_rules": "Règles visées : {rules}",
+  "asm_menu_threads": "Fils et posts de forum",
+  "asm_menu_threads_desc": "Trop de fils ou de posts créés en 60 secondes.",
+  "asm_threads_enabled": "Surveiller les fils",
+  "asm_threads_enabled_desc": "Fonctionne même si le moteur est coupé ou en observation.",
+  "asm_threads_limit": "Seuil",
+  "asm_threads_limit_help": "Nombre de fils créés en 60 secondes qui déclenche.",
+  "asm_threads_action": "Sanction",
+  "asm_threads_delete_only": "Supprimer les fils seulement",
+  "asm_threads_footer": "Les fils de la rafale sont supprimés, puis ceux que le membre crée dans les 5 minutes. Le timeout suit la durée d'exclusion de l'anti-spam. La permission Gérer les fils exempte."
 }

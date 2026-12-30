@@ -24,6 +24,9 @@ export type SpamConfig = {
   windowSeconds: number;
   crossChannelThreshold: number;
   duplicateSimilarity: number;
+  threadSpamEnabled: boolean;
+  threadSpamLimit: number;
+  threadSpamAction: 'DELETE' | 'WARN' | 'TIMEOUT' | 'KICK' | 'SOFTBAN' | 'BAN' | 'JAIL';
 };
 
 export type SpamStats = {
@@ -74,6 +77,9 @@ export const SPAM_DEFAULTS: SpamConfig = {
   windowSeconds: 30,
   crossChannelThreshold: 3,
   duplicateSimilarity: 0.85,
+  threadSpamEnabled: false,
+  threadSpamLimit: 5,
+  threadSpamAction: 'DELETE',
 };
 
 /** Écrans du menu, dans l'ordre d'affichage. `menu` = la liste elle-même. */
@@ -85,6 +91,7 @@ export type SpamScreen =
   | 'crosschannel'
   | 'automation'
   | 'content'
+  | 'threads'
   | 'sanctions'
   | 'duration'
   | 'publicmessage'

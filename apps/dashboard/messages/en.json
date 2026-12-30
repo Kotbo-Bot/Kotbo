@@ -25541,5 +25541,14 @@
   "home_ha_not_connected": "HelloAsso is not connected",
   "home_ha_count": "{count} payment(s)",
   "home_ha_no_goal": "No gauge",
-  "sanc_ai_targeted_rules": "Targeted rules: {rules}"
+  "sanc_ai_targeted_rules": "Targeted rules: {rules}",
+  "asm_menu_threads": "Threads and forum posts",
+  "asm_menu_threads_desc": "Too many threads or posts created within 60 seconds.",
+  "asm_threads_enabled": "Watch threads",
+  "asm_threads_enabled_desc": "Works even when the engine is off or in observation mode.",
+  "asm_threads_limit": "Threshold",
+  "asm_threads_limit_help": "Number of threads created within 60 seconds that triggers it.",
+  "asm_threads_action": "Sanction",
+  "asm_threads_delete_only": "Delete the threads only",
+  "asm_threads_footer": "Threads from the burst are deleted, then any the member creates in the next 5 minutes. The timeout uses the anti-spam timeout duration. The Manage Threads permission exempts."
 }

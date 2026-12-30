@@ -21,6 +21,7 @@
   import ScreenCrossChannel from './security/antispam/ScreenCrossChannel.svelte';
   import ScreenAutomation from './security/antispam/ScreenAutomation.svelte';
   import ScreenContent from './security/antispam/ScreenContent.svelte';
+  import ScreenThreads from './security/antispam/ScreenThreads.svelte';
   import ScreenSanctions from './security/antispam/ScreenSanctions.svelte';
   import ScreenDuration from './security/antispam/ScreenDuration.svelte';
   import ScreenPublicMessage from './security/antispam/ScreenPublicMessage.svelte';
@@ -46,6 +47,7 @@
     crosschannel: () => m.asm_menu_crosschannel(),
     automation: () => m.asm_menu_automation(),
     content: () => m.asm_menu_content(),
+    threads: () => m.asm_menu_threads(),
     sanctions: () => m.asm_menu_sanctions(),
     duration: () => m.asm_menu_duration(),
     publicmessage: () => m.asm_menu_public(),
@@ -155,6 +157,9 @@
       <ListRow icon="Link" label={m.asm_menu_content()} description={m.asm_menu_content_desc()} onclick={() => (screen = 'content')}>
         <span class="text-xs text-on-surface-variant">{on(config.contentEnabled)}</span>
       </ListRow>
+      <ListRow icon="MessagesSquare" label={m.asm_menu_threads()} description={m.asm_menu_threads_desc()} onclick={() => (screen = 'threads')}>
+        <span class="text-xs text-on-surface-variant">{on(config.threadSpamEnabled)}</span>
+      </ListRow>
     </ListGroup>
 
     <ListGroup title={m.asm_group_sanctions()}>
@@ -187,6 +192,8 @@
     <ScreenAutomation bind:config />
   {:else if screen === 'content'}
     <ScreenContent bind:config />
+  {:else if screen === 'threads'}
+    <ScreenThreads bind:config />
   {:else if screen === 'sanctions'}
     <ScreenSanctions bind:config {stats} />
   {:else if screen === 'duration'}
