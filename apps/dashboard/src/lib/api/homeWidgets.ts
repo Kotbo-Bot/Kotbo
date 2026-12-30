@@ -19,6 +19,15 @@ export type HomeWidgetSection =
   | 'climate'
   | 'helloasso';
 
+export interface HomePayment {
+  id: string;
+  amount: number;
+  campaign: string;
+  name: string | null;
+  linked: boolean;
+  createdAt: string;
+}
+
 export interface HomeWidgetsData {
   windowDays: number;
   helloasso?: {
@@ -30,7 +39,8 @@ export interface HomeWidgetsData {
     history: number[];
     unlinked: number;
     goals: Array<{ campaign: string; collected: number; target: number }>;
-    latest: Array<{ id: string; amount: number; campaign: string; name: string | null; createdAt: string }>;
+    latest: HomePayment[];
+    unlinkedLatest: HomePayment[];
   };
   leveling?: {
     enabled: boolean;
