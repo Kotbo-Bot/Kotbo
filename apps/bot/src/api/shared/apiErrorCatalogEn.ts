@@ -1761,7 +1761,6 @@ export const API_ERROR_PATTERNS_EN: Readonly<Record<string, string>> = {
   'Verdict invalide pour la sanction {0}': 'Invalid verdict for the sanction {0}',
   'Verrouillage refusé sur {0} : il faut au bot la permission Gérer les rôles dans ce salon': 'Lock refused on {0}: the bot needs the Manage Roles permission in this channel',
   'Vous avez déjà répondu {0} fois à ce formulaire : c\'est le maximum autorisé': 'You have already answered this form {0} times: that\'s the maximum allowed',
-  'Vous n\'avez pas assez de KotboCoins (requis: {0})': 'You don\'t have enough KotboCoins (required: {0})',
   'inactivityDeleteHours doit être un entier entre {0} et {1}': 'inactivityDeleteHours must be a whole number between {0} and {1}',
   'la distribution des clans ({0}/{1})': 'the clan distribution ({0}/{1})',
   'le nettoyage des clans multiples ({0}/{1})': 'the cleanup of multiple clans ({0}/{1})',

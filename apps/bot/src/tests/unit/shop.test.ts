@@ -19,7 +19,6 @@ const matches = (o: OrderRow, w: OrderWhere = {}): boolean =>
   && (w.OR === undefined || w.OR.some((branch) => matches(o, branch)));
 let offerRow: unknown = null;
 let pendingOrder: { status: string; [key: string]: unknown } | null = null;
-let otherSubscriptions = 0;
 mock.module('../../utils/db.js', () => {
   const db = {
     guild: { findUnique: async () => null },
@@ -37,7 +36,7 @@ mock.module('../../utils/db.js', () => {
       findUnique: async () => counts.subscription,
       findMany: async () => [{ id: 'sub1', guildId: 'g', userId: 'parti', offerId: 'offer1', roleId: 'role', price: 100, status: 'ACTIVE', cancelAtPeriodEnd: false, nextChargeAt: new Date(0), periodDays: 30 }],
       update: async () => ({}),
-      count: async () => otherSubscriptions,
+      count: async () => 0,
       updateMany: async () => ({ count: 1 }),
       upsert: async () => ({}),
       create: async () => ({}),

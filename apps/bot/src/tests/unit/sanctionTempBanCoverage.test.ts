@@ -314,7 +314,8 @@ describe('renouvellement des timeouts longs', () => {
     status: 'ACTIVE',
     createdAt: new Date(T0 - 27 * 24 * HOUR_MS),
     expiresAt: new Date(T0 + 24 * HOUR_MS),
-    nextActionAt: new Date(T0 - 60_000),
+    // La tranche posée court encore trente secondes.
+    nextActionAt: new Date(T0 - 30_000),
   });
 
   test('une panne en lisant le membre ne vaut pas départ : le timeout se renouvelle ensuite', async () => {

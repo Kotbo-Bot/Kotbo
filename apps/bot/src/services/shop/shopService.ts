@@ -683,7 +683,7 @@ async function renewSubscription(client: Client, sub: ShopSubscriptionRow, now: 
       data: { status: 'ACTIVE', graceUntil: null, nextChargeAt: next },
     });
     // Lever annule le débit : la période a déjà été payée par un autre passage.
-    if (renewed.count === 0) throw new Error('abonnement modifié pendant le prélèvement');
+    if (renewed.count === 0) throw new Error('subscription_already_renewed');
     await tx.shopOrder.create({
       data: {
         guildId: sub.guildId,
