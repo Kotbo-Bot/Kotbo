@@ -70,12 +70,6 @@ export default defineConfig(({ command }) => ({
       },
     },
   },
-  optimizeDeps: {
-    include: [
-      'monaco-editor/esm/vs/editor/editor.api.js',
-      'monaco-editor/esm/vs/editor/edcore.main.js',
-    ],
-  },
   worker: {
     format: 'es',
   },
