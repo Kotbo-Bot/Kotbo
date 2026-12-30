@@ -11,8 +11,6 @@
   import MobileNavSheet from './mobile/MobileNavSheet.svelte';
   import MobileAccountSheet from './mobile/MobileAccountSheet.svelte';
   import MobileTabEditor from './mobile/MobileTabEditor.svelte';
-  import DemoBanner from './DemoBanner.svelte';
-  import DemoTour from './DemoTour.svelte';
   import PaymentAlertBanner from './PaymentAlertBanner.svelte';
   import WrappedBanner from './wrapped/WrappedBanner.svelte';
   import { DEMO_MODE } from '../demo/mode';
@@ -193,7 +191,9 @@
       data-page={pageKey}
       class="app-main w-full focus:outline-none {fullBleed ? 'app-main--bleed' : 'px-8 py-6 pb-20 max-w-[clamp(1400px,90%,2200px)] mx-auto'}"
     >
-      <DemoBanner />
+      {#if DEMO_MODE}
+        {#await import('./DemoBanner.svelte') then { default: DemoBanner }}<DemoBanner />{/await}
+      {/if}
       <PaymentAlertBanner />
       <WrappedBanner />
       {#if !$isPhone && !fullBleed}
@@ -252,6 +252,6 @@
   <TutorialWelcome />
   <GuideSpotlight />
   {#if DEMO_MODE}
-    <DemoTour />
+    {#await import('./DemoTour.svelte') then { default: DemoTour }}<DemoTour />{/await}
   {/if}
 </div>
