@@ -47,6 +47,14 @@ export function registerAutoModRoutes(): void {
     };
   });
 
+  route('GET', '/api/dashboard/guilds/:id/automod/blocked-words', () => ({
+    words: [
+      { word: 'spoiler', ruleName: 'Kotbo AutoMod - Mots personnalisés', count: 14, allowList: 'customWordsAllowList' },
+      { word: 'bit.ly/promo', ruleName: 'Kotbo AutoMod - Liens', count: 6, allowList: null },
+      { word: 'crétin', ruleName: 'Kotbo AutoMod - Profanités', count: 3, allowList: 'profanityAllowList' },
+    ],
+  }));
+
   // GET /api/dashboard/guilds/:id/automod
   route('GET', '/api/dashboard/guilds/:id/automod', () => {
     const config = demoDb.get('automod-config', autoModSeed);

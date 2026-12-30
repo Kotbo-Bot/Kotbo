@@ -35,3 +35,20 @@ export function fetchDiscordAutomodEvents(
     errorContext: 'API Error (AutoMod Discord):',
   });
 }
+
+export type AllowListKey = 'customWordsAllowList' | 'profanityAllowList';
+
+export interface BlockedWord {
+  word: string;
+  ruleName: string;
+  count: number;
+  allowList: AllowListKey | null;
+}
+
+/** Mots les plus bloqués sur 30 jours. */
+export function fetchAutomodBlockedWords(guildId = authStore.selectedGuildId) {
+  return dashboardRequest<{ words: BlockedWord[] }>('/automod/blocked-words', {
+    guildId,
+    errorContext: 'API Error (AutoMod mots bloqués):',
+  });
+}

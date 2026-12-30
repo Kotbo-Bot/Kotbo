@@ -22,12 +22,14 @@
   import AntiSpamPanel from '../lib/components/AntiSpamPanel.svelte';
   import RuleSimulator from '../lib/components/automod/RuleSimulator.svelte';
   import EmojiBansPanel from '../lib/components/automod/EmojiBansPanel.svelte';
+  import BlockedWords from '../lib/components/automod/BlockedWords.svelte';
   import { hasUnsavedAutoModChanges, parseListLines } from '../lib/components/automod/automodDirty';
   import Button from '../lib/components/ui/Button.svelte';
   import type { SimulatedRule, SimulatedRuleKind } from '../lib/api';
   import {
     fetchAutoModConfig,
-    updateAutoModConfig
+    updateAutoModConfig,
+    type AllowListKey
   } from '../lib/api';
 
   const actionState = createAsyncActionState();
@@ -268,6 +270,21 @@
       return true;
     }, { successMessage: m.am_toast_saved() });
     return success;
+  }
+
+  /** N'enregistre que la liste concernée : le reste du brouillon de la page n'est pas touché. */
+  async function allowWord(list: AllowListKey, word: string) {
+    await actionState.run(async () => {
+      const res = await updateAutoModConfig({ [list]: [...new Set([...(savedConfig[list] ?? []), word])] });
+      if (!res?.config) throw new Error(m.am_err_save_automod());
+      savedConfig[list] = res.config[list];
+      config[list] = [...res.config[list]];
+      const add = (text: string) => [...new Set([...parseListLines(text, true), word])].join('\n');
+      if (list === 'customWordsAllowList') customWordsAllowInput = add(customWordsAllowInput);
+      else profanityAllowInput = add(profanityAllowInput);
+      if (res.syncWarning) throw new Error(res.syncWarning);
+      return true;
+    }, { successMessage: m.am_toast_saved() });
   }
 
   function addBypassRole() {
@@ -1168,6 +1185,15 @@
             {/if}
           </section>
         </div>
+
+        <BlockedWords
+          lists={{
+            customWordsAllowList: parseListLines(customWordsAllowInput, true),
+            profanityAllowList: parseListLines(profanityAllowInput, true),
+          }}
+          canAllow={canManageSettings}
+          onallow={allowWord}
+        />
       </div>
 
     {:else if activeTab === 'security'}
