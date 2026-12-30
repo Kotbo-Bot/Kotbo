@@ -237,6 +237,21 @@ export async function getCachedFeatureAccess(
 }
 
 /**
+ * Gerer les cles MCP : administrateur, ou role a qui le Centre de gestion a
+ * donne « Configurer ». Strictement `true` : l'absence de regle n'ouvre rien.
+ */
+export async function canManageMcpKeys(
+  client: Client,
+  guildId: string,
+  access: DashboardAccess,
+  userId: string,
+): Promise<boolean> {
+  if (access.canManageSettings) return true;
+  if (!access.canViewDashboard) return false;
+  return (await getCachedFeatureAccess(client, guildId, access, userId)).mcp_integrations?.canConfigure === true;
+}
+
+/**
  * Meme question que la garde de lecture du repartiteur, pour les routes qu'elle
  * laisse passer (`staff`, `leadership`) mais dont un morceau appartient a une
  * section precise.

@@ -6,11 +6,13 @@ import {
 import { isRestrictedModule } from '@kotbo/contracts';
 import { closedModuleMessage } from '../toolModules.js';
 import prisma from '../../../utils/db.js';
+import { cache } from '../../../utils/cache.js';
+import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { type McpToolContext, err, ok, toolError } from '../toolkit.js';
 
 export function registerWriteCommunity2Tools(ctx: McpToolContext) {
-  const { server, guildId, shouldRegister, guard, toolMeta } = ctx;
+  const { server, guildId, shouldRegister, guard, audit, toolMeta } = ctx;
 
   if (shouldRegister('WRITE_COMMUNITY')) {
     server.registerTool(
@@ -20,11 +22,12 @@ export function registerWriteCommunity2Tools(ctx: McpToolContext) {
         inputSchema: {
           module_name: z.string().describe('Nom du module Kotbo'),
           enabled: z.boolean().describe('État cible'),
-          config: z.record(z.unknown()).optional().describe('Configuration associée au module'),
+          config: z.record(z.unknown()).optional().describe('Réglages à changer ; ceux qui ne sont pas cités gardent leur valeur'),
+          key_name: z.string().optional(),
         },
         _meta: toolMeta,
       },
-      guard('WRITE_COMMUNITY', async ({ module_name, enabled, config }) => {
+      guard('WRITE_COMMUNITY', async ({ module_name, enabled, config, key_name }) => {
         // La bascule passe par le service du dashboard : lui seul ecrit la cle
         // canonique que la garde d'execution relit, propage les dependances et
         // invalide son cache. L'ecriture directe qui vivait ici enregistrait le
@@ -42,11 +45,14 @@ export function registerWriteCommunity2Tools(ctx: McpToolContext) {
           const result = await setDashboardModuleStatus(guildId, moduleKey, enabled);
 
           if (config) {
-            await prisma.dashboardFeatureConfig.update({
-              where: { guildId_featureKey: { guildId, featureKey: result.moduleKey } },
-              data: { metadata: config },
-            });
+            const where = { guildId_featureKey: { guildId, featureKey: result.moduleKey } };
+            const current = await prisma.dashboardFeatureConfig.findUnique({ where, select: { metadata: true } });
+            const metadata = { ...((current?.metadata as Record<string, unknown> | null) ?? {}), ...config };
+            await prisma.dashboardFeatureConfig.update({ where, data: { metadata: metadata as Prisma.InputJsonValue } });
+            await cache.invalidateGuild(guildId);
           }
+
+          await audit(key_name, 'Bascule module MCP', result.moduleKey, `${result.enabled ? 'Activé' : 'Désactivé'}${config ? ` | Réglages : ${Object.keys(config).join(', ')}` : ''}`);
 
           return ok({
             ok: true,

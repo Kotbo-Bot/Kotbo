@@ -158,45 +158,6 @@ export function registerWriteTicketsNewTools(ctx: McpToolContext) {
     );
 
     // 2. get_ticket_system_config
-    server.registerTool(
-      'get_ticket_system_config',
-      {
-        description: 'Récupère la configuration globale du système de tickets sur le serveur.',
-        inputSchema: {},
-        _meta: toolMeta,
-      },
-      guard('WRITE_TICKETS', async () => {
-        const guild = await prisma.guild.findUnique({
-          where: { id: guildId },
-          select: {
-            ticketCategoryId: true,
-            ticketLogChannelId: true,
-            ticketStaffRoleId: true,
-            ticketChannelId: true,
-            ticketEmbedTitle: true,
-            ticketEmbedDesc: true,
-            ticketEmbedButtonText: true,
-            ticketEmbedColor: true,
-            ticketEmbedType: true,
-            ticketMode: true,
-            ticketDmRelayChannelId: true,
-            ticketTypes: true,
-            ticketAllowOverclaim: true,
-            ticketInactivityEnabled: true,
-            ticketInactivityHours: true,
-            ticketInactivityCloseEnabled: true,
-            ticketInactivityCloseHours: true,
-            ticketSatisfactionCommentEnabled: true,
-            ticketSatisfactionCommentQuestion: true,
-            ticketSatisfactionCommentTimeout: true,
-            ticketSatisfactionLogChannelId: true,
-            ticketSatisfactionLogAnonymous: true,
-          }
-        });
-        return ok(guild);
-      })
-    );
-
     // 3. update_ticket_system_config
     server.registerTool(
       'update_ticket_system_config',

@@ -14,7 +14,7 @@
  * en retour aurait referme un cycle.
  *
  * Ce module est une feuille, et c'est verifiable : ses seules dependances sont
- * `prisma`, `logger`, `cache`, `queueAuditLog` et discord.js. Aucune ne peut
+ * `prisma`, `logger`, `cache`, `i18n`, `queueAuditLog` et discord.js. Aucune ne peut
  * remonter jusqu'ici. Le seul chemin qui en avait l'air — `auditLogger` vers
  * `api/shared/sharding.ts` vers `api/shared/core.ts`, qui reexporte bien
  * `sanctionService` — est neutralise : `sharding.ts` importe `core.ts` par un
@@ -37,6 +37,8 @@ import { queueAuditLog } from './auditLogger.js';
 import { cache, getCachedGuild } from './cache.js';
 import prisma from './db.js';
 import { logger } from './logger.js';
+import { resolveGuildLocale } from './i18n.js';
+import * as m from '../lib/paraglide/messages.js';
 import { resoudreConfigLog, type EntreeConfigLog } from '../events/logEventConfig.js';
 import { resoudreLogChannel, type EntreeLogChannel } from '../events/logChannelConfig.js';
 import { resolveLogChannel } from './logChannel.js';
@@ -69,8 +71,8 @@ function embedSummary(embed: EmbedBuilder): { action: string; details: string } 
   const fieldPreview = (payload.fields ?? [])
     .slice(0, 4)
     .map((field) => {
-      const fieldName = field.name.trim().toLowerCase();
-      if (fieldName.startsWith('membre')) return `${field.value}`;
+      // « Membre » ou « Member », mais pas « Membres retirés », dont la valeur seule ne dirait rien.
+      if (/^(membre|member)\b/i.test(field.name.trim())) return `${field.value}`;
       return `${field.name}: ${field.value}`;
     })
     .join(' | ');
@@ -189,8 +191,9 @@ export async function sendLogEmbed(
   }
   // Raison donnée par l'auteur dans Discord, sauf si l'embed l'affiche déjà.
   const reason = executorReason(executor);
-  if (reason && !(data.fields ?? []).some((field) => field.name === 'Raison') && (data.fields?.length ?? 0) < 25) {
-    embed.addFields({ name: 'Raison', value: reason.slice(0, 1024), inline: false });
+  if (reason && (data.fields?.length ?? 0) < 25) {
+    const name = m.y5_advancedLogs_reason({}, { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) });
+    if (!(data.fields ?? []).some((field) => field.name === name)) embed.addFields({ name, value: reason.slice(0, 1024), inline: false });
   }
 
   const summary = embedSummary(embed);

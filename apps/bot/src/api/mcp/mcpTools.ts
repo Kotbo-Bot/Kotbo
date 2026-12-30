@@ -57,8 +57,12 @@ import { registerBirthdayTools } from './tools/birthdays.js';
 import { registerStickyMessageTools } from './tools/sticky-messages.js';
 import { registerGuideTools } from './tools/guides.js';
 import { registerStudioTools } from './tools/studio.js';
+import { registerReadConfigsTools } from './tools/read-configs.js';
 import { withKeyAccessGate, withModuleGate, type McpKeyRule } from './toolModules.js';
-import { withWellbeingChannelGuard, type ChannelRef } from './wellbeingGuard.js';
+import { withCellRoleGuard, withWellbeingChannelGuard, type AlertChannel, type RoleRef } from './wellbeingGuard.js';
+import { markAudited, withAuditTrail, withKeyName } from './auditTrail.js';
+import { gainedElevatedPermissions, withAutoGrantGuard } from './elevatedPermissions.js';
+import { CELL_ROLE_REFUSAL, cellRoleIds } from '../../services/staff/wellbeingRoles.js';
 import { cache } from '../../utils/cache.js';
 import { isModuleEnabled } from '../../services/core/moduleGate.js';
 
@@ -67,7 +71,7 @@ export function registerMcpTools(
   guildId: string,
   permissions: McpKeyPermission[],
   client: Client,
-  options: { keyId?: string | null; ownerId?: string | null; listAllTools?: boolean; wwwAuthenticate?: string; securitySchemes?: ToolSecurityScheme[] } = {}
+  options: { keyId?: string | null; keyName?: string | null; ownerId?: string | null; listAllTools?: boolean; wwwAuthenticate?: string; securitySchemes?: ToolSecurityScheme[] } = {}
 ) {
   // Relu à chaque appel (une session dure plus longtemps qu'une règle) ; le
   // cache `guild:` est purgé à l'écriture des règles.
@@ -84,7 +88,7 @@ export function registerMcpTools(
   };
 
   // Salon d'alerte de la cellule de suivi, avec son nom pour reconnaître « #alertes ».
-  const loadWellbeingAlertChannel = async (): Promise<ChannelRef | null> => {
+  const loadWellbeingAlertChannel = async (): Promise<AlertChannel | null> => {
     const cacheKey = `guild:${guildId}:wellbeing-alert-channel`;
     const cached = await cache.get<{ id: string | null }>(cacheKey);
     const id = cached
@@ -92,8 +96,49 @@ export function registerMcpTools(
       : (await prisma.wellbeingConfig.findUnique({ where: { guildId }, select: { alertChannelId: true } }))?.alertChannelId ?? null;
     if (!cached) await cache.set(cacheKey, { id }, 15);
     if (!id) return null;
-    return { id, name: client.guilds.cache.get(guildId)?.channels.cache.get(id)?.name ?? null };
+    const channels = [...(client.guilds.cache.get(guildId)?.channels.cache.values() ?? [])];
+    return {
+      id,
+      name: channels.find((c) => c.id === id)?.name ?? null,
+      otherNames: new Set(channels.filter((c) => c.id !== id && c.isTextBased() && !c.isThread()).map((c) => c.name.toLowerCase())),
+    };
   };
+
+  // Un fil archivé n'est pas en cache : sans l'appel à Discord, la garde ne verrait pas son salon parent.
+  const parentIdOf = async (channelId: string): Promise<string | null> => {
+    const channels = client.guilds.cache.get(guildId)?.channels;
+    const channel = channels?.cache.get(channelId) ?? await channels?.fetch(channelId).catch(() => null);
+    return channel?.isThread() ? channel.parentId : null;
+  };
+
+  const loadCellRoles = async (): Promise<RoleRef[]> => {
+    const roles = client.guilds.cache.get(guildId)?.roles.cache;
+    return [...(await cellRoleIds(guildId))].map((id) => ({ id, name: roles?.get(id)?.name ?? null }));
+  };
+
+  // Un rôle inconnu passe : c'est à l'outil de le signaler.
+  const autoGrantRefusal = async (ref: string): Promise<string | null> => {
+    const roles = client.guilds.cache.get(guildId)?.roles.cache;
+    const wanted = ref.trim().replace(/^@/, '').toLowerCase();
+    const role = roles?.get(ref.match(/\d{16,20}/)?.[0] ?? '') ?? roles?.find((r) => r.name.toLowerCase() === wanted);
+    if (!role) return null;
+    if ((await cellRoleIds(guildId)).has(role.id)) return CELL_ROLE_REFUSAL;
+    const powers = gainedElevatedPermissions(0n, role.permissions.bitfield);
+    return powers.length > 0
+      ? `Le rôle ${role.name} donne ${powers.join(', ')} : un réglage qui l'attribue automatiquement se fait depuis le dashboard.`
+      : null;
+  };
+
+  const tracked = (name: string, config: McpToolConfig, cb: McpToolHandler) =>
+    withCellRoleGuard(
+      name,
+      withAutoGrantGuard(
+        name,
+        withAuditTrail(name, withKeyName(config, cb, options.keyName), (details) => audit(undefined, `Outil MCP - ${name}`, '', details)),
+        autoGrantRefusal,
+      ),
+      loadCellRoles,
+    );
 
   // Vue NON GÉNÉRIQUE de `mcpServer.registerTool` - ne pas remplacer par un
   // appel direct au SDK.
@@ -125,24 +170,27 @@ export function registerMcpTools(
         withWellbeingChannelGuard(
           withModuleGate(
             name,
-            options.keyId ? withKeyAccessGate(name, cb, loadKeyRules) : cb,
+            options.keyId ? withKeyAccessGate(name, tracked(name, config, cb), loadKeyRules) : tracked(name, config, cb),
             (moduleKey) => isModuleEnabled(guildId, moduleKey),
           ),
           loadWellbeingAlertChannel,
+          parentIdOf,
         ) as never,
       ),
   };
 
   const has = (p: McpKeyPermission) => permissions.includes(p);
-  const shouldRegister = (p: McpKeyPermission) => options.listAllTools || has(p);
+  // Une liste vaut « l'une d'elles » : une lecture longtemps rangée sous une écriture reste ouverte aux clés qui l'avaient.
+  const hasAny = (p: McpKeyPermission | McpKeyPermission[]) => [p].flat().some(has);
+  const shouldRegister = (p: McpKeyPermission | McpKeyPermission[]) => options.listAllTools || hasAny(p);
   const toolMeta = {
     securitySchemes: options.securitySchemes ?? oauthSecuritySchemes,
   };
-  const guard = (permission: McpKeyPermission, handler: McpToolHandler): McpToolHandler => {
+  const guard = (permission: McpKeyPermission | McpKeyPermission[], handler: McpToolHandler): McpToolHandler => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return async (args: any) => {
-      if (!has(permission)) {
-        return err(`Autorisation MCP requise: permission ${permission}.`, {
+      if (!hasAny(permission)) {
+        return err(`Autorisation MCP requise: permission ${[permission].flat().join(' ou ')}.`, {
           'mcp/www_authenticate': [
             options.wwwAuthenticate ?? 'Bearer error="insufficient_scope", error_description="Autorisation MCP Kotbo requise"',
           ],
@@ -154,12 +202,13 @@ export function registerMcpTools(
   };
 
   // Journalise une action MCP dans l'audit log du dashboard.
-  const audit = (keyName: string | undefined, action: string, context: string, details: string) =>
-    prisma.dashboardAuditLog
+  const audit = (keyName: string | undefined, action: string, context: string, details: string) => {
+    markAudited();
+    return prisma.dashboardAuditLog
       .create({
         data: {
           guildId,
-          user: `MCP[${keyName ?? 'agent'}]`,
+          user: `MCP[${options.keyName ?? keyName ?? 'agent'}]`,
           action,
           context,
           module: 'MCP',
@@ -169,6 +218,7 @@ export function registerMcpTools(
         },
       })
       .catch(() => undefined);
+  };
 
   const ctx: McpToolContext = { server, guildId, client, permissions, has, shouldRegister, guard, audit, toolMeta, ownerId: options.ownerId ?? null,
     // Pour un outil qui lit les données d'un autre : le refus que cet autre opposerait.
@@ -228,4 +278,5 @@ export function registerMcpTools(
   registerStickyMessageTools(ctx);
   registerGuideTools(ctx);
   registerStudioTools(ctx);
+  registerReadConfigsTools(ctx);
 }

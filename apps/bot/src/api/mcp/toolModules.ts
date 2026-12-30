@@ -56,6 +56,27 @@ const RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/birthday/, 'birthdays'],
 ];
 
+/**
+ * Rattachement des gestes sans module, pour les seuls droits d'une clé : une clé
+ * limitée aux tickets pouvait encore supprimer un salon. L'état du module n'entre
+ * pas en jeu ici, sinon un réglage ne pourrait plus se préparer module éteint.
+ */
+const KEY_RULES: ReadonlyArray<readonly [RegExp, string]> = [
+  [/antiraid/, 'raid_protection'],
+  [/staff_api_key/, 'recruitment'],
+  [/^(promote|demote)_staff$|manager_note|call_permission|staff_(call|task|notification|alert|calendar)/, 'staff_directory'],
+  [/audit_logs/, 'activity'],
+  [/feature_access|feature_configuration|management_center|module_/, 'modules'],
+  [/widget|overview_layout/, 'dashboard'],
+  [/member|voice|invite|^(add|remove)_role$/, 'members'],
+];
+
+/** Salons, rôles, messages, webhooks... : rangés sous « Paramètres ». */
+const KEY_FALLBACK_MODULE = 'settings';
+
+/** Repères sans lesquels aucun autre outil ne s'emploie, et demande d'accord au staff. */
+const OPEN_TOOLS = new Set(['get_guide', 'list_channels', 'list_roles', 'get_server_info', 'request_staff_approval']);
+
 /** Refus d'un module confidentiel (voir `ModuleDefinition.restricted`). */
 export function closedModuleMessage(moduleKey: string): string {
   return `Le module « ${getModuleDefinition(moduleKey)?.name ?? moduleKey} » n'est pas accessible par le MCP ni par l'API.`;
@@ -71,6 +92,12 @@ export function mcpToolModule(toolName: string): string | undefined {
   return RULES.find(([pattern]) => pattern.test(toolName))?.[1];
 }
 
+/** Module dont une clé doit avoir le droit, ou `undefined` si l'outil lui reste ouvert. */
+export function mcpKeyModule(toolName: string): string | undefined {
+  if (OPEN_TOOLS.has(toolName)) return undefined;
+  return mcpToolModule(toolName) ?? KEY_RULES.find(([pattern]) => pattern.test(toolName))?.[1] ?? KEY_FALLBACK_MODULE;
+}
+
 export type McpKeyRight = 'canView' | 'canModerate' | 'canConfigure' | 'canDelete';
 export type McpKeyRule = { featureKey: string } & Record<McpKeyRight, boolean>;
 
@@ -80,7 +107,7 @@ export type McpKeyRule = { featureKey: string } & Record<McpKeyRight, boolean>;
  * outil ; à remplacer si un outil est mal rangé.
  */
 export function mcpToolRight(toolName: string): McpKeyRight {
-  if (/^(get|list|search|read)_/.test(toolName)) return 'canView';
+  if (/^(get|list|search|read|export|check|analyze)_/.test(toolName)) return 'canView';
   if (/^(delete|remove|dissolve|void|revoke|cancel)_/.test(toolName)) return 'canDelete';
   if (/^(update|set|save|reorder)_/.test(toolName)) return 'canConfigure';
   return 'canModerate';
@@ -89,14 +116,14 @@ export function mcpToolRight(toolName: string): McpKeyRight {
 /**
  * Droits par module d'une clé : une clé sans règle garde ses permissions
  * globales (comportement d'avant) ; dès une règle, tout module sans règle lui
- * est fermé. Un outil sans module reste hors de cette garde.
+ * est fermé, gestes Discord génériques compris (voir `mcpKeyModule`).
  */
 export function withKeyAccessGate(
   toolName: string,
   handler: McpToolHandler,
   loadRules: () => Promise<McpKeyRule[]>,
 ): McpToolHandler {
-  const moduleKey = mcpToolModule(toolName);
+  const moduleKey = mcpKeyModule(toolName);
   if (!moduleKey) return handler;
   if (isRestrictedModule(moduleKey)) return closedModuleHandler(moduleKey);
   const right = mcpToolRight(toolName);

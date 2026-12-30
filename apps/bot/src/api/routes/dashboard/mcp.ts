@@ -6,7 +6,7 @@ import { getMcpConnectionLogs, makeMcpDirectUrl } from '../../mcp/mcpServer.js';
 import { createMcpKey, getMcpKeys, deactivateMcpKey, findActiveMcpKeyById } from '../../mcp/mcpKeyService.js';
 import type { McpKeyPermission } from '@prisma/client';
 import { fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
-import { getCachedFeatureAccess } from './featureGate.js';
+import { canManageMcpKeys } from './featureGate.js';
 import prisma from '../../../utils/db.js';
 import { MCP_TONE_MAX } from '../../mcp/guides.js';
 
@@ -37,13 +37,9 @@ export function createMcpKeysRouter(client: Client) {
 
   // Une clé agit avec les droits de ses permissions : seuls un administrateur
   // ou un rôle à qui le Centre de gestion a donné « Configurer » sur la
-  // fonctionnalité des clés MCP peuvent la gérer. Strictement `true` : l'absence
-  // de règle ne doit jamais ouvrir la page.
+  // fonctionnalité des clés MCP peuvent la gérer.
   const adminOnly = createMiddleware(async (c, next) => {
-    const access = c.var.effectiveAccess;
-    const allowed = access.canManageSettings
-      || (await getCachedFeatureAccess(client, c.req.param('guildId')!, access, c.var.dashboardUser.userId)).mcp_integrations?.canConfigure === true;
-    if (!allowed) {
+    if (!(await canManageMcpKeys(client, c.req.param('guildId')!, c.var.effectiveAccess, c.var.dashboardUser.userId))) {
       return send(c, { error: 'Réservé aux administrateurs du dashboard ou aux rôles autorisés.' }, 403);
     }
     await next();
@@ -117,6 +113,10 @@ export function createMcpKeysRouter(client: Client) {
     try {
       const key = await findActiveMcpKeyById(c.req.param('keyId'), guildId);
       if (!key) return send(c, { error: 'Clé MCP introuvable ou inactive' }, 404);
+      // L'URL agit avec les droits du propriétaire de la clé : hors administrateur, chacun n'obtient que la sienne.
+      if (key.ownerId !== c.var.dashboardUser.userId && !c.var.effectiveAccess.canManageSettings) {
+        return send(c, { error: "Seul un administrateur peut obtenir l'URL directe de la clé de quelqu'un d'autre." }, 403);
+      }
       return send(c, makeMcpDirectUrl({ headers: c.req.header() }, new URL(c.req.url), guildId, key.id));
     } catch (error) {
       logger.error('MCPKeyRoutes', 'Error creating MCP direct URL:', error);

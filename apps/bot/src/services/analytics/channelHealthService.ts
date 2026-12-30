@@ -368,7 +368,8 @@ export async function restoreArchivedChannel(
     data: { restoredAt: new Date(), restoredBy: userId },
   });
 
-  await channel.send({ content: 'Ce salon a été sorti des archives par le staff.' }).catch(() => undefined);
+  const locale = await resolveGuildLocale(guildId, guild.preferredLocale);
+  await channel.send({ content: m.chealth_restored_notice({}, { locale }) }).catch(() => undefined);
 
   return 'restored';
 }

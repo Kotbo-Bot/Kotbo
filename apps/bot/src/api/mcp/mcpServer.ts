@@ -593,6 +593,10 @@ function normalizeMcpTransportContentTypeHeader(req: McpReq, method: string, par
   return JSON.stringify({ header: current ?? null });
 }
 
+const ACCESS_TOKEN_TTL_SECONDS = 60 * 60;
+/** Repart de zéro à chaque renouvellement : seul un client inactif aussi longtemps doit se reconnecter. */
+const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
 function makeAccessToken(opts: {
   guildId: string;
   keyId: string;
@@ -610,7 +614,7 @@ function makeAccessToken(opts: {
       subject: opts.keyId,
       issuer: opts.issuer,
       audience: opts.audience,
-      expiresIn: '1h',
+      expiresIn: ACCESS_TOKEN_TTL_SECONDS,
     }
   );
 }
@@ -1101,9 +1105,9 @@ export async function handleMCPRoutes(
       mcpLog(req, 'token_refresh_success', { guildId, clientId: rt.clientId, keyId: rt.keyId, resource: audience });
       sendOAuthTokenResponse(res, {
         access_token: makeAccessToken({ guildId, keyId: rt.keyId, issuer: base, audience }),
-        refresh_token: refreshToken,
+        refresh_token: sealRefreshToken({ ...rt, expiresAt: Date.now() + REFRESH_TOKEN_TTL_MS }),
         token_type: 'Bearer',
-        expires_in: 7776000,
+        expires_in: ACCESS_TOKEN_TTL_SECONDS,
         scope: 'mcp',
       });
       return true;
@@ -1178,7 +1182,7 @@ export async function handleMCPRoutes(
       guildId,
       keyId: ac.keyId,
       resource: tokenAudience,
-      expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
+      expiresAt: Date.now() + REFRESH_TOKEN_TTL_MS,
     });
     mcpLog(req, 'token_authorization_code_success', { guildId, clientId: ac.clientId, keyId: ac.keyId, resource: tokenAudience });
 
@@ -1186,7 +1190,7 @@ export async function handleMCPRoutes(
       access_token: makeAccessToken({ guildId, keyId: ac.keyId, issuer: base, audience: tokenAudience }),
       refresh_token: refreshToken,
       token_type: 'Bearer',
-      expires_in: 7776000,
+      expires_in: ACCESS_TOKEN_TTL_SECONDS,
       scope: 'mcp',
     });
     return true;
@@ -1243,6 +1247,7 @@ export async function handleMCPRoutes(
      * qui est derriere la cle.
      */
     let ownerId: string | null = null;
+    let keyName: string | null = null;
 
     if (directToken) {
       const mcpKey = await verifyMcpDirectToken(directToken, guildId, client);
@@ -1255,6 +1260,7 @@ export async function handleMCPRoutes(
       permissions = mcpKey.permissions;
       keyId = mcpKey.id;
       ownerId = mcpKey.ownerId ?? null;
+      keyName = mcpKey.name;
       mcpLog(req, 'mcp_direct_valid', { guildId, keyId, method: jsonRpcMethod(parsedBody), permissions });
     } else if (rawKey) {
       const mcpKey = rawKey.startsWith('mcp_')
@@ -1270,6 +1276,7 @@ export async function handleMCPRoutes(
       permissions = mcpKey.permissions;
       keyId = mcpKey.id;
       ownerId = mcpKey.ownerId ?? null;
+      keyName = mcpKey.name;
       mcpLog(req, 'mcp_bearer_valid', { guildId, keyId, tokenKind: rawKey.startsWith('mcp_') ? 'mcp_key' : 'oauth_jwt', method: jsonRpcMethod(parsedBody), permissions });
     } else if (basicCredentials) {
       const mcpKey = await verifyMcpKeyByClientCredentials(basicCredentials.clientId, basicCredentials.clientSecret, guildId, client);
@@ -1283,6 +1290,7 @@ export async function handleMCPRoutes(
       permissions = mcpKey.permissions;
       keyId = mcpKey.id;
       ownerId = mcpKey.ownerId ?? null;
+      keyName = mcpKey.name;
       mcpLog(req, 'mcp_basic_valid', { guildId, keyId, method: jsonRpcMethod(parsedBody), permissions });
     }
 
@@ -1309,6 +1317,7 @@ export async function handleMCPRoutes(
     const server = new McpServer({ name: 'kotbo', version: '1.0.0' });
     registerMcpTools(server, guildId, permissions, client, {
       keyId,
+      keyName,
       ownerId,
       listAllTools: !directToken && !rawKey && !basicCredentials,
       wwwAuthenticate: directToken ? undefined : authChallenge(req, url, guildId, 'insufficient_scope', 'Autorisation MCP Kotbo requise'),

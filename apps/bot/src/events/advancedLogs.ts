@@ -882,7 +882,7 @@ function buildMessageEditEmbed(
 
   // Long message : seulement les lignes changées ; le texte complet suit en `.txt`.
   if (!fitsWhole(beforeContent, afterContent)) {
-    return embed.addFields({ name: m.y5_advancedLogs_changed_lines({}, o), value: changedLinesBlock(beforeContent, afterContent, 1024), inline: false });
+    return embed.addFields({ name: m.y5_advancedLogs_changed_lines({}, o), value: changedLinesBlock(beforeContent, afterContent, 1024, o.locale), inline: false });
   }
 
   const before = beforeContent.trim().length > 0 ? truncate(beforeContent, 900) : m.y5_advancedLogs_no_text({}, o);
@@ -1149,7 +1149,7 @@ export function registerAdvancedLogsListener(client: Client): void {
 
     const files = fitsWhole(previousContent, newContent)
       ? undefined
-      : [textAttachment('message-modifie.txt', `=== Avant ===\n${previousContent}\n\n=== Après ===\n${newContent}\n`)];
+      : [textAttachment('message-modifie.txt', `=== ${m.y5_advancedLogs_before({}, o)} ===\n${previousContent}\n\n=== ${m.y5_advancedLogs_after({}, o)} ===\n${newContent}\n`)];
     await sendLogEmbed(newMessage.guild, embed, 'message_edit', [buildMemberCaseActionRow(snapshot.authorId, o.locale)], { tag: snapshot.authorTag, id: snapshot.authorId }, [newMessage.channelId], undefined, files);
   });
 
@@ -1591,7 +1591,7 @@ export function registerAdvancedLogsListener(client: Client): void {
       o,
     );
     const executor = await resolveAuditExecutorName(channel.guild, AuditLogEvent.ChannelCreate, channel.id);
-    await sendLogEmbed(channel.guild, embed, 'channel_lifecycle', logRows(buildLogEntityRow({ channelId: channel.id })), executor);
+    await sendLogEmbed(channel.guild, embed, 'channel_lifecycle', logRows(buildLogEntityRow({ channelId: channel.id }, o.locale)), executor);
   });
 
   client.on(Events.ChannelDelete, async (channel) => {
@@ -1660,14 +1660,14 @@ export function registerAdvancedLogsListener(client: Client): void {
     );
 
     const executor = await resolveAuditExecutorName(newChannel.guild, AuditLogEvent.ChannelUpdate, newChannel.id);
-    await sendLogEmbed(newChannel.guild, embed, 'channel_lifecycle', logRows(buildLogEntityRow({ channelId: newChannel.id })), executor);
+    await sendLogEmbed(newChannel.guild, embed, 'channel_lifecycle', logRows(buildLogEntityRow({ channelId: newChannel.id }, o.locale)), executor);
   });
 
   client.on(Events.GuildRoleCreate, async (role) => {
     const o = { locale: await resolveGuildLocale(role.guild.id, role.guild.preferredLocale) };
     const embed = buildRoleEventEmbed(m.y5_advancedLogs_role_created({}, o), 0x2a9d8f, role, m.y5_advancedLogs_color({ color: role.color.toString(16).padStart(6, '0') }, o), o);
     const executor = await resolveAuditExecutorName(role.guild, AuditLogEvent.RoleCreate, role.id);
-    await sendLogEmbed(role.guild, embed, 'role_lifecycle', logRows(buildLogEntityRow({ roleId: role.id })), executor);
+    await sendLogEmbed(role.guild, embed, 'role_lifecycle', logRows(buildLogEntityRow({ roleId: role.id }, o.locale)), executor);
   });
 
   client.on(Events.GuildRoleDelete, async (role) => {
@@ -1700,7 +1700,7 @@ export function registerAdvancedLogsListener(client: Client): void {
 
     const embed = buildRoleEventEmbed(m.y5_advancedLogs_role_updated({}, o), 0xf4a261, newRole, changes.join('\n'), o);
     const executor = await resolveAuditExecutorName(newRole.guild, AuditLogEvent.RoleUpdate, newRole.id);
-    await sendLogEmbed(newRole.guild, embed, 'role_lifecycle', logRows(buildLogEntityRow({ roleId: newRole.id })), executor);
+    await sendLogEmbed(newRole.guild, embed, 'role_lifecycle', logRows(buildLogEntityRow({ roleId: newRole.id }, o.locale)), executor);
   });
 
   client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {

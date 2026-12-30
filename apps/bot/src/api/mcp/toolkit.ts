@@ -211,6 +211,13 @@ export function resolveGuildChannel(guildId: string, client: Client, raw: string
   );
 }
 
+/** Fil du serveur par ID. Un fil archivé sort du cache : il se relit auprès de Discord. */
+export async function findThread(guild: Guild, id: string) {
+  const channel = guild.channels.cache.get(id)
+    ?? (SNOWFLAKE.test(id) ? await guild.channels.fetch(id).catch(() => null) : null);
+  return channel?.isThread() ? channel : null;
+}
+
 export type ForumResolution =
   | { ok: true; forum: ForumChannel }
   | { ok: false; response: ReturnType<typeof err> };
@@ -293,9 +300,8 @@ export function resolveForumTagIds(forum: ForumChannel, values: string[]):
     if (!tag) {
       return {
         ok: false,
-        response: err(`Tag de forum introuvable : « ${raw} ».`, {
-          availableTags: forum.availableTags.map((item) => ({ id: item.id, name: item.name })),
-        }),
+        // Dans le message : l'agent ne lit pas les métadonnées d'une erreur.
+        response: err(`Tag de forum introuvable : « ${raw} ». Tags disponibles : ${forum.availableTags.map((item) => item.name).join(', ') || 'aucun'}.`),
       };
     }
     if (!ids.includes(tag.id)) ids.push(tag.id);
@@ -427,8 +433,8 @@ export type McpToolContext = {
   client: Client;
   permissions: McpKeyPermission[];
   has: (p: McpKeyPermission) => boolean;
-  shouldRegister: (p: McpKeyPermission) => boolean;
-  guard: (permission: McpKeyPermission, handler: McpToolHandler) => McpToolHandler;
+  shouldRegister: (p: McpKeyPermission | McpKeyPermission[]) => boolean;
+  guard: (permission: McpKeyPermission | McpKeyPermission[], handler: McpToolHandler) => McpToolHandler;
   audit: (keyName: string | undefined, action: string, context: string, details: string) => Promise<unknown>;
   toolMeta: { securitySchemes: ToolSecurityScheme[] };
   /**
