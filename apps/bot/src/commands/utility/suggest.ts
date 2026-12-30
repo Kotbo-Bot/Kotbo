@@ -84,7 +84,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       interaction.client,
       { title: interaction.options.getString('title'), category: interaction.options.getString('category') },
     );
-    await interaction.editReply(m.b5_suggest_success({ id: suggestion.id }, { locale }));
+    await interaction.editReply((suggestion.messageId ? m.b5_suggest_success : m.b5_suggest_unpublished)({ id: suggestion.id }, { locale }));
   } catch (err: unknown) {
     await interaction.editReply(m.b5_suggest_error({ error: publicErrorMessage(err, m.b5_unknown_error({}, { locale })) }, { locale }));
   }

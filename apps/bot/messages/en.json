@@ -1005,6 +1005,7 @@
   "b5_suggest_option_desc": "Your idea in detail (without it, a form opens)",
   "b5_guild_only": "This command can only be used inside a server.",
   "b5_suggest_success": "Your suggestion has been published. (ID: `{id}`)",
+  "b5_suggest_unpublished": "Your suggestion is saved and staff can read it, but the bot couldn't post it in the channel. (ID: `{id}`)",
   "b5_suggest_error": "Couldn't publish the suggestion: {error}",
   "b5_suggestion_msg_title": "New suggestion",
   "b5_suggestion_msg_status": "Status",

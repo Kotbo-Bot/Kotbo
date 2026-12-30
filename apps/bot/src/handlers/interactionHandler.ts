@@ -1934,7 +1934,8 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
 
     try {
       const suggestion = await createSuggestion(guildId, interaction.user.id, interaction.user.username, content, client, { title, category });
-      await interaction.editReply({ content: gvwMessages.b5_suggest_success({ id: suggestion.id }, { locale }) });
+      const text = suggestion.messageId ? gvwMessages.b5_suggest_success : gvwMessages.b5_suggest_unpublished;
+      await interaction.editReply({ content: text({ id: suggestion.id }, { locale }) });
     } catch (err: unknown) {
       await interaction.editReply({
         content: gvwMessages.b5_suggest_error({ error: publicErrorMessage(err, gvwMessages.b5_unknown_error({}, { locale })) }, { locale }),

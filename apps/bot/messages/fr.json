@@ -1005,6 +1005,7 @@
   "b5_suggest_option_desc": "Ton idée en détail (sans elle, une fenêtre s'ouvre)",
   "b5_guild_only": "Cette commande doit être utilisée sur un serveur.",
   "b5_suggest_success": "Ta suggestion a été publiée. (ID : `{id}`)",
+  "b5_suggest_unpublished": "Ta suggestion est enregistrée et le staff peut la lire, mais le bot n'a pas pu la publier dans le salon. (ID : `{id}`)",
   "b5_suggest_error": "Impossible de publier la suggestion : {error}",
   "b5_suggestion_msg_title": "Nouvelle suggestion",
   "b5_suggestion_msg_status": "Statut",
