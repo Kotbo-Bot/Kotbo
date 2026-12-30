@@ -83,14 +83,14 @@ export default defineConfig({
     reportCompressedSize: false,
     rollupOptions: {
       output: {
-        manualChunks(id) {
-          // Le registre n'importe désormais que les icônes réellement
-          // utilisées. Garder Lucide dans un chunk stable permet à nginx de le
-          // conserver un an entre deux déploiements du code applicatif.
-          if (id.includes('node_modules/lucide-svelte')) {
-            return 'vendor-icons'
-          }
-          return undefined
+        // Le registre n'importe que les icônes utilisées : un bloc stable, gardé
+        // un an par nginx entre deux déploiements. Le moteur Svelte passe avant,
+        // sinon il suit les icônes et la page de connexion les télécharge toutes.
+        codeSplitting: {
+          groups: [
+            { name: 'vendor-svelte', test: /node_modules[\\/]svelte[\\/]/, priority: 2 },
+            { name: 'vendor-icons', test: /node_modules[\\/]lucide-svelte/, priority: 1 },
+          ],
         },
       },
     },
