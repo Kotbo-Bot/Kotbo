@@ -9,7 +9,7 @@ import { resolveViewTimezone } from '../../../utils/timezone.js';
 import * as altAccountService from '../../../services/moderation/altAccountService.js';
 import { invalidateLinkedCaches, onAccountsLinked, setPrimaryAccount } from '../../../services/moderation/linkedSanctionService.js';
 import { pickPrimary } from '../../../services/moderation/linkedSanctionSettings.js';
-import { scanGuildMembersForYoungAccounts, getDetectionEvidence, type DetectionEvidence } from '../../../services/moderation/dcDetectionService.js';
+import { scanGuildMembersForYoungAccounts, getDetectionEvidence, loadRecentUsernames, type DetectionEvidence } from '../../../services/moderation/dcDetectionService.js';
 import { recordDecision, undoFalsePositive } from '../../../services/moderation/dc/learning.js';
 import { getMemberIdentities, memberProfileIdentity, resolveMemberAvatarUrl, resolveMissingMemberIdentities } from '../../../services/moderation/memberIdentityService.js';
 
@@ -19,7 +19,7 @@ const DETECTION_EVIDENCE_CONCURRENCY = 8;
 import { findPresenceOptOuts } from '../../../services/core/presencePrivacyService.js';
 import { LinkedAccountType, LinkedAccountStatus } from '@prisma/client';
 import { withInviterAvatars } from '../../../services/analytics/inviterAvatars.js';
-import { getGuildName, getGuildMembers, buildMemberCaseData, pushAudit, safePushAudit, broadcastDashboardStateChange, formatDurationFr, getDashboardUrl, type MemberCaseQuickAction, type FeatureAccessMap } from '../../shared.js';
+import { getGuildName, buildMemberCaseData, pushAudit, safePushAudit, broadcastDashboardStateChange, formatDurationFr, getDashboardUrl, type MemberCaseQuickAction, type FeatureAccessMap } from '../../shared.js';
 import {
   recordAppliedSanction,
   registerBanSanction,
@@ -311,18 +311,6 @@ export function createMembersRouter(client: Client) {
         return send(c, { error: "Accès refusé. Le module Détections n'est pas accessible." }, 403);
       }
 
-      const discordGuild = client.guilds.cache.get(guildId);
-      const discordMembers = new Map<string, GuildMember>();
-
-      if (discordGuild) {
-        const allServerMembers = await getGuildMembers(discordGuild).catch(() => null);
-        if (allServerMembers) {
-          for (const member of allServerMembers.values()) {
-            discordMembers.set(member.id, member);
-          }
-        }
-      }
-
       const suspiciousMembersRaw = await prisma.memberProfile.findMany({
         where: { guildId, isSuspectedDC: true },
         orderBy: [{ lastSeenAt: 'desc' }, { guildJoinedAt: 'desc' }],
@@ -343,6 +331,23 @@ export function createMembersRouter(client: Client) {
         return true;
       });
 
+      // Seuls les suspects sont demandés à Discord : charger tout le serveur prenait
+      // des dizaines de secondes sur les gros serveurs.
+      const discordGuild = client.guilds.cache.get(guildId);
+      const discordMembers = new Map<string, GuildMember>();
+      if (discordGuild) {
+        const ids = suspiciousMembers.map((member) => member.userId);
+        for (const id of ids) {
+          const member = discordGuild.members.cache.get(id);
+          if (member) discordMembers.set(id, member);
+        }
+        const missing = ids.filter((id) => !discordMembers.has(id));
+        for (let start = 0; start < missing.length; start += 100) {
+          const found = await discordGuild.members.fetch({ user: missing.slice(start, start + 100), time: 5_000 }).catch(() => null);
+          for (const member of found?.values() ?? []) discordMembers.set(member.id, member);
+        }
+      }
+
       // Confidentialité : un membre ayant coupé le suivi de sa présence
       // n'expose pas son statut en ligne, même dans une vue de modération.
       const presenceOptOuts = await findPresenceOptOuts(guildId, suspiciousMembers.map((member) => member.userId));
@@ -357,13 +362,20 @@ export function createMembersRouter(client: Client) {
       // dépasser le délai du dashboard, qui affichait alors une liste vide.
       // Elle se lit suspect par suspect, sur GET /detections/:userId.
       const limit = pLimit(DETECTION_EVIDENCE_CONCURRENCY);
+      const recentUsernames = loadRecentUsernames(guildId);
+      recentUsernames.catch(() => null); // l'échec est rattrapé par suspect, ci-dessous
       const evidences = await Promise.all(
-        suspiciousMembers.map((member) => limit(() => getDetectionEvidence(guildId, member.userId, { deep: false }).catch(() => null))),
+        suspiciousMembers.map((member) => limit(() => getDetectionEvidence(guildId, member.userId, { deep: false, recentUsernames }).catch(() => null))),
       );
 
       const altIds = new Set<string>();
       for (const evidence of evidences) {
         for (const altId of evidence?.suspectedAlts?.slice(0, 5) ?? []) altIds.add(altId);
+      }
+
+      for (const altId of altIds) {
+        const member = discordGuild?.members.cache.get(altId);
+        if (member) discordMembers.set(altId, member);
       }
 
       const altProfiles = altIds.size > 0

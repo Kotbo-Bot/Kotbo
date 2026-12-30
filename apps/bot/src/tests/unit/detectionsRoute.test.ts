@@ -50,6 +50,7 @@ const dcServicePath = path.resolve(__dirname, '../../services/moderation/dcDetec
 for (const ext of ['ts', 'js']) {
   mock.module(path.resolve(__dirname, `../../services/moderation/dcDetectionService.${ext}`), () =>
     completeModuleMock(dcServicePath, {
+      loadRecentUsernames: async () => [],
       getDetectionEvidence: async (_guildId: string, userId: string, options?: { deep?: boolean }) => {
         evidenceCalls.push({ userId, deep: options?.deep });
         return evidenceResult;

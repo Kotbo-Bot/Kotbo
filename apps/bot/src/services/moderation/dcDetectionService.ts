@@ -730,13 +730,22 @@ export async function analyzeMemberJoin(member: GuildMember, joinInvite?: JoinIn
 }
 
 // ─── Recalcul de l'évidence depuis la DB (endpoint dashboard) ─────────────────
+/** Derniers arrivés comparés par pseudo. La liste les charge une fois pour tous ses suspects. */
+export function loadRecentUsernames(guildId: string) {
+  return prisma.memberProfile.findMany({
+    // Un de plus : le membre analysé en est retiré.
+    where: { guildId, username: { not: null } }, take: 201, orderBy: { guildJoinedAt: 'desc' },
+    select: { userId: true, username: true },
+  });
+}
+
 // `deep: false` saute l'analyse profonde (messages, vocal, technique) : la liste
 // du dashboard calcule les preuves de tous les suspects d'un coup et dépassait
 // son délai avec elle.
 export async function getDetectionEvidence(
   guildId: string,
   userId: string,
-  { deep = true }: { deep?: boolean } = {},
+  { deep = true, recentUsernames }: { deep?: boolean; recentUsernames?: ReturnType<typeof loadRecentUsernames> } = {},
 ): Promise<DetectionEvidence | null> {
   const profile = await prisma.memberProfile.findUnique({
     where: { guildId_userId: { guildId, userId } },
@@ -779,7 +788,7 @@ export async function getDetectionEvidence(
       where: {
         guildId, userId: { not: userId },
         accountCreatedAt: { gte: new Date(profile.accountCreatedAt.getTime() - ACCOUNT_CREATION_PROXIMITY_MS), lte: new Date(profile.accountCreatedAt.getTime() + ACCOUNT_CREATION_PROXIMITY_MS) }
-      }, take: 10
+      }, take: 10, select: { userId: true, accountCreatedAt: true }
     });
     for (const p of near) {
       const diffMs = Math.abs((p.accountCreatedAt?.getTime() ?? 0) - profile.accountCreatedAt.getTime());
@@ -790,9 +799,7 @@ export async function getDetectionEvidence(
 
   if (profile.username) {
     const base = extractUsernameBase(profile.username);
-    const others = await prisma.memberProfile.findMany({
-      where: { guildId, userId: { not: userId }, username: { not: null } }, take: 200, orderBy: { guildJoinedAt: 'desc' }
-    });
+    const others = (await (recentUsernames ?? loadRecentUsernames(guildId))).filter((o) => o.userId !== userId).slice(0, 200);
     for (const o of others) {
       if (!o.username) continue;
       const sim = getSimilarityScore(profile.username, o.username);
@@ -811,7 +818,7 @@ export async function getDetectionEvidence(
       where: {
         guildId, userId: { not: userId },
         guildJoinedAt: { gte: new Date(profile.guildJoinedAt.getTime() - JOIN_PROXIMITY_MS), lte: new Date(profile.guildJoinedAt.getTime() + JOIN_PROXIMITY_MS) }
-      }, take: 5
+      }, take: 5, select: { userId: true, guildJoinedAt: true }
     });
     for (const j of nearJoin) {
       const diffMs = Math.abs((j.guildJoinedAt?.getTime() ?? 0) - profile.guildJoinedAt.getTime());
