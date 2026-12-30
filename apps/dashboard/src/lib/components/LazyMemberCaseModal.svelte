@@ -6,6 +6,8 @@
   import type { ComponentProps } from 'svelte';
   import type MemberCaseModal from './MemberCaseModal.svelte';
 
+  // La règle vise les éléments personnalisés : ce composant transmet tout tel quel.
+  // eslint-disable-next-line svelte/valid-compile
   const props: ComponentProps<typeof MemberCaseModal> = $props();
 
   let opened = $state(false);

@@ -9,7 +9,7 @@ const source = readFileSync(join(import.meta.dir, 'dynamicMessages.ts'), 'utf8')
 
 describe('messages à clé calculée', () => {
   it('sont tous listés', () => {
-    const listed = [...source.matchAll(/^  (\w+): m\.\1,$/gm)].map(([, key]) => key);
+    const listed = [...source.matchAll(/^ {2}(\w+): m\.\1,$/gm)].map(([, key]) => key);
     expect(listed.sort()).toEqual(Object.keys(messages).filter((key) => COMPUTED.test(key)).sort());
   });
 });
