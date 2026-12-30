@@ -29,7 +29,7 @@ COPY apps/dashboard/messages messages
 # meme valeur par defaut que le plugin, et le runtime genere en depend.
 RUN bunx @inlang/paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide \
       --strategy localStorage preferredLanguage baseLocale \
-      --output-structure locale-modules
+      --output-structure message-modules
 
 # Copy dashboard source and workspace packages
 WORKDIR /app

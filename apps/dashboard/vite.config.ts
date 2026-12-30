@@ -27,7 +27,7 @@ const localEnvDir = resolve(dashboardDir, '.')
 const rootEnvDir = resolve(dashboardDir, '../..')
 const envDir = existsSync(resolve(localEnvDir, '.env')) ? localEnvDir : rootEnvDir
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   envDir,
   envPrefix: ['VITE_', 'DISCORD_'],
   plugins: [
@@ -46,7 +46,9 @@ export default defineConfig({
             project: './project.inlang',
             outdir: './src/lib/paraglide',
             strategy: ['localStorage', 'preferredLanguage', 'baseLocale'],
-            outputStructure: 'locale-modules',
+            // Au build, un fichier par message : chaque page n'emporte que les siens.
+            // En dev, ce serait des milliers de requêtes. Aligné sur DockerfileDash.
+            outputStructure: command === 'build' ? 'message-modules' : 'locale-modules',
           }),
         ]),
     demoHead(),
@@ -95,4 +97,4 @@ export default defineConfig({
       },
     },
   },
-})
+}))
