@@ -84,6 +84,10 @@ export type ShipImageInput = { theme: SeaTheme; ship: Ship; parts: readonly stri
 /** La photo de la baleine blanche, légendée du nom de son auteur. */
 export type PhotoImageInput = { theme: SeaTheme; caption: string; card: ImageCard };
 
+/** L'image d'une annonce : ce qui vient de surgir en mer, ou d'y être trouvé. */
+export type NewsSubject = 'KRAKEN' | 'BEATEN' | 'RIDDLE' | 'RAID';
+export type NewsImageInput = { theme: SeaTheme; subject: NewsSubject; card: ImageCard };
+
 /** Le parchemin de l'énigme. Un indice inconnu dit quand il se dévoilera. */
 export type RiddleImageInput = { theme: SeaTheme; clues: readonly { text: string; known: boolean }[]; found: boolean; card: ImageCard };
 
@@ -786,6 +790,23 @@ async function drawEncounterImage({ theme, encounter, ship, choices, card }: Enc
   return encodeCanvas(canvas, 'png');
 }
 
+/** Ce que montre l'annonce de chaque nouvelle, du fond vers l'avant. */
+const NEWS_SCENES: Record<NewsSubject, readonly Placed[]> = {
+  KRAKEN: [{ x: 600, y: 520, sprite: kraken, scale: 8 }],
+  BEATEN: [{ x: 850, y: 400, sprite: kraken, scale: 3.4 }, { x: 420, y: 560, sprite: boat(CORAL), scale: 7 }],
+  RIDDLE: [{ x: 600, y: 560, sprite: chest, scale: 18 }],
+  RAID: [{ x: 300, y: 400, sprite: pirates, scale: 4.4 }, { x: 900, y: 420, sprite: pirates, scale: 4.4 }, { x: 600, y: 610, sprite: pirates, scale: 7.4 }],
+};
+
+async function drawNewsImage({ theme, subject, card }: NewsImageInput): Promise<Buffer> {
+  const canvas = createCanvas(WIDTH, HEIGHT);
+  const ctx = canvas.getContext('2d');
+  fillOpenSea(ctx, theme, 23);
+  for (const placed of NEWS_SCENES[subject]) drawSprite(ctx, placed);
+  drawCard(ctx, card);
+  return encodeCanvas(canvas, 'png');
+}
+
 /** Où pointent les étiquettes du bateau : cale, réserve, coque, canons. */
 const SHIP_PINS: readonly Point[] = [{ x: 850, y: 430 }, { x: 350, y: 430 }, { x: 600, y: 665 }, { x: 330, y: 600 }];
 
@@ -888,6 +909,10 @@ export function renderIslandImage(input: IslandImageInput): Promise<Buffer | nul
 
 export function renderEncounterImage(input: EncounterImageInput): Promise<Buffer | null> {
   return guarded(() => drawEncounterImage(input));
+}
+
+export function renderNewsImage(input: NewsImageInput): Promise<Buffer | null> {
+  return guarded(() => drawNewsImage(input));
 }
 
 export function renderShipImage(input: ShipImageInput): Promise<Buffer | null> {

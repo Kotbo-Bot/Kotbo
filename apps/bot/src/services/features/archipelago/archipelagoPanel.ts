@@ -17,13 +17,14 @@ import {
   SeparatorBuilder,
   SeparatorSpacingSize,
   TextDisplayBuilder,
-  type ButtonInteraction,
+  type OverflowMenuBuilder,
 } from 'discord.js';
+import { overflowMenu, type ActionInteraction } from '../../../utils/actionMenu.js';
 import { getEffectiveLocale } from '../../../utils/i18n.js';
 import * as m from '../../../lib/paraglide/messages.js';
 import { replyPanelError, respond, type Locale, type PanelRow, type PanelView } from '../rpgPanelService.js';
 import { trackRpgObjective } from '../rpg/rpgObjectiveTracker.js';
-import { announceSea, type SeaNews } from './archipelagoAnnounce.js';
+import { ARCHIPELAGO_COLOR, BOARD_ID, announceSea, type SeaNews } from './archipelagoAnnounce.js';
 import {
   ArchipelagoRefused,
   CLUE_PERCENTS,
@@ -76,6 +77,7 @@ import {
   actArchipelago,
   archipelagoLeaderboard,
   getBestiary,
+  getJournal,
   listCrew,
   loadArchipelagoGame,
   sailorNames,
@@ -83,10 +85,10 @@ import {
   type ArchipelagoGame,
   type RaidNotice,
 } from './archipelagoService.js';
+import { journalLines, type Journal } from './archipelagoJournal.js';
 import { sceneOf } from './archipelagoTown.js';
 
 export const ARCHIPELAGO_PREFIX = 'arc:';
-const COLOR = 0x1c9fc9;
 
 // ─────────────────────────────────────────────────────────────
 // Boutons
@@ -160,8 +162,10 @@ function button(customId: string, label: string, style: ButtonStyle, disabled = 
 
 const row = (...buttons: ButtonBuilder[]): PanelRow => new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons);
 
+const screenId = (ownerId: string, screen: Screen): string => `${ARCHIPELAGO_PREFIX}${screen}:${ownerId}`;
+
 function screenButton(ownerId: string, screen: Screen, label: string, style = ButtonStyle.Secondary): ButtonBuilder {
-  return button(`${ARCHIPELAGO_PREFIX}${screen}:${ownerId}`, label, style);
+  return button(screenId(ownerId, screen), label, style);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -454,7 +458,7 @@ export function statusLines(game: Pick<ArchipelagoGame, 'sailor' | 'context'>, l
 const text = (container: ContainerBuilder, content: string) => container.addTextDisplayComponents(new TextDisplayBuilder().setContent(content));
 
 function screen(title: string, notes: readonly string[]): ContainerBuilder {
-  const container = new ContainerBuilder().setAccentColor(COLOR);
+  const container = new ContainerBuilder().setAccentColor(ARCHIPELAGO_COLOR);
   text(container, `## ${title}`);
   if (notes.length > 0) text(container, notes.map((note) => `> ${note}`).join('\n'));
   return container;
@@ -472,8 +476,17 @@ function bonusNotes(game: ArchipelagoGame, locale: Locale): string[] {
   return game.bonus > 0 ? [m.arc_bonus_received({ reward: doubloonsText(game.bonus, locale) }, { locale })] : [];
 }
 
-function footerRow(ownerId: string, locale: Locale, extra: ButtonBuilder[] = []): PanelRow {
-  return row(...extra, screenButton(ownerId, 'ship', m.arc_nav_ship({}, { locale })), screenButton(ownerId, 'top', m.arc_nav_top({}, { locale })), screenButton(ownerId, 'rules', m.arc_nav_rules({}, { locale })));
+/** Ce qui sert à chaque tour reste en bouton, `lead` puis le bateau ; ce qui se consulte va dans le menu « ... ». */
+function footerRow(ownerId: string, locale: Locale, lead: ButtonBuilder): PanelRow {
+  const entry = (screen: Screen, label: Text) => ({ id: screenId(ownerId, screen), label: label({}, { locale }) });
+  return new ActionRowBuilder<ButtonBuilder | OverflowMenuBuilder>().addComponents(
+    lead,
+    screenButton(ownerId, 'ship', m.arc_nav_ship({}, { locale })),
+    overflowMenu([
+      { label: m.arc_menu_sea({}, { locale }), entries: [entry('riddle', m.arc_nav_riddle), entry('top', m.arc_nav_top), entry('rules', m.arc_nav_rules)] },
+      { label: m.arc_menu_ship({}, { locale }), entries: [entry('beasts', m.arc_nav_bestiary), entry('decor', m.arc_nav_decor)] },
+    ]),
+  );
 }
 
 /** Boutons que Discord accepte sur une rangée. */
@@ -505,10 +518,7 @@ export function seaComponents(game: ArchipelagoGame, ownerId: string, locale: Lo
   if (castawayInReach(progress, position)) show('RESCUE', ButtonStyle.Success);
   if (offered.some((action) => action.kind === 'SOS')) show('SOS', ButtonStyle.Danger);
   if (whaleInReach(sea, progress, position, game.context.dayKey)) show('PHOTO', ButtonStyle.Success);
-  return [compass([0, 1, 2]), compass([5, 4, 3]), ...(here.length > 0 ? [row(...here.slice(0, ROW_MAX))] : []), footerRow(ownerId, locale, [
-    screenButton(ownerId, 'sea', m.arc_nav_refresh({}, { locale })),
-    screenButton(ownerId, 'riddle', m.arc_nav_riddle({}, { locale })),
-  ])];
+  return [compass([0, 1, 2]), compass([5, 4, 3]), ...(here.length > 0 ? [row(...here.slice(0, ROW_MAX))] : []), footerRow(ownerId, locale, screenButton(ownerId, 'sea', m.arc_nav_refresh({}, { locale })))];
 }
 
 /** Assaillants dessinés devant la ville assiégée. */
@@ -595,7 +605,7 @@ export function islandComponents(game: ArchipelagoGame, island: Island, ownerId:
         action.kind === 'CLIMB' || action.kind === 'DEFEND' || (action.kind === 'SEARCH' && action.daring) ? ButtonStyle.Danger : ButtonStyle.Success,
         refusal !== null,
       ))),
-      footerRow(ownerId, locale, [screenButton(ownerId, 'sea', m.arc_nav_sea({}, { locale }), ButtonStyle.Primary)]),
+      footerRow(ownerId, locale, screenButton(ownerId, 'sea', m.arc_nav_sea({}, { locale }), ButtonStyle.Primary)),
     ],
   };
 }
@@ -784,8 +794,8 @@ async function buildLeaderboardView(guildId: string, ownerId: string, locale: Lo
     ? ranking.map((entry, index) => `${index + 1}. <@${entry.userId}> · ${m.arc_renown_amount({ amount: entry.renown }, { locale })}`).join('\n')
     : m.arc_top_empty({}, { locale }));
   text(container, `-# ${m.arc_top_note({}, { locale })}`);
-  const extra = [screenButton(ownerId, 'sea', m.arc_nav_sea({}, { locale }), ButtonStyle.Primary), screenButton(ownerId, 'beasts', m.arc_nav_bestiary({}, { locale }))];
-  return { embeds: [], container, components: [footerRow(ownerId, locale, extra)], files: [] };
+  const back = screenButton(ownerId, 'sea', m.arc_nav_sea({}, { locale }), ButtonStyle.Primary);
+  return { embeds: [], container, components: [footerRow(ownerId, locale, back)], files: [] };
 }
 
 async function buildBestiaryView(guildId: string, ownerId: string, locale: Locale, notes: readonly string[]): Promise<PanelView> {
@@ -835,8 +845,15 @@ async function buildScreen(guildId: string, ownerId: string, locale: Locale, wan
     : buildSeaView(guildId, ownerId, locale, game, notes);
 }
 
-export function buildArchipelagoHome(guildId: string, ownerId: string, locale: Locale): Promise<PanelView> {
-  return buildScreen(guildId, ownerId, locale, 'sea');
+async function journalNotes(guildId: string, journal: Journal, locale: Locale): Promise<string[]> {
+  const names = await sailorNames(guildId, [...new Set([...journal.krakenHits, ...journal.raiders, ...journal.islands])]);
+  return journalLines(journal, (userId) => names.get(userId) || m.arc_unknown_sailor({}, { locale }), (stage) => TOWN_LABELS[stage]({}, { locale }), locale);
+}
+
+/** L'écran d'arrivée : la mer, et ce que les autres y ont fait entre-temps. */
+export async function buildArchipelagoHome(guildId: string, ownerId: string, locale: Locale): Promise<PanelView> {
+  const journal = await getJournal(guildId, ownerId);
+  return buildScreen(guildId, ownerId, locale, 'sea', journal ? await journalNotes(guildId, journal, locale) : []);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -847,7 +864,7 @@ const TOWN_NEWS: Record<number, SeaNews> = { 1: 'TOWN_1', 2: 'TOWN_2', 3: 'TOWN_
 const RAID_NEWS: Record<RaidNotice, SeaNews> = { RAID: 'RAID', RAID_LOST: 'RAID_LOST' };
 
 /** Ce qui concerne tout le serveur s'annonce dans le salon réglé, sinon là où cela vient d'arriver. */
-async function announceNews(interaction: ButtonInteraction, seaNumber: number, { milestones, outcome, sea, notices }: ArchipelagoActResult, locale: Locale): Promise<void> {
+async function announceNews(interaction: ActionInteraction, seaNumber: number, { milestones, outcome, sea, progress, dayKey, notices }: ArchipelagoActResult, locale: Locale): Promise<void> {
   const reached = milestones.at(-1);
   const all: SeaNews[] = [
     ...notices.map((notice) => RAID_NEWS[notice]),
@@ -871,14 +888,14 @@ async function announceNews(interaction: ButtonInteraction, seaNumber: number, {
   for (const news of all) {
     await announceSea(
       interaction.client,
-      { guildId: interaction.guildId!, seaNumber, seaName: sea.name, news, locale, details: news === 'BEATEN' ? bounty : news === 'RAID_WON' ? defenders : undefined },
-      ({ content, files, allowedMentions }) => interaction.followUp({ content, files, allowedMentions }),
+      { guildId: interaction.guildId!, seaNumber, seaName: sea.name, news, locale, moment: { sea, progress, dayKey }, details: news === 'BEATEN' ? bounty : news === 'RAID_WON' ? defenders : undefined },
+      (card) => interaction.followUp(card),
     );
   }
 }
 
 /** Un appel se publie dans le salon, et prévient le marin quand on lui répond. */
-async function publishRescue(interaction: ButtonInteraction, action: ArchipelagoAction, { outcome, sea }: ArchipelagoActResult, locale: Locale): Promise<void> {
+async function publishRescue(interaction: ActionInteraction, action: ArchipelagoAction, { outcome, sea }: ArchipelagoActResult, locale: Locale): Promise<void> {
   const sailor = `<@${interaction.user.id}>`;
   const message = action.kind === 'SOS' ? { content: m.arc_sos_call({ sailor, name: sea.name }, { locale }), allowedMentions: { parse: [] } }
     : outcome.rescued ? { content: m.arc_sos_answered({ sailor, castaway: `<@${outcome.rescued}>`, count: SOS_SUPPLIES }, { locale }), allowedMentions: { users: [outcome.rescued] } }
@@ -888,7 +905,7 @@ async function publishRescue(interaction: ButtonInteraction, action: Archipelago
 
 const PHOTO_FILENAME = 'archipel-baleine.png';
 /** La première photo du jour se montre à tout le salon, sans dire où nage la baleine. */
-async function publishPhoto(interaction: ButtonInteraction, { outcome, sea }: ArchipelagoActResult, locale: Locale): Promise<void> {
+async function publishPhoto(interaction: ActionInteraction, { outcome, sea }: ArchipelagoActResult, locale: Locale): Promise<void> {
   if (!outcome.photo?.first) return;
   const { id } = interaction.user;
   const name = (await sailorNames(interaction.guildId!, [id])).get(id) || interaction.user.displayName;
@@ -907,7 +924,19 @@ async function publishPhoto(interaction: ButtonInteraction, { outcome, sea }: Ar
 /** Écran qui suit chaque action ; une action d'île reste sur l'île. */
 const SCREEN_AFTER: Partial<Record<ArchipelagoAction['kind'], Screen>> = { MOVE: 'sea', LOOT: 'sea', FIGHT: 'sea', HUNT: 'sea', MEET: 'sea', UPGRADE: 'ship', SAIL: 'ship', PET: 'ship', DECOR: 'decor', SOS: 'sea', RESCUE: 'sea', PHOTO: 'sea', DIVE: 'riddle' };
 
-export async function handleArchipelagoButton(interaction: ButtonInteraction): Promise<void> {
+/** Depuis une annonce, chacun ouvre sa partie, visible de lui seul : le salon des annonces reste lisible. */
+async function boardFromNews(interaction: ActionInteraction, guildId: string): Promise<void> {
+  const locale = await getEffectiveLocale(interaction);
+  try {
+    await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
+    await respond(interaction, await buildArchipelagoHome(guildId, interaction.user.id, locale));
+  } catch (error) {
+    await replyPanelError(interaction, error, locale);
+  }
+}
+
+export async function handleArchipelagoButton(interaction: ActionInteraction): Promise<void> {
+  if (interaction.customId === BOARD_ID && interaction.guildId) return boardFromNews(interaction, interaction.guildId);
   const route = parseArchipelagoRoute(interaction.customId);
   if (!route || !interaction.guildId) return;
   const { guildId } = interaction;

@@ -24,8 +24,10 @@ import {
   type ButtonInteraction,
   type Client,
   type GuildMember,
+  type MenuActionItemInteraction,
   type MessageActionRowComponentBuilder,
   type ModalSubmitInteraction,
+  type OverflowMenuBuilder,
   type StringSelectMenuInteraction,
   type User,
   type UserSelectMenuInteraction,
@@ -249,7 +251,7 @@ const FIGHT_MIN_HEALTH = 5;
 const BOSS_ENERGY_COST = 30;
 const BOSS_MIN_HEALTH = 10;
 const COMBAT_TURN_TIMEOUT_MS = 60 * 1000;
-export type PanelRow = ActionRowBuilder<ButtonBuilder | StringSelectMenuBuilder>;
+export type PanelRow = ActionRowBuilder<ButtonBuilder | StringSelectMenuBuilder | OverflowMenuBuilder>;
 
 /**
  * Un écran du hub.
@@ -347,7 +349,7 @@ export async function ensureOwner(interaction: PanelInteraction, ownerId: string
   return false;
 }
 
-export async function replyPanelError(interaction: PanelInteraction, err: unknown, locale: Locale): Promise<void> {
+export async function replyPanelError(interaction: PanelInteraction | MenuActionItemInteraction, err: unknown, locale: Locale): Promise<void> {
   const embed = errorEmbed(m.rpg_generic_error_title({}, { locale }), localizedErrorMessage(err, locale, m.rpg_generic_error_desc({}, { locale })));
 
   // Les écrans qui défèrent l'interaction (combat, boss) ne peuvent plus utiliser `reply` :
@@ -455,7 +457,7 @@ export function withNote(view: PanelView, text: string): PanelView {
   return view;
 }
 
-export async function respond(interaction: PanelInteraction, view: PanelView): Promise<void> {
+export async function respond(interaction: PanelInteraction | MenuActionItemInteraction, view: PanelView): Promise<void> {
   const payload = renderPanelView(view);
 
   if (interaction.deferred) {

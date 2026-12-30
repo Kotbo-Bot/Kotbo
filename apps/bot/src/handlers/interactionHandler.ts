@@ -141,6 +141,12 @@ async function routeSharedAction(interaction: ActionInteraction): Promise<boolea
     await handleAppealButton(interaction.client, customId, interaction);
     return true;
   }
+  // L'Archipel (/archipelago) - navigation, îles, classement
+  if (customId.startsWith('arc:')) {
+    const { handleArchipelagoButton } = await import('../services/features/archipelago/archipelagoPanel.js');
+    await handleArchipelagoButton(interaction);
+    return true;
+  }
   if (customId.startsWith('aegis:')) {
     const member = await resolveGuildMemberByUserId(interaction, interaction.user.id);
     if (!interaction.guildId || !(await canModerate(member, interaction.guildId))) {
@@ -876,13 +882,6 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
   if (customId.startsWith('twr:')) {
     const { handleTowerButton } = await import('../services/features/rpg/rpgTowerPanel.js');
     await handleTowerButton(client, customId, interaction);
-    return;
-  }
-
-  // L'Archipel (/archipelago) - navigation, îles, classement
-  if (customId.startsWith('arc:')) {
-    const { handleArchipelagoButton } = await import('../services/features/archipelago/archipelagoPanel.js');
-    await handleArchipelagoButton(interaction);
     return;
   }
 
