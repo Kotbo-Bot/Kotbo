@@ -11,20 +11,48 @@ Le droit demandé par un outil se lit dans son nom (`mcpToolRight`) :
 
 | Préfixe | Droit |
 |---|---|
-| `get_`, `list_`, `search_`, `read_` | `canView` |
+| `get_`, `list_`, `search_`, `read_`, `export_`, `check_`, `analyze_` | `canView` |
 | `update_`, `set_`, `save_`, `reorder_` | `canConfigure` |
 | `delete_`, `remove_`, `dissolve_`, `void_`, `revoke_`, `cancel_` | `canDelete` |
 | le reste | `canModerate` |
 
-Un outil dont le nom ne correspond à aucun module reste hors de cette garde. Le
-rattachement est dans `apps/bot/src/api/mcp/toolModules.ts`.
+Un geste Discord générique est rangé sous un module du noyau, pour les seules
+clés qui ont des règles : rôles des membres, vocal et invitations sous
+`members`, salons, messages, webhooks et réglages du serveur sous `settings`,
+anti-raid sous `raid_protection`, journal sous `activity`, bascule des modules
+et matrice sous `modules`. Restent ouverts à toute clé : `get_guide`,
+`list_channels`, `list_roles`, `get_server_info` et `request_staff_approval`.
+Le rattachement est dans `apps/bot/src/api/mcp/toolModules.ts`.
+
+## Actions soumises à l'accord d'un administrateur
+
+`add_role`, `manage_member_roles`, `create_role` et `update_role_permissions`
+refusent d'accorder `Administrator`, `ManageGuild` ou `ManageRoles` sans
+`approval_id`. Le refus donne l'`action_name` à passer à
+`request_staff_approval` ; l'accord vaut une heure, pour cette action et une
+seule fois. Une permission que le membre ou le rôle a déjà ne demande rien.
+
+Un réglage qui ferait donner un tel rôle par le bot (grade ou hiérarchie staff,
+palier de niveau, saison, boutique, anniversaire, RPG, réponse automatique, menu
+d'accueil, automatisation) est refusé : il se fait depuis le dashboard.
+
+Les rôles de la cellule de suivi ne se modifient pas par le MCP, et le salon de
+ses alertes reste fermé, fils compris.
+
+## Journal
+
+La ligne du journal porte le nom de la clé utilisée, quoi que l'agent mette dans
+`key_name`. Une écriture réussie qui n'a pas sa propre ligne en reçoit une,
+« Outil MCP - <nom> », avec les identifiants visés et jamais les textes libres.
 
 ## Page Intégrations restreignable
 
 La page Connecter une IA (`/mcp-settings`) correspond à la fonctionnalité
 `mcp_integrations` du Centre de gestion. Sans règle, seuls les administrateurs y
 accèdent. Un rôle à qui l'on donne « Configurer » peut lire et gérer les clés
-sans être administrateur ; la lecture exige aussi ce droit explicite.
+sans être administrateur ; la lecture exige aussi ce droit explicite. Une clé
+s'arrête quand son propriétaire perd ce droit. Hors administrateur, chacun
+n'obtient l'URL directe que de ses propres clés.
 
 ## Anti-raid
 
@@ -53,7 +81,7 @@ L'état du raid mode (actif ou non) se lit mais ne se modifie pas par ces outils
   Serveur boost niveau 3.
 - `holographic` : style holographique, qui remplace les couleurs. Serveur boost
   niveau 3.
-- `icon_url` : URL `https` d'une image. Serveur boost niveau 2.
+- `icon_url` : URL `https` publique d'une image (256 Ko au plus). Serveur boost niveau 2.
 - `unicode_emoji` : emoji Unicode, alternative à `icon_url`.
 
 ## Giveaways

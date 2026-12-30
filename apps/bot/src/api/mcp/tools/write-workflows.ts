@@ -172,7 +172,8 @@ function toRecipe(input: RecipeInput): Recipe {
 /** Une recette refusée doit dire quoi corriger, pas seulement qu'elle est fausse. */
 function reportFailure(error: unknown) {
   if (error instanceof WorkflowValidationError) {
-    return err('Automatisation invalide', { issues: error.issues });
+    // Dans le message : l'agent ne lit pas les métadonnées d'une erreur.
+    return err(`Automatisation invalide : ${error.issues.map((issue) => issue.message).join(' ')}`);
   }
   return toolError(error);
 }

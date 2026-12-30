@@ -1,29 +1,30 @@
 /** Outils MCP - system safety new (permission WRITE_MESSAGES). */
 import prisma from '../../../utils/db.js';
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, type NewsChannel, PermissionFlagsBits, TextChannel } from 'discord.js';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, type NewsChannel, TextChannel } from 'discord.js';
 import { z } from 'zod';
 import { APPROVAL_PREFIX, createApprovalRequest } from '../staffApproval.js';
-import { type McpToolContext, err, ok, resolveChannel, toolError } from '../toolkit.js';
+import { type McpToolContext, SNOWFLAKE, err, findThread, ok, resolveChannel, toolError } from '../toolkit.js';
 
 export function registerSystemSafetyNewTools(ctx: McpToolContext) {
   const { server, guildId, client, shouldRegister, guard, audit, toolMeta } = ctx;
 
   // ── SYSTEM & SAFETY (NEW) ──────────────────────────────────────────────────
-  if (shouldRegister('WRITE_MESSAGES')) {
+  // Ouvert aussi à WRITE_MEMBERS : ses outils sensibles exigent cet accord.
+  if (shouldRegister(['WRITE_MESSAGES', 'WRITE_MEMBERS'])) {
     // 1. request_staff_approval
     server.registerTool(
       'request_staff_approval',
       {
         description: 'Soumet une action critique (comme réinitialiser l\'économie ou bannir) à l\'approbation manuelle du Staff via un bouton Discord.',
         inputSchema: {
-          action_name: z.string().describe("Nom exact de l'action : admin_reset_economy:<component>, dissolve_rpg_guild:<id> ou update_guild_settings:<réglages triés>. La demande ne sert qu'à cette action."),
+          action_name: z.string().describe("Nom exact de l'action : celui que l'outil refusé a donné (ex : admin_reset_economy:<component>, update_guild_settings:<réglages triés>, add_role:<rôle>:<membre>). La demande ne sert qu'à cette action."),
           details: z.string().describe('Détails textuels décrivant l\'action demandée par l\'IA'),
           channel: z.string().optional().describe('Salon où envoyer la demande (défaut: salon de logs)'),
           key_name: z.string().optional(),
         },
         _meta: toolMeta,
       },
-      guard('WRITE_MESSAGES', async ({ action_name, details, channel, key_name }) => {
+      guard(['WRITE_MESSAGES', 'WRITE_MEMBERS'], async ({ action_name, details, channel, key_name }) => {
         const guild = client.guilds.cache.get(guildId);
         if (!guild) return err('Serveur Discord introuvable');
 
@@ -31,7 +32,8 @@ export function registerSystemSafetyNewTools(ctx: McpToolContext) {
         let targetChannel: TextChannel | NewsChannel | null = null;
         if (channel) {
           const resolved = resolveChannel(guildId, client, channel);
-          if (resolved.ok) targetChannel = resolved.channel;
+          if (!resolved.ok) return resolved.response;
+          targetChannel = resolved.channel;
         }
 
         if (!targetChannel) {
@@ -40,13 +42,8 @@ export function registerSystemSafetyNewTools(ctx: McpToolContext) {
           if (ch instanceof TextChannel) targetChannel = ch;
         }
 
-        if (!targetChannel) {
-          // Fallback sur le premier salon texte disponible si aucun salon de log configuré
-          const fallback = guild.channels.cache.find(c => c instanceof TextChannel && c.permissionsFor(guild.members.me!).has(PermissionFlagsBits.SendMessages));
-          if (fallback instanceof TextChannel) targetChannel = fallback;
-        }
-
-        if (!targetChannel) return err('Aucun salon textuel trouvé pour envoyer la demande.');
+        // Pas de repli sur un salon au hasard : il pourrait être public.
+        if (!targetChannel) return err('Aucun salon de logs configuré : indique un salon du staff avec channel.');
 
         try {
           const { randomBytes } = await import('crypto');
@@ -60,9 +57,14 @@ export function registerSystemSafetyNewTools(ctx: McpToolContext) {
             details,
           });
 
+          // Une action ne porte que des identifiants : les nommer, pour que l'accord se donne en connaissance de cause.
+          const targets = [...new Set(action_name.split(/[:,]/).filter((part: string) => SNOWFLAKE.test(part)))]
+            .map((id) => (guild.roles.cache.has(id as string) ? `<@&${id}>` : `<@${id}>`));
+          const concerned = targets.length > 0 ? `\n**Concerne :** ${targets.join(', ')}` : '';
+
           const embed = new EmbedBuilder()
             .setTitle(`⚠️ Demande d'autorisation critique · IA`)
-            .setDescription(`L'agent IA demande l'autorisation d'exécuter l'action suivante :\n\n**Action :** \`${action_name}\`\n**Détails :**\n${details}`)
+            .setDescription(`L'agent IA demande l'autorisation d'exécuter l'action suivante :\n\n**Action :** \`${action_name}\`${concerned}\n**Détails :**\n${details}`)
             .setColor(0xd97757) // Orange
             .setTimestamp()
             .setFooter({ text: `ID Demande : ${requestId}` });
@@ -84,7 +86,9 @@ export function registerSystemSafetyNewTools(ctx: McpToolContext) {
         }
       })
     );
+  }
 
+  if (shouldRegister('WRITE_MESSAGES')) {
     // 2. generate_server_digest
     server.registerTool(
       'generate_server_digest',
@@ -238,8 +242,8 @@ export function registerSystemSafetyNewTools(ctx: McpToolContext) {
           const guild = client.guilds.cache.get(guildId);
           if (!guild) return err('Serveur Discord introuvable');
 
-          const threadChannel = guild.channels.cache.get(thread);
-          if (!threadChannel?.isThread()) return err(`Thread « ${thread} » introuvable`);
+          const threadChannel = await findThread(guild, thread);
+          if (!threadChannel) return err(`Thread « ${thread} » introuvable`);
 
           await threadChannel.setArchived(archived, reason || 'Via MCP');
 
@@ -268,8 +272,8 @@ export function registerSystemSafetyNewTools(ctx: McpToolContext) {
           const guild = client.guilds.cache.get(guildId);
           if (!guild) return err('Serveur Discord introuvable');
 
-          const threadChannel = guild.channels.cache.get(thread);
-          if (!threadChannel?.isThread()) return err(`Thread « ${thread} » introuvable`);
+          const threadChannel = await findThread(guild, thread);
+          if (!threadChannel) return err(`Thread « ${thread} » introuvable`);
 
           await threadChannel.setLocked(locked, reason || 'Via MCP');
 

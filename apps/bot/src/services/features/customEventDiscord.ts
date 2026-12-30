@@ -50,6 +50,7 @@ export async function syncCustomDiscordEvent(client: Client, eventId: string, { 
 }
 
 async function announcementMessage(event: Event, guild: Guild) {
+  const o = { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) };
   const embed = new EmbedBuilder()
     .setTitle(resolveEmojiShortcodes(`📅 ${event.title}`))
     .setColor(COLORS.info)
@@ -60,25 +61,24 @@ async function announcementMessage(event: Event, guild: Guild) {
   if (startsAt) embed.addFields({ name: '🕒 Date', value: `<t:${Math.floor(startsAt.getTime() / 1000)}:F>`, inline: true });
 
   const { maxEntries, teamSize } = readCustomEventSettings(event.config);
-  if (event.type === 'CUSTOM' && maxEntries) embed.addFields({ name: 'Places', value: String(maxEntries), inline: true });
+  if (event.type === 'CUSTOM' && maxEntries) embed.addFields({ name: m.evt_ann_seats({}, o), value: String(maxEntries), inline: true });
   if (event.type === 'CUSTOM' && teamSize > 1) {
-    const o = { locale: await resolveGuildLocale(guild.id) };
     embed.addFields({ name: m.evt_team_field({}, o), value: m.evt_team_field_value({ size: teamSize }, o), inline: true });
   }
 
   embed.addFields({
-    name: '📝 Inscription',
-    value: event.formId ? "Cliquez sur S'inscrire pour remplir le formulaire." : "Cliquez sur S'inscrire pour vous enregistrer.",
+    name: m.evt_ann_signup_field({}, o),
+    value: event.formId ? m.evt_ann_signup_form({}, o) : m.evt_ann_signup_direct({}, o),
     inline: false,
   });
 
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId(`event-custom-register:${event.id}`).setLabel("📝 S'inscrire").setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId(`event-custom-register:${event.id}`).setLabel(m.evt_ann_signup_btn({}, o)).setStyle(ButtonStyle.Primary),
   );
   if (event.type === 'TOURNAMENT') {
     const { tournamentPublicUrl } = await import('./tournament/tournamentService.js');
     row.addComponents(new ButtonBuilder()
-      .setLabel('🏆 Suivre le tournoi')
+      .setLabel(m.evt_ann_follow_btn({}, o))
       .setStyle(ButtonStyle.Link)
       .setURL(tournamentPublicUrl(event.guildId, event.id)));
   }
@@ -87,8 +87,8 @@ async function announcementMessage(event: Event, guild: Guild) {
   const discordEvent = event.discordEventId ? await guild.scheduledEvents.fetch(event.discordEventId).catch(() => null) : null;
   if (discordEvent) {
     const url = `https://discord.com/events/${guild.id}/${discordEvent.id}`;
-    row.addComponents(new ButtonBuilder().setLabel("📅 Voir l'evenement Discord").setStyle(ButtonStyle.Link).setURL(url));
-    embed.addFields({ name: '📅 Evenement Discord', value: `[Cliquez ici](${url})`, inline: true });
+    row.addComponents(new ButtonBuilder().setLabel(m.evt_ann_discord_btn({}, o)).setStyle(ButtonStyle.Link).setURL(url));
+    embed.addFields({ name: m.evt_ann_discord_field({}, o), value: m.evt_ann_discord_link({ url }, o), inline: true });
   }
 
   return { embeds: [embed], components: [row], allowedMentions: { parse: [] } };

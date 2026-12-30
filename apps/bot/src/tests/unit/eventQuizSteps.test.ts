@@ -83,8 +83,14 @@ describe('page web publique', () => {
 
 describe('résultats de quiz', () => {
   test("le titre et la pastille d'une question sans réponse s'affichent sans texte corrompu", async () => {
-    const embed = (await buildEventResultsView({ user: { id: 'u1' }, guildId: 'g1' } as never, 'ev1')).embeds[0].toJSON();
+    const embed = (await buildEventResultsView({ user: { id: 'u1' }, guildId: 'g1', guildLocale: 'fr' } as never, 'ev1')).embeds[0].toJSON();
     expect(embed.title).toBe('📈 Résultats : Quiz');
     expect(embed.fields?.[0]?.value).toStartWith('Ta réponse : ⚪');
+  });
+
+  test('un serveur anglais lit ses résultats en anglais', async () => {
+    const embed = (await buildEventResultsView({ user: { id: 'u1' }, guildId: 'g1', guildLocale: 'en-US' } as never, 'ev1')).embeds[0].toJSON();
+    expect(embed.title).toBe('📈 Results: Quiz');
+    expect(embed.fields?.[0]?.value).toStartWith('Your answer: ⚪');
   });
 });

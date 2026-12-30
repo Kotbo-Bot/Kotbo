@@ -2,6 +2,7 @@
 import { guardAdminGrant, roleGrantsAdministrator } from '../../../services/moderation/adminLockService.js';
 import prisma from '../../../utils/db.js';
 import { z } from 'zod';
+import { APPROVAL_ID_DESCRIPTION, elevationRefusal, gainedElevatedPermissions } from '../elevatedPermissions.js';
 import { type McpToolContext, SNOWFLAKE, err, ok, resolveMember, publicErrorMessage } from '../toolkit.js';
 import { memberProfileIdentity } from '../../../services/moderation/memberIdentityService.js';
 import { CELL_ROLE_REFUSAL, cellRoleIds } from '../../../services/staff/wellbeingRoles.js';
@@ -57,11 +58,12 @@ export function registerWriteMembersTools(ctx: McpToolContext) {
         inputSchema: {
           member: z.string().describe('Nom, surnom, @mention ou ID Discord du membre'),
           role: z.string().describe('Nom ou ID du rôle à ajouter'),
+          approval_id: z.string().optional().describe(APPROVAL_ID_DESCRIPTION),
           key_name: z.string().optional().describe("Nom de la clé MCP (pour l'audit)"),
         },
         _meta: toolMeta,
       },
-      guard('WRITE_MEMBERS', async ({ member, role, key_name }) => {
+      guard('WRITE_MEMBERS', async ({ member, role, approval_id, key_name }) => {
         const guild = client.guilds.cache.get(guildId);
         if (!guild) return err('Serveur Discord introuvable');
 
@@ -106,6 +108,10 @@ export function registerWriteMembersTools(ctx: McpToolContext) {
             });
           }
         }
+
+        const gained = gainedElevatedPermissions(target.permissions.bitfield, discordRole.permissions.bitfield);
+        const refusal = await elevationRefusal(guildId, approval_id, `add_role:${discordRole.id}:${resolved.userId}`, gained);
+        if (refusal) return refusal;
 
         await target.roles.add(discordRole).catch((e) => {
           throw new Error(`Impossible d'ajouter le rôle : ${publicErrorMessage(e)}`);
@@ -160,46 +166,5 @@ export function registerWriteMembersTools(ctx: McpToolContext) {
       })
     );
 
-    server.registerTool(
-      'get_invite_stats',
-      {
-        description: "Statistiques d'invitations d'un membre (nombre d'invités, codes utilisés).",
-        inputSchema: {
-          member: z.string().describe('Nom, surnom, @mention ou ID Discord du membre'),
-        },
-        _meta: toolMeta,
-      },
-      guard('WRITE_MEMBERS', async ({ member }) => {
-        const resolved = await resolveMember(guildId, member);
-        if (!resolved.ok) return resolved.response;
-
-        const [invites, invited] = await Promise.all([
-          prisma.guildInvite.findMany({
-            where: { guildId, inviterId: resolved.userId },
-            select: { code: true, uses: true, createdAt: true },
-          }),
-          prisma.memberInvite.findMany({
-            where: { guildId, inviterId: resolved.userId },
-            select: { userId: true, joinedAt: true, leftAt: true },
-          }),
-        ]);
-
-        const active = invited.filter((i) => !i.leftAt).length;
-        const left = invited.filter((i) => i.leftAt).length;
-
-        return ok({
-          userId: resolved.userId,
-          name: resolved.label,
-          totalInvited: invited.length,
-          activeInvited: active,
-          leftInvited: left,
-          inviteCodes: invites.map((i) => ({
-            code: i.code,
-            usedCount: i.uses,
-            createdAt: i.createdAt.toISOString(),
-          })),
-        });
-      })
-    );
   }
 }

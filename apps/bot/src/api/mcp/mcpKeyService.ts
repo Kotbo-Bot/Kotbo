@@ -27,8 +27,9 @@ const ownerStillAllowed = async (client: Client | undefined, key: McpApiKey): Pr
 
   const { resolveDashboardAccess } = await import('../shared/core.js');
   const access = await resolveDashboardAccess(client, key.guildId, key.ownerId);
-  // Le niveau requis pour créer la clé : un modérateur rétrogradé en simple lecteur la coupe aussi.
-  return access.canManageSettings;
+  // Le droit exigé pour créer la clé, rôles autorisés du Centre de gestion compris : le perdre la coupe.
+  const { canManageMcpKeys } = await import('../routes/dashboard/featureGate.js');
+  return canManageMcpKeys(client, key.guildId, access, key.ownerId);
 };
 
 export const hashMcpKey = (key: string): string => {

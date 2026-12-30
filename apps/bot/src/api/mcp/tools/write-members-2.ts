@@ -10,41 +10,6 @@ export function registerWriteMembers2Tools(ctx: McpToolContext) {
 
   if (shouldRegister('WRITE_MEMBERS')) {
     server.registerTool(
-      'get_overview_layout',
-      {
-        description: 'Récupère la disposition (layout Bento) de la page d\'accueil du dashboard pour un utilisateur donné. Retourne la liste des modules visibles avec leurs tailles.',
-        inputSchema: {
-          user_id: z.string().describe('ID Discord de l\'utilisateur dont on veut voir le layout'),
-          key_name: z.string().optional().describe('Nom de la clé MCP pour audit'),
-        },
-        _meta: toolMeta,
-      },
-      guard('WRITE_MEMBERS', async ({ user_id }) => {
-        try {
-          const settings = await prisma.dashboardUserSettings.findUnique({
-            where: { guildId_userId: { guildId, userId: user_id } },
-          });
-
-          if (!settings || !settings.bentoLayout) {
-            return ok({
-              userId: user_id,
-              layout: null,
-              message: 'Aucun layout personnalisé. L\'utilisateur utilise le layout par défaut.',
-              defaultModules: ['liveStats', 'analytics', 'system', 'channels', 'moderation', 'members', 'notifications', 'staff', 'audit', 'actions'],
-            });
-          }
-
-          return ok({
-            userId: user_id,
-            layout: settings.bentoLayout,
-          });
-        } catch (e) {
-          return toolError(e);
-        }
-      })
-    );
-
-    server.registerTool(
       'update_overview_layout',
       {
         description:

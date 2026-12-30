@@ -12,6 +12,7 @@ import { COLORS } from '../../utils/embeds.js';
 import { logger } from '../../utils/logger.js';
 import { detectTicket, looksLikeTicket, type DetectedTicket, type ScannedMessage } from './ticketImportDetect.js';
 import { buildClosedTicketButtons, listTicketPanelTypes } from './ticketService.js';
+import * as m from '../../lib/paraglide/messages.js';
 import { resolveGuildLocale } from '../../utils/i18n.js';
 import { generateTranscript } from './transcriptService.js';
 
@@ -262,16 +263,16 @@ export async function importForeignTickets(client: Client, guildId: string, opti
         const buttons = isClosed
           ? buildClosedTicketButtons(ticket, locale)
           : [
-            new ButtonBuilder().setCustomId(`ticket:claim:${ticket.id}`).setLabel('Prendre en charge').setStyle(ButtonStyle.Primary).setEmoji('🛠️'),
-            new ButtonBuilder().setCustomId(`ticket:info:${ticket.id}`).setLabel('Infos Membre').setStyle(ButtonStyle.Secondary).setEmoji('🔍'),
-            new ButtonBuilder().setCustomId(`ticket:macros:${ticket.id}`).setLabel('Macros').setStyle(ButtonStyle.Secondary).setEmoji('⚡'),
-            new ButtonBuilder().setCustomId(`ticket:close:${ticket.id}`).setLabel('Fermer').setStyle(ButtonStyle.Danger).setEmoji('🔒'),
+            new ButtonBuilder().setCustomId(`ticket:claim:${ticket.id}`).setLabel(m.y3_ticket_btn_claim({}, { locale })).setStyle(ButtonStyle.Primary).setEmoji('🛠️'),
+            new ButtonBuilder().setCustomId(`ticket:info:${ticket.id}`).setLabel(m.y3_ticket_btn_member_info({}, { locale })).setStyle(ButtonStyle.Secondary).setEmoji('🔍'),
+            new ButtonBuilder().setCustomId(`ticket:macros:${ticket.id}`).setLabel(m.y3_ticket_btn_macros({}, { locale })).setStyle(ButtonStyle.Secondary).setEmoji('⚡'),
+            new ButtonBuilder().setCustomId(`ticket:close:${ticket.id}`).setLabel(m.y3_ticket_btn_close({}, { locale })).setStyle(ButtonStyle.Danger).setEmoji('🔒'),
           ];
         await channel.send({
           embeds: [
             new EmbedBuilder()
-              .setTitle('🎫 Ticket repris par Kotbo')
-              .setDescription(`Ce ticket de <@${opener.id}> se gère désormais avec les boutons ci-dessous.`)
+              .setTitle(m.tkimport_title({}, { locale }))
+              .setDescription(m.tkimport_desc({ user: opener.id }, { locale }))
               .setColor(COLORS.primary as ColorResolvable)
               .setFooter({ text: `Kotbo · Ticket ID: ${ticket.id}` }),
           ],

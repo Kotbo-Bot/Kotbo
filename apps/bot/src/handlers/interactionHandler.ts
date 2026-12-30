@@ -360,7 +360,7 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
       const success = await recordSatisfaction(satGuildId, ticketId, user.id, rating);
 
       if (!success) {
-        await interaction.reply({ content: '❌ Erreur lors de l\'enregistrement.', flags: [MessageFlags.Ephemeral] });
+        await interaction.reply({ content: gvwMessages.tsat_record_error({}, { locale: satLocale }), flags: [MessageFlags.Ephemeral] });
         return;
       }
 
@@ -1433,7 +1433,7 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
 
     const modal = new ModalBuilder()
       .setCustomId(`modal:event-ctf-submit-flag:${eventId}`)
-      .setTitle('🚩 Soumettre un Flag');
+      .setTitle(gvwMessages.ctf_btn_submit({}, { locale: await getEffectiveLocale(interaction) }));
 
     const flagInput = new TextInputBuilder()
       .setCustomId('ctf_flag_input')
@@ -1884,7 +1884,7 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
   if (customId.startsWith('incident_refuse:')) {
     const member = await resolveGuildMemberByUserId(interaction, interaction.user.id);
     if (!(await canModerate(member, interaction.guildId!))) {
-      await interaction.reply({ content: "❌ Tu n'as pas les permissions nécessaires.", flags: [MessageFlags.Ephemeral] });
+      await interaction.reply({ content: gvwMessages.x2_ih_no_permission({}, { locale: await getEffectiveLocale(interaction) }), flags: [MessageFlags.Ephemeral] });
       return;
     }
     const { handleIncidentRefuseModal } = await import('../services/moderation/reportInteractions.js');
