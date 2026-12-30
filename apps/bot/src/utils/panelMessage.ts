@@ -42,12 +42,29 @@ export async function isGuildChannel(guildId: string, channelId: string): Promis
 }
 
 /**
- * Salon d'un serveur précis, ou `null`. Résolu depuis le serveur et non par `client.channels` :
- * un identifiant de salon venu d'un réglage ne doit jamais atteindre un autre serveur.
+ * Salon d'un serveur précis ou de son réseau, ou `null` : un identifiant de salon venu d'un
+ * réglage ne doit jamais atteindre un serveur étranger. Le réseau compte, car une ligne partagée
+ * porte l'identifiant du serveur principal même quand son salon est sur un serveur rattaché.
  */
 export async function fetchGuildChannel(client: Client, guildId: string, channelId: string | null | undefined) {
   if (!channelId) return null;
-  const guild = client.guilds.cache.get(guildId);
-  if (!guild) return null;
-  return guild.channels.fetch(channelId).catch(() => null);
+  const own = await client.guilds?.cache.get(guildId)?.channels.fetch(channelId).catch(() => null);
+  if (own) return own;
+
+  const elsewhere = await client.channels?.fetch(channelId).catch(() => null);
+  if (!elsewhere || elsewhere.isDMBased() || elsewhere.guildId === guildId) return null;
+  const { default: prisma } = await import('./db.js');
+  const sameNetwork = await prisma.guildNetworkMember.findFirst({
+    where: { guildId, network: { members: { some: { guildId: elsewhere.guildId } } } },
+    select: { guildId: true },
+  }).catch(() => null);
+  return sameNetwork ? elsewhere : null;
+}
+
+/**
+ * Serveur où se trouve vraiment un salon : celui de la ligne, ou un serveur rattaché de son réseau.
+ * shortcut: salon supprimé ou Discord muet = serveur de la ligne ; enregistrer le serveur d'origine si cela arrive.
+ */
+export async function channelHomeGuild(client: Client, guildId: string, channelId: string | null | undefined): Promise<string> {
+  return (await fetchGuildChannel(client, guildId, channelId))?.guildId ?? guildId;
 }

@@ -64,7 +64,9 @@ import { awardClanPointsToMembers } from '../community/clanService.js';
 import { flushClanPointsFeedGroup } from '../community/clanPointsFeedService.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
 
-import { fetchGuildChannel } from '../../utils/panelMessage.js';
+import { channelHomeGuild, fetchGuildChannel } from '../../utils/panelMessage.js';
+import { isTransientFailure } from '../../utils/failureKind.js';
+
 export const DROP_CLAIM_PREFIX = 'drop_claim:';
 
 /** Groupe du flux des points de clan qui rassemble les gagnants d'un drop. */
@@ -566,15 +568,15 @@ async function closeDropMessage(client: Client, drop: DropRow): Promise<void> {
   // compté plutôt que passé sous silence.
   const [claims, claimCount] = await Promise.all([
     prisma.dropClaim.findMany({
-      where: { dropId: drop.id },
+      where: { dropId: drop.id, abandonedAt: null },
       orderBy: { createdAt: 'asc' },
       select: { userId: true },
       take: RECAP_WINNERS_LIMIT,
     }),
-    prisma.dropClaim.count({ where: { dropId: drop.id } }),
+    prisma.dropClaim.count({ where: { dropId: drop.id, abandonedAt: null } }),
   ]);
 
-  const locale = await resolveGuildLocale(drop.guildId);
+  const locale = await resolveGuildLocale(channel.guildId ?? drop.guildId);
   // Le bilan nomme la pièce comme le faisait l'annonce : « 3 objet » à la fermeture d'un
   // drop qui annonçait une épée laisserait croire à un autre lot.
   const droppedItem = drop.itemId
@@ -619,18 +621,30 @@ async function closeDropMessage(client: Client, drop: DropRow): Promise<void> {
  * drop du balayage - la ligne, elle, reste pour l'historique de la page.
  */
 async function purgeDeletedDropMessages(client: Client): Promise<void> {
+  const waiting = {
+    guildId: { in: servedGuildIds(client) },
+    closedAt: { not: null },
+    messageId: { not: null },
+    deleteAfterMinutes: { gt: DROP_DELETE_AFTER_DISABLED },
+  };
+  const now = new Date();
+  // Le délai varie d'un drop à l'autre : filtré ici, sinon des messages à garder longtemps
+  // rempliraient le lot et retiendraient ceux dont l'heure est passée.
+  const delays = await prisma.drop.groupBy({ by: ['deleteAfterMinutes'], where: waiting });
+  if (delays.length === 0) return;
+
   const pending = await prisma.drop.findMany({
     where: {
-      guildId: { in: servedGuildIds(client) },
-      closedAt: { not: null },
-      messageId: { not: null },
-      deleteAfterMinutes: { gt: DROP_DELETE_AFTER_DISABLED },
+      ...waiting,
+      OR: delays.map(({ deleteAfterMinutes }) => ({
+        deleteAfterMinutes,
+        closedAt: { lte: new Date(now.getTime() - deleteAfterMinutes * 60_000) },
+      })),
     },
     orderBy: { closedAt: 'asc' },
     take: 50,
     select: {
       id: true,
-      guildId: true,
       channelId: true,
       messageId: true,
       closedAt: true,
@@ -638,19 +652,22 @@ async function purgeDeletedDropMessages(client: Client): Promise<void> {
     },
   });
 
-  const now = new Date();
   for (const drop of pending) {
     if (!drop.closedAt || !drop.messageId) continue;
 
     const deleteAt = dropMessageDeleteAt(drop.closedAt, drop.deleteAfterMinutes);
     if (!deleteAt || deleteAt > now) continue;
 
-    const channel = await fetchGuildChannel(client, drop.guildId, drop.channelId);
-    if (channel?.isTextBased()) {
-      await channel.messages.delete(drop.messageId).catch(() => null);
+    try {
+      // Salon enregistré par le bot à la publication, et non venu d'un réglage.
+      const channel = await client.channels.fetch(drop.channelId);
+      if (channel?.isTextBased()) await channel.messages.delete(drop.messageId);
+    } catch (error) {
+      // Discord ne répond pas : le passage suivant réessaiera.
+      if (isTransientFailure(error)) continue;
     }
 
-    // Le `messageId` est vidé même quand la suppression a échoué : un message
+    // Le `messageId` est vidé même quand la suppression est refusée : un message
     // déjà effacé à la main, ou un salon devenu injoignable, ferait sinon
     // repasser le drop à chaque minute jusqu'à la fin des temps.
     await prisma.drop.update({ where: { id: drop.id }, data: { messageId: null } }).catch(() => null);
@@ -672,7 +689,7 @@ async function closeExpiredDrops(client: Client): Promise<void> {
       data: { closedAt: new Date() },
     });
     if (closed.count === 0) continue;
-    flushClanPointsFeedGroup(drop.guildId, dropFeedGroupKey(drop.id));
+    flushClanPointsFeedGroup(await channelHomeGuild(client, drop.guildId, drop.channelId), dropFeedGroupKey(drop.id));
 
     await closeDropMessage(client, drop).catch((error: unknown) => {
       logger.error('Drops', `Clôture du message du drop ${drop.id} impossible:`, error);
@@ -760,7 +777,8 @@ async function payDrop(client: Client, drop: DropRow, claim: PendingClaim): Prom
   const userId = claim.userId;
   switch (drop.type as DropType) {
     case 'XP': {
-      await addXp(drop.guildId, userId, drop.amount, client, drop.channelId);
+      // Module coupé depuis le contrôle : rien n'est versé, donc rien n'est annoncé.
+      if ((await addXp(drop.guildId, userId, drop.amount, client, drop.channelId)) <= 0) return 0;
       await markClaimPaid(prisma, claim.id);
       return drop.amount;
     }
@@ -900,9 +918,11 @@ export async function settlePendingDropClaims(client: Client): Promise<void> {
     });
     if (leased.count === 0) continue;
 
+    // Le gain va au serveur où le membre a cliqué, pas au serveur principal que porte la ligne.
+    const guildId = await channelHomeGuild(client, claim.guildId, claim.drop.channelId);
     // Le membre a lu « le gain suivra » : un module coupé depuis garde le gain en
     // attente de son retour au lieu de le retirer.
-    const moduleEnabled = await isModuleEnabled(claim.guildId, DROP_TYPE_MODULE[claim.drop.type as DropType]);
+    const moduleEnabled = await isModuleEnabled(guildId, DROP_TYPE_MODULE[claim.drop.type as DropType]);
     const action = dropClaimSettleAction({ moduleEnabled, attempts: claim.attempts });
     if (action === 'hold') continue;
     if (action === 'abandon') {
@@ -913,7 +933,7 @@ export async function settlePendingDropClaims(client: Client): Promise<void> {
 
     // `updateMany` : une ligne disparue entre-temps ne doit pas interrompre le lot.
     await prisma.dropClaim.updateMany({ where: { id: claim.id, paidAt: null }, data: { attempts: { increment: 1 } } });
-    const credited = await creditDrop(client, claim.drop, claim).catch((error: unknown) => {
+    const credited = await creditDrop(client, { ...claim.drop, guildId }, claim).catch((error: unknown) => {
       logger.error('Drops', `Reprise du versement ${claim.id} (drop ${claim.dropId}) impossible:`, error);
       return null;
     });
@@ -986,7 +1006,9 @@ export async function handleDropClaim(interaction: ButtonInteraction, dropId: st
   await interaction.deferReply({ flags: [MessageFlags.Ephemeral] }).catch(() => null);
 
   const locale = await resolveGuildLocale(interaction.guildId ?? '');
-  const drop = await prisma.drop.findUnique({ where: { id: dropId } });
+  const row = await prisma.drop.findUnique({ where: { id: dropId } });
+  // Dans un réseau, la ligne porte le serveur principal : modules et gains sont ceux du serveur du clic.
+  const drop = row && { ...row, guildId: interaction.guildId ?? row.guildId };
 
   const refuse = async (message: string): Promise<void> => {
     await interaction.editReply({ content: message }).catch(() => null);
@@ -1069,7 +1091,8 @@ export async function handleDropClaim(interaction: ButtonInteraction, dropId: st
   // Un versement en suspens occupe sa place : le drop complet se ferme quand même.
   if (reserved.full) {
     const closed = await prisma.drop.updateMany({
-      where: { id: drop.id, closedAt: null },
+      // Un membre sans gain a pu rendre sa place depuis : le drop reste alors ouvert.
+      where: { id: drop.id, closedAt: null, claimCount: { gte: drop.maxClaims } },
       data: { closedAt: new Date() },
     });
     if (closed.count > 0) {

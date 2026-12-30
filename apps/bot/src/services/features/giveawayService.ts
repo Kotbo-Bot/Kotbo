@@ -12,6 +12,7 @@ import { logger } from '../../utils/logger.js';
 import { resolveEmojiShortcodes } from '../../utils/emojis.js';
 import { isStaffServerGuild } from '../staff/staffServerService.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
+import { channelHomeGuild } from '../../utils/panelMessage.js';
 import {
   checkParticipation,
   deniedLinkedAccountText,
@@ -577,8 +578,8 @@ export async function toggleGiveawayParticipation(
         }
       }
     }
-  } else if (hasParticipationRules(config)) {
-    // Concours antérieur aux conditions par giveaway : il garde le filtre du serveur.
+  } else if (hasParticipationRules(config) && !entry?.participants.includes(userId)) {
+    // Concours antérieur aux conditions par giveaway : il garde le filtre du serveur, sauf pour se retirer.
     const check = await checkParticipation(guildId, {
       userId,
       roleIds: participant.roleIds,
@@ -610,8 +611,9 @@ export async function toggleGiveawayParticipation(
         where: { id: giveawayId },
       });
 
-      // Le serveur est revérifié : le site désigne le concours par son seul identifiant.
-      if (!giveaway || giveaway.ended || giveaway.guildId !== guildId) {
+      // `entry` a été cherché sur ce serveur : le site désigne le concours par son seul identifiant,
+      // et la ligne porte le serveur principal quand le clic vient d'un serveur rattaché.
+      if (!giveaway || giveaway.ended || !entry) {
         throw new Error('ENDED_OR_NOT_FOUND');
       }
 
@@ -672,13 +674,13 @@ export async function toggleGiveawayParticipation(
         if (message) {
           // Les rôles avantagés figurent dans l'embed : sans les résoudre ici,
           // l'édition les effacerait au premier clic d'un participant.
-          const bonus = await resolveGiveawayBonuses(giveaway.guildId, config, {
+          const bonus = await resolveGiveawayBonuses(guildId, config, {
             ignoreBonuses: giveaway.ignoreBonuses,
           });
           const bonusRolesBlock = bonusRolesBlockFor(config, bonus);
           const updatedEmbed = buildActiveGiveawayEmbed(giveaway, updatedParticipants.length, appearance, config.locale, {
             bonusRolesBlock,
-            itemLabel: await itemLabelFor(giveaway.guildId, giveaway.rpgItemId),
+            itemLabel: await itemLabelFor(guildId, giveaway.rpgItemId),
           });
           // On repasse le bouton « Rejoindre » : en Components V2 une édition qui
           // ne fournit pas `components` efface les boutons du message.
@@ -861,8 +863,8 @@ export async function removeGiveawayParticipant(
   const updated = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT 1 FROM giveaways WHERE id = ${giveawayId} FOR UPDATE`;
 
-    const giveaway = await tx.giveaway.findUnique({ where: { id: giveawayId } });
-    if (!giveaway || giveaway.guildId !== guildId || (activeOnly && giveaway.ended)) return null;
+    const giveaway = await tx.giveaway.findFirst({ where: { id: giveawayId, guildId } });
+    if (!giveaway || (activeOnly && giveaway.ended)) return null;
     const pending = giveaway.pendingWinners ?? [];
     if (!giveaway.participants.includes(userId) && !pending.includes(userId)) return null;
 
@@ -1030,17 +1032,26 @@ function publishGiveawayEnded(
 }
 
 /**
+ * Concours rattaché au serveur où il est publié : dans un réseau, la ligne porte le serveur
+ * principal, alors que gains, conditions et salon sont ceux du serveur où les membres jouent.
+ */
+async function atHome<T extends { guildId: string; channelId: string }>(client: Client, giveaway: T): Promise<T> {
+  return { ...giveaway, guildId: await channelHomeGuild(client, giveaway.guildId, giveaway.channelId) };
+}
+
+/**
  * Termine un giveaway actif et tire les gagnants
  */
 export async function endGiveaway(client: Client, giveawayId: string, expectedGuildId?: string) {
-  const giveaway = await prisma.giveaway.findFirst({
+  const row = await prisma.giveaway.findFirst({
     where: { id: giveawayId, ...(expectedGuildId ? { guildId: expectedGuildId } : {}) },
   });
 
-  if (!giveaway && expectedGuildId) {
+  if (!row && expectedGuildId) {
     throw new Error('Giveaway introuvable sur ce serveur.');
   }
-  if (!giveaway || giveaway.ended) return;
+  if (!row || row.ended) return;
+  const giveaway = await atHome(client, row);
 
   const discordGuild = client.guilds.cache.get(giveaway.guildId) || await client.guilds.fetch(giveaway.guildId).catch(() => null);
   if (!discordGuild) return;
@@ -1234,14 +1245,15 @@ export async function rerollGiveaway(
   giveawayId: string,
   expectedGuildId?: string,
 ): Promise<boolean> {
-  const giveaway = await prisma.giveaway.findFirst({
+  const row = await prisma.giveaway.findFirst({
     where: { id: giveawayId, ...(expectedGuildId ? { guildId: expectedGuildId } : {}) },
   });
 
-  if (!giveaway && expectedGuildId) {
+  if (!row && expectedGuildId) {
     throw new Error('Giveaway introuvable sur ce serveur.');
   }
-  if (!giveaway || !giveaway.ended) return false;
+  if (!row || !row.ended) return false;
+  const giveaway = await atHome(client, row);
 
   const discordGuild = client.guilds.cache.get(giveaway.guildId) || await client.guilds.fetch(giveaway.guildId).catch(() => null);
   if (!discordGuild) return false;
@@ -1277,10 +1289,11 @@ export async function rerollGiveaway(
     await tx.$queryRaw`SELECT 1 FROM giveaways WHERE id = ${giveawayId} FOR UPDATE`;
     const fresh = await tx.giveaway.findUnique({ where: { id: giveawayId } });
     if (!fresh || !fresh.ended) return null;
+    // Déjà gagnant depuis la lecture (relance ou validation concurrente) : il serait payé deux fois.
+    if (fresh.winners.includes(newWinner) || fresh.pendingWinners.includes(newWinner)) return null;
 
     if (fresh.needValidation) {
       // Ajouté à la liste en attente relue sous verrou, sans écraser les autres gagnants proposés.
-      if (fresh.pendingWinners.includes(newWinner)) return null;
       const updatedPending = [...fresh.pendingWinners, newWinner];
       await tx.giveaway.update({
         where: { id: giveawayId },
@@ -1289,7 +1302,6 @@ export async function rerollGiveaway(
       return { updatedWinners: fresh.winners, updatedPending };
     }
 
-    if (fresh.winners.includes(newWinner)) return null;
     const updatedWinners = [...fresh.winners, newWinner];
     await tx.giveaway.update({
       where: { id: giveawayId },
@@ -1382,11 +1394,12 @@ export async function rerollGiveaway(
  * Valide les gagnants en attente et distribue les prix.
  */
 export async function approveGiveawayWinners(client: Client, giveawayId: string) {
-  const giveaway = await prisma.giveaway.findUnique({
+  const row = await prisma.giveaway.findUnique({
     where: { id: giveawayId },
   });
 
-  if (!giveaway || !giveaway.ended || giveaway.validationStatus !== 'PENDING') return;
+  if (!row || !row.ended || row.validationStatus !== 'PENDING') return;
+  const giveaway = await atHome(client, row);
 
   // Après un reroll, `winners` porte déjà les gagnants d'une première approbation.
   const winners = [...new Set([...giveaway.winners, ...giveaway.pendingWinners])];
@@ -1636,7 +1649,10 @@ export async function checkExpiredGiveaways(client: Client) {
     });
 
     for (const giveaway of expired) {
-      await endGiveaway(client, giveaway.id);
+      // Un concours en erreur ne doit pas empêcher la clôture des suivants.
+      await endGiveaway(client, giveaway.id).catch((err: unknown) => {
+        logger.error('GiveawayService', `Clôture du giveaway ${giveaway.id} impossible :`, err);
+      });
     }
   } catch (err) {
     logger.error('GiveawayService', 'Erreur lors de la vérification des giveaways expirés :', err);

@@ -19,6 +19,8 @@ const versements: string[] = [];
 
 /** Écriture concurrente jouée juste après la prochaine lecture par `findUnique`. */
 let apresLecture: (() => Promise<unknown>) | null = null;
+/** Changement joué pendant la lecture des membres, donc entre la lecture du concours et l'écriture. */
+let apresTirage: (() => void) | null = null;
 /** Lectures des réglages qui échouent encore, comme une base passagèrement injoignable. */
 let pannesReglages = 0;
 
@@ -133,8 +135,10 @@ function serveur() {
     name: 'Serveur test',
     channels: { cache: { get: () => salon }, fetch: async () => salon },
     members: {
-      fetch: async ({ user }: { user: string[] }) =>
-        new Map(user.map((id) => [id, { roles: { cache: new Map() } }])),
+      fetch: async ({ user }: { user: string[] }) => {
+        apresTirage?.();
+        return new Map(user.map((id) => [id, { roles: { cache: new Map() } }]));
+      },
     },
   };
   const client = { guilds: { cache: { get: () => guild }, fetch: async () => guild } } as unknown as Client;
@@ -182,6 +186,7 @@ beforeEach(() => {
   versements.length = 0;
   fileVerrou = Promise.resolve();
   apresLecture = null;
+  apresTirage = null;
   pannesReglages = 0;
 });
 
@@ -302,5 +307,16 @@ describe('relance d\'un concours à validation', () => {
 
     expect(concours.winners).toEqual(['alice', 'bruno', 'chloe']);
     expect(versements).toEqual(['bruno', 'chloe']);
+  });
+
+  test('membre validé entre le tirage et l\'écriture : il ne repasse pas en attente', async () => {
+    concours = concoursDeBase({ ended: true, needValidation: true, validationStatus: 'APPROVED', winners: ['alice'] });
+    // Premier candidat restant : « bruno », qu'une autre relance validée vient de désigner.
+    tirages(0);
+    const { client } = serveur();
+    apresTirage = () => { concours = { ...concours, winners: ['alice', 'bruno'] }; };
+
+    expect(await rerollGiveaway(client, GIVEAWAY_ID)).toBe(false);
+    expect(concours.pendingWinners).toEqual([]);
   });
 });

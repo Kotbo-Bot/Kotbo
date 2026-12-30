@@ -229,9 +229,9 @@ async function executeInternal(interaction: ChatInputCommandInteraction): Promis
   
   else if (subcommand === endMeta.name) {
     const id = interaction.options.getString(idMeta.name, true).trim();
-    const giveaway = await prisma.giveaway.findUnique({ where: { id } });
+    const giveaway = await prisma.giveaway.findFirst({ where: { id, guildId } });
 
-    if (!giveaway || giveaway.guildId !== guildId) {
+    if (!giveaway) {
       await interaction.reply({ content: m.gvw_cmd_not_found({}, { locale }), flags: [MessageFlags.Ephemeral] });
       return;
     }
@@ -248,9 +248,9 @@ async function executeInternal(interaction: ChatInputCommandInteraction): Promis
   
   else if (subcommand === rerollMeta.name) {
     const id = interaction.options.getString(idMeta.name, true).trim();
-    const giveaway = await prisma.giveaway.findUnique({ where: { id } });
+    const giveaway = await prisma.giveaway.findFirst({ where: { id, guildId } });
 
-    if (!giveaway || giveaway.guildId !== guildId) {
+    if (!giveaway) {
       await interaction.reply({ content: m.gvw_cmd_not_found({}, { locale }), flags: [MessageFlags.Ephemeral] });
       return;
     }
@@ -261,8 +261,10 @@ async function executeInternal(interaction: ChatInputCommandInteraction): Promis
     }
 
     await interaction.reply({ content: m.gvw_cmd_rerolling({}, { locale }), flags: [MessageFlags.Ephemeral] });
-    await rerollGiveaway(interaction.client, id, guildId);
-    await interaction.editReply(m.gvw_cmd_rerolled({ id: `\`${id}\`` }, { locale }));
+    const drawn = await rerollGiveaway(interaction.client, id, guildId);
+    await interaction.editReply(drawn
+      ? m.gvw_cmd_rerolled({ id: `\`${id}\`` }, { locale })
+      : m.gvw_btn_reroll_none({}, { locale }));
   }
 }
 

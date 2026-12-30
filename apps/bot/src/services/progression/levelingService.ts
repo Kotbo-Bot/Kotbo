@@ -751,6 +751,8 @@ async function consumeDailyXpAllowance(guildId: string, userId: string, amount: 
  * Le module est vérifié ici et non chez l'appelant : drops, quêtes, boutique,
  * événements, réponses automatiques et récompenses du site versent tous de
  * l'XP, et aucun ne savait que le leveling pouvait être éteint.
+ *
+ * Renvoie l'XP réellement créditée, 0 quand rien ne l'a été.
  */
 export async function addXp(
   guildId: string,
@@ -759,9 +761,9 @@ export async function addXp(
   client: Client,
   channelId?: string,
   options: { applyDailyCap?: boolean; rankedSource?: 'text' | 'voice'; fromQuest?: boolean; manual?: boolean } = {},
-) {
-  if (amount <= 0) return;
-  if (!(await isModuleEnabled(guildId, 'leveling'))) return;
+): Promise<number> {
+  if (amount <= 0) return 0;
+  if (!(await isModuleEnabled(guildId, 'leveling'))) return 0;
 
   const config = await getOrCreateLevelConfig(guildId).catch(() => null);
   const curve = config ? levelCurveFromConfig(config) : DEFAULT_LEVEL_CURVE;
@@ -797,7 +799,7 @@ export async function addXp(
   // créditée, sinon un membre boosté le dépasserait de son propre multiplicateur.
   if (options.applyDailyCap && config && config.dailyXpCap > 0) {
     finalAmount = await consumeDailyXpAllowance(guildId, userId, finalAmount, config.dailyXpCap);
-    if (finalAmount <= 0) return;
+    if (finalAmount <= 0) return 0;
   }
 
   const memberLevel = await prisma.memberLevel.upsert({
@@ -888,7 +890,7 @@ export async function addXp(
         return true;
       });
       const reserved = await (options.manual ? withoutCoinGain(levelUpWrite) : levelUpWrite());
-      if (!reserved) return;
+      if (!reserved) return finalAmount;
 
       // Notification + récompenses annexes (rôles, points de clan) : best-effort, le
       // niveau et les pièces sont déjà garantis commis à ce stade.
@@ -901,12 +903,13 @@ export async function addXp(
       // Correction vers le bas : on retire les rôles attribués en trop, sans message
       await updateMemberLevelRoles(guildId, userId, newLevel, client).catch(() => null);
     }
-    return;
+    return finalAmount;
   }
 
   // Niveau inchangé, mais les rôles peuvent l'être : c'est le cas de tous les
   // membres après un changement de courbe, dont la colonne a déjà été réalignée.
   await reconcileRewardRoles(guildId, userId, newLevel, client);
+  return finalAmount;
 }
 
 /**

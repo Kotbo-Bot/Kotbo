@@ -92,7 +92,7 @@ const fauxPrisma = {
     typeof arg === 'function' ? (arg as (client: typeof tx) => unknown)(tx) : Promise.all(arg as unknown[])),
 };
 
-const addXp = mock(async (..._args: unknown[]) => undefined);
+const addXp = mock(async (..._args: unknown[]) => 120);
 
 function mockerModule(relatif: string, overrides: Record<string, unknown>): void {
   const source = path.resolve(import.meta.dir, `${relatif}.ts`);
@@ -137,7 +137,7 @@ beforeEach(() => {
   ramassagesDuJour = 0;
   fauxPrisma.dropClaim.count.mockClear();
   addXp.mockReset();
-  addXp.mockImplementation(async () => undefined);
+  addXp.mockImplementation(async () => 120);
   editReply.mockClear();
   tx.dropClaim.create.mockClear();
   tx.dropClaim.deleteMany.mockClear();
@@ -179,6 +179,14 @@ describe('versement garanti d\'un ramassage', () => {
       where: { id: CLAIM_ID, paidAt: null },
       data: { paidAt: expect.any(Date) },
     });
+  });
+
+  test('module coupé pendant le clic : rien n\'est marqué versé et la place est rendue', async () => {
+    addXp.mockImplementation(async () => 0);
+    await handleDropClaim(clic(), DROP_ID);
+
+    expect(marquagesVerses()).toHaveLength(0);
+    expect(tx.dropClaim.deleteMany).toHaveBeenCalledTimes(1);
   });
 
   test('versement en erreur : la place reste réservée, la reprise s\'en chargera', async () => {
