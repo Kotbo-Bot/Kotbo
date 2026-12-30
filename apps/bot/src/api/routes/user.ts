@@ -24,6 +24,7 @@ import { isDomainOnlyElsewhere, isOutOfDomainScope } from '../../services/system
 import { listMemberBirthdays, resolveBirthdayGuild } from '../../services/features/birthdayMemberSpace.js';
 import { InvalidBirthdayError, removeBirthday, setBirthday } from '../../services/features/birthdayService.js';
 import { listMemberTournaments } from '../../services/features/tournaments/tournamentMemberSpace.js';
+import { listMemberSanctions } from '../../services/moderation/sanctionMemberSpace.js';
 // Repli de l'aperçu quand aucune progression réelle n'est disponible : la
 // personnalisation est globale, la progression dépend du serveur.
 const PREVIEW_LEVEL = 12;
@@ -711,6 +712,17 @@ export function createUserRouter(client: Client) {
     } catch (err) {
       logger.error('API', 'Error fetching member tournaments:', err);
       return fail(c, err, 'Impossible de charger vos tournois', 'API');
+    }
+  });
+
+  // Sanctions du membre connecté : seul l'identifiant de la session compte.
+  router.get('/api/user/me/sanctions', async (c) => {
+    const user = c.var.dashboardUser;
+    try {
+      return send(c, { guilds: await listMemberSanctions(client, user.userId) });
+    } catch (err) {
+      logger.error('API', 'Error fetching member sanctions:', err);
+      return fail(c, err, 'Impossible de charger vos sanctions', 'API');
     }
   });
 

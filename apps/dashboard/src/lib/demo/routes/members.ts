@@ -206,6 +206,9 @@ export function registerMembersRoutes(): void {
   }));
   route('PUT', '/api/user/me/birthdays/:guildId', ({ body }) => ({ birthday: body }));
   route('DELETE', '/api/user/me/birthdays/:guildId', () => ({ ok: true }));
+  route('GET', '/api/user/me/sanctions', () => ({
+    guilds: [{ guildId: 'demo', guildName: DEMO_GUILD_NAME, guildIconUrl: null, sanctions: [{ id: 'demo-sanction', type: 'WARN', weight: 1, reason: 'Publicité dans un salon de discussion', durationSeconds: null, expiresAt: null, createdAt: ago(3 * DAY), active: false }] }],
+  }));
   route('GET', '/api/user/me/tickets', () => ({
     tickets: [{ id: 'demo-ticket', reason: 'Rôle événement manquant', guildName: DEMO_GUILD_NAME, status: 'OPEN', createdAt: ago(DAY) }],
   }));

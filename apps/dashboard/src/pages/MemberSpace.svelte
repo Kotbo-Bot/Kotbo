@@ -21,6 +21,7 @@
   import RankCardCustomizer from '../lib/components/RankCardCustomizer.svelte';
   import MemberBirthdays from '../lib/components/MemberBirthdays.svelte';
   import MemberTournaments from '../lib/components/MemberTournaments.svelte';
+  import MemberSanctions from '../lib/components/MemberSanctions.svelte';
   import SiteEditorSpace from '../lib/components/site/SiteEditorSpace.svelte';
 
   const BIO_MAX = 500;
@@ -259,6 +260,8 @@
     <MemberBirthdays />
 
     <MemberTournaments />
+
+    <MemberSanctions />
 
     <SectionCard title={m.me_tickets_title()} description={m.me_tickets_desc()} icon="life-buoy" flush>
       <div class="p-4 space-y-4">
