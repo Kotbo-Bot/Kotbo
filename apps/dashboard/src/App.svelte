@@ -28,10 +28,11 @@
   import InstanceBlockedBanner from "./lib/components/InstanceBlockedBanner.svelte";
   import GlobalConfirmDialog from "./lib/components/GlobalConfirmDialog.svelte";
   import GlobalNoticeModal from "./lib/components/GlobalNoticeModal.svelte";
-  import CommandPalette from "./lib/components/CommandPalette.svelte";
+  import CommandPaletteHost from "./lib/components/CommandPaletteHost.svelte";
   import NotFound from "./pages/NotFound.svelte";
   import GlobalErrorOverlay from "./lib/components/GlobalErrorOverlay.svelte";
   import LazyRoute from "./lib/components/LazyRoute.svelte";
+  import Skeleton from "./lib/components/Skeleton.svelte";
   import LegacySiteGate from "./lib/components/site/LegacySiteGate.svelte";
   import ModuleDisabledNotice from "./lib/components/ModuleDisabledNotice.svelte";
   import NoAccessNotice from "./lib/components/NoAccessNotice.svelte";
@@ -100,10 +101,6 @@
   // autres passent par <LazyRoute> et sont chargees a la demande - voir
   // src/lib/lazyRoutes.ts.
   import Login from "./pages/Login.svelte";
-  // Le parcours de configuration est le premier - et longtemps le seul - ecran
-  // d'un serveur qui vient d'installer le bot : le charger a la demande
-  // afficherait un vide la ou il faut precisement rassurer.
-  import Onboarding from "./pages/Onboarding.svelte";
 
   const isPublicPage = $derived(
     /^\/\d{17,19}\/news\/?$/.test($router.path) ||
@@ -861,7 +858,16 @@
                du dashboard - il n'y a rien a piloter tant que rien n'est
                monte. Ce qu'on ouvre en payant, c'est le pilotage. -->
           <Route path="/*">
-            <Onboarding />
+            <!-- Pas de LazyPage : elle remonte la page à chaque module activé, et le parcours en active. -->
+            {#await import("./pages/Onboarding.svelte")}
+              <div class="mx-auto max-w-xl space-y-4 p-6" aria-busy="true">
+                <Skeleton height="h-8" width="max-w-xs" />
+                <Skeleton height="h-48" />
+              </div>
+            {:then module}
+              {@const Onboarding = module.default}
+              <Onboarding />
+            {/await}
           </Route>
         {:else if noGuildAccess || routeFeatureDenied || routeNeedsAdmin}
           <MainLayout>
@@ -1527,7 +1533,7 @@
 <ToastContainer />
 <GlobalConfirmDialog />
 <GlobalNoticeModal />
-<CommandPalette />
+<CommandPaletteHost />
 {#if !isPublicPage}<SeasonalSkin />{/if}
 
 {#if inviteDetailsModal.open}

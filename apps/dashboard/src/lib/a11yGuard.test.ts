@@ -481,7 +481,7 @@ describe("garde-fou d'accessibilite", () => {
       .filter(({ text }) => !/singleKeyShortcuts/.test(text) && !/(ctrlKey|metaKey)/.test(text))
       .map(({ file }) => file);
     expect(offenders).toEqual([]);
-    for (const file of ['App.svelte', 'pages/Recruitment.svelte', 'pages/Wellbeing.svelte', 'lib/components/CommandPalette.svelte', 'lib/components/tickets/TicketInboxList.svelte']) {
+    for (const file of ['App.svelte', 'pages/Recruitment.svelte', 'pages/Wellbeing.svelte', 'lib/components/CommandPaletteHost.svelte', 'lib/components/tickets/TicketInboxList.svelte']) {
       expect(sources.find((source) => source.file === file)?.text).toContain('userPrefs.prefs.singleKeyShortcuts');
     }
   });
