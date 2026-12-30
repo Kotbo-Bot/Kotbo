@@ -8,7 +8,7 @@
   import { MemberCaseState } from "../lib/memberCase.svelte";
   import ModulePage from "../lib/components/ModulePage.svelte";
   import Papicon from "../lib/components/Papicon.svelte";
-  import MemberCaseModal from "../lib/components/MemberCaseModal.svelte";
+  import MemberCaseModal from "../lib/components/LazyMemberCaseModal.svelte";
   import RolePermissionSettings from "../lib/components/RolePermissionSettings.svelte";
   import OrgChart from "../lib/components/staff/OrgChart.svelte";
   import {

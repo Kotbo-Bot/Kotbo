@@ -26,7 +26,7 @@
   import SanctionDossier from '../lib/components/sanctions/SanctionDossier.svelte';
   import SanctionReportView from '../lib/components/sanctions/SanctionReportView.svelte';
   import ColumnSortFilter, { type ColumnFilterOption } from '../lib/components/sanctions/ColumnSortFilter.svelte';
-  import MemberCaseModal from '../lib/components/MemberCaseModal.svelte';
+  import MemberCaseModal from '../lib/components/LazyMemberCaseModal.svelte';
   import { MemberCaseState } from '../lib/memberCase.svelte';
   import { createSanctionReport, deleteSanction, updateSanctionReport, updateGlobalSettings, fetchFeatureConfigurations, updateSanctionTables, dashboardFetch } from '../lib/api';
   import ToggleSwitch from '../lib/components/ToggleSwitch.svelte';
