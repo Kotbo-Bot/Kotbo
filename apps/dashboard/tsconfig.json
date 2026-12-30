@@ -20,6 +20,10 @@
     "types": ["vite/client"],
     "skipLibCheck": true,
     "checkJs": false,
+    /** TypeScript 7 (`--tsgo`) active strict par defaut, alors que le dashboard n'est pas en mode strict. */
+    "strict": false,
+    /** Paraglide genere du JS type par JSDoc (pas de .d.ts) : sans allowJs, il est vu `any` implicite (TS7016). */
+    "allowJs": true,
     "allowArbitraryExtensions": true,
     "incremental": true,
     "tsBuildInfoFile": "./node_modules/.cache/tsbuildinfo/dashboard.json"
