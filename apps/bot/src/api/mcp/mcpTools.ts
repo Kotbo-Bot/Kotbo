@@ -70,6 +70,10 @@ import { registerCampaignTools } from './tools/campaigns.js';
 import { registerNewsTools } from './tools/news.js';
 import { registerSocialFollowTools } from './tools/social-follows.js';
 import { registerBumpTools } from './tools/bump.js';
+import { registerDoingListTools } from './tools/doing-lists.js';
+import { registerTutoringTools } from './tools/tutoring.js';
+import { registerServerLogTools } from './tools/server-logs.js';
+import { registerSecurityVerificationTools } from './tools/security-verification.js';
 import { withKeyAccessGate, withModuleGate, type McpKeyRule } from './toolModules.js';
 import { withCellRoleGuard, withWellbeingChannelGuard, type AlertChannel, type RoleRef } from './wellbeingGuard.js';
 import { markAudited, withAuditTrail, withKeyName } from './auditTrail.js';
@@ -290,4 +294,8 @@ export function registerMcpTools(
   registerNewsTools(ctx);
   registerSocialFollowTools(ctx);
   registerBumpTools(ctx);
+  registerDoingListTools(ctx);
+  registerTutoringTools(ctx);
+  registerServerLogTools(ctx);
+  registerSecurityVerificationTools(ctx);
 }

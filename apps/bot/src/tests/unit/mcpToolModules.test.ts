@@ -91,6 +91,10 @@ describe('module d\'un outil MCP', () => {
     ['publish_news_article', 'news'],
     ['save_github_social_follow', 'social_networks'],
     ['get_bump_status', 'bump_reminder'],
+    ['update_doing_list_item', 'doing_lists'],
+    ['get_tutoring', 'tutoring'],
+    ['update_server_log_events', 'logs'],
+    ['update_security_verification', 'security_verification'],
   ])('%s relève de %s', (name, moduleKey) => {
     expect(mcpToolModule(name)).toBe(moduleKey);
   });
@@ -99,6 +103,7 @@ describe('module d\'un outil MCP', () => {
     'set_module_activation',
     'set_feature_configuration',
     'request_staff_approval',
+    'search_audit_logs',
     'get_widget_subscriptions',
     'update_guild_settings',
     'send_message',

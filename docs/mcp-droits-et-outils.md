@@ -122,12 +122,20 @@ propriétaire y est refusée.
 | Actualités | `news.ts` | idem |
 | Réseaux sociaux | `social-follows.ts` | idem |
 | Rappel de bump | `bump.ts` | `READ_COMMUNITY`, lecture seule, sans passer par une route |
+| Listes de suivi | `doing-lists.ts` | `READ_STAFF` / `WRITE_MEMBERS` |
+| Tutorat | `tutoring.ts` | idem |
+| Logs | `server-logs.ts` | `READ_MODERATION` / `WRITE_MEMBERS` |
+| Vérification de sécurité | `security-verification.ts` | idem |
 
 Restent dans le dashboard :
 
 - confessions : l'auteur, les révélations et l'affichage des auteurs au staff ;
 - tournois : les codes d'équipe ;
 - campagnes : l'envoi vers d'autres serveurs ;
+- tutorat : la validation d'un objectif et la décision finale, qui peuvent donner
+  des rôles et des accès ;
+- logs : la recherche dans le texte des messages, qui couvre des salons privés ;
+- vérification : la conservation de l'adresse IP et de l'appareil ;
 - prestige : l'échelle des paliers, la création des rôles en série et l'érosion.
 
 ## Mode compact
