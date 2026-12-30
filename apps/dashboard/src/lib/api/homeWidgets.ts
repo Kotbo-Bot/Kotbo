@@ -16,10 +16,22 @@ export type HomeWidgetSection =
   | 'shield'
   | 'myTasks'
   | 'boosts'
-  | 'climate';
+  | 'climate'
+  | 'helloasso';
 
 export interface HomeWidgetsData {
   windowDays: number;
+  helloasso?: {
+    connected: boolean;
+    total: number;
+    count: number;
+    /** Sur les 30 derniers jours, comme `history`. */
+    periodAmount: number;
+    history: number[];
+    unlinked: number;
+    goals: Array<{ campaign: string; collected: number; target: number }>;
+    latest: Array<{ id: string; amount: number; campaign: string; name: string | null; createdAt: string }>;
+  };
   leveling?: {
     enabled: boolean;
     rankedMembers: number;

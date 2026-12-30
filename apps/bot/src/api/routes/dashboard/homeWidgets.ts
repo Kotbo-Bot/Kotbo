@@ -7,10 +7,13 @@ import { logger } from '../../../utils/logger.js';
 import { homeWidgetFeatureKey, isHomeWidgetAdminOnly } from '@kotbo/contracts';
 import { type DashboardAccess, type FeatureAccessMap } from '../../shared.js';
 import { getCachedFeatureAccess } from './featureGate.js';
+import { getMemberIdentities } from '../../../services/moderation/memberIdentityService.js';
+import { parseFeatures } from '../../../services/integrations/helloAssoFeatures.js';
 
 import { fail, guildRoute, send } from '../../hono/dashboard/kit.js';
 const CACHE_TTL_SECONDS = 30;
 const WINDOW_DAYS = 7;
+const HELLOASSO_DAYS = 30;
 const MAX_LIST_ITEMS = 5;
 const BYTES_PER_MB = 1024 * 1024;
 
@@ -56,6 +59,7 @@ const SECTIONS = [
   'myTasks',
   'boosts',
   'climate',
+  'helloasso',
 ] as const;
 
 type Section = (typeof SECTIONS)[number];
@@ -375,6 +379,47 @@ async function buildClimate(guildId: string) {
   };
 }
 
+/** Réservé aux administrateurs : hors du cache partagé. Aucun e-mail n'en sort. */
+async function buildHelloAsso(client: Client, guildId: string) {
+  const since = new Date(Date.now() - HELLOASSO_DAYS * 24 * 60 * 60 * 1000);
+  const [connection, total, recent, latest, unlinked, campaigns] = await Promise.all([
+    prisma.helloAssoConnection.findUnique({ where: { guildId }, select: { features: true } }),
+    prisma.helloAssoPayment.aggregate({ where: { guildId }, _sum: { amountCents: true }, _count: { _all: true } }),
+    prisma.helloAssoPayment.findMany({ where: { guildId, createdAt: { gte: since } }, select: { amountCents: true, createdAt: true } }),
+    prisma.helloAssoPayment.findMany({ where: { guildId }, orderBy: { createdAt: 'desc' }, take: MAX_LIST_ITEMS }),
+    prisma.helloAssoPayment.count({ where: { guildId, userId: null } }),
+    prisma.helloAssoPayment.groupBy({ by: ['formSlug'], where: { guildId }, _sum: { amountCents: true } }),
+  ]);
+  const identities = await getMemberIdentities(client, guildId, latest.flatMap((row) => row.userId ?? []));
+
+  const history = new Array<number>(HELLOASSO_DAYS).fill(0);
+  for (const row of recent) {
+    const index = Math.floor((row.createdAt.getTime() - since.getTime()) / (24 * 60 * 60 * 1000));
+    history[Math.min(HELLOASSO_DAYS - 1, Math.max(0, index))] += row.amountCents / 100;
+  }
+
+  return {
+    connected: Boolean(connection),
+    total: (total._sum.amountCents ?? 0) / 100,
+    count: total._count._all,
+    periodAmount: recent.reduce((sum, row) => sum + row.amountCents, 0) / 100,
+    history,
+    unlinked,
+    goals: parseFeatures(connection?.features).goals.rules.map((rule) => ({
+      campaign: rule.formSlug,
+      collected: (campaigns.find((entry) => entry.formSlug === rule.formSlug)?._sum.amountCents ?? 0) / 100,
+      target: rule.target,
+    })),
+    latest: latest.map((row) => ({
+      id: row.id,
+      amount: row.amountCents / 100,
+      campaign: row.formName ?? row.formSlug,
+      name: (row.userId ? identities.get(row.userId)?.displayName : null) ?? row.payerName,
+      createdAt: row.createdAt.toISOString(),
+    })),
+  };
+}
+
 /** Propre au lecteur, donc jamais dans le cache partagé de la guilde. */
 async function buildMyTasks(guildId: string, userId: string) {
   const member = await prisma.staffMember.findFirst({ where: { guildId, userId }, select: { id: true } });
@@ -427,7 +472,14 @@ export function createHomeWidgetsRouter(client: Client) {
           })
         : undefined;
 
-      const persisted = sections.filter((section) => section !== 'hosting' && section !== 'myTasks');
+      const helloasso = sections.includes('helloasso')
+        ? await buildHelloAsso(client, guildId).catch((err) => {
+            logger.error('HomeWidgetsAPI', 'Section helloasso failed:', err);
+            return undefined;
+          })
+        : undefined;
+
+      const persisted = sections.filter((section) => section !== 'hosting' && section !== 'myTasks' && section !== 'helloasso');
       let payload: Record<string, unknown> = {};
 
       if (persisted.length > 0) {
@@ -476,6 +528,7 @@ export function createHomeWidgetsRouter(client: Client) {
         ...payload,
         ...(hosting ? { hosting } : {}),
         ...(myTasks ? { myTasks } : {}),
+        ...(helloasso ? { helloasso } : {}),
         windowDays: WINDOW_DAYS,
       });
     } catch (err) {

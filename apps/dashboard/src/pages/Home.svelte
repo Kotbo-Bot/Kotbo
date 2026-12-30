@@ -21,6 +21,7 @@
     HomeWidgetSection,
     LayoutPreset,
   } from "../lib/api";
+  import HelloAssoWidget from "../lib/components/helloasso/HelloAssoWidget.svelte";
   import Papicon from "../lib/components/Papicon.svelte";
   import HomeTodo from "../lib/components/home/HomeTodo.svelte";
   import HomeWellbeingAgenda from "../lib/components/home/HomeWellbeingAgenda.svelte";
@@ -402,6 +403,56 @@
         return m.home_mod_mytasks_desc();
       },
       icon: "check-circle",
+    },
+    {
+      id: "helloasso",
+      get title() {
+        return m.home_mod_ha_month_title();
+      },
+      get desc() {
+        return m.home_mod_ha_month_desc();
+      },
+      icon: "coins",
+    },
+    {
+      id: "helloassoTotal",
+      get title() {
+        return m.home_mod_ha_total_title();
+      },
+      get desc() {
+        return m.home_mod_ha_total_desc();
+      },
+      icon: "coins",
+    },
+    {
+      id: "helloassoGoal",
+      get title() {
+        return m.home_mod_ha_goal_title();
+      },
+      get desc() {
+        return m.home_mod_ha_goal_desc();
+      },
+      icon: "coins",
+    },
+    {
+      id: "helloassoLatest",
+      get title() {
+        return m.home_mod_ha_latest_title();
+      },
+      get desc() {
+        return m.home_mod_ha_latest_desc();
+      },
+      icon: "coins",
+    },
+    {
+      id: "helloassoUnlinked",
+      get title() {
+        return m.home_mod_ha_unlinked_title();
+      },
+      get desc() {
+        return m.home_mod_ha_unlinked_desc();
+      },
+      icon: "coins",
     },
     {
       id: "boosts",
@@ -1026,7 +1077,15 @@
 
   $effect(() => {
     if (authStore.selectedGuildId) {
-      loadLayout();
+      loadLayout().then(() => {
+        // « Ajouter à l'accueil » depuis une autre page ouvre directement l'édition.
+        const url = new URL(window.location.href);
+        if (url.searchParams.has("widgets")) {
+          url.searchParams.delete("widgets");
+          window.history.replaceState(window.history.state, "", url);
+          startEditing();
+        }
+      });
       loadStaffNotes();
       handleImportFromUrl();
     }
@@ -1190,6 +1249,11 @@
     myTasks: "myTasks",
     boosts: "boosts",
     climate: "climate",
+    helloasso: "helloasso",
+    helloassoTotal: "helloasso",
+    helloassoGoal: "helloasso",
+    helloassoLatest: "helloasso",
+    helloassoUnlinked: "helloasso",
   };
 
   let homeWidgets = $state<HomeWidgetsData | null>(null);
@@ -3191,6 +3255,8 @@
               {/if}
             </div>
           </div>
+        {:else if item.id.startsWith("helloasso")}
+          <HelloAssoWidget kind={item.id} data={homeWidgets?.helloasso} />
         {:else if item.id === "myTasks"}
           {@const tasks = homeWidgets?.myTasks}
           <div class="flex flex-col h-full justify-between">
