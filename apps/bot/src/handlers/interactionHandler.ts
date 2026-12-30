@@ -1690,6 +1690,13 @@ export async function handleSelectMenu(interaction: AnySelectMenuInteraction, cl
     return;
   }
 
+  if (customId.startsWith('arc:')) {
+    if (!interaction.isStringSelectMenu()) return;
+    const { handleArchipelagoSelect } = await import('../services/features/archipelago/archipelagoPanel.js');
+    await handleArchipelagoSelect(interaction);
+    return;
+  }
+
   if (customId.startsWith('mkt:')) {
     if (!interaction.isStringSelectMenu()) return;
     const { handleMarketSelect } = await import('../services/economy/marketplacePanel.js');

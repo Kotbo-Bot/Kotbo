@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from 'bun:test';
-import type { APIButtonComponentWithCustomId } from 'discord.js';
+import type { APIButtonComponentWithCustomId, APIStringSelectComponent } from 'discord.js';
 
 mock.module('../../utils/db.js', () => ({ default: {}, prisma: {}, prismaRead: {} }));
 
@@ -46,7 +46,7 @@ function shoreOf(type: Island['type']): { island: Island; position: string } {
 
 describe('boutons de L Archipel', () => {
   test('un bouton d action se relit tel qu il a été écrit', () => {
-    for (const action of [{ kind: 'MOVE', direction: 5 }, { kind: 'SEARCH', daring: true }, { kind: 'SELL' }, { kind: 'GIVE' }, { kind: 'PHOTO' }, { kind: 'MEET', choice: 1 }, { kind: 'UPGRADE', part: 'hull' }, { kind: 'UPGRADE', part: 'cannon' }, { kind: 'HUNT' }, { kind: 'SAIL' }, { kind: 'PET', pet: 'PARROT' }, { kind: 'FIGHT' }, { kind: 'SOS' }, { kind: 'RESCUE' }, { kind: 'DIVE' }, ...DECORS.map((decor) => ({ kind: 'DECOR', decor }) as const)] as const) {
+    for (const action of [{ kind: 'MOVE', direction: 5 }, { kind: 'COURSE', island: 12 }, { kind: 'SEARCH', daring: true }, { kind: 'SELL' }, { kind: 'GIVE' }, { kind: 'PHOTO' }, { kind: 'MEET', choice: 1 }, { kind: 'UPGRADE', part: 'hull' }, { kind: 'UPGRADE', part: 'cannon' }, { kind: 'HUNT' }, { kind: 'SAIL' }, { kind: 'PET', pet: 'PARROT' }, { kind: 'FIGHT' }, { kind: 'SOS' }, { kind: 'RESCUE' }, { kind: 'DIVE' }, ...DECORS.map((decor) => ({ kind: 'DECOR', decor }) as const)] as const) {
       expect(parseArchipelagoRoute(actionId('u1', game(), action))).toEqual({ kind: 'act', ownerId: 'u1', seaNumber: 3, version: 7, action });
     }
   });
@@ -149,6 +149,37 @@ describe('boutons de L Archipel', () => {
     expect(ids.filter((id) => parseArchipelagoRoute(id)?.kind === 'act').length).toBe(6);
   });
 
+  test('la liste des caps propose les îles connues, et chaque choix est une action', () => {
+    const known = { ...progress, discovered: new Set(sea.cells.keys()) };
+    const list = (over = {}, seen = known) => seaComponents({ ...game(over), progress: seen }, 'u1', 'fr')
+      .flatMap((row) => row.toJSON().components).find((entry) => 'options' in entry) as APIStringSelectComponent | undefined;
+    const options = list()!.options;
+    expect(options.length).toBeGreaterThan(5);
+    expect(options.length).toBeLessThanOrEqual(25);
+    for (const { value, label } of options) {
+      const route = parseArchipelagoRoute(value);
+      expect(route?.kind === 'act' && route.action.kind === 'COURSE' && sea.islands[route.action.island].name === label).toBe(true);
+    }
+    expect(list({ supplies: 0 })?.disabled).toBe(true);
+    expect(list({ supplies: 1 })!.options.at(-1)!.description).toContain('faute de vivres');
+    expect(list({}, { ...progress, discovered: new Set([sea.start]) })).toBeUndefined();
+  });
+
+  test('sur une grande mer, la liste garde la ville même au loin', () => {
+    const large = generateSea(42, 'LARGE');
+    const far = [...large.cells].filter(([, cell]) => cell.islandId === null).map(([key]) => key)
+      .reduce((best, key) => (hexDistance(key, large.start) > hexDistance(best, large.start) ? key : best), large.start);
+    const away = { ...game({ position: far }), sea: large, progress: { ...createProgress(large), discovered: new Set(large.cells.keys()) } };
+    const list = seaComponents(away, 'u1', 'fr').flatMap((row) => row.toJSON().components).find((entry) => 'options' in entry) as APIStringSelectComponent;
+    expect(list.options.length).toBe(25);
+    expect(list.options.map(({ label }) => label)).toContain(townOf(large).name);
+  });
+
+  test('avec la liste des caps et une île à quai, la mer tient sur cinq rangées', () => {
+    const known = { ...progress, discovered: new Set(sea.cells.keys()) };
+    expect(seaComponents({ ...game({ position: shoreOf('RUINS').position }), progress: known }, 'u1', 'fr').length).toBe(5);
+  });
+
   test('en mer, l énigme, le classement, les règles, le bestiaire et les décorations sont dans le menu', () => {
     const { buttons: visible, menu } = actionsOf({ components: seaComponents(game(), 'u1', 'fr') });
     expect(visible.filter((id) => id !== 'do')).toEqual(['sea', 'ship']);
@@ -232,11 +263,18 @@ describe('état du marin', () => {
 describe('récit de l action', () => {
   const quiet = {
     doubloons: 0, gained: [], lost: [], fragments: 0, supplies: 0, renown: 0, revealed: [], foundIslands: [], litIsland: null, lootedCell: null, meeting: null, sightedKraken: false,
-    strike: null, krakenHits: [], bounty: null, raidHits: [], raid: null, hunt: null, contracts: [], bestiary: null, rescued: null, dive: null, gifts: 0, townStage: null, photo: null,
+    strike: null, krakenHits: [], bounty: null, raidHits: [], raid: null, hunt: null, contracts: [], bestiary: null, rescued: null, dive: null, gifts: 0, townStage: null, photo: null, course: null,
   };
 
   test('une traversée calme ne raconte rien', () => {
     expect(outcomeLines({ kind: 'MOVE', direction: 0 }, quiet, { sea }, 'fr')).toEqual([]);
+  });
+
+  test('un cap raconte l arrivée ou l arrêt en route, et la tempête traversée', () => {
+    const told = (arrived: boolean, over = {}) => outcomeLines({ kind: 'COURSE', island: 1 }, { ...quiet, course: { island: 1, cells: 4, arrived }, ...over }, { sea }, 'fr').join('\n');
+    expect(told(true)).toContain(sea.islands[1].name);
+    expect(told(false)).toContain('en route');
+    expect(told(false, { lost: ['FRUIT'] })).toContain('tempête');
   });
 
   test('un volcan raté sans rien perdre se dit quand même', () => {
