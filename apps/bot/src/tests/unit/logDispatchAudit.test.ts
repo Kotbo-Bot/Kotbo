@@ -62,6 +62,13 @@ describe('D2 — audit en base de sendLogEmbed', () => {
     expect(String(audits[0].details)).not.toContain('Issue');
   });
 
+  test('le nom du membre se passe de libellé dans les deux langues, pas un nombre de membres', async () => {
+    const champs = (...fields: Array<[string, string]>) => new EmbedBuilder().setTitle('Action').addFields(fields.map(([name, value]) => ({ name, value })));
+    await sendLogEmbed(guild, champs(['Membre', 'alice'], ['Membres retirés', '4']), 'voice_panel');
+    await sendLogEmbed(guild, champs(['Member', 'alice'], ['Members removed', '4']), 'voice_panel');
+    expect(audits.map((audit) => audit.details)).toEqual(['alice | Membres retirés: 4', 'alice | Members removed: 4']);
+  });
+
   test('détails fournis : passés tels quels, avec le salon de l\'action', async () => {
     await sendLogEmbed(guild, embed(), 'voice_panel', undefined, 'tag', ['1'], { details: 'Issue: Sans effet', channelId: '1' });
     expect(audits[0].details).toBe('Issue: Sans effet');
