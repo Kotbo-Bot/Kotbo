@@ -110,11 +110,15 @@ export async function onEntryFeatured(client: Client, config: EffectsConfig, ent
  * rejoue ses suites.
  */
 export async function onEntryBlocked(client: Client, config: EffectsConfig, entry: StarboardEntry): Promise<void> {
-  if (entry.rewardedAt && (entry.xpGranted > 0 || entry.coinsGranted > 0)) {
-    await reclaimMemberGains(client, entry.guildId, entry.authorId, { xp: entry.xpGranted, coins: entry.coinsGranted }, GAINS_CONTEXT);
-  }
   if (entry.rewardedAt) {
-    await prisma.starboardEntry.update({ where: { id: entry.id }, data: { rewardedAt: null, xpGranted: 0, coinsGranted: 0 } });
+    // Écriture conditionnelle avant la reprise : de deux retraits simultanés, un seul reprend.
+    const { count } = await prisma.starboardEntry.updateMany({
+      where: { id: entry.id, rewardedAt: { not: null }, xpGranted: entry.xpGranted, coinsGranted: entry.coinsGranted },
+      data: { rewardedAt: null, xpGranted: 0, coinsGranted: 0 },
+    });
+    if (count > 0 && (entry.xpGranted > 0 || entry.coinsGranted > 0)) {
+      await reclaimMemberGains(client, entry.guildId, entry.authorId, { xp: entry.xpGranted, coins: entry.coinsGranted }, GAINS_CONTEXT);
+    }
   }
 
   const tiers = readStarboardTiers(config.tiers);

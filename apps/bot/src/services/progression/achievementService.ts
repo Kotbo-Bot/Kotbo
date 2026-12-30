@@ -192,7 +192,8 @@ const METRIC_READERS: Record<ComputedMetric, (userId: string) => Promise<number>
     const result = await prismaRead.reputationVote.aggregate({ where: { receiverId: userId }, _sum: { value: true } });
     return Math.max(0, result._sum.value ?? 0);
   },
-  starboard: (userId) => prismaRead.starboardEntry.count({ where: { authorId: userId, postedAt: { not: null } } }),
+  // Même décompte que les paliers de Starlight (`countFeaturedMessages`), tous serveurs confondus.
+  starboard: (userId) => prismaRead.starboardEntry.count({ where: { authorId: userId, blockedAt: null } }),
   questsClaimed: countCompletedQuests,
   referrals: async (userId) => {
     // Import différé : le parrainage tire toute la facturation, que le calcul
