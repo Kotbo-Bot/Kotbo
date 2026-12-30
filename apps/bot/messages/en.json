@@ -10907,6 +10907,7 @@
   "adh_not_ready": "Claiming is not ready here yet. Please tell the staff.",
   "adh_not_found": "No matching payment. Check the order number and email on your receipt.",
   "adh_already_claimed": "This payment was already claimed. If it wasn’t you, tell the staff.",
+  "helloasso_someone": "Someone",
   "adh_attached": "Thank you! Your payment is now linked to your account.",
   "adh_error": "Could not check this payment right now."
 }

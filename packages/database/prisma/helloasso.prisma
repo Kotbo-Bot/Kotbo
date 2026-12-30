@@ -16,9 +16,8 @@ model HelloAssoConnection {
   formSlug          String?
   acceptMemberships Boolean @default(false)
 
-  // Rôle des adhérents, et paliers de don `[{ minCents, roleId }]`.
-  memberRoleId String?
-  donorTiers   Json    @default("[]")
+  // Les six fonctionnalités (services/integrations/helloAssoFeatures).
+  features Json @default("{}")
 
   lastNotificationAt DateTime?
   createdAt          DateTime  @default(now())
@@ -45,6 +44,10 @@ model HelloAssoPayment {
   grantedRoleIds String[] @default([])
   // Le déclencheur ne part qu'une fois, même après une nouvelle liaison.
   publishedAt DateTime?
+  // Fin d'adhésion, rappels déjà envoyés (en jours), retrait du rôle fait.
+  expiresAt    DateTime?
+  remindedDays Int[]     @default([])
+  expiredAt    DateTime?
   amountCents Int
   formSlug    String
   isMembership Boolean  @default(false)

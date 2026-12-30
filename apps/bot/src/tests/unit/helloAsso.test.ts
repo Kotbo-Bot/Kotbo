@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { isEligible, orderIdOfNotification, parseOrder, rolesForPayment } from '../../services/integrations/helloAssoService.js';
+import { isEligible, orderIdOfNotification, parseOrder } from '../../services/integrations/helloAssoService.js';
+import { fillMessage, membershipEnd, parseFeatures, progressBar, rolesForPayment } from '../../services/integrations/helloAssoFeatures.js';
 
 const rule = { organizationSlug: 'mon-asso', formSlug: null, minAmountCents: 1000, acceptMemberships: false };
 const order = (payments: Array<{ state: string; amount: number }>) => parseOrder({
@@ -51,13 +52,34 @@ describe('HelloAsso', () => {
     expect(order([]).discordAnswers).toEqual(['@membre']);
   });
 
-  test('donne le rôle adhérent et chaque palier de don atteint', () => {
-    const rules = { memberRoleId: 'adh', donorTiers: [{ minCents: 1000, roleId: 'don' }, { minCents: 5000, roleId: 'gros' }] };
-    const pay = (formType: string, amountCents: number, isMembership = false) => ({ formType, amountCents, isMembership });
-    expect(rolesForPayment(pay('Membership', 6000, true), rules)).toEqual(['adh']);
-    expect(rolesForPayment(pay('Donation', 1000), rules)).toEqual(['don']);
-    expect(rolesForPayment(pay('CrowdFunding', 6000), rules)).toEqual(['don', 'gros']);
-    expect(rolesForPayment(pay('Event', 6000), rules)).toEqual([]);
-    expect(rolesForPayment(pay('Donation', 999), rules)).toEqual([]);
+  const features = parseFeatures({
+    member: { on: true, rules: [{ formSlug: '', roleId: 'adh', months: 12 }] },
+    donor: { on: true, tiers: [{ min: 10, roleId: 'don' }, { min: 50, roleId: 'gros' }] },
+    tickets: { on: true, rules: [{ formSlug: 'soiree', roleId: 'billet' }] },
+  });
+  const pay = (formType: string, amountCents: number, formSlug = 'x', isMembership = false) => ({ formType, amountCents, formSlug, isMembership });
+
+  test('donne les rôles dus selon le type de paiement', () => {
+    expect(rolesForPayment(pay('Membership', 6000, 'x', true), features)).toEqual(['adh']);
+    expect(rolesForPayment(pay('Donation', 1000), features)).toEqual(['don']);
+    expect(rolesForPayment(pay('CrowdFunding', 6000), features)).toEqual(['don', 'gros']);
+    expect(rolesForPayment(pay('Event', 6000, 'soiree'), features)).toEqual(['billet']);
+    expect(rolesForPayment(pay('Donation', 999), features)).toEqual([]);
+    expect(rolesForPayment(pay('Donation', 9999), parseFeatures({ donor: { on: false, tiers: [{ min: 1, roleId: 'don' }] } }))).toEqual([]);
+  });
+
+  test('calcule la fin d\'une adhésion', () => {
+    const from = new Date('2027-01-15T12:00:00Z');
+    expect(membershipEnd(pay('Membership', 500, 'x', true), features, from)?.getFullYear()).toBe(2028);
+    expect(membershipEnd(pay('Donation', 500), features, from)).toBeNull();
+    const forever = parseFeatures({ member: { on: true, rules: [{ roleId: 'adh', months: null }] } });
+    expect(membershipEnd(pay('Membership', 500, 'x', true), forever, from)).toBeNull();
+  });
+
+  test('écarte les règles mal formées et remplit les messages', () => {
+    expect(parseFeatures({ goals: { on: true, rules: [{ formSlug: 'a', target: -1, channelId: 'c', message: 'm' }] } }).goals.rules).toEqual([]);
+    expect(parseFeatures(null).member).toEqual({ on: false, rules: [] });
+    expect(fillMessage('Merci {membre}, {inconnu}', { membre: '<@1>' })).toBe('Merci <@1>, {inconnu}');
+    expect(progressBar(2500, 10000)).toBe('▰▰▱▱▱▱▱▱▱▱ 25 %');
   });
 });

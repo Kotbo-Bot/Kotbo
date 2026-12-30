@@ -1109,6 +1109,13 @@ export interface KotboEventMap {
   'ticket:closed': TicketClosedEvent;
   'ticket:rated': TicketRatedEvent;
   'helloasso:paid': HelloAssoPaidEvent;
+  'helloasso:membership': HelloAssoPaidEvent;
+  'helloasso:donation': HelloAssoPaidEvent;
+  'helloasso:ticket': HelloAssoPaidEvent;
+  'helloasso:expiring': HelloAssoPaidEvent & { daysLeft: number };
+  // Sans membre : l'objectif est celui d'une campagne, le paiement n'est relié à personne.
+  'helloasso:goal': Omit<HelloAssoPaidEvent, 'userId'>;
+  'helloasso:unknown': Omit<HelloAssoPaidEvent, 'userId'>;
   'ticket:claimed': TicketLifecycleEvent;
   'ticket:reopened': TicketLifecycleEvent;
   'ticket:deleted': TicketLifecycleEvent;

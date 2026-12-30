@@ -35,6 +35,7 @@ import { getCurrentInstance } from '../utils/instanceContext.js';
 import { getAllInstances } from '../utils/instanceResolver.js';
 
 // Modular Route Handlers (legacy - maintenu pendant la migration progressive)
+import { startHelloAssoScheduler } from '../services/integrations/helloAssoActions.js';
 import { startBroadcastScheduler } from '../services/system/broadcastService.js';
 import { mcpRateLimiter } from './mcp/mcpServer.js';
 
@@ -180,6 +181,8 @@ export const startDashboardApi = async (client: Client) => {
   // porte l'API, seul endroit qui dispose a la fois du client Discord et de la
   // base. L'etat etant persiste, un redemarrage ne perd aucune annonce.
   startBroadcastScheduler(client);
+  // Échéances d'adhésion HelloAsso : rappels et retrait des rôles.
+  startHelloAssoScheduler(client);
 
   const handleRequest = async (request: Request, serverInstance: Server<WebSocketData>): Promise<Response | undefined> => {
     const url = new URL(request.url);

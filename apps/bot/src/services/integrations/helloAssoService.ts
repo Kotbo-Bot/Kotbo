@@ -16,11 +16,17 @@ import { openSecret } from '../../utils/secretBox.js';
 import { isAutoGrantableRole } from '../../utils/adminLockPermissions.js';
 import { UserFacingError } from '../../utils/userFacingError.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
+import { membershipEnd, parseFeatures, paymentKind, rolesForPayment } from './helloAssoFeatures.js';
+import { onNewPayment, rolesStillDue } from './helloAssoActions.js';
 
 const API = 'https://api.helloasso.com';
 /** Au-delà, le nom et l'e-mail du payeur sont effacés. */
 const PAYER_RETENTION_MS = 396 * 24 * 3_600_000;
 export const HELLOASSO_EVENT = 'helloasso:paid';
+export const HELLOASSO_EVENTS = [
+  HELLOASSO_EVENT, 'helloasso:membership', 'helloasso:donation', 'helloasso:ticket',
+  'helloasso:goal', 'helloasso:expiring', 'helloasso:unknown',
+] as const;
 
 export class HelloAssoApiError extends UserFacingError {}
 
@@ -111,30 +117,6 @@ export function isEligible(order: HelloAssoOrder, rule: HelloAssoRule): boolean 
   return membership || threshold;
 }
 
-export interface DonorTier {
-  minCents: number;
-  roleId: string;
-}
-
-export function parseTiers(value: unknown): DonorTier[] {
-  return list(value)
-    .map(record)
-    .map((tier) => ({ minCents: Number(tier.minCents), roleId: text(tier.roleId) }))
-    .filter((tier) => Number.isInteger(tier.minCents) && tier.minCents > 0 && tier.roleId);
-}
-
-/** Rôles dus pour un paiement : celui des adhérents, et chaque palier de don atteint. */
-export function rolesForPayment(
-  payment: { isMembership: boolean; formType: string | null; amountCents: number },
-  rules: { memberRoleId: string | null; donorTiers: unknown },
-): string[] {
-  const roles = payment.isMembership && rules.memberRoleId ? [rules.memberRoleId] : [];
-  if (payment.formType === 'Donation' || payment.formType === 'CrowdFunding') {
-    roles.push(...parseTiers(rules.donorTiers).filter((tier) => payment.amountCents >= tier.minCents).map((tier) => tier.roleId));
-  }
-  return [...new Set(roles)];
-}
-
 export async function fetchAccessToken(credentials: Pick<HelloAssoCredentials, 'clientId' | 'clientSecret'>): Promise<string> {
   const res = await fetchExternal(`${API}/oauth2/token`, {
     method: 'POST',
@@ -165,7 +147,7 @@ async function fetchOrder(credentials: HelloAssoCredentials, orderId: string): P
 /** Le déclencheur est-il écouté ? Sinon, rattacher la commande la consommerait pour rien. */
 export async function hasListeningWorkflow(guildId: string): Promise<boolean> {
   if (!(await isModuleEnabled(guildId, 'workflows'))) return false;
-  return (await prisma.workflow.count({ where: { guildId, enabled: true, triggerEvent: HELLOASSO_EVENT } })) > 0;
+  return (await prisma.workflow.count({ where: { guildId, enabled: true, triggerEvent: { in: [...HELLOASSO_EVENTS] } } })) > 0;
 }
 
 /** Membre désigné par une réponse : identifiant, ou nom d'utilisateur exact (jamais le pseudo affiché). */
@@ -192,10 +174,13 @@ async function loadConnection(guildId: string) {
 
 type Connection = NonNullable<Awaited<ReturnType<typeof loadConnection>>>;
 
-/** Des rôles ou une automatisation attendent-ils ces paiements ? Sinon, inutile de les relier. */
+/** Des rôles, rappels ou automatisations attendent-ils ces paiements ? Sinon, inutile de les relier. */
 async function hasActions(connection: Connection): Promise<boolean> {
-  return !!connection.memberRoleId
-    || parseTiers(connection.donorTiers).length > 0
+  const { member, donor, tickets, reminders } = parseFeatures(connection.features);
+  return (member.on && member.rules.length > 0)
+    || (donor.on && donor.tiers.length > 0)
+    || (tickets.on && tickets.rules.length > 0)
+    || reminders.on
     || (await hasListeningWorkflow(connection.guildId));
 }
 
@@ -209,23 +194,25 @@ async function recordOrder(connection: Connection, orderId: string) {
     where: { guildId: connection.guildId, createdAt: { lt: new Date(Date.now() - PAYER_RETENTION_MS) }, payerEmail: { not: null } },
     data: { payerName: null, payerEmail: null },
   });
+  const where = { guildId_orderId: { guildId: connection.guildId, orderId: order.orderId } };
+  const known = await prisma.helloAssoPayment.findUnique({ where });
+  if (known) return { order, payment: known, isNew: false };
+  const facts = { amountCents: order.paidCents, formSlug: order.formSlug, formType: order.formType || null, isMembership: order.isMembership };
   const payment = await prisma.helloAssoPayment.upsert({
-    where: { guildId_orderId: { guildId: connection.guildId, orderId: order.orderId } },
+    where,
     create: {
       guildId: connection.guildId,
       orderId: order.orderId,
       emailHash: hashEmail(order.email),
-      amountCents: order.paidCents,
-      formSlug: order.formSlug,
-      isMembership: order.isMembership,
+      ...facts,
+      expiresAt: membershipEnd(facts, parseFeatures(connection.features), new Date()),
       payerName: order.payerName || null,
       payerEmail: order.email,
       formName: order.formName || null,
-      formType: order.formType || null,
     },
     update: {},
   });
-  return { order, payment };
+  return { order, payment, isNew: true };
 }
 
 type Payment = NonNullable<Awaited<ReturnType<typeof recordOrder>>>['payment'];
@@ -238,36 +225,51 @@ async function attach(member: GuildMember, payment: Payment, connection: Connect
   });
   if (count === 0) return false;
 
+  const features = parseFeatures(connection.features);
+  const expired = !!payment.expiresAt && payment.expiresAt.getTime() <= Date.now();
+  const previous = await prisma.helloAssoPayment.findMany({
+    where: { guildId: member.guild.id, userId: member.id, id: { not: payment.id } },
+    select: { grantedRoleIds: true },
+  });
+  const ours = new Set(previous.flatMap((other) => other.grantedRoleIds));
   const granted: string[] = [];
-  for (const roleId of rolesForPayment(payment, connection)) {
+  for (const roleId of expired ? [] : rolesForPayment(payment, features)) {
     const role = member.guild.roles.cache.get(roleId);
     // Le rôle a pu gagner des droits depuis le réglage : revérifié à chaque fois.
-    if (!role || role.managed || !role.editable || !isAutoGrantableRole(role) || member.roles.cache.has(roleId)) continue;
+    if (!role || role.managed || !role.editable || !isAutoGrantableRole(role)) continue;
+    if (member.roles.cache.has(roleId)) {
+      // Donné par un paiement précédent : celui-ci le porte aussi désormais.
+      if (ours.has(roleId)) granted.push(roleId);
+      continue;
+    }
     await member.roles.add(role, `HelloAsso, commande ${payment.orderId}`)
       .then(() => granted.push(roleId))
       .catch((err) => logger.warn('HelloAsso', `Rôle ${roleId} non donné sur ${member.guild.id} :`, err));
   }
 
-  const eligible = isEligible(
-    { ...payment, organizationSlug: connection.organizationSlug, email: 'x', paidCents: payment.amountCents, totalCents: payment.amountCents },
-    connection,
-  );
-  const publish = eligible && !payment.publishedAt;
+  const publish = !payment.publishedAt;
   await prisma.helloAssoPayment.update({
     where: { id: payment.id },
     data: { grantedRoleIds: granted, ...(publish ? { publishedAt: new Date() } : {}) },
   });
-  if (publish) {
-    kotboEventBus.publish(HELLOASSO_EVENT, {
-      guildId: member.guild.id,
-      userId: member.id,
-      orderId: payment.orderId,
-      amountCents: payment.amountCents,
-      formSlug: payment.formSlug,
-      isMembership: payment.isMembership,
-      timestamp: Date.now(),
-    });
-  }
+  if (!publish) return true;
+
+  const event = {
+    guildId: member.guild.id,
+    userId: member.id,
+    orderId: payment.orderId,
+    amountCents: payment.amountCents,
+    formSlug: payment.formSlug,
+    isMembership: payment.isMembership,
+    timestamp: Date.now(),
+  };
+  const eligible = isEligible(
+    { ...payment, organizationSlug: connection.organizationSlug, email: 'x', payerName: '', formName: '', formType: '', discordAnswers: [], paidCents: payment.amountCents, totalCents: payment.amountCents },
+    connection,
+  );
+  if (eligible) kotboEventBus.publish(HELLOASSO_EVENT, event);
+  const kind = paymentKind(payment);
+  if (kind !== 'other') kotboEventBus.publish(`helloasso:${kind}`, event);
   return true;
 }
 
@@ -289,11 +291,8 @@ export async function unlinkPayment(guild: Guild, paymentId: string): Promise<bo
   const payment = await prisma.helloAssoPayment.findFirst({ where: { id: paymentId, guildId: guild.id } });
   if (!payment?.userId) return false;
   await prisma.helloAssoPayment.update({ where: { id: payment.id }, data: { userId: null, claimedAt: null, grantedRoleIds: [] } });
-  const others = await prisma.helloAssoPayment.findMany({
-    where: { guildId: guild.id, userId: payment.userId },
-    select: { grantedRoleIds: true },
-  });
-  const kept = new Set(others.flatMap((other) => other.grantedRoleIds));
+  const connection = await prisma.helloAssoConnection.findUnique({ where: { guildId: guild.id }, select: { features: true } });
+  const kept = await rolesStillDue(guild.id, payment.userId, parseFeatures(connection?.features), payment.id);
   const member = await guild.members.fetch(payment.userId).catch(() => null);
   for (const roleId of payment.grantedRoleIds.filter((role) => !kept.has(role))) {
     await member?.roles.remove(roleId, `HelloAsso, commande ${payment.orderId} détachée`)
@@ -318,12 +317,18 @@ export async function handleNotification(client: Client, urlToken: string, body:
   if (!recorded) return 'ignored';
 
   const guild = client.guilds.cache.get(owner.guildId);
-  if (!guild || recorded.payment.userId || !(await hasActions(connection))) return 'pending';
-  for (const answer of recorded.order.discordAnswers) {
-    const member = await findMember(guild, answer);
-    if (member) return (await attach(member, recorded.payment, connection)) ? 'attached' : 'pending';
+  if (!guild) return 'pending';
+  let outcome: NotificationOutcome = 'pending';
+  if (!recorded.payment.userId && (await hasActions(connection))) {
+    for (const answer of recorded.order.discordAnswers) {
+      const member = await findMember(guild, answer);
+      if (!member) continue;
+      if (await attach(member, recorded.payment, connection)) outcome = 'attached';
+      break;
+    }
   }
-  return 'pending';
+  if (recorded.isNew) await onNewPayment(guild, connection.features, recorded.payment.id);
+  return outcome;
 }
 
 export type ClaimOutcome = 'not-configured' | 'not-ready' | 'not-found' | 'already-claimed' | 'attached';
@@ -340,8 +345,13 @@ export async function claimOrder(member: GuildMember, orderId: string, email: st
   if (!/^\d{1,20}$/.test(orderId)) return 'not-found';
 
   // La notification a pu se perdre : la commande est alors lue à la demande.
-  const payment = await prisma.helloAssoPayment.findUnique({ where: { guildId_orderId: { guildId, orderId } } })
-    ?? (await recordOrder(connection, orderId))?.payment;
-  if (!payment || payment.emailHash !== hashEmail(email)) return 'not-found';
-  return (await attach(member, payment, connection)) ? 'attached' : 'already-claimed';
+  const known = await prisma.helloAssoPayment.findUnique({ where: { guildId_orderId: { guildId, orderId } } });
+  const recorded = known ? null : await recordOrder(connection, orderId);
+  const payment = known ?? recorded?.payment;
+  if (!payment) return 'not-found';
+  const matches = payment.emailHash === hashEmail(email);
+  const attached = matches && (await attach(member, payment, connection));
+  if (recorded?.isNew) await onNewPayment(member.guild, connection.features, payment.id);
+  if (!matches) return 'not-found';
+  return attached ? 'attached' : 'already-claimed';
 }

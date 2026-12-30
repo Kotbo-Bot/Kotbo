@@ -7,14 +7,15 @@ import { logger } from '../../../utils/logger.js';
 import { SecretBoxUnavailableError, openSecret, sealSecret } from '../../../utils/secretBox.js';
 import { getApiUrl, getGuildName, pushAudit } from '../../shared.js';
 import { auditUserOf, fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
-import { HelloAssoApiError, fetchAccessToken, hasListeningWorkflow, linkPayment, parseTiers, unlinkPayment } from '../../../services/integrations/helloAssoService.js';
+import { HelloAssoApiError, fetchAccessToken, hasListeningWorkflow, linkPayment, unlinkPayment } from '../../../services/integrations/helloAssoService.js';
+import { MAX_RULES, parseFeatures, paymentKind } from '../../../services/integrations/helloAssoFeatures.js';
+import { refreshGoals } from '../../../services/integrations/helloAssoActions.js';
 import { getMemberIdentities } from '../../../services/moderation/memberIdentityService.js';
 import { isAutoGrantableRole } from '../../../utils/adminLockPermissions.js';
 
 const LOG = 'HelloAssoAPI';
 const SLUG = /^[a-z0-9-]{1,100}$/;
 const MAX_AMOUNT_CENTS = 10_000_000;
-const MAX_TIERS = 10;
 // shortcut: les 500 derniers paiements, à paginer si une association en reçoit davantage.
 const JOURNAL_SIZE = 500;
 
@@ -39,8 +40,7 @@ export function createHelloAssoRouter(client: Client) {
         formSlug: connection.formSlug,
         minAmount: connection.minAmountCents === null ? null : connection.minAmountCents / 100,
         acceptMemberships: connection.acceptMemberships,
-        memberRoleId: connection.memberRoleId,
-        donorTiers: parseTiers(connection.donorTiers).map((tier) => ({ min: tier.minCents / 100, roleId: tier.roleId })),
+        features: parseFeatures(connection.features),
         webhookUrl: `${getApiUrl().replace(/\/$/, '')}/api/helloasso/webhook/${connection.urlToken}`,
         lastNotificationAt: connection.lastNotificationAt,
       },
@@ -104,28 +104,41 @@ export function createHelloAssoRouter(client: Client) {
     return send(c, await view(guildId));
   });
 
-  router.put(`${path}/roles`, ...gate, async (c) => {
+  router.put(`${path}/features`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
-    const body = await readBody<{ memberRoleId?: unknown; donorTiers?: unknown }>(c);
-    const memberRoleId = typeof body?.memberRoleId === 'string' && body.memberRoleId ? body.memberRoleId : null;
-    const raw = Array.isArray(body?.donorTiers) ? body.donorTiers : [];
-    const donorTiers = parseTiers(raw.map((tier) => ({ roleId: tier?.roleId, minCents: Math.round(Number(tier?.min) * 100) })));
+    const body = await readBody<Record<string, { rules?: unknown[]; tiers?: unknown[] }>>(c);
+    const features = parseFeatures(body);
     const guild = client.guilds.cache.get(guildId);
-    const refused = [memberRoleId, ...donorTiers.map((tier) => tier.roleId)].some((roleId) => {
-      if (!roleId) return false;
-      const role = guild?.roles.cache.get(roleId);
-      return !role || role.managed || !role.editable || !isAutoGrantableRole(role);
-    });
-    if (refused) return send(c, { error: 'Ce rôle ne peut pas être donné par Kotbo.', code: 'bad-role' }, 400);
-    if (raw.length > MAX_TIERS || donorTiers.length !== raw.length || donorTiers.some((tier) => tier.minCents > MAX_AMOUNT_CENTS)) {
+    if (!guild) return send(c, { error: 'Serveur introuvable.' }, 404);
+
+    // Une règle écartée à la lecture serait perdue sans un mot : tout est refusé.
+    const sent = Object.values(body ?? {}).reduce((sum, part) => sum + (part?.rules?.length ?? part?.tiers?.length ?? 0), 0);
+    const read = [features.member.rules, features.donor.tiers, features.announce.rules, features.goals.rules, features.tickets.rules, features.reminders.rules];
+    if (read.some((rules) => rules.length > MAX_RULES) || read.reduce((sum, rules) => sum + rules.length, 0) !== sent) {
       return send(c, { error: 'Champs invalides.', code: 'bad-fields' }, 400);
     }
-    const { count } = await prisma.helloAssoConnection.updateMany({
-      where: { guildId },
-      data: { memberRoleId, donorTiers: donorTiers.sort((a, b) => a.minCents - b.minCents).map((tier) => ({ ...tier })) },
-    });
-    if (!count) return send(c, { error: 'HelloAsso n’est pas connecté.' }, 404);
-    await audit(guildId, auditUserOf(c), 'Rôles HelloAsso', `Rôle adhérent ${memberRoleId ?? 'aucun'}, ${donorTiers.length} palier(s) de don.`);
+    const roleIds = [...features.member.rules, ...features.donor.tiers, ...features.tickets.rules].map((rule) => rule.roleId);
+    if (roleIds.some((roleId) => {
+      const role = guild.roles.cache.get(roleId);
+      return !role || role.managed || !role.editable || !isAutoGrantableRole(role);
+    })) {
+      return send(c, { error: 'Ce rôle ne peut pas être donné par Kotbo.', code: 'bad-role' }, 400);
+    }
+    const channelIds = [...features.announce.rules, ...features.goals.rules].map((rule) => rule.channelId);
+    if (channelIds.some((channelId) => !guild.channels.cache.get(channelId)?.isSendable())) {
+      return send(c, { error: 'Kotbo ne peut pas écrire dans ce salon.', code: 'bad-channel' }, 400);
+    }
+
+    const existing = await prisma.helloAssoConnection.findUnique({ where: { guildId } });
+    if (!existing) return send(c, { error: 'HelloAsso n’est pas connecté.' }, 404);
+    // Les messages de jauge déjà postés sont repris, pas reçus du navigateur.
+    const posted = parseFeatures(existing.features).goals.rules;
+    for (const rule of features.goals.rules) {
+      rule.messageId = posted.find((old) => old.formSlug === rule.formSlug && old.channelId === rule.channelId)?.messageId ?? null;
+    }
+    await refreshGoals(guild, features);
+    await prisma.helloAssoConnection.update({ where: { guildId }, data: { features: features as object } });
+    await audit(guildId, auditUserOf(c), 'Fonctionnalités HelloAsso', `${roleIds.length} règle(s) de rôle, ${channelIds.length} message(s) en salon.`);
     return send(c, await view(guildId));
   });
 
@@ -141,7 +154,9 @@ export function createHelloAssoRouter(client: Client) {
           orderId: row.orderId,
           amount: row.amountCents / 100,
           campaign: row.formName ?? row.formSlug,
-          type: row.isMembership ? 'membership' : row.formType === 'Donation' || row.formType === 'CrowdFunding' ? 'donation' : 'other',
+          type: paymentKind(row),
+          formSlug: row.formSlug,
+          expiresAt: row.expiresAt,
           createdAt: row.createdAt,
           payerName: row.payerName,
           payerEmail: row.payerEmail,

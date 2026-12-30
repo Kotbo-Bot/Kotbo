@@ -209,6 +209,8 @@ export function registerWorkflowBusSubscribers(client: Client): void {
     'lottery:tickets-bought', 'lottery:winner',
     'twitch:live-started', 'twitch:live-ended',
     'shop:order-completed', 'shop:order-refused', 'helloasso:paid',
+    'helloasso:membership', 'helloasso:donation', 'helloasso:ticket',
+    'helloasso:goal', 'helloasso:expiring', 'helloasso:unknown',
     'ban-appeal:submitted', 'ban-appeal:decided',
     'recruitment:hired', 'recruitment:rejected',
     'absence:approved', 'absence:ended',

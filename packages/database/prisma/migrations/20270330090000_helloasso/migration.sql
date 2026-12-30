@@ -7,8 +7,7 @@ CREATE TABLE "helloasso_connections" (
     "minAmountCents" INTEGER,
     "formSlug" TEXT,
     "acceptMemberships" BOOLEAN NOT NULL DEFAULT false,
-    "memberRoleId" TEXT,
-    "donorTiers" JSONB NOT NULL DEFAULT '[]',
+    "features" JSONB NOT NULL DEFAULT '{}',
     "lastNotificationAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
@@ -32,6 +31,9 @@ CREATE TABLE "helloasso_payments" (
     "formType" TEXT,
     "grantedRoleIds" TEXT[] DEFAULT ARRAY[]::TEXT[],
     "publishedAt" TIMESTAMP(3),
+    "expiresAt" TIMESTAMP(3),
+    "remindedDays" INTEGER[] DEFAULT ARRAY[]::INTEGER[],
+    "expiredAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "helloasso_payments_pkey" PRIMARY KEY ("id")
