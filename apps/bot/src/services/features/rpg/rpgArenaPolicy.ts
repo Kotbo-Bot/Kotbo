@@ -156,12 +156,14 @@ export function eligibleOpponents(
   );
 }
 
+export type ArenaTierKey = 'champion' | 'master' | 'veteran' | 'fighter' | 'recruit' | 'rookie';
+
 /** Palier affiché à côté du classement. Purement cosmétique, mais c'est ce qu'on vise. */
-export function arenaTier(rating: number): { name: string; emoji: string } {
-  if (rating >= 1600) return { name: 'Champion', emoji: '👑' };
-  if (rating >= 1400) return { name: 'Maître', emoji: '💎' };
-  if (rating >= 1200) return { name: 'Vétéran', emoji: '🥇' };
-  if (rating >= 1000) return { name: 'Combattant', emoji: '🥈' };
-  if (rating >= 800) return { name: 'Recrue', emoji: '🥉' };
-  return { name: 'Bleu', emoji: '🪵' };
+export function arenaTier(rating: number): { key: ArenaTierKey; emoji: string } {
+  if (rating >= 1600) return { key: 'champion', emoji: '👑' };
+  if (rating >= 1400) return { key: 'master', emoji: '💎' };
+  if (rating >= 1200) return { key: 'veteran', emoji: '🥇' };
+  if (rating >= 1000) return { key: 'fighter', emoji: '🥈' };
+  if (rating >= 800) return { key: 'recruit', emoji: '🥉' };
+  return { key: 'rookie', emoji: '🪵' };
 }

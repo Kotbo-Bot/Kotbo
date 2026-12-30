@@ -92,22 +92,33 @@ export async function refreshGoals(guild: Guild, features: HelloAssoFeatures, on
   return changed;
 }
 
+const paymentEvent = (guildId: string, payment: HelloAssoPayment) =>
+  ({ guildId, orderId: payment.orderId, formSlug: payment.formSlug, isMembership: payment.isMembership, timestamp: Date.now() });
+
+/** Met la jauge à jour, et signale l'objectif que ce paiement vient de faire franchir. */
+async function settleGoals(guild: Guild, features: HelloAssoFeatures, payment: HelloAssoPayment, addedCents: number): Promise<void> {
+  if (await refreshGoals(guild, features, payment.formSlug)) {
+    await prisma.helloAssoConnection.update({ where: { guildId: guild.id }, data: { features: features as object } });
+  }
+  const total = await collectedCents(guild.id, payment.formSlug);
+  const crossed = features.goals.on
+    && features.goals.rules.some((rule) => rule.formSlug === payment.formSlug && total >= rule.target * 100 && total - addedCents < rule.target * 100);
+  if (crossed) kotboEventBus.publish('helloasso:goal', { ...paymentEvent(guild.id, payment), amountCents: total });
+}
+
+/** À appeler quand une échéance change le montant d'une commande déjà au journal. */
+export async function onPaymentAmountChanged(guild: Guild, rawFeatures: unknown, payment: HelloAssoPayment, previousCents: number): Promise<void> {
+  await settleGoals(guild, parseFeatures(rawFeatures), payment, payment.amountCents - previousCents);
+}
+
 /** À appeler une fois pour chaque commande qui vient d'entrer au journal. */
 export async function onNewPayment(guild: Guild, rawFeatures: unknown, paymentId: string): Promise<void> {
   const payment = await prisma.helloAssoPayment.findUnique({ where: { id: paymentId } });
   if (!payment) return;
   const features = parseFeatures(rawFeatures);
   await announce(guild, features, payment);
-  if (await refreshGoals(guild, features, payment.formSlug)) {
-    await prisma.helloAssoConnection.update({ where: { guildId: guild.id }, data: { features: features as object } });
-  }
-
-  const total = await collectedCents(guild.id, payment.formSlug);
-  const crossed = features.goals.on
-    && features.goals.rules.some((rule) => rule.formSlug === payment.formSlug && total >= rule.target * 100 && total - payment.amountCents < rule.target * 100);
-  const event = { guildId: guild.id, orderId: payment.orderId, formSlug: payment.formSlug, isMembership: payment.isMembership, timestamp: Date.now() };
-  if (crossed) kotboEventBus.publish('helloasso:goal', { ...event, amountCents: total });
-  if (!payment.userId) kotboEventBus.publish('helloasso:unknown', { ...event, amountCents: payment.amountCents });
+  await settleGoals(guild, features, payment, payment.amountCents);
+  if (!payment.userId) kotboEventBus.publish('helloasso:unknown', { ...paymentEvent(guild.id, payment), amountCents: payment.amountCents });
 }
 
 /** Rôles que les autres paiements encore valables d'un membre justifient. */

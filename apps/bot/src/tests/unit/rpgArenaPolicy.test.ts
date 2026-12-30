@@ -191,11 +191,11 @@ describe('eligibleOpponents', () => {
 
 describe('arenaTier', () => {
   test('le classement de départ tombe dans un palier nommé', () => {
-    expect(arenaTier(ARENA_START_RATING).name.length).toBeGreaterThan(0);
+    expect(arenaTier(ARENA_START_RATING).key.length).toBeGreaterThan(0);
   });
 
   test('les paliers montent avec le classement', () => {
-    expect(arenaTier(1700).name).toBe('Champion');
-    expect(arenaTier(500).name).toBe('Bleu');
+    expect(arenaTier(1700).key).toBe('champion');
+    expect(arenaTier(500).key).toBe('rookie');
   });
 });

@@ -15,7 +15,8 @@ import { logger } from '../../../utils/logger.js';
 import { COLORS } from '../../../utils/embeds.js';
 import { resolveGuildLocale } from '../../../utils/i18n.js';
 import * as m from '../../../lib/paraglide/messages.js';
-import { checkLevelUp, getOrCreateEconomyConfig, getOrCreateRpgProfile, getRpgRules } from '../economyService.js';
+import { findGuildItem } from './rpgItemLookup.js';
+import { getOrCreateEconomyConfig, getOrCreateRpgProfile, getRpgRules, levelUpAfter } from '../economyService.js';
 import { loadAvailableSkills, loadEffectiveStats, seedDefaultMonsters } from '../combatService.js';
 import { listGuildMonsters, type ResolvedMonster } from './rpgBestiaryService.js';
 import { addInventoryQuantity, lockRpgProfile } from './rpgInventoryWrites.js';
@@ -140,15 +141,6 @@ export async function listGuildDungeons(guildId: string) {
     completions: countOf(dungeon.id, 'COMPLETED'),
     defeats: countOf(dungeon.id, 'DEFEATED'),
   }));
-}
-
-async function findGuildItem(client: Prisma.TransactionClient, guildId: string, name: string) {
-  // L'objet du serveur l'emporte sur le livré du même nom, comme pour les butins.
-  const items = await client.rpgItem.findMany({
-    where: { name, OR: [{ guildId: null }, { guildId }] },
-    select: { id: true, emoji: true, guildId: true },
-  });
-  return items.find((candidate) => candidate.guildId !== null) ?? items[0] ?? null;
 }
 
 async function findOwnedDungeon(guildId: string, dungeonId: string): Promise<RpgDungeon> {
@@ -401,12 +393,6 @@ async function payDungeonRun(
   }
 
   return { coins: payout.coins, xp: payout.xp, items };
-}
-
-async function levelUpAfter(guildId: string, userId: string, levelBefore: number): Promise<number | null> {
-  await checkLevelUp(guildId, userId);
-  const after = await prisma.rpgProfile.findUnique({ where: { guildId_userId: { guildId, userId } }, select: { level: true } });
-  return after && after.level > levelBefore ? after.level : null;
 }
 
 /**

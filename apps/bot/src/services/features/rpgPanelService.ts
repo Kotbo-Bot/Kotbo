@@ -40,6 +40,8 @@ import * as m from '../../lib/paraglide/messages.js';
 import { parseRpgRoute } from '../../handlers/interactionRoutes.js';
 import { applyFirstWinBonus } from './rpg/rpgDailyBonusPolicy.js';
 import { isFirstWinToday } from './rpg/rpgDailyBonusService.js';
+import { findGuildItem } from './rpg/rpgItemLookup.js';
+import type { ArenaTierKey } from './rpg/rpgArenaPolicy.js';
 import { embedToV2 } from '../../utils/patchV2.js';
 import { combatHpBar, gaugeBar, gaugeNumber, icon, itemTypeIcon, rarityIcon, RPG_COLORS } from './rpg/rpgIcons.js';
 import {
@@ -53,6 +55,7 @@ import {
   getOrCreateRpgProfile,
   getOrCreateEconomyConfig,
   getRpgRules,
+  levelUpAfter,
   claimDaily,
   startTravel,
   resolveTravel,
@@ -2912,6 +2915,16 @@ function arenaStreakLabel(streak: number, locale: Locale): string {
     : m.rpg_arena_streak_losses({ count: -streak }, { locale });
 }
 
+const ARENA_TIER_NAMES: Record<ArenaTierKey, (locale: BotLocale) => string> = {
+  champion: (locale) => m.rpg_arena_tier_champion({}, { locale }),
+  master: (locale) => m.rpg_arena_tier_master({}, { locale }),
+  veteran: (locale) => m.rpg_arena_tier_veteran({}, { locale }),
+  fighter: (locale) => m.rpg_arena_tier_fighter({}, { locale }),
+  recruit: (locale) => m.rpg_arena_tier_recruit({}, { locale }),
+  rookie: (locale) => m.rpg_arena_tier_rookie({}, { locale }),
+};
+const arenaTierName = (key: ArenaTierKey, locale: BotLocale): string => ARENA_TIER_NAMES[key](locale);
+
 async function buildArenaView(guildId: string, ownerId: string, locale: Locale): Promise<PanelView> {
   const state = await getArenaState(guildId, ownerId);
   const { record } = state;
@@ -2921,7 +2934,7 @@ async function buildArenaView(guildId: string, ownerId: string, locale: Locale):
     .setColor(RPG_COLORS.combat)
     .setDescription(m.rpg_arena_desc({
       emoji: record.tier.emoji,
-      tier: record.tier.name,
+      tier: arenaTierName(record.tier.key, locale),
       rating: record.rating,
       rank: state.rank > 0 ? state.rank : state.totalRanked + 1,
       total: Math.max(state.totalRanked, 1),
@@ -2991,7 +3004,7 @@ async function buildArenaView(guildId: string, ownerId: string, locale: Locale):
       .setCustomId(`rpg:arenafight:${ownerId}`)
       .setPlaceholder(m.rpg_arena_select_placeholder({}, { locale }))
       .addOptions(state.opponents.slice(0, 25).map((opponent) => ({
-        label: truncate(`${opponent.tier.name} · ${opponent.rating} pts`, 100),
+        label: truncate(`${arenaTierName(opponent.tier.key, locale)} · ${opponent.rating} pts`, 100),
         description: m.rpg_arena_opponent_desc({ level: opponent.level }, { locale }).slice(0, 100),
         value: opponent.userId,
         emoji: optionEmoji(opponent.tier.emoji),
@@ -3813,7 +3826,7 @@ async function handleTravelEventChoice(interaction: ButtonInteraction, guildId: 
 
   const embed = new EmbedBuilder()
     .setTitle(m.rpg_travel_resolution_title({ emoji: event?.emoji ?? '🌲', title: event?.title ?? '' }, { locale }))
-    .setDescription(m.rpg_travel_resolution_desc({ choice: resolution.choiceText ?? '', critical: resolution.criticalMessage || '' }, { locale }))
+    .setDescription(m.rpg_travel_resolution_desc({ choice: resolution.choiceText ?? '', critical: criticalText(resolution.critical, locale) }, { locale }))
     .addFields(
       { name: m.rpg_travel_field_hp_effect({}, { locale }), value: `${resolution.hpEffect >= 0 ? '+' : ''}${resolution.hpEffect} PV`, inline: true },
       { name: m.rpg_travel_field_coin_effect({}, { locale }), value: `${resolution.coinEffect >= 0 ? '+' : ''}${resolution.coinEffect} 🪙`, inline: true },
@@ -3884,7 +3897,7 @@ async function handleFishClaim(interaction: ButtonInteraction, guildId: string, 
       await replyVitalsAlert(interaction, guildId, ownerId, locale, errorEmbed(m.rpg_fish_no_energy_title({}, { locale }), m.rpg_fish_no_energy_desc({}, { locale })), 'energy');
       return;
     }
-    const embed = errorEmbed(m.rpg_fish_cooldown_title({}, { locale }), m.rpg_fish_cooldown_desc({ min: result.remainingMin ?? 0, sec: result.remainingSec ?? 0 }, { locale }));
+    const embed = errorEmbed(m.rpg_fish_cooldown_title({}, { locale }), m.rpg_fish_cooldown_desc({ min: result.remainingMin, sec: result.remainingSec }, { locale }));
     await interaction.reply({ embeds: [embed], flags: [MessageFlags.Ephemeral] });
     return;
   }
@@ -4998,6 +5011,14 @@ async function winTitleField(
   }
 }
 
+function criticalText(critical: 'failure' | 'success' | null, locale: BotLocale): string {
+  if (!critical) return '';
+  return critical === 'failure' ? m.rpg_travel_critical_failure({}, { locale }) : m.rpg_travel_critical_success({}, { locale });
+}
+
+const levelUpField = (level: number, locale: BotLocale) =>
+  ({ name: m.rpg_fight_field_levelup({}, { locale }), value: m.rpg_fight_field_levelup_desc({ level }, { locale }) });
+
 async function awardMonsterTeamPoints(
   guildId: string,
   userId: string,
@@ -5428,7 +5449,7 @@ async function startFightSession(
             itemDropEmoji = drop.emoji || null;
             if (drop.coinBonus) coinsEarned += drop.coinBonus;
 
-            const dropItem = await prisma.rpgItem.findFirst({ where: { OR: [{ guildId: null }, { guildId }], name: drop.itemName } });
+            const dropItem = await findGuildItem(prisma, guildId, drop.itemName);
             if (dropItem) {
               await prisma.rpgInventoryItem.upsert({
                 where: { rpgProfileId_itemId: { rpgProfileId: profile.id, itemId: dropItem.id } },
@@ -5465,11 +5486,7 @@ async function startFightSession(
           data: { guildId, userId: ownerId, monsterId: monster.id, monsterName: monster.name, won: true, damageDealt: totalDamageDealt, damageTaken: totalDamageTaken, xpEarned, coinsEarned, itemDropped },
         });
 
-        const { checkLevelUp } = await import('./economyService.js');
-        const beforeLevel = profile.level;
-        await checkLevelUp(guildId, ownerId);
-        const afterProfile = await prisma.rpgProfile.findUnique({ where: { guildId_userId: { guildId, userId: ownerId } } });
-        const levelUp = afterProfile && afterProfile.level > beforeLevel ? afterProfile.level : null;
+        const levelUp = await levelUpAfter(guildId, ownerId, profile.level);
 
         const victoryEmbed = new EmbedBuilder()
           .setTitle(m.rpg_fight_victory_title({ emoji: monster.emoji, name: monster.name }, { locale }))
@@ -5499,7 +5516,7 @@ async function startFightSession(
         if (firstWinBonus) victoryEmbed.addFields(firstWinField(locale, firstWinBonusPct));
         if (firstKill) victoryEmbed.addFields(firstKill);
         if (winTitle) victoryEmbed.addFields(winTitle);
-        if (levelUp) victoryEmbed.addFields({ name: m.rpg_fight_field_levelup({}, { locale }), value: m.rpg_fight_field_levelup_desc({ level: levelUp }, { locale }) });
+        if (levelUp) victoryEmbed.addFields(levelUpField(levelUp, locale));
 
         // Le pied de compte rendu annonce l'étape de campagne validée : sans lui, le
         // joueur ne découvrirait sa progression qu'en rouvrant l'écran de campagne.
@@ -5518,6 +5535,7 @@ async function startFightSession(
 
         await prisma.rpgProfile.update({ where: { guildId_userId: { guildId, userId: ownerId } }, data: { health: 1, xp: { increment: xpEarned }, lastBattle: lockRelease() } });
         await prisma.rpgBattle.create({ data: { guildId, userId: ownerId, monsterId: monster.id, monsterName: monster.name, won: false, damageDealt: totalDamageDealt, damageTaken: totalDamageTaken, xpEarned, coinsEarned: 0, itemDropped: null } });
+        const levelUp = await levelUpAfter(guildId, ownerId, profile.level);
 
         const defeatEmbed = new EmbedBuilder()
           .setTitle(m.rpg_fight_defeat_title({ emoji: monster.emoji, name: monster.name }, { locale }))
@@ -5528,6 +5546,8 @@ async function startFightSession(
             { name: m.rpg_fight_field_dmg_taken({}, { locale }), value: `${totalDamageTaken}`, inline: true },
             { name: m.rpg_fight_field_xp_earned({}, { locale }), value: `+${xpEarned}`, inline: true },
           );
+
+        if (levelUp) defeatEmbed.addFields(levelUpField(levelUp, locale));
 
         await interaction.editReply({ embeds: [defeatEmbed], components: finalComponents });
       }
@@ -5844,7 +5864,7 @@ async function runBossFight(
     .addFields(
       { name: m.rpg_fight_field_dmg_dealt({}, { locale }), value: `${result.totalDamageDealt}`, inline: true },
       { name: m.rpg_fight_field_dmg_taken({}, { locale }), value: `${result.totalDamageTaken}`, inline: true },
-      { name: m.rpg_fight_field_hp_remaining({}, { locale }), value: `${result.playerHpRemaining} / ${profile.maxHealth}`, inline: true },
+      { name: m.rpg_fight_field_hp_remaining({}, { locale }), value: `${result.playerHpRemaining} / ${result.playerMaxHp}`, inline: true },
       { name: m.rpg_fight_field_xp_earned({}, { locale }), value: `+${result.xpEarned}`, inline: true },
       { name: m.rpg_fight_field_coins_earned({ emoji: config.currencyEmoji }, { locale }), value: `+${result.coinsEarned}`, inline: true },
     );
@@ -5860,7 +5880,7 @@ async function runBossFight(
   if (result.firstWinBonus) embed.addFields(firstWinField(locale, result.firstWinBonusPercent));
   if (firstKill) embed.addFields(firstKill);
   if (winTitle) embed.addFields(winTitle);
-  if (result.levelUp) embed.addFields({ name: m.rpg_fight_field_levelup({}, { locale }), value: m.rpg_fight_field_levelup_desc({ level: result.levelUp }, { locale }) });
+  if (result.levelUp) embed.addFields(levelUpField(result.levelUp, locale));
 
   const campaignNote = campaign ? campaignAdvanceNote(campaign, locale) : '';
   if (campaignNote) embed.setFooter({ text: campaignNote });
@@ -6252,7 +6272,7 @@ function buildDungeonSettlementView(
   }
 
   if (settlement.levelUp) {
-    embed.addFields({ name: m.rpg_fight_field_levelup({}, { locale }), value: m.rpg_fight_field_levelup_desc({ level: settlement.levelUp }, { locale }) });
+    embed.addFields(levelUpField(settlement.levelUp, locale));
   }
 
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(

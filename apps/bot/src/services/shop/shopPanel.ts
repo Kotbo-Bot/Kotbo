@@ -79,7 +79,7 @@ export async function buildShopHome(guild: Guild, userId: string, locale: Locale
   const embed = new EmbedBuilder().setColor(ACCENT).setTitle(m.shop_cmd_title({ guild: guild.name }, o));
   if (!settings.enabled) return { embeds: [embed.setDescription(m.site_shop_closed({}, o))], components: [] };
   const offers = (await listShopOffers(guild.id)).slice(0, 25);
-  const balance = await formatShopPrice(guild.id, await balanceOf(guild.id, userId));
+  const balance = await formatShopPrice(guild.id, await balanceOf(guild.id, userId), o.locale);
 
   if (offers.length === 0) {
     embed.setDescription(m.site_shop_empty({}, o));
@@ -88,7 +88,7 @@ export async function buildShopHome(guild: Guild, userId: string, locale: Locale
   const lines = await Promise.all(
     offers.map(async (offer) => {
       const sold = offer.stock !== null && offer.stock <= 0 ? ` · ${m.site_shop_rule_sold_out({}, o)}` : '';
-      return `**${offer.name}** · ${await formatShopPrice(guild.id, offer.price)}${sold}\n${await summary(guild, offer, o)}`;
+      return `**${offer.name}** · ${await formatShopPrice(guild.id, offer.price, o.locale)}${sold}\n${await summary(guild, offer, o)}`;
     }),
   );
   embed.setDescription([note, lines.join('\n\n')].filter(Boolean).join('\n\n').slice(0, 4000)).setFooter({ text: m.shop_cmd_balance({ balance }, o) });
@@ -119,7 +119,7 @@ async function buildSubscriptionsView(guild: Guild, userId: string, locale: Loca
           : sub.cancelAtPeriodEnd
             ? m.site_shop_sub_ends({ date: date(sub.nextChargeAt) }, o)
             : m.site_shop_sub_next({ date: date(sub.nextChargeAt) }, o);
-      return `**${sub.offer.name}** · ${await formatShopPrice(guild.id, sub.price)}\n${status}`;
+      return `**${sub.offer.name}** · ${await formatShopPrice(guild.id, sub.price, o.locale)}\n${status}`;
     }),
   );
   const embed = new EmbedBuilder()
@@ -158,7 +158,7 @@ async function buildOfferView(guild: Guild, userId: string, offerId: string, loc
   if (offer.minLevel > 0) rules.push(m.site_shop_rule_level({ level: offer.minLevel }, o));
   if (offer.requiresApproval) rules.push(m.site_shop_rule_approval({}, o));
 
-  const price = await formatShopPrice(guild.id, offer.price);
+  const price = await formatShopPrice(guild.id, offer.price, o.locale);
   const embed = new EmbedBuilder()
     .setColor(note ? (note.ok ? 0x16a34a : 0xef4444) : ACCENT)
     .setTitle(offer.name.slice(0, 256))
@@ -174,7 +174,7 @@ async function buildOfferView(guild: Guild, userId: string, offerId: string, loc
         .join('\n\n')
         .slice(0, 4000),
     )
-    .setFooter({ text: m.shop_cmd_balance({ balance: await formatShopPrice(guild.id, await balanceOf(guild.id, userId)) }, o) });
+    .setFooter({ text: m.shop_cmd_balance({ balance: await formatShopPrice(guild.id, await balanceOf(guild.id, userId), o.locale) }, o) });
   if (offer.imageUrl) embed.setThumbnail(offer.imageUrl);
 
   const soldOut = offer.stock !== null && offer.stock <= 0;

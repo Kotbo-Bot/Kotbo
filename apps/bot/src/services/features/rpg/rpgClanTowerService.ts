@@ -11,6 +11,7 @@ import { escapeMarkdown, type Client } from 'discord.js';
 import { Prisma, type RpgClanTowerEvent } from '@prisma/client';
 import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
+import { servedGuildIds } from '../../../utils/servedGuilds.js';
 import { resolveGuildLocale } from '../../../utils/i18n.js';
 import { resolveGuildTimezone } from '../../../utils/timezone.js';
 import * as m from '../../../lib/paraglide/messages.js';
@@ -182,7 +183,8 @@ export async function listClanTowerStandings(guildId: string, eventId: string): 
  * base, et l'unicité (serveur, ouverture) empêche deux processus d'ouvrir la même semaine.
  */
 export async function runClanTowerCycle(client: Client): Promise<void> {
-  const configs = await prisma.rpgClanTowerConfig.findMany({ where: { enabled: true }, select: { guildId: true } });
+  const served = servedGuildIds(client);
+  const configs = await prisma.rpgClanTowerConfig.findMany({ where: { guildId: { in: served }, enabled: true }, select: { guildId: true } });
   for (const { guildId } of configs) {
     try {
       await closeDueEvents(guildId);
@@ -193,7 +195,7 @@ export async function runClanTowerCycle(client: Client): Promise<void> {
   }
   // Un serveur qui a coupé la Tour de clan en pleine semaine voit quand même son bilan tomber.
   const orphans = await prisma.rpgClanTowerEvent.findMany({
-    where: { status: 'OPEN', endsAt: { lte: new Date() }, guildId: { notIn: configs.map((config) => config.guildId) } },
+    where: { status: 'OPEN', endsAt: { lte: new Date() }, guildId: { in: served, notIn: configs.map((config) => config.guildId) } },
     select: { guildId: true },
     distinct: ['guildId'],
   });

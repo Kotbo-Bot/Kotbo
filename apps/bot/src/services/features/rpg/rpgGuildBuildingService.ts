@@ -208,12 +208,15 @@ export async function buildGuildBuilding(
       throw new LocalizedError((locale) => m.rpg_err_building_cost({ building: building.name, level: level + 1, cost: tier.cost, treasury: rpgGuild.treasury }, { locale }));
     }
 
+    // Le débit ci-dessus verrouille la guilde : un second clic arrive ici après le premier et
+    // trouve le niveau changé. Lever rend l'argent, un même niveau ne se paie qu'une fois.
     const newLevel = level + 1;
-    await tx.rpgGuildBuilding.upsert({
-      where: { rpgGuildId_buildingId: { rpgGuildId: rpgGuild.id, buildingId } },
-      create: { rpgGuildId: rpgGuild.id, buildingId, level: newLevel },
-      update: { level: newLevel },
-    });
+    const raised = level === 0
+      ? await tx.rpgGuildBuilding.createMany({ data: [{ rpgGuildId: rpgGuild.id, buildingId, level: newLevel }], skipDuplicates: true })
+      : await tx.rpgGuildBuilding.updateMany({ where: { rpgGuildId: rpgGuild.id, buildingId, level }, data: { level: newLevel } });
+    if (raised.count === 0) {
+      throw new LocalizedError((locale) => m.rpg_err_building_stale({ building: building.name }, { locale }));
+    }
 
     return {
       building,

@@ -4,6 +4,8 @@
  * Tout vit dans une colonne JSON : elle est relue par `parseFeatures`, qui écarte
  * ce qui n'a pas la forme attendue, pour ce qui vient de la base comme du dashboard.
  */
+import { addMonths } from '../../utils/calendar.js';
+
 export type PaymentKind = 'membership' | 'donation' | 'ticket' | 'other';
 
 export interface HelloAssoFeatures {
@@ -114,9 +116,7 @@ export function membershipEnd(payment: Paid, features: HelloAssoFeatures, from: 
   const rules = features.member.rules.filter((rule) => appliesTo(rule, payment));
   if (rules.some((rule) => rule.months === null)) return null;
   const months = rules.length ? Math.max(...rules.map((rule) => rule.months ?? 0)) : DEFAULT_MONTHS;
-  const end = new Date(from);
-  end.setMonth(end.getMonth() + months);
-  return end;
+  return addMonths(from, months);
 }
 
 /** Remplace `{membre}`, `{montant}`… ; une variable inconnue reste telle quelle. */

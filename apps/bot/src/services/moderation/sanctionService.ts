@@ -4,6 +4,7 @@ import { Prisma, SanctionStatus, SanctionType } from '@prisma/client';
 import { kotboEventBus } from '@kotbo/core';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
+import { reachableGuildIds } from '../../utils/servedGuilds.js';
 import { queueAuditLog } from '../../utils/auditLogger.js';
 import { COLORS } from '../../utils/embeds.js';
 import { notifyDashboardSanctionReportRequired } from '../../api/dashboardApi.js';
@@ -1310,8 +1311,7 @@ export async function processScheduledSanctions(client: Client): Promise<void> {
  * bloqueraient le lot.
  */
 function reachableGuildsFilter(client: Client) {
-  const ids = [...client.guilds.cache].filter(([, guild]) => guild.available !== false).map(([id]) => id);
-  return { guildId: { in: ids } };
+  return { guildId: { in: reachableGuildIds(client) } };
 }
 
 async function processTimeoutRenewals(client: Client): Promise<void> {
@@ -1365,6 +1365,14 @@ async function processTimeoutRenewals(client: Client): Promise<void> {
             resolutionNote: 'Timeout expiré automatiquement.'
           }
         });
+        continue;
+      }
+
+      // La tranche posée devrait encore courir : si le membre n'est plus exclu, quelqu'un a
+      // levé l'exclusion sans que le journal d'audit nous le dise. On clôt, sans réexclure.
+      const chunkRunning = !!sanction.nextActionAt && sanction.nextActionAt.getTime() + RENEWAL_BUFFER_MS > now.getTime();
+      if (chunkRunning && !member.isCommunicationDisabled()) {
+        await resolveActiveTimeoutSanction({ guildId: sanction.guildId, targetUserId: sanction.targetUserId });
         continue;
       }
 
