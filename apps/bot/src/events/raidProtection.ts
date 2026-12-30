@@ -11,6 +11,7 @@ import { handleInviteCreate } from '../services/moderation/inviteGuardService.js
 import { enforceInviteAutoLimit } from '../services/moderation/inviteControlService.js';
 import { handleVoiceStateUpdate } from '../services/moderation/voiceCaptchaService.js';
 import { handleSpamMessage, handleTypingStart } from '../services/moderation/spam/index.js';
+import { handleThreadSpam } from '../services/moderation/spam/threads.js';
 import { applyJailOverwrite, reapplyJailOnJoin, syncDiscordQuarantine } from '../services/moderation/jailService.js';
 import { decideCaptcha } from '../services/moderation/captchaTrigger.js';
 import { handleOtherServersMessage, syncServerTagQuarantine } from '../services/moderation/otherServersFilter.js';
@@ -102,6 +103,12 @@ export function registerRaidProtectionListener(client: Client): void {
     } catch (err) {
       logger.error('RaidProtection', `Erreur MessageCreate`, err);
     }
+  });
+
+  // ── Fils et posts de forum créés en rafale ──────────────────────────────────
+  client.on(Events.ThreadCreate, (thread, newlyCreated) => {
+    if (!newlyCreated) return;
+    void handleThreadSpam(thread).catch((err) => logger.error('RaidProtection', `Erreur ThreadCreate (${thread.id})`, err));
   });
 
   // ── Défi de captcha supprimé : republié tant que la session court ───────────

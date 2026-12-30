@@ -25,6 +25,7 @@ import {
   recordSpamDecision,
 } from '../../../services/moderation/spam/index.js';
 import { SPAM_PUBLIC_MESSAGE_MAX } from '../../../services/moderation/spam/publicMessage.js';
+import { THREAD_SPAM_LIMITS } from '../../../services/moderation/spam/threadWindow.js';
 import { getLineageReport, quarantineLineage } from '../../../services/moderation/inviteLineageService.js';
 
 import { fail, guildRoute, readBody, send } from '../../hono/dashboard/kit.js';
@@ -54,6 +55,7 @@ const SPAM_PATCHABLE_FIELDS = [
   'typingSignalEnabled', 'pasteSignalEnabled', 'crossChannelEnabled', 'duplicateEnabled',
   'cadenceEnabled', 'contentEnabled', 'trustEnabled',
   'windowSeconds', 'crossChannelThreshold', 'duplicateSimilarity',
+  'threadSpamEnabled', 'threadSpamLimit', 'threadSpamAction',
 ] as const;
 
 // Champs de configuration modifiables depuis le dashboard
@@ -660,6 +662,11 @@ export function createRaidProtectionRouter(client: Client) {
           return send(c, { error: 'La durée d\'exclusion doit être comprise entre 1 minute et 28 jours.' }, 400);
         }
       }
+
+      if ('threadSpamLimit' in data && !THREAD_SPAM_LIMITS.includes(data.threadSpamLimit as number)) {
+        return send(c, { error: `Le seuil de fils doit valoir ${THREAD_SPAM_LIMITS.join(', ')}.` }, 400);
+      }
+      if ('threadSpamAction' in data) data.threadSpamAction = normalizeAutoSanction(data.threadSpamAction);
 
       // Des paliers désordonnés rendraient le moteur incohérent (une action
       // plus dure déclenchée avant une action plus douce).

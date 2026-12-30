@@ -11120,5 +11120,15 @@
   "alog_all_reactions": "all",
   "alog_no_line_changed": "No line changed (spaces or formatting).",
   "alog_lines_hidden_one": "… {count} more line",
-  "alog_lines_hidden_many": "… {count} more lines"
+  "alog_lines_hidden_many": "… {count} more lines",
+  "threadspam_reason": "Anti-spam: thread burst",
+  "threadspam_log_title": "🚫 Anti-spam: thread burst",
+  "threadspam_log_title_followup": "🚫 Anti-spam: new thread after a burst",
+  "threadspam_log_deleted": "Deleted threads ({count})",
+  "threadspam_log_failed": "Not deleted ({count})",
+  "threadspam_fail_permission": "I am missing the Manage Threads permission",
+  "threadspam_fail_gone": "already deleted",
+  "threadspam_fail_other": "refused by Discord (code {code})",
+  "threadspam_delete_only": "Threads deleted only",
+  "threadspam_sanction_failed": "{sanction} not applied (permissions, hierarchy or recent sanction)"
 }

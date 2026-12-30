@@ -11120,5 +11120,15 @@
   "alog_all_reactions": "toutes",
   "alog_no_line_changed": "Aucune ligne changée (espaces ou mise en forme).",
   "alog_lines_hidden_one": "… {count} ligne de plus",
-  "alog_lines_hidden_many": "… {count} lignes de plus"
+  "alog_lines_hidden_many": "… {count} lignes de plus",
+  "threadspam_reason": "Anti-spam : fils créés en rafale",
+  "threadspam_log_title": "🚫 Anti-spam : fils en rafale",
+  "threadspam_log_title_followup": "🚫 Anti-spam : nouveau fil après une rafale",
+  "threadspam_log_deleted": "Fils supprimés ({count})",
+  "threadspam_log_failed": "Non supprimés ({count})",
+  "threadspam_fail_permission": "il me manque la permission Gérer les fils",
+  "threadspam_fail_gone": "déjà supprimé",
+  "threadspam_fail_other": "refus de Discord (code {code})",
+  "threadspam_delete_only": "Fils supprimés seulement",
+  "threadspam_sanction_failed": "{sanction} non appliqué (permissions, hiérarchie ou sanction récente)"
 }
