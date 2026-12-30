@@ -20,18 +20,21 @@ import { logger } from '../../utils/logger.js';
 
 /**
  * Regex partagée pour détecter les textes composés uniquement de caractères
- * invisibles ou non affichables (espaces zero-width, soft hyphen, BOM, etc.)
+ * invisibles ou non affichables (espaces zero-width, soft hyphen, BOM,
+ * remplissage hangul, braille vide, etc.)
  */
 export const INVISIBLE_ONLY_REGEX =
   // eslint-disable-next-line no-misleading-character-class
-  /^[\s\u200B\u200C\u200D\u00AD\uFEFF\u2060\u180E\u00A0\u2000-\u200A\u202F\u205F\u3000]+$/;
+  /^[\s\p{Cf}\u00A0\u034F\u115F\u1160\u180E\u2000-\u200A\u202F\u205F\u2800\u3000\u3164\uFE00-\uFE0F\uFFA0]+$/u;
 
 // ---------------------------------------------------------------------------
 // Cache
 // ---------------------------------------------------------------------------
 
+type BannedWordEntry = { word: string; category: string };
+
 type CacheEntry = {
-  words: string[];
+  entries: BannedWordEntry[];
   expiresAt: number;
 };
 
@@ -40,6 +43,14 @@ const cache = new Map<string, CacheEntry>();
 const CACHE_TTL_MS = 60_000;
 
 const GLOBAL_KEY = '__global__';
+
+/** Catégories de la liste globale, qu'un serveur peut couper une à une pour ses pseudos. */
+export const GLOBAL_WORD_CATEGORIES = ['racism', 'threat', 'sexual', 'lgbtphobia', 'hate', 'insult'] as const;
+
+/** Ne garde que les catégories connues, sans doublon. */
+export function cleanWordCategories(values: readonly string[]): string[] {
+  return GLOBAL_WORD_CATEGORIES.filter((category) => values.includes(category));
+}
 
 /**
  * Invalide le cache pour un serveur donné.
@@ -58,78 +69,47 @@ export function invalidateBannedWordsCache(guildId?: string): void {
 // Chargement
 // ---------------------------------------------------------------------------
 
-/** Charge les mots globaux (guildId = null) depuis la BDD, avec cache. */
-export async function loadGlobalWords(): Promise<string[]> {
-  const cached = cache.get(GLOBAL_KEY);
+/** Lit les mots actifs d'une liste (`null` = liste globale), avec cache de 60 secondes. */
+async function loadEntries(guildId: string | null): Promise<BannedWordEntry[]> {
+  const key = guildId ?? GLOBAL_KEY;
+  const cached = cache.get(key);
   const now = Date.now();
-  if (cached && cached.expiresAt > now) return cached.words;
-
-  try {
-    const rows = await prisma.bannedWord.findMany({
-      where: { guildId: null, enabled: true },
-      select: { word: true },
-    });
-    const words = rows.map((r) => r.word.toLowerCase());
-    cache.set(GLOBAL_KEY, { words, expiresAt: now + CACHE_TTL_MS });
-    return words;
-  } catch (err) {
-    logger.error('BannedWords', 'Erreur lors du chargement des mots globaux:', err);
-    return [];
-  }
-}
-
-/**
- * Charge la liste fusionnée des mots bannis pour un serveur :
- * mots globaux + mots personnalisés du serveur.
- * Le résultat est mis en cache 60 secondes.
- */
-export async function loadBannedWords(guildId: string): Promise<string[]> {
-  const cached = cache.get(guildId);
-  const now = Date.now();
-  if (cached && cached.expiresAt > now) return cached.words;
-
-  try {
-    const [globalWords, guildRows] = await Promise.all([
-      loadGlobalWords(),
-      prisma.bannedWord.findMany({
-        where: { guildId, enabled: true },
-        select: { word: true },
-      }),
-    ]);
-
-    const guildWords = guildRows.map((r) => r.word.toLowerCase());
-    // Dédoublonnage global + serveur
-    const merged = [...new Set([...globalWords, ...guildWords])];
-    cache.set(guildId, { words: merged, expiresAt: now + CACHE_TTL_MS });
-    return merged;
-  } catch (err) {
-    logger.error('BannedWords', `Erreur lors du chargement pour le serveur ${guildId}:`, err);
-    return [];
-  }
-}
-
-/**
- * Charge uniquement les mots bannis personnalisés d'un serveur (sans les globaux).
- * Utile quand le toggle "mots globaux" est désactivé.
- */
-export async function loadCustomWords(guildId: string): Promise<string[]> {
-  const cacheKey = `${guildId}__custom`;
-  const cached = cache.get(cacheKey);
-  const now = Date.now();
-  if (cached && cached.expiresAt > now) return cached.words;
+  if (cached && cached.expiresAt > now) return cached.entries;
 
   try {
     const rows = await prisma.bannedWord.findMany({
       where: { guildId, enabled: true },
-      select: { word: true },
+      select: { word: true, category: true },
     });
-    const words = rows.map((r) => r.word.toLowerCase());
-    cache.set(cacheKey, { words, expiresAt: now + CACHE_TTL_MS });
-    return words;
+    const entries = rows.map((row) => ({ word: row.word.toLowerCase(), category: row.category }));
+    cache.set(key, { entries, expiresAt: now + CACHE_TTL_MS });
+    return entries;
   } catch (err) {
-    logger.error('BannedWords', `Erreur lors du chargement des mots personnalisés pour ${guildId}:`, err);
+    logger.error('BannedWords', `Erreur lors du chargement des mots bannis (${guildId ?? 'liste globale'}) :`, err);
     return [];
   }
+}
+
+export type BannedWordSelection = {
+  checkGlobal: boolean;
+  checkCustom: boolean;
+  /** Catégories de la liste globale à ignorer. Les mots du serveur ne sont pas concernés. */
+  disabledCategories: readonly string[];
+};
+
+/** Mots bannis d'un serveur selon ses réglages, sans doublon. */
+export async function loadSelectedWords(guildId: string, selection: BannedWordSelection): Promise<string[]> {
+  const [globalEntries, customEntries] = await Promise.all([
+    selection.checkGlobal ? loadEntries(null) : [],
+    selection.checkCustom ? loadEntries(guildId) : [],
+  ]);
+  const kept = globalEntries.filter((entry) => !selection.disabledCategories.includes(entry.category));
+  return [...new Set([...kept, ...customEntries].map((entry) => entry.word))];
+}
+
+/** Tous les mots bannis d'un serveur : liste globale et mots personnalisés. */
+export async function loadBannedWords(guildId: string): Promise<string[]> {
+  return loadSelectedWords(guildId, { checkGlobal: true, checkCustom: true, disabledCategories: [] });
 }
 
 // ---------------------------------------------------------------------------

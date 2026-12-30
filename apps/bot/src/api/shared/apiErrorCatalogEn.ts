@@ -450,6 +450,7 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
   'Format JSON invalide': 'Invalid JSON format',
   'Format bypass invalide (doit être un tableau de chaînes)': 'Invalid bypass format (must be an array of strings)',
   'Format bypass invalide : certains IDs sont incorrects (doivent être de 17 à 20 chiffres)': 'Invalid bypass format: some IDs are incorrect (they must have 17 to 20 digits)',
+  'Format disabledCategories invalide (doit être un tableau de chaînes)': 'Invalid disabledCategories format (must be an array of strings)',
   'Format de captures invalide': 'Invalid screenshot format',
   'Format invalide. Liste de configurations attendue': 'Invalid format. A list of configurations is expected',
   'Format non supporté. Utilisez PNG, JPEG, GIF ou WEBP': 'Unsupported format. Use PNG, JPEG, GIF or WEBP',

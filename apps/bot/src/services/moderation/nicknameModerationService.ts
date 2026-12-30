@@ -3,15 +3,15 @@
  * Délègue la détection des mots bannis à bannedWordsService (service générique partagé).
  */
 
-import { EmbedBuilder, PermissionFlagsBits, type Guild } from 'discord.js';
-import { containsBannedWord, INVISIBLE_ONLY_REGEX, loadBannedWords, loadGlobalWords, loadCustomWords } from './bannedWordsService.js';
+import { EmbedBuilder, PermissionFlagsBits, type Guild, type GuildMember } from 'discord.js';
+import { containsBannedWord, INVISIBLE_ONLY_REGEX, loadSelectedWords } from './bannedWordsService.js';
+import { containsDisguisedBannedWord } from './nicknameDisguise.js';
 import { logger } from '../../utils/logger.js';
 import { fetchAllMembers } from '../../utils/discord.js';
+import { effectiveMemberName } from '../../utils/memberDisplayName.js';
 import type { BotLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { resolveEventLogChannel } from '../../utils/logDispatch.js';
-
-export { loadBannedWords, invalidateBannedWordsCache } from './bannedWordsService.js';
 
 /** Limite Discord : un pseudo au-dela est refuse par l'API. */
 const NICKNAME_MAX_LENGTH = 32;
@@ -72,7 +72,7 @@ export function isReservedByNicknameModeration(word: string): boolean {
  * Vérifie si un pseudo est non conforme.
  *
  * @param name  Le pseudo brut (nickname, globalName ou username) à analyser.
- * @param words Liste de mots bannis chargée via `loadBannedWords(guildId)`.
+ * @param words Liste de mots bannis chargée via `loadSelectedWords`.
  * @returns `true` si le pseudo doit être remplacé.
  */
 export function isNicknameProblematic(
@@ -85,18 +85,17 @@ export function isNicknameProblematic(
     checkInvisible?: boolean;
   }
 ): boolean {
-  if (!name || name.trim().length === 0) return true;
+  // Avant tout autre critère : un membre exempté n'est jamais renommé, pseudo
+  // invisible compris.
+  if (options?.userId && options.bypassUserIds?.includes(options.userId)) return false;
+
+  if (!name || name.trim().length === 0) return options?.checkInvisible ?? true;
   if ((options?.checkInvisible ?? true) && INVISIBLE_ONLY_REGEX.test(name)) return true;
 
   const normalized = name.toLowerCase().trim();
 
   // Protection anti-boucle : ignorer uniquement les pseudos de remplacement exacts
   if (isSafeNickname(normalized)) {
-    return false;
-  }
-
-  // Membre exempté (Bypass par ID utilisateur)
-  if (options?.userId && options.bypassUserIds?.includes(options.userId)) {
     return false;
   }
 
@@ -108,7 +107,16 @@ export function isNicknameProblematic(
     if (isWhitelisted) return false;
   }
 
-  return containsBannedWord(name, words);
+  return containsBannedWord(name, words) || containsDisguisedBannedWord(name, words);
+}
+
+/**
+ * Le bot peut-il renommer ce membre ? Ni les bots ni les administrateurs.
+ * `manageable` couvre d'un coup le propriétaire du serveur, la hiérarchie des
+ * rôles et les membres que le bot ne peut pas toucher.
+ */
+export function canModerateNickname(member: GuildMember): boolean {
+  return !member.user.bot && member.manageable && !member.permissions.has(PermissionFlagsBits.Administrator);
 }
 
 /**
@@ -125,7 +133,7 @@ export function buildRenameReason(originalName: string, locale: BotLocale): stri
 export type PseudoScanResult = {
   scannedCount: number;
   renamedCount: number;
-  skippedCount: number;  // bots, owner, sans permission
+  skippedCount: number;  // bots, admins, owner, sans permission
   errorCount: number;
   renamed: Array<{ userId: string; original: string }>;
 };
@@ -165,23 +173,19 @@ export async function scanAndModeratePseudos(guild: Guild): Promise<PseudoScanRe
       nickModCheckInvisible: true,
       nickModCheckGlobal: true,
       nickModCheckCustom: true,
+      nickModDisabledCategories: true,
     },
   }).catch(() => null);
 
   const logChannel = await resolveEventLogChannel(guild, 'automod_nickname', 'NicknameRescan');
 
   // Charger les mots bannis selon les toggles actifs
-  const checkGlobal = guildData?.nickModCheckGlobal ?? true;
-  const checkCustom = guildData?.nickModCheckCustom ?? true;
   const checkInvisible = guildData?.nickModCheckInvisible ?? true;
-  let bannedWords: string[] = [];
-  if (checkGlobal && checkCustom) {
-    bannedWords = await loadBannedWords(guild.id);
-  } else if (checkGlobal) {
-    bannedWords = await loadGlobalWords();
-  } else if (checkCustom) {
-    bannedWords = await loadCustomWords(guild.id);
-  }
+  const bannedWords = await loadSelectedWords(guild.id, {
+    checkGlobal: guildData?.nickModCheckGlobal ?? true,
+    checkCustom: guildData?.nickModCheckCustom ?? true,
+    disabledCategories: guildData?.nickModDisabledCategories ?? [],
+  });
 
   // Récupérer tous les membres
   const members = await fetchAllMembers(guild).catch(() => null);
@@ -197,14 +201,11 @@ export async function scanAndModeratePseudos(guild: Guild): Promise<PseudoScanRe
   const safe = safeNickname(locale);
 
   for (const [, member] of members) {
-    if (member.user.bot) { result.skippedCount++; continue; }
-    // `manageable` couvre d'un coup le proprietaire, la hierarchie des roles et
-    // les membres que le bot ne peut pas toucher.
-    if (!member.manageable) { result.skippedCount++; continue; }
+    if (!canModerateNickname(member)) { result.skippedCount++; continue; }
 
     result.scannedCount++;
 
-    const effectiveName = member.nickname ?? member.user.globalName ?? member.user.username;
+    const effectiveName = effectiveMemberName(member);
     if (!effectiveName) { result.skippedCount++; continue; }
 
     // Déjà au pseudo de sécurité → skip

@@ -67,6 +67,9 @@
     insult:     { label: m.nm_cat_insult(),     color: 'text-warning',   bg: 'bg-warning/10 border-warning/20' },
   });
 
+  /** Catégories de la liste globale : toutes, sauf celle des mots du serveur. */
+  const globalCategories = $derived(Object.entries(CATEGORIES).filter(([key]) => key !== 'custom'));
+
   // ---------------------------------------------------------------------------
   // State
   // ---------------------------------------------------------------------------
@@ -77,6 +80,7 @@
   let checkInvisible = $state(true);
   let checkGlobal = $state(true);
   let checkCustom = $state(true);
+  let disabledCategories = $state<string[]>([]);
   let discordAutoModSync = $state(false);
   let globalWords = $state<BannedWordEntry[]>([]);
   let customWords = $state<BannedWordEntry[]>([]);
@@ -150,6 +154,7 @@
         checkInvisible = config.checkInvisible ?? true;
         checkGlobal = config.checkGlobal ?? true;
         checkCustom = config.checkCustom ?? true;
+        disabledCategories = config.disabledCategories ?? [];
         discordAutoModSync = config.discordAutoModSync ?? false;
       }
       if (words) {
@@ -244,6 +249,27 @@
       else discordAutoModSync = previousValue;
     }
   }
+
+  // Une categorie coupee ne concerne que la liste globale : les mots ajoutes par
+  // le serveur restent actifs, quelle que soit leur categorie.
+  async function toggleCategory(category: string, active: boolean) {
+    const previous = disabledCategories;
+    disabledCategories = active ? previous.filter((key) => key !== category) : [...previous, category];
+
+    const saved = await saveToggleAction.run(
+      async () => {
+        const ok = await updateNicknameModerationConfig({ disabledCategories });
+        if (!ok) throw new Error(m.nm_error_api());
+        return true;
+      },
+      { successMessage: m.nmx_saved() }
+    );
+
+    if (!saved) disabledCategories = previous;
+  }
+
+  const isGlobalWordApplied = (entry: BannedWordEntry) => entry.enabled && !disabledCategories.includes(entry.category);
+  const globalListIdle = $derived(!checkGlobal || !globalWords.some(isGlobalWordApplied));
 
   async function addWord() {
     const trimmed = newWord.trim().toLowerCase();
@@ -518,11 +544,27 @@
             <span class="text-sm text-on-surface-variant">{m.nm_watch_global()}</span>
             <ToggleSwitch checked={checkGlobal} onToggle={(value) => saveGranularToggle('checkGlobal', value)} disabled={saveToggleAction.state.loading} />
           </div>
+          {#if checkGlobal}
+            <div class="ml-4 pl-3 border-l border-outline-variant/30 flex flex-col">
+              {#each globalCategories as [key, meta] (key)}
+                <div class="flex items-center justify-between gap-4 py-1.5 px-2 rounded-xl hover:bg-surface-container-high/30 transition-colors">
+                  <span class="text-sm text-on-surface-variant">{meta.label}</span>
+                  <ToggleSwitch
+                    size="sm"
+                    checked={!disabledCategories.includes(key)}
+                    onToggle={(value) => toggleCategory(key, value)}
+                    disabled={saveToggleAction.state.loading}
+                    ariaLabel={meta.label}
+                  />
+                </div>
+              {/each}
+            </div>
+          {/if}
           <div class="flex items-center justify-between gap-4 py-1.5 px-2 rounded-xl hover:bg-surface-container-high/30 transition-colors">
             <span class="text-sm text-on-surface-variant">{m.nm_watch_custom()}</span>
             <ToggleSwitch checked={checkCustom} onToggle={(value) => saveGranularToggle('checkCustom', value)} disabled={saveToggleAction.state.loading} />
           </div>
-          {#if enabled && !checkInvisible && !checkGlobal && !checkCustom}
+          {#if enabled && !checkInvisible && globalListIdle && !checkCustom}
             <p class="text-xs text-tertiary flex items-start gap-2 px-2">
               <Papicon icon="alert-triangle" size={14} class="shrink-0 mt-0.5" />
               {m.nm_warn_nothing()}
@@ -553,6 +595,7 @@
         <p class="text-sm text-on-surface-variant">
           {m.nm_banned_words_desc_1()} <strong>{m.nm_banned_words_global()}</strong> {m.nm_banned_words_desc_2()}
           <strong>{m.nm_banned_words_custom()}</strong> {m.nm_banned_words_desc_3()}
+          {m.nm_disguise_note()}
         </p>
       </div>
 
@@ -693,7 +736,8 @@
               <tbody>
                 {#each globalWords as entry (entry.id)}
                   {@const cat = getCat(entry.category)}
-                  <tr class={entry.enabled ? '' : 'opacity-80'}>
+                  {@const applied = isGlobalWordApplied(entry)}
+                  <tr class={applied ? '' : 'opacity-80'}>
                     <td class="font-mono font-semibold text-on-surface">{entry.word}</td>
                     <td>
                       <span class="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold border {cat.bg} {cat.color}">
@@ -701,9 +745,9 @@
                       </span>
                     </td>
                     <td class="text-center">
-                      <span class="inline-flex items-center gap-1.5 text-xs font-bold {entry.enabled ? 'text-primary' : 'text-on-surface-variant'}">
-                        <span class="w-2 h-2 rounded-full {entry.enabled ? 'bg-primary' : 'bg-on-surface-variant/20'}"></span>
-                        {entry.enabled ? m.nm_active() : m.nm_inactive()}
+                      <span class="inline-flex items-center gap-1.5 text-xs font-bold {applied ? 'text-primary' : 'text-on-surface-variant'}">
+                        <span class="w-2 h-2 rounded-full {applied ? 'bg-primary' : 'bg-on-surface-variant/20'}"></span>
+                        {applied ? m.nm_active() : m.nm_inactive()}
                       </span>
                     </td>
                   </tr>

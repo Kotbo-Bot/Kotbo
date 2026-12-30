@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { Client } from 'discord.js';
 /** Routes dashboard du module `nickname-moderation`. */
 import { invalidateNicknameModerationCache } from '../../../../events/nicknameModeration.js';
+import { cleanWordCategories } from '../../../../services/moderation/bannedWordsService.js';
 import prisma from '../../../../utils/db.js';
 import { logger } from '../../../../utils/logger.js';
 import { broadcastDashboardStateChange, getGuildName, pushAudit } from '../../../shared.js';
@@ -27,6 +28,7 @@ export function createNicknameModerationRouter(client: Client) {
           nickModCheckInvisible: true,
           nickModCheckGlobal: true,
           nickModCheckCustom: true,
+          nickModDisabledCategories: true,
           nickModDiscordAutoModSync: true,
         },
       }).catch(async (dbErr) => {
@@ -51,6 +53,7 @@ export function createNicknameModerationRouter(client: Client) {
         nickModCheckInvisible: boolean;
         nickModCheckGlobal: boolean;
         nickModCheckCustom: boolean;
+        nickModDisabledCategories: string[];
         nickModDiscordAutoModSync: boolean;
       }>;
       return send(c, {
@@ -62,6 +65,7 @@ export function createNicknameModerationRouter(client: Client) {
         checkInvisible: nickConfig.nickModCheckInvisible ?? true,
         checkGlobal: nickConfig.nickModCheckGlobal ?? true,
         checkCustom: nickConfig.nickModCheckCustom ?? true,
+        disabledCategories: nickConfig.nickModDisabledCategories ?? [],
         discordAutoModSync: nickConfig.nickModDiscordAutoModSync ?? false,
       });
     } catch (err) {
@@ -74,7 +78,7 @@ export function createNicknameModerationRouter(client: Client) {
     const guildId = c.req.param('guildId');
     const auditUser = auditUserOf(c);
     try {
-      const body = await readBody<{ enabled?: boolean; whitelist?: string[]; bypass?: string[]; onJoin?: boolean; onUpdate?: boolean; checkInvisible?: boolean; checkGlobal?: boolean; checkCustom?: boolean; discordAutoModSync?: boolean }>(c);
+      const body = await readBody<{ enabled?: boolean; whitelist?: string[]; bypass?: string[]; onJoin?: boolean; onUpdate?: boolean; checkInvisible?: boolean; checkGlobal?: boolean; checkCustom?: boolean; disabledCategories?: string[]; discordAutoModSync?: boolean }>(c);
 
       if (!body || typeof body !== 'object' || Array.isArray(body)) {
         return send(c, { error: 'Payload invalide' }, 400);
@@ -89,6 +93,7 @@ export function createNicknameModerationRouter(client: Client) {
         'checkInvisible',
         'checkGlobal',
         'checkCustom',
+        'disabledCategories',
         'discordAutoModSync',
       ]);
       const unknownFields = Object.keys(body).filter((key) => !allowedFields.has(key));
@@ -119,6 +124,12 @@ export function createNicknameModerationRouter(client: Client) {
           }
           updateData[dbKey] = body[key];
         }
+      }
+      if (Object.prototype.hasOwnProperty.call(body, 'disabledCategories')) {
+        if (!Array.isArray(body.disabledCategories) || body.disabledCategories.some(item => typeof item !== 'string')) {
+          return send(c, { error: 'Format disabledCategories invalide (doit être un tableau de chaînes)' }, 400);
+        }
+        updateData.nickModDisabledCategories = cleanWordCategories(body.disabledCategories);
       }
       if (body && Object.prototype.hasOwnProperty.call(body, 'whitelist')) {
         if (!Array.isArray(body.whitelist) || body.whitelist.some(item => typeof item !== 'string')) {

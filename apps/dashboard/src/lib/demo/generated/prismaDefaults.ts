@@ -3422,6 +3422,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "nickModCheckInvisible": true,
     "nickModCheckGlobal": true,
     "nickModCheckCustom": true,
+    "nickModDisabledCategories": [],
     "nickModDiscordAutoModSync": false,
     "githubReleasesEnabled": false,
     "githubReleasesChannelId": null,

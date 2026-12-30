@@ -3,7 +3,7 @@ import { createMiddleware } from 'hono/factory';
 import { withLock } from '../../../../utils/keyedLock.js';
 import type { Client } from 'discord.js';
 /** Routes dashboard du module `banned-words`. */
-import { invalidateBannedWordsCache } from '../../../../services/moderation/bannedWordsService.js';
+import { GLOBAL_WORD_CATEGORIES, invalidateBannedWordsCache } from '../../../../services/moderation/bannedWordsService.js';
 import { isReservedByNicknameModeration } from '../../../../services/moderation/nicknameModerationService.js';
 import prisma from '../../../../utils/db.js';
 import { errorCode } from '../../../../utils/errors.js';
@@ -55,7 +55,7 @@ export function createBannedWordsRouter(client: Client) {
         return send(c, { error: 'Ce mot ne peut pas être banni (réservé par le système de modération)' }, 400);
       }
 
-      const category = ['custom', 'racism', 'threat', 'sexual', 'lgbtphobia', 'hate', 'insult'].includes(body.category ?? '')
+      const category = (['custom', ...GLOBAL_WORD_CATEGORIES] as string[]).includes(body.category ?? '')
         ? body.category!
         : 'custom';
 

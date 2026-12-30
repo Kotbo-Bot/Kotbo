@@ -2,6 +2,8 @@
 import { adminDeleteShopItem } from '../../../services/features/economyService.js';
 import { clearWidgetForUser, pushWidgetForUser, refreshAllStaffWidgets } from '../../../services/integrations/widgetService.js';
 import { guardAdminGrant, roleGrantsAdministrator } from '../../../services/moderation/adminLockService.js';
+import { invalidateNicknameModerationCache } from '../../../events/nicknameModeration.js';
+import { GLOBAL_WORD_CATEGORIES, cleanWordCategories } from '../../../services/moderation/bannedWordsService.js';
 import { invalidateLevelConfigCache } from '../../../services/progression/levelingService.js';
 import { createXpBoost, stopOrDeleteXpBoost } from '../../../services/progression/xpBoostService.js';
 import { generateAllStaffEvaluations, generateStaffEvaluation, updateEvaluationNote } from '../../../services/staff/staffEvaluationService.js';
@@ -562,11 +564,13 @@ export function registerWriteMembersNewTools(ctx: McpToolContext) {
           check_invisible: z.boolean().optional(),
           check_global: z.boolean().optional(),
           check_custom: z.boolean().optional(),
+          disabled_categories: z.array(z.enum(GLOBAL_WORD_CATEGORIES)).optional()
+            .describe('Catégories de la liste globale à ne pas appliquer. Remplace la liste actuelle ; vide = tout appliquer.'),
           key_name: z.string().optional(),
         },
         _meta: toolMeta,
       },
-      guard('WRITE_MEMBERS', async ({ enabled, on_join, on_update, check_invisible, check_global, check_custom, key_name }) => {
+      guard('WRITE_MEMBERS', async ({ enabled, on_join, on_update, check_invisible, check_global, check_custom, disabled_categories, key_name }) => {
         try {
           await prisma.guild.update({
             where: { id: guildId },
@@ -577,8 +581,14 @@ export function registerWriteMembersNewTools(ctx: McpToolContext) {
               ...(check_invisible !== undefined ? { nickModCheckInvisible: check_invisible } : {}),
               ...(check_global !== undefined ? { nickModCheckGlobal: check_global } : {}),
               ...(check_custom !== undefined ? { nickModCheckCustom: check_custom } : {}),
+              ...(disabled_categories !== undefined ? { nickModDisabledCategories: cleanWordCategories(disabled_categories) } : {}),
             }
           });
+          invalidateNicknameModerationCache(guildId);
+          // Comme au dashboard : la règle native suit les réglages, sans bloquer la réponse.
+          void import('../../../services/moderation/autoModService.js')
+            .then(({ syncDiscordAutoModProfileRule }) => syncDiscordAutoModProfileRule(client, guildId))
+            .catch(() => {});
 
           await audit(key_name, 'Configuration pseudos MCP', 'Mise à jour des paramètres de modération de pseudos', '');
           return ok({ ok: true });

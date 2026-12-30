@@ -26,6 +26,7 @@ export async function updateNicknameModerationConfig(
     checkInvisible?: boolean;
     checkGlobal?: boolean;
     checkCustom?: boolean;
+    disabledCategories?: string[];
     discordAutoModSync?: boolean;
   },
   guildId = authStore.selectedGuildId

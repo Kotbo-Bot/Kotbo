@@ -1,6 +1,8 @@
-import { EmbedBuilder, Events, PermissionFlagsBits, type Client, type GuildMember } from 'discord.js';
-import { isNicknameProblematic, isSafeNickname, safeNickname, buildRenameReason, loadBannedWords } from '../services/moderation/nicknameModerationService.js';
-import { invalidateBannedWordsCache, loadGlobalWords, loadCustomWords } from '../services/moderation/bannedWordsService.js';
+import { EmbedBuilder, Events, PermissionFlagsBits, type Client, type GuildMember, type PartialUser, type User } from 'discord.js';
+import { canModerateNickname, isNicknameProblematic, isSafeNickname, safeNickname, buildRenameReason } from '../services/moderation/nicknameModerationService.js';
+import { invalidateBannedWordsCache, loadSelectedWords } from '../services/moderation/bannedWordsService.js';
+import { isModuleEnabled } from '../services/core/moduleGate.js';
+import { effectiveMemberName, membersRenamedByUserUpdate } from '../utils/memberDisplayName.js';
 import { logger } from '../utils/logger.js';
 import { admitJoiningMember } from '../services/moderation/joinAdmissionService.js';
 import { resolveGuildLocale } from '../utils/i18n.js';
@@ -22,6 +24,7 @@ type NicknameModConfig = {
   checkInvisible: boolean;
   checkGlobal: boolean;
   checkCustom: boolean;
+  disabledCategories: string[];
 };
 
 /**
@@ -52,6 +55,7 @@ async function getNicknameModerationConfig(guildId: string): Promise<NicknameMod
     checkInvisible: guild?.nickModCheckInvisible ?? true,
     checkGlobal: guild?.nickModCheckGlobal ?? true,
     checkCustom: guild?.nickModCheckCustom ?? true,
+    disabledCategories: guild?.nickModDisabledCategories ?? [],
   };
 }
 
@@ -60,8 +64,6 @@ async function getNicknameModerationConfig(guildId: string): Promise<NicknameMod
 // ---------------------------------------------------------------------------
 
 async function checkAndRename(member: GuildMember): Promise<void> {
-  if (member.user.bot) return;
-
   const guildId = member.guild.id;
   const config = await getNicknameModerationConfig(guildId);
   if (!config.enabled) return;
@@ -71,25 +73,15 @@ async function checkAndRename(member: GuildMember): Promise<void> {
   if (!botMember) return;
   if (!botMember.permissions.has(PermissionFlagsBits.ManageNicknames)) return;
 
-  // `manageable` couvre d'un coup le proprietaire du serveur, la hierarchie des
-  // roles et les membres que le bot ne peut pas toucher.
-  if (!member.manageable) return;
+  if (!canModerateNickname(member)) return;
 
-  // Pseudo effectif : nickname > globalName > username
-  const effectiveName = member.nickname ?? member.user.globalName ?? member.user.username;
+  const effectiveName = effectiveMemberName(member);
   if (!effectiveName) return;
 
   if (isSafeNickname(effectiveName)) return;
 
   // Chargement des mots bannis selon les toggles actifs
-  let bannedWords: string[] = [];
-  if (config.checkGlobal && config.checkCustom) {
-    bannedWords = await loadBannedWords(guildId);
-  } else if (config.checkGlobal) {
-    bannedWords = await loadGlobalWords();
-  } else if (config.checkCustom) {
-    bannedWords = await loadCustomWords(guildId);
-  }
+  const bannedWords = await loadSelectedWords(guildId, config);
 
   if (
     !isNicknameProblematic(effectiveName, bannedWords, {
@@ -177,8 +169,8 @@ export function registerNicknameModerationListener(client: Client): void {
   client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
     if (oldMember.partial || newMember.partial) return;
 
-    const oldName = oldMember.nickname ?? oldMember.user.globalName ?? oldMember.user.username;
-    const newName = newMember.nickname ?? newMember.user.globalName ?? newMember.user.username;
+    const oldName = effectiveMemberName(oldMember);
+    const newName = effectiveMemberName(newMember);
 
     if (oldName === newName) return;
     if (isSafeNickname(newName)) return;
@@ -189,6 +181,21 @@ export function registerNicknameModerationListener(client: Client): void {
       await checkAndRename(newMember);
     } catch (err) {
       logger.error('NicknameAutomod', 'Erreur GuildMemberUpdate:', err);
+    }
+  });
+
+  client.on(Events.UserUpdate, async (oldUser: User | PartialUser, newUser: User) => {
+    for (const member of membersRenamedByUserUpdate(client, oldUser, newUser)) {
+      try {
+        // Un profil n'appartient à aucun serveur : la vue du client filtrée par
+        // module laisse passer l'événement, l'état se lit donc ici.
+        if (!(await isModuleEnabled(member.guild.id, 'nickname_moderation'))) continue;
+        const config = await getNicknameModerationConfig(member.guild.id);
+        if (!config.enabled || !config.onUpdate) continue;
+        await checkAndRename(member);
+      } catch (err) {
+        logger.error('NicknameAutomod', 'Erreur UserUpdate:', err);
+      }
     }
   });
 

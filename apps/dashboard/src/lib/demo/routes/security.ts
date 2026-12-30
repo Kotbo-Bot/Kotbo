@@ -221,6 +221,7 @@ const nicknameSeed = () => ({
   checkInvisible: true,
   checkGlobal: true,
   checkCustom: true,
+  disabledCategories: [] as string[],
   discordAutoModSync: false,
 });
 
