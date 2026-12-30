@@ -1867,7 +1867,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
                 names={[selectedSanction?.targetTag ?? '', selectedSanction?.moderatorTag ?? '']}
                 context={() => [
                   selectedSanction && `Sanction : ${selectedSanction.type}, membre ${selectedSanction.targetTag}`,
-                  selectedDraftRules.length && `Règles visées : ${selectedDraftRules.map((rule) => rule.label).join(', ')}`,
+                  selectedDraftRules.length && m.sanc_ai_targeted_rules({ rules: selectedDraftRules.map((rule) => rule.label).join(', ') }),
                   detailedReason && `Brouillon : ${detailedReason}`,
                   additionalNotes && `Contexte : ${additionalNotes}`,
                 ].filter(Boolean).join('\n')}

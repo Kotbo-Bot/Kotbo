@@ -25509,5 +25509,6 @@
   "home_mod_ha_unlinked_desc": "Paiements sans membre Discord",
   "home_ha_not_connected": "HelloAsso n’est pas connecté",
   "home_ha_count": "{count} paiement(s)",
-  "home_ha_no_goal": "Aucune jauge"
+  "home_ha_no_goal": "Aucune jauge",
+  "sanc_ai_targeted_rules": "Règles visées : {rules}"
 }

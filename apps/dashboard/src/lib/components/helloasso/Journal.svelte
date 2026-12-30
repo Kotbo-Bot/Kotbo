@@ -56,9 +56,9 @@
 
 <div class="space-y-3">
   <div class="flex flex-wrap items-center gap-2">
-    <label class="flex h-10 min-w-56 flex-1 items-center gap-2 rounded-full border border-outline-variant bg-surface-container-lowest px-4 text-on-surface-variant focus-within:ring-2 focus-within:ring-primary">
+    <label class="flex h-10 min-w-56 flex-1 items-center gap-2 rounded-full border border-outline-variant bg-surface-container-lowest px-4 text-on-surface-variant">
       <Papicon icon="search" size={16} />
-      <input type="search" class="min-w-0 flex-1 bg-transparent text-body-sm text-on-surface outline-none" placeholder={m.ha_search()} aria-label={m.ha_search()} bind:value={query} />
+      <input type="search" class="min-w-0 flex-1 bg-transparent text-body-sm text-on-surface outline-none focus-visible:ring-2 focus-visible:ring-primary" placeholder={m.ha_search()} aria-label={m.ha_search()} bind:value={query} />
     </label>
     <Segmented
       label={m.ha_tab_payments()}

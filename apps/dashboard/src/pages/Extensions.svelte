@@ -53,7 +53,7 @@
 
 <ModulePage title={m.nav_extensions()} description={m.ext_subtitle()} icon="zap" featureKey="settings">
   {#if extensions.length === 0}
-    <EmptyState icon="inbox" title={m.ext_empty()} description="" />
+    <EmptyState icon="inbox" title={m.ext_empty()} reason="read-only" />
   {:else}
     <div class="grid gap-4 md:grid-cols-2">
       {#each extensions as extension (extension.id)}
