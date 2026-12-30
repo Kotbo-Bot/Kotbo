@@ -25626,5 +25626,21 @@
   "rvt_gap_duplicate": "un élément du même nom existe déjà",
   "rvt_block_hierarchy": "refusé : au-dessus de ton rôle",
   "rvt_block_permissions": "refusé : permissions que tu n'as pas",
-  "rvt_block_admin_lock": "refusé par Admin Lock"
+  "rvt_block_admin_lock": "refusé par Admin Lock",
+  "so_all": "Toutes",
+  "so_warns": "Avertissements",
+  "so_mutes": "Muets",
+  "so_kicks": "Exclusions",
+  "so_bans": "Bans",
+  "so_filter_kind": "Filtrer par type",
+  "so_activity": "Activité par jour",
+  "so_trend": "Ces 15 jours par rapport aux 15 d’avant",
+  "so_today": "Aujourd’hui",
+  "so_count": "{count} sanction(s)",
+  "so_whole_month": "Tout le mois",
+  "so_prev_day": "Jour précédent",
+  "so_next_day": "Jour suivant",
+  "so_less": "Moins",
+  "so_more": "Plus",
+  "so_empty_day": "Aucune sanction ce jour-là."
 }

@@ -25626,5 +25626,21 @@
   "rvt_gap_duplicate": "an item with the same name already exists",
   "rvt_block_hierarchy": "refused: above your role",
   "rvt_block_permissions": "refused: permissions you don't have",
-  "rvt_block_admin_lock": "refused by Admin Lock"
+  "rvt_block_admin_lock": "refused by Admin Lock",
+  "so_all": "All",
+  "so_warns": "Warnings",
+  "so_mutes": "Mutes",
+  "so_kicks": "Kicks",
+  "so_bans": "Bans",
+  "so_filter_kind": "Filter by type",
+  "so_activity": "Activity by day",
+  "so_trend": "These 15 days compared with the 15 before",
+  "so_today": "Today",
+  "so_count": "{count} sanction(s)",
+  "so_whole_month": "Whole month",
+  "so_prev_day": "Previous day",
+  "so_next_day": "Next day",
+  "so_less": "Less",
+  "so_more": "More",
+  "so_empty_day": "No sanction that day."
 }

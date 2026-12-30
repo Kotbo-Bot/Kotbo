@@ -16,7 +16,9 @@
   import { portal } from '../lib/actions/portal';
   import { authStore } from '../lib/stores/auth.svelte';
   import ModulePage from '../lib/components/ModulePage.svelte';
-  import RefreshButton from '../lib/components/RefreshButton.svelte';
+  import SanctionOverview from '../lib/components/sanctions/SanctionOverview.svelte';
+  import Menu, { type MenuItem } from '../lib/components/ui/Menu.svelte';
+  import { dayKey, sanctionKind, type SanctionKind } from '../lib/sanctions/overview';
   import ActionButton from '../lib/components/ActionButton.svelte';
   import OriginBadge from '../lib/components/ui/OriginBadge.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
@@ -471,6 +473,8 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
   let modalOpen = $state(false);
   let modalMode = $state<'create' | 'view'>('create');
   let searchQuery = $state('');
+  let overviewKind = $state<SanctionKind | null>(null);
+  let overviewDay = $state<string | null>(null);
 
   // Filter and sort state
   let filters = $state<SanctionFilters>({
@@ -667,6 +671,8 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
       targets: [],
     };
     sortOptions = [{ field: 'date', direction: 'desc' }];
+    overviewKind = null;
+    overviewDay = null;
   }
 
   const regulationRules = $derived(dashboardStore.state.regulationRules || []);
@@ -707,6 +713,8 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
 
   const hasActiveFiltersOrSort = $derived(
     searchQuery.trim().length > 0 ||
+    overviewKind !== null ||
+    overviewDay !== null ||
     filters.statuses.length > 0 ||
       filters.types.length > 0 ||
       filters.moderators.length > 0 ||
@@ -753,7 +761,11 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
 
   // Apply filters and sorting
   // Une sanction de groupe (comptes liés) tient sur une seule ligne ; les actions valent pour tout le groupe.
-  const filteredAndSortedSanctions = $derived(collapseSanctionGroups(filterAndSortSanctions(searchedSanctions, filters, sortOptions)));
+  const filteredAndSortedSanctions = $derived(collapseSanctionGroups(filterAndSortSanctions(
+    searchedSanctions.filter((entry) => (!overviewKind || sanctionKind(entry.type) === overviewKind) && (!overviewDay || dayKey(entry.createdAt) === overviewDay)),
+    filters,
+    sortOptions,
+  )));
 
   const selectedSanction = $derived(sanctions.find((entry) => entry.id === selectedSanctionId) || null);
   const selectedReport = $derived(sanctionReports.find((entry) => entry.sanctionId === selectedSanctionId) || null);
@@ -1149,49 +1161,34 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
   {/if}
 {/snippet}
 
-<ModulePage 
-  title={m.sc_page_title()} 
-  description={m.sc_page_desc()} 
-  icon="alert-triangle"
-  featureKey="sanctions"
->
-  {#snippet actions()}
-    <div class="flex items-center gap-3">
-      {#if canImportSanctions}
-        <ActionButton
-          onClick={() => (importModalOpen = true)}
-          variant="neutral"
-          icon="upload"
-          label={m.sc_import_sanctions()}
-        />
-      {/if}
-      <ExportDropdown
-        onExportCSV={() => exportSanctionsList('csv')}
-        onExportJSON={() => exportSanctionsList('json')}
+<ModulePage title={m.sc_page_title()} icon="alert-triangle" featureKey="sanctions" headless>
+  {#snippet children({ pageMenu, menuLabel }: { pageMenu: MenuItem[]; menuLabel: string })}
+  <div class="space-y-6">
+    <div class="flex flex-wrap items-center gap-x-5 gap-y-3">
+      <p class="text-2xl font-semibold tracking-tight text-on-surface font-headline" aria-hidden="true">{m.sc_page_title()}</p>
+      <Tabs
+        label={m.sc_page_title()}
+        tabs={pageTabItems('/security/sanctions', (id) => id !== 'settings' || canManageSettings)}
+        active={activeTab}
+        onchange={(id) => gotoTab('/security/sanctions', id, 'sanctions')}
       />
-      <RefreshButton
-        onClick={() => dashboardStore.refresh()}
-        loading={dashboardStore.state.loading}
-        label={m.common_refresh()}
-        className="px-5 py-2.5 font-bold "
-        iconClass="text-lg"
-      />
+      <div class="ml-auto flex flex-wrap items-center gap-2">
+        {#if canImportSanctions}
+          <ActionButton onClick={() => (importModalOpen = true)} variant="neutral" icon="upload" label={m.sc_import_sanctions()} />
+        {/if}
+        <ExportDropdown onExportCSV={() => exportSanctionsList('csv')} onExportJSON={() => exportSanctionsList('json')} />
+        {#if pageMenu.length > 0}<Menu items={pageMenu} label={menuLabel} />{/if}
+      </div>
     </div>
-  {/snippet}
-
-  <div class="space-y-8">
-    <Tabs
-      label={m.sc_page_title()}
-      tabs={pageTabItems('/security/sanctions', (id) => id !== 'settings' || canManageSettings)}
-      active={activeTab}
-      onchange={(id) => gotoTab('/security/sanctions', id, 'sanctions')}
-    />
 
     {#if activeTab === 'automod'}
       <DiscordAutomodEvents />
     {/if}
 
     {#if activeTab === 'sanctions'}
+      {#if !showSanctionsSkeleton}
+        <SanctionOverview {sanctions} bind:kind={overviewKind} bind:day={overviewDay} onOpen={openReportModal} />
+      {/if}
       <section class="section-card-flush font-inter" data-tour="sanctions-list">
         <div class="px-6 py-5 border-b border-outline-variant flex items-center justify-between">
           <h3 class="text-lg font-semibold">{m.sc_sanctions_list()}</h3>
@@ -1972,4 +1969,5 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
     onSelectUser={(userId) => memberCase.showFromGraph(userId)}
   />
 {/if}
+  {/snippet}
 </ModulePage>
