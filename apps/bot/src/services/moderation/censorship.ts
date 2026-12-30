@@ -174,3 +174,50 @@ export function censorContent(
 export function classifyLink(text: string): CensorKind {
   return /discord(?:app)?\.(?:gg|com\/invite)\//i.test(text) ? 'invite' : 'link';
 }
+
+export interface BlockedEvent {
+  ruleName: string;
+  keyword: string | null;
+  matchedContent: string | null;
+  content: string | null;
+}
+
+/**
+ * Mot réellement écrit par le membre : c'est lui qu'on autorise, jamais le
+ * motif à astérisque de la règle, qui neutraliserait tout le filtre.
+ */
+function blockedWord({ keyword, matchedContent, content }: BlockedEvent): string | null {
+  const text = (content ?? '').toLowerCase();
+  let word = matchedContent?.trim().toLowerCase() ?? '';
+  const at = word ? text.indexOf(word) : -1;
+  if (at >= 0) {
+    // Étend le passage au mot entier ; une URL s'étend jusqu'aux espaces.
+    const part = word.includes('/') ? /\S/u : /[\p{L}\p{N}]/u;
+    let start = at;
+    let end = at + word.length;
+    while (start > 0 && part.test(text[start - 1])) start--;
+    while (end < text.length && part.test(text[end])) end++;
+    word = text.slice(start, end);
+  } else if (!word && keyword) {
+    // Déclenchements enregistrés avant que le passage ne soit conservé.
+    const [range] = keyword.includes('*') ? findKeywordRanges(text, [keyword], [], 'word') : [];
+    word = keyword.includes('*') ? (range ? text.slice(range.start, range.end) : '') : keyword.toLowerCase();
+  }
+  word = word.replace(/^\*+|\*+$/g, '').trim();
+  // 60 caractères : longueur maximale d'une entrée de liste d'autorisation Discord.
+  return word && word.length <= 60 ? word : null;
+}
+
+/** Les couples mot / règle les plus bloqués, du plus fréquent au moins fréquent. */
+export function topBlockedWords(events: BlockedEvent[], limit = 20): Array<{ word: string; ruleName: string; count: number }> {
+  const totals = new Map<string, { word: string; ruleName: string; count: number }>();
+  for (const event of events) {
+    const word = blockedWord(event);
+    if (!word) continue;
+    const key = JSON.stringify([event.ruleName, word]);
+    const row = totals.get(key) ?? { word, ruleName: event.ruleName, count: 0 };
+    row.count++;
+    totals.set(key, row);
+  }
+  return [...totals.values()].sort((a, b) => b.count - a.count || a.word.localeCompare(b.word)).slice(0, limit);
+}

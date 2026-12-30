@@ -23,7 +23,8 @@ import {
   MIN_INACTIVITY_DELETE_HOURS,
   MAX_INACTIVITY_DELETE_HOURS,
 } from '../../../services/features/welcomeThreadService.js';
-import { getOrCreateAutoModConfig, invalidateAutoModCache, syncDiscordAutoModRules } from '../../../services/moderation/autoModService.js';
+import { allowListForRule, getOrCreateAutoModConfig, invalidateAutoModCache, syncDiscordAutoModRules } from '../../../services/moderation/autoModService.js';
+import { topBlockedWords } from '../../../services/moderation/censorship.js';
 import {
   createGiveaway,
   deleteGiveaway,
@@ -2600,6 +2601,23 @@ export function createGeneralistModulesRouter(client: Client) {
     } catch (err) {
       logger.error('AutoModAPI', 'Error fetching config:', err);
       return fail(c, err, 'Erreur de récupération config AutoMod', 'AutoModAPI');
+    }
+  });
+
+  router.get(`${base}/automod/blocked-words`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    try {
+      // shortcut: agrégation en mémoire sur les 10 000 derniers blocages ; stocker le mot et grouper en SQL si un serveur dépasse ce volume.
+      const events = await prisma.discordAutoModEvent.findMany({
+        where: { guildId, action: 'BLOCK', createdAt: { gte: new Date(Date.now() - 30 * 86_400_000) } },
+        orderBy: { createdAt: 'desc' },
+        take: 10_000,
+        select: { ruleName: true, keyword: true, matchedContent: true, content: true },
+      });
+      return send(c, { words: topBlockedWords(events).map((row) => ({ ...row, allowList: allowListForRule(row.ruleName) })) });
+    } catch (err) {
+      logger.error('AutoModAPI', 'Error fetching blocked words:', err);
+      return fail(c, err, 'Lecture des mots bloqués impossible', 'AutoModAPI');
     }
   });
 

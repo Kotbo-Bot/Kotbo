@@ -173,6 +173,7 @@ model DiscordAutoModEvent {
   channelId   String?
   keyword     String? // Mot-clé ou motif qui a déclenché la règle
   content     String? // Extrait du message (500 car. max)
+  matchedContent String? // Passage du message qui a déclenché la règle
   managed     Boolean @default(false) // true = règle créée par Kotbo
 
   createdAt DateTime @default(now())

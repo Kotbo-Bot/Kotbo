@@ -111,6 +111,12 @@ const NATIVE_RULE_NAMES = {
   invites: 'Kotbo AutoMod - Invitations',
 } as const;
 
+/** Liste d'autorisation que la configuration tient pour cette règle, s'il y en a une. */
+export function allowListForRule(ruleName: string): 'customWordsAllowList' | 'profanityAllowList' | null {
+  if (ruleName === NATIVE_RULE_NAMES.customWords) return 'customWordsAllowList';
+  return ruleName === NATIVE_RULE_NAMES.profanity ? 'profanityAllowList' : null;
+}
+
 /**
  * Le message est bloqué par Discord puis republié censuré par le bot : le
  * membre ne voit cet avis que le temps de voir apparaître la version masquée.
@@ -1036,6 +1042,7 @@ async function recordDiscordAutoModEvent(
         channelId: execution.channelId,
         keyword: execution.matchedKeyword?.slice(0, 200) ?? null,
         content: execution.content ? execution.content.slice(0, 500) : null,
+        matchedContent: execution.matchedContent?.slice(0, 200) || null,
         managed,
       },
     });
