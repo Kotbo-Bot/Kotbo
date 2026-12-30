@@ -207,7 +207,7 @@ export function registerMcpTools(
       .catch(() => undefined);
   };
 
-  const ctx: McpToolContext = { server, guildId, client, permissions, has, shouldRegister, guard, audit, toolMeta, ownerId: options.ownerId ?? null,
+  const ctx: McpToolContext = { server, guildId, client, permissions, has, shouldRegister, guard, audit, toolMeta, ownerId: options.ownerId ?? null, keyName: options.keyName ?? null,
     // Pour un outil qui lit les données d'un autre : le refus que cet autre opposerait.
     refusal: async (toolName) => {
       let allowed = false;

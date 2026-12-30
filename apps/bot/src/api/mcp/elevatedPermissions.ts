@@ -36,7 +36,7 @@ export async function elevationRefusal(
  * automatisation...) : sans cette garde, ils contourneraient l'accord demandé
  * pour l'attribuer directement.
  */
-const AUTO_GRANT_TOOLS = /^(create|update)_(auto_response|season|staff_role|staff_hierarchy|workflow|welcome_menu_page|ticket_macro|quest_definition)$|^save_(shop_offer|rpg_quest|rpg_tower_reward|rpg_fishbook_reward)$|^create_level_role_reward$|^update_birthday_config$/;
+const AUTO_GRANT_TOOLS = /^(create|update)_(auto_response|season|staff_role|staff_hierarchy|workflow|welcome_menu_page|ticket_macro|quest_definition|lottery|reaction_role_menu)$|^save_(shop_offer|rpg_quest|rpg_tower_reward|rpg_fishbook_reward)$|^create_level_role_reward$|^update_(birthday_config|security_verification)$|^set_prestige_tier_role$/;
 const GRANTED_ROLE_ARG = /^(role|role_id|roleId|gift_role_id|top_role_id|role_to_add|add_role_id|discord_role_id)$/;
 const ROLE_GIVING_ACTIONS = new Set(['AddRole', 'AddTemporaryRole']);
 

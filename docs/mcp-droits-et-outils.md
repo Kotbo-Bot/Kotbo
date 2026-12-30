@@ -39,7 +39,8 @@ la synchronisation lui en rend les rôles.
 
 Un réglage qui ferait donner un tel rôle par le bot (grade ou hiérarchie staff,
 palier de niveau, saison, boutique, anniversaire, RPG, quête, macro de ticket,
-réponse automatique, menu d'accueil, automatisation) est refusé : il se fait
+réponse automatique, menu d'accueil, automatisation, lot de loterie, menu de rôles,
+palier de prestige, vérification de sécurité) est refusé : il se fait
 depuis le dashboard. L'API REST des tickets refuse de même la macro.
 
 Une automatisation qui sanctionne, ferme un salon ou touche à un rôle suit les
@@ -98,6 +99,20 @@ L'état du raid mode (actif ou non) se lit mais ne se modifie pas par ces outils
 
 `create_giveaway` et `update_giveaway` acceptent les conditions de participation
 et l'événement Discord (voir [`giveaways-conditions.md`](./giveaways-conditions.md)).
+
+## Outils adossés au dashboard
+
+Ces modules passent par les routes du dashboard, appelées en interne au nom du
+propriétaire de la clé (`apps/bot/src/api/mcp/dashboardRoutes.ts`). Bornes, états,
+droits et journal sont donc ceux de la page du module, et le propriétaire ne fait
+rien par le MCP qu'il ne pourrait faire dans le dashboard. Une clé sans
+propriétaire y est refusée.
+
+| Module | Fichier de `tools/` | Lecture / écriture |
+|---|---|---|
+
+Restent dans le dashboard :
+
 
 ## Mode compact
 

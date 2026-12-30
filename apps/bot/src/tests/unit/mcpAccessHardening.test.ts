@@ -80,6 +80,13 @@ describe('rôle attribué par un réglage', () => {
     }
   });
 
+  test('un lot, un menu de rôles, un palier et la vérification donnent aussi des rôles', () => {
+    expect(autoGrantedRoleRefs('create_lottery', { required_role_ids: ['1'], prizes: [{ kind: 'COINS', coins: 5 }, { kind: 'ROLE', roleId: '2' }] })).toEqual(['2']);
+    expect(autoGrantedRoleRefs('update_reaction_role_menu', { buttons: [{ label: 'A', role_id: '3' }, { label: 'B', new_role: { name: 'Bleu' } }] })).toEqual(['3']);
+    expect(autoGrantedRoleRefs('set_prestige_tier_role', { tier_key: 'or', role_id: '4' })).toEqual(['4']);
+    expect(autoGrantedRoleRefs('update_security_verification', { role_id: '5' })).toEqual(['5']);
+  });
+
   test('dans une automatisation, seules les étapes qui donnent un rôle comptent, même sous une condition', () => {
     const give = (action: string, roleId: string) => ({ kind: 'action', action, values: { member: { from: 'context', path: 'member' }, role: { from: 'role', roleId } } });
     const recipe = {

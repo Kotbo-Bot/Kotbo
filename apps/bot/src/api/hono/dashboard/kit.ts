@@ -9,6 +9,7 @@ import type { Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import type { Client } from 'discord.js';
 import { clientIp } from '../../shared/clientIp.js';
+import { internalActorOf } from '../../shared/internalActor.js';
 import {
   HttpError,
   auditActorStore,
@@ -94,9 +95,9 @@ export const auditUserOf = (c: Context): string =>
 
 export { clientIp as requestIp };
 
-/** Session obligatoire, avec le 401 JSON qu'attend le dashboard. */
+/** Session obligatoire (ou appel interne du bot), avec le 401 JSON qu'attend le dashboard. */
 export const dashboardAuth = createMiddleware(async (c, next) => {
-  const user = await verifyAuthHeaders(c.req.header('authorization'), c.req.header('cookie'));
+  const user = internalActorOf(c.env) ?? await verifyAuthHeaders(c.req.header('authorization'), c.req.header('cookie'));
   if (!user) return c.json({ error: 'Non authentifié' }, 401);
   c.set('dashboardUser', user);
   await errorContext.run(
