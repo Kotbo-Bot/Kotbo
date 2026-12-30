@@ -76,6 +76,11 @@ describe('HelloAsso', () => {
     expect(membershipEnd(pay('Membership', 500, 'x', true), forever, from)).toBeNull();
   });
 
+  test("une adhésion prise un 31 finit le dernier jour d'un mois plus court", () => {
+    const sixMonths = parseFeatures({ member: { on: true, rules: [{ roleId: 'adh', months: 6 }] } });
+    expect(membershipEnd(pay('Membership', 500, 'x', true), sixMonths, new Date('2027-08-31T12:00:00Z'))?.toISOString()).toBe('2028-02-29T12:00:00.000Z');
+  });
+
   test('écarte les règles mal formées et remplit les messages', () => {
     expect(parseFeatures({ goals: { on: true, rules: [{ formSlug: 'a', target: -1, channelId: 'c', message: 'm' }] } }).goals.rules).toEqual([]);
     expect(parseFeatures(null).member).toEqual({ on: false, rules: [] });
