@@ -5,6 +5,7 @@
  * « Erreur lors de … » n'y sont pas, elles sont rendues selon l'opération.
  */
 export const API_ERRORS_EN: Readonly<Record<string, string>> = {
+  'Rédaction impossible': "Couldn't write the text.",
   'Champs invalides.': 'Invalid fields.',
   'Ce rôle ne peut pas être donné par Kotbo.': "Kotbo can't give this role.",
   'HelloAsso n’est pas connecté.': "HelloAsso isn't connected.",

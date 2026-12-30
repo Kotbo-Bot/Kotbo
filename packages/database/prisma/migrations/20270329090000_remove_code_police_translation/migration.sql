@@ -1,3 +1,4 @@
+-- Rejouable.
 -- Suppression de Code Police et de la case « Traduction automatique » (aucune fonction ne la lisait).
 -- L'action « Traduire » et la traduction des tickets restent. Les règles Code Police sont perdues.
 
