@@ -6,7 +6,9 @@ import type { Prisma } from '@prisma/client';
 //  - bot-mediated (slash commands, MCP, dashboard) : bloquée avant application,
 //    remplacée par une demande d'approbation (owner + rôles "sécurité").
 //  - native Discord (hors bot) : impossible à bloquer a priori, détectée via
-//    l'audit log puis annulée automatiquement (auto-revert).
+//    l'audit log puis annulée automatiquement (auto-revert). Ce qui échappe au
+//    direct (bot sans droits, hors ligne, échec) est rejoué depuis le journal
+//    d'audit, à partir d'un repère gardé en base (`adminLockAuditCursor`).
 // Sous-fonctionnalité additionnelle : suspension automatique des rôles admin
 // d'un exécutant en cas de rafale d'actions destructrices (signe de raid).
 // ============================================================================
@@ -22,6 +24,7 @@ import { type GuildMember,
   ModalBuilder,
   LabelBuilder,
   PermissionsBitField,
+  SnowflakeUtil,
   TextInputBuilder,
   TextInputStyle,
   type ButtonInteraction,
@@ -35,10 +38,12 @@ import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { notify } from '../notifications/notifyService.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
-import { getOrCreateAutoModConfig, invalidateAutoModCache } from './autoModService.js';
+import { getOrCreateAutoModConfig, handleAntiBotAdd } from './autoModService.js';
 import { mirrorModlogToStaffServer } from '../staff/staffServerService.js';
 import { recordAndCheckBurst, type BurstWindow } from '../../utils/burstTracker.js';
-import { roleGrantsAdministrator, isAdminLockBypassedCore } from '../../utils/adminLockPermissions.js';
+import { roleGrantsAdministrator, isAdminLockBypassedCore, isTrustedGrant } from '../../utils/adminLockPermissions.js';
+import { servesGuild } from '../../utils/guildOwnership.js';
+import { getCurrentInstance } from '../../utils/instanceContext.js';
 import { resolveEventLogChannel } from '../../utils/logDispatch.js';
 import { getEffectiveLocale, resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
@@ -429,51 +434,8 @@ export async function handleAdminLockModalSubmit(client: Client, customId: strin
 // pour l'anti-rafale)
 // ============================================================================
 
-// Garde secondaire anti-boucle (ceinture-bretelles) : la garde primaire est
-// `executorId === client.user.id`, suffisante en pratique puisque le revert
-// du bot génère lui-même la prochaine entrée d'audit log attribuée au bot.
-const recentBotRevertKeys = new Map<string, number>();
-const REVERT_SUPPRESS_TTL_MS = 5000;
-
-function markBotRevert(key: string): void {
-  recentBotRevertKeys.set(key, Date.now() + REVERT_SUPPRESS_TTL_MS);
-}
-
-function wasRecentBotRevert(key: string): boolean {
-  const expiry = recentBotRevertKeys.get(key);
-  if (!expiry) return false;
-  if (expiry < Date.now()) {
-    recentBotRevertKeys.delete(key);
-    return false;
-  }
-  return true;
-}
-
-const CIRCUIT_BREAKER_WINDOWS: BurstWindow[] = [{ limit: 10, windowMs: 60_000 }];
-
-async function tripCircuitBreakerIfNeeded(client: Client, guild: Guild): Promise<void> {
-  const tripped = recordAndCheckBurst(`${guild.id}:revert_circuit_breaker`, Date.now(), CIRCUIT_BREAKER_WINDOWS);
-  if (!tripped) return;
-
-  await prisma.autoModConfig
-    .update({ where: { guildId: guild.id }, data: { adminLockEnabled: false } })
-    .catch((err) => logger.error('AdminLockService', 'Impossible de désactiver adminLockEnabled via le coupe-circuit:', err));
-  invalidateAutoModCache(guild.id);
-
-  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
-  const embed = new EmbedBuilder()
-    .setTitle(m.y1_adminlock_breaker_title({}, { locale }))
-    .setColor(0xed4245)
-    .setDescription(m.y1_adminlock_breaker_desc({}, { locale }))
-    .setTimestamp();
-
-  await notifyAdminLock(guild.id, guild.ownerId, embedToNotice(embed));
-
-  const logChannel = await resolveEventLogChannel(guild, 'security_admin_lock', 'AdminLockService');
-  if (logChannel) await logChannel.send({ embeds: [embed] }).catch(() => null);
-
-  logger.warn('AdminLockService', `Coupe-circuit admin-lock déclenché pour la guilde ${guild.id}`);
-}
+const FAILED_NOTICE_WINDOWS: BurstWindow[] = [{ limit: 1, windowMs: 6 * 60 * 60_000 }];
+const DM_WINDOWS: BurstWindow[] = [{ limit: 5, windowMs: 60_000 }];
 
 async function notifyNativeRevert(
   client: Client,
@@ -481,7 +443,10 @@ async function notifyNativeRevert(
   config: { adminLockNotifyChannelId: string | null },
   params: { title: string; executorId: string; details: string; failed: boolean }
 ): Promise<void> {
-  await tripCircuitBreakerIfNeeded(client, guild);
+  // Une annulation impossible est retentée à chaque recontrôle : signalée une fois.
+  if (params.failed && recordAndCheckBurst(`${guild.id}:failed_notice:${params.details}`, Date.now(), FAILED_NOTICE_WINDOWS)) return;
+  // En rafale, le salon de log garde tout mais les MP s'arrêtent.
+  const flooded = recordAndCheckBurst(`${guild.id}:${params.executorId}:revert_notice`, Date.now(), DM_WINDOWS);
   const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
 
   const embed = new EmbedBuilder()
@@ -502,6 +467,7 @@ async function notifyNativeRevert(
   }
 
   await mirrorModlogToStaffServer(client, guild.id, embed).catch(() => null);
+  if (flooded) return;
 
   if (!params.failed) {
     await notifyAdminLock(guild.id, params.executorId, {
@@ -538,29 +504,42 @@ async function handleNativeAdminChange(
   guild: Guild,
   entry: GuildAuditLogsEntry,
   config: { adminLockSecurityRoleIds: string[]; adminLockNotifyChannelId: string | null }
-): Promise<void> {
+): Promise<boolean> {
   const executorId = entry.executorId;
-  if (!executorId) return;
-  if (isAdminLockBypassed(guild, executorId, config.adminLockSecurityRoleIds)) return;
+  if (!executorId) return true;
+
+  const addedChange = entry.action === AuditLogEvent.MemberRoleUpdate ? findChange(entry, '$add') : undefined;
+  const addedRoles = Array.isArray(addedChange?.new) ? (addedChange.new as { id: string; name: string }[]) : [];
+  // Au rejeu l'exécutant n'est pas forcément en cache : ses rôles décident du bypass.
+  const executor = await guild.members.fetch(executorId).catch(() => null);
+  if (isTrustedGrant({
+    executorId,
+    targetId: typeof entry.targetId === 'string' ? entry.targetId : null,
+    ownerId: guild.ownerId,
+    executorRoleIds: executor ? [...executor.roles.cache.keys()] : [],
+    securityRoleIds: config.adminLockSecurityRoleIds,
+    addedRoleIds: addedRoles.map((r) => r.id),
+  })) return true;
   const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
 
   if (entry.action === AuditLogEvent.RoleCreate) {
     const roleId = typeof entry.targetId === 'string' ? entry.targetId : null;
-    if (!roleId) return;
+    if (!roleId) return true;
 
     const permsChange = findChange(entry, 'permissions');
     const newBits = permsChange?.new != null ? BigInt(String(permsChange.new)) : null;
-    if (newBits === null || !roleGrantsAdministrator(newBits)) return;
-
-    const revertKey = `${guild.id}:${roleId}:role_create`;
-    if (wasRecentBotRevert(revertKey)) return;
+    if (newBits === null || !roleGrantsAdministrator(newBits)) return true;
 
     const role = await guild.roles.fetch(roleId).catch(() => null);
-    if (!role) return;
+    if (!role || !roleGrantsAdministrator(role.permissions.bitfield)) return true;
 
-    markBotRevert(revertKey);
     let failed = false;
-    await role.delete(m.y1_adminlock_reason_role_created({}, { locale })).catch((err) => {
+    const reason = m.y1_adminlock_reason_role_created({}, { locale });
+    // Un rôle géré (celui d'un bot) ne se supprime pas : on lui retire la permission.
+    const revert = role.managed
+      ? role.setPermissions(role.permissions.bitfield & ~PermissionsBitField.Flags.Administrator, reason)
+      : role.delete(reason);
+    await revert.catch((err) => {
       failed = true;
       logger.warn('AdminLockService', `Impossible de supprimer le rôle ${roleId} (revert admin-lock):`, err);
     });
@@ -571,27 +550,24 @@ async function handleNativeAdminChange(
       executorId,
       details: m.y1_adminlock_details_role({ name: role.name, roleId }, { locale }),
     });
-    return;
+    return !failed;
   }
 
   if (entry.action === AuditLogEvent.RoleUpdate) {
     const roleId = typeof entry.targetId === 'string' ? entry.targetId : null;
-    if (!roleId) return;
+    if (!roleId) return true;
 
     const permsChange = findChange(entry, 'permissions');
-    if (!permsChange) return;
+    if (!permsChange) return true;
     const oldBits = permsChange.old != null ? BigInt(String(permsChange.old)) : 0n;
     const newBits = permsChange.new != null ? BigInt(String(permsChange.new)) : 0n;
     // Seul un octroi NOUVEAU d'Administrator déclenche le revert (pas déjà admin avant).
-    if (roleGrantsAdministrator(oldBits) || !roleGrantsAdministrator(newBits)) return;
-
-    const revertKey = `${guild.id}:${roleId}:role_update`;
-    if (wasRecentBotRevert(revertKey)) return;
+    if (roleGrantsAdministrator(oldBits) || !roleGrantsAdministrator(newBits)) return true;
 
     const role = await guild.roles.fetch(roleId).catch(() => null);
-    if (!role) return;
+    // Déjà annulé (en direct ou à un passage précédent) : rien à refaire.
+    if (!role || !roleGrantsAdministrator(role.permissions.bitfield)) return true;
 
-    markBotRevert(revertKey);
     let failed = false;
     await role
       .setPermissions(oldBits, m.y1_adminlock_reason_restore({}, { locale }))
@@ -606,33 +582,27 @@ async function handleNativeAdminChange(
       executorId,
       details: m.y1_adminlock_details_role({ name: role.name, roleId }, { locale }),
     });
-    return;
+    return !failed;
   }
 
   if (entry.action === AuditLogEvent.MemberRoleUpdate) {
     const memberId = typeof entry.targetId === 'string' ? entry.targetId : null;
-    if (!memberId) return;
+    if (!memberId) return true;
 
-    const addedChange = findChange(entry, '$add');
-    const addedRoles = Array.isArray(addedChange?.new) ? (addedChange!.new as { id: string; name: string }[]) : [];
-    if (addedRoles.length === 0) return;
-
+    // Un rôle sécurité donne le bypass : il se protège comme un rôle Administrateur.
     const adminRoles = addedRoles.filter((r) => {
       const role = guild.roles.cache.get(r.id);
-      return role ? roleGrantsAdministrator(role.permissions.bitfield) : false;
+      return !!role && (roleGrantsAdministrator(role.permissions.bitfield) || config.adminLockSecurityRoleIds.includes(r.id));
     });
-    if (adminRoles.length === 0) return;
+    if (adminRoles.length === 0) return true;
 
     const member = await guild.members.fetch(memberId).catch(() => null);
-    if (!member) return;
+    if (!member) return true;
 
     const revertedRoleNames: string[] = [];
     let failed = false;
     for (const r of adminRoles) {
-      const revertKey = `${guild.id}:${memberId}:${r.id}:member_role_update`;
-      if (wasRecentBotRevert(revertKey)) continue;
-
-      markBotRevert(revertKey);
+      if (!member.roles.cache.has(r.id)) continue;
       await member.roles.remove(r.id, m.y1_adminlock_reason_member_grant({}, { locale })).catch((err) => {
         failed = true;
         logger.warn('AdminLockService', `Impossible de retirer le rôle ${r.id} de ${memberId} (revert admin-lock):`, err);
@@ -640,7 +610,7 @@ async function handleNativeAdminChange(
       revertedRoleNames.push(r.name);
     }
 
-    if (revertedRoleNames.length === 0) return;
+    if (revertedRoleNames.length === 0) return true;
 
     await notifyNativeRevert(client, guild, config, {
       title: m.y1_adminlock_member_grant_title({}, { locale }),
@@ -648,7 +618,9 @@ async function handleNativeAdminChange(
       executorId,
       details: m.y1_adminlock_details_member({ userId: memberId, roles: revertedRoleNames.join(', ') }, { locale }),
     });
+    return !failed;
   }
+  return true;
 }
 
 const BURST_ACTION_TYPES = new Set<AuditLogEvent>([
@@ -723,6 +695,157 @@ async function handleBurstSuspendCheck(
   if (guild.ownerId !== executorId) await notifyAdminLock(guild.id, guild.ownerId, embedToNotice(embed));
 }
 
+// ============================================================================
+// RECONTRÔLE - rejoue le journal d'audit depuis le dernier passage réussi
+// ============================================================================
+
+const REPLAY_ACTIONS = [AuditLogEvent.RoleCreate, AuditLogEvent.RoleUpdate, AuditLogEvent.MemberRoleUpdate, AuditLogEvent.BotAdd] as const;
+const RECHECK_DELAY_MS = 60_000;
+const RECHECK_MAX_WAIT_MS = 5 * 60_000;
+
+/** Un seul traitement à la fois par serveur : direct et rejeu ne se marchent pas dessus. */
+const guildQueues = new Map<string, Promise<unknown>>();
+function serialize<T>(guildId: string, task: () => Promise<T>): Promise<T> {
+  const next = (guildQueues.get(guildId) ?? Promise.resolve()).then(task, task);
+  guildQueues.set(guildId, next.catch(() => null));
+  return next;
+}
+
+export function auditCursorAt(timestamp: number): string {
+  return SnowflakeUtil.generate({ timestamp }).toString();
+}
+
+async function entriesSince(guild: Guild, since: bigint): Promise<GuildAuditLogsEntry[]> {
+  const entries: GuildAuditLogsEntry[] = [];
+  for (const type of REPLAY_ACTIONS) {
+    let before: string | undefined;
+    for (;;) {
+      const batch = [...(await guild.fetchAuditLogs({ type, limit: 100, before })).entries.values()];
+      entries.push(...batch.filter((e) => BigInt(e.id) > since));
+      const oldest = batch.at(-1);
+      if (!oldest || batch.length < 100 || BigInt(oldest.id) <= since) break;
+      before = oldest.id;
+    }
+  }
+  return entries.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1));
+}
+
+/**
+ * Annule ce qui a échappé au direct. Le repère n'avance pas au-delà d'un échec,
+ * ni quand le journal est illisible : on retentera au passage suivant.
+ */
+export async function recheckGuildSecurity(client: Client, guild: Guild): Promise<void> {
+  await serialize(guild.id, async () => {
+    const config = await prisma.autoModConfig.findUnique({
+      where: { guildId: guild.id },
+      select: {
+        adminLockEnabled: true, antiBotEnabled: true, adminLockSecurityRoleIds: true,
+        adminLockNotifyChannelId: true, adminLockAuditCursor: true,
+      },
+    });
+    if (!config || (!config.adminLockEnabled && !config.antiBotEnabled)) return;
+
+    let cursor = auditCursorAt(Date.now() - 10_000);
+    if (config.adminLockAuditCursor) {
+      let retryFrom: bigint | null = null;
+      for (const entry of await entriesSince(guild, BigInt(config.adminLockAuditCursor))) {
+        if (entry.executorId === client.user?.id) continue;
+        let done = true;
+        if (entry.action === AuditLogEvent.BotAdd) {
+          if (config.antiBotEnabled && typeof entry.targetId === 'string') {
+            const bot = await guild.members.fetch(entry.targetId).catch(() => null);
+            if (bot) done = await handleAntiBotAdd(bot, client, entry.executorId);
+          }
+        } else if (config.adminLockEnabled) {
+          done = await handleNativeAdminChange(client, guild, entry, config);
+        }
+        if (!done) retryFrom ??= BigInt(entry.id) - 1n;
+      }
+      if (retryFrom !== null) cursor = retryFrom.toString();
+    }
+
+    await prisma.autoModConfig.update({ where: { guildId: guild.id }, data: { adminLockAuditCursor: cursor } });
+  });
+}
+
+function runRecheck(client: Client, guild: Guild): void {
+  void recheckGuildSecurity(client, guild).catch((err) => {
+    logger.warn('AdminLockService', `Recontrôle impossible sur ${guild.id}, retenté au prochain passage:`, err);
+  });
+}
+
+const pendingRechecks = new Map<string, { timer: ReturnType<typeof setTimeout>; since: number }>();
+
+/** Recontrôle une minute après le dernier changement, sans qu'un spam puisse le repousser indéfiniment. */
+function scheduleRecheck(client: Client, guild: Guild): void {
+  const pending = pendingRechecks.get(guild.id);
+  if (pending) {
+    if (Date.now() - pending.since > RECHECK_MAX_WAIT_MS - RECHECK_DELAY_MS) return;
+    clearTimeout(pending.timer);
+  }
+  const timer = setTimeout(() => {
+    pendingRechecks.delete(guild.id);
+    runRecheck(client, guild);
+  }, RECHECK_DELAY_MS);
+  timer.unref?.();
+  pendingRechecks.set(guild.id, { timer, since: pending?.since ?? Date.now() });
+}
+
+const botHadAdmin = new Map<string, boolean>();
+const PERMISSION_NOTICE_WINDOWS: BurstWindow[] = [{ limit: 1, windowMs: 5 * 60_000 }];
+
+/** Prévient le propriétaire quand Kotbo perd ou retrouve Administrateur, et recontrôle au retour. */
+async function watchBotPermission(client: Client, guild: Guild): Promise<void> {
+  const hasAdmin = guild.members.me?.permissions.has(PermissionsBitField.Flags.Administrator);
+  if (hasAdmin === undefined) return;
+  const before = botHadAdmin.get(guild.id);
+  botHadAdmin.set(guild.id, hasAdmin);
+  if (before === undefined || before === hasAdmin) return;
+
+  const config = await getOrCreateAutoModConfig(guild.id);
+  if (!config.adminLockEnabled && !config.antiBotEnabled) return;
+
+  if (hasAdmin) runRecheck(client, guild);
+  scheduleRecheck(client, guild);
+
+  if (recordAndCheckBurst(`${guild.id}:bot_admin:${hasAdmin}`, Date.now(), PERMISSION_NOTICE_WINDOWS)) return;
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
+  const embed = new EmbedBuilder()
+    .setTitle(hasAdmin ? m.y1_adminlock_bot_restored_title({}, { locale }) : m.y1_adminlock_bot_lost_title({}, { locale }))
+    .setColor(hasAdmin ? 0x22c55e : 0xed4245)
+    .setDescription(hasAdmin
+      ? m.y1_adminlock_bot_restored_desc({ guild: guild.name }, { locale })
+      : m.y1_adminlock_bot_lost_desc({ guild: guild.name }, { locale }))
+    .setTimestamp();
+
+  await notifyAdminLock(guild.id, guild.ownerId, embedToNotice(embed));
+  const channel = await resolveEventLogChannel(guild, 'security_admin_lock', 'AdminLockService', {
+    moduleChannelId: config.adminLockNotifyChannelId,
+  });
+  await channel?.send({ embeds: [embed] }).catch(() => null);
+}
+
+/** Passage de démarrage et horaire : repère les droits du bot et rattrape le journal. */
+export async function sweepGuildSecurity(client: Client): Promise<void> {
+  // Protection coupée : le repère est oublié, pour ne pas rejouer cette période à la réactivation.
+  await prisma.autoModConfig.updateMany({
+    where: { adminLockEnabled: false, antiBotEnabled: false, adminLockAuditCursor: { not: null } },
+    data: { adminLockAuditCursor: null },
+  });
+  const configs = await prisma.autoModConfig.findMany({
+    where: { OR: [{ adminLockEnabled: true }, { antiBotEnabled: true }] },
+    select: { guildId: true },
+  });
+  for (const { guildId } of configs) {
+    const guild = client.guilds.cache.get(guildId);
+    if (!guild || !servesGuild(guildId, getCurrentInstance())) continue;
+    await watchBotPermission(client, guild).catch(() => null);
+    await recheckGuildSecurity(client, guild).catch((err) => {
+      logger.warn('AdminLockService', `Recontrôle impossible sur ${guildId}:`, err);
+    });
+  }
+}
+
 export function registerAdminLockAuditListener(client: Client): void {
   client.on(Events.GuildAuditLogEntryCreate, async (entry, guild) => {
     try {
@@ -734,9 +857,13 @@ export function registerAdminLockAuditListener(client: Client): void {
       const config = await getOrCreateAutoModConfig(guild.id);
 
       if (config.adminLockEnabled) {
-        await handleNativeAdminChange(client, guild, entry, config).catch((err) => {
+        await serialize(guild.id, () => handleNativeAdminChange(client, guild, entry, config)).catch((err) => {
           logger.error('AdminLockService', 'Erreur détection native admin-lock:', err);
         });
+      }
+
+      if ((config.adminLockEnabled || config.antiBotEnabled) && (REPLAY_ACTIONS as readonly AuditLogEvent[]).includes(entry.action)) {
+        scheduleRecheck(client, guild);
       }
 
       if (config.burstSuspendEnabled && BURST_ACTION_TYPES.has(entry.action)) {
@@ -747,6 +874,18 @@ export function registerAdminLockAuditListener(client: Client): void {
     } catch (err) {
       logger.error('AdminLockService', 'Erreur listener admin-lock GuildAuditLogEntryCreate:', err);
     }
+  });
+
+  // Ces événements arrivent même sans « Voir les logs », contrairement au journal d'audit.
+  const watch = (guild: Guild) => {
+    void watchBotPermission(client, guild).catch((err) => {
+      logger.warn('AdminLockService', 'Surveillance des droits du bot en échec:', err);
+    });
+  };
+  client.on(Events.GuildRoleUpdate, (_old, role) => watch(role.guild));
+  client.on(Events.GuildRoleDelete, (role) => watch(role.guild));
+  client.on(Events.GuildMemberUpdate, (_old, member) => {
+    if (member.id === client.user?.id) watch(member.guild);
   });
 
   logger.info('Modules', 'Listener admin-lock (GuildAuditLogEntryCreate) enregistré.');

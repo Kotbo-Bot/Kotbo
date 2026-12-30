@@ -1040,6 +1040,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "adminLockSecurityRoleIds": [],
     "adminLockNotifyChannelId": null,
     "adminLockStaffGrantAdmin": false,
+    "adminLockAuditCursor": null,
     "burstSuspendEnabled": false,
     "burstSuspendFastLimit": 5,
     "burstSuspendFastWindowSec": 1,

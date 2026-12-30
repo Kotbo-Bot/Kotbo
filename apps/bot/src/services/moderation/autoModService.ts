@@ -1464,29 +1464,36 @@ async function consumeBotBypass(guildId: string, botId: string): Promise<{ by: s
  * Gère l'ajout d'un bot sur le serveur en mode sécurisé.
  * Si antiBotEnabled est actif, seul le propriétaire du serveur peut ajouter un bot.
  * Sinon, le bot ajouté est expulsé ou banni automatiquement.
+ * Retourne false seulement si le bot devait être retiré et ne l'a pas été.
+ * `auditAddedBy` : auteur déjà lu dans le journal (rejeu, bien après l'arrivée).
  */
-export async function handleAntiBotAdd(member: GuildMember, client: Client): Promise<boolean> {
-  if (!member.user.bot) return false;
-  if (!member.guild) return false;
+export async function handleAntiBotAdd(member: GuildMember, client: Client, auditAddedBy?: string | null): Promise<boolean> {
+  if (!member.user.bot) return true;
+  if (!member.guild) return true;
 
   // Ne jamais s'expulser soi-même
-  if (member.id === client.user?.id) return false;
+  if (member.id === client.user?.id) return true;
 
   try {
     const guildId = member.guild.id;
     const config = await getOrCreateAutoModConfig(guildId);
 
-    if (!config.antiBotEnabled) return false;
+    if (!config.antiBotEnabled) return true;
+
+    const admittedKey = `antibot:admitted:${guildId}:${member.id}`;
+    if (await cache.get(admittedKey)) return true;
 
     const bypass = await consumeBotBypass(guildId, member.id);
     if (bypass) {
+      // Le rejeu du journal d'audit ne doit pas expulser un bot déjà autorisé (45 j = sa rétention).
+      await cache.set(admittedKey, true, 45 * 24 * 60 * 60);
       logger.info('AutoModService', `Bot ${member.user.tag} (${member.id}) admis sur ${guildId} : autorisé par ${bypass.by} (/bypass bot)`);
-      return false;
+      return true;
     }
 
     // Chercher qui a ajouté le bot via l'audit log
-    let addedById: string | null = null;
-    try {
+    let addedById: string | null = auditAddedBy ?? null;
+    if (!addedById) try {
       const auditLogs = await member.guild.fetchAuditLogs({
         type: AuditLogEvent.BotAdd,
         limit: 5,
@@ -1504,8 +1511,8 @@ export async function handleAntiBotAdd(member: GuildMember, client: Client): Pro
 
     // Si c'est le propriétaire ou un utilisateur bypass qui a ajouté le bot, on autorise
     const ownerId = member.guild.ownerId;
-    if (addedById === ownerId) return false;
-    if (addedById && (config.antiBotBypassUsers || []).includes(addedById)) return false;
+    if (addedById === ownerId) return true;
+    if (addedById && (config.antiBotBypassUsers || []).includes(addedById)) return true;
 
     const action = config.antiBotAction || 'KICK';
     const locale = await resolveGuildLocale(guildId, member.guild.preferredLocale);
@@ -1572,7 +1579,7 @@ export async function handleAntiBotAdd(member: GuildMember, client: Client): Pro
       }).catch(() => null);
     }
 
-    return true;
+    return !failed;
   } catch (err) {
     logger.error('AutoModService', "Erreur lors du traitement anti-bot :", err);
     return false;

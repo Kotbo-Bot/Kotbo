@@ -10,7 +10,7 @@
 
 import { describe, it, expect } from 'bun:test';
 import { PermissionsBitField } from 'discord.js';
-import { roleGrantsAdministrator, isAdminLockBypassedCore } from '../../utils/adminLockPermissions.js';
+import { roleGrantsAdministrator, isAdminLockBypassedCore, isTrustedGrant } from '../../utils/adminLockPermissions.js';
 
 describe('roleGrantsAdministrator', () => {
   it('retourne true pour un bitfield contenant uniquement Administrator', () => {
@@ -58,5 +58,17 @@ describe('isAdminLockBypassedCore', () => {
   it('un propriétaire configuré par erreur comme rôle sécurité ne casse pas le bypass des autres membres', () => {
     // Un rôle sécurité vide ou mal configuré ne doit jamais accidentellement bypasser un non-owner.
     expect(isAdminLockBypassedCore(OTHER_ID, OWNER_ID, [], [])).toBe(false);
+  });
+});
+
+describe('isTrustedGrant', () => {
+  const base = { ownerId: 'owner', securityRoleIds: ['sec'], addedRoleIds: ['sec'], executorRoleIds: ['sec'] };
+
+  it("refuse qui s'ajoute lui-même le rôle sécurité", () => {
+    expect(isTrustedGrant({ ...base, executorId: 'a', targetId: 'a' })).toBe(false);
+  });
+
+  it("accepte un détenteur du rôle sécurité qui le donne à quelqu'un d'autre", () => {
+    expect(isTrustedGrant({ ...base, executorId: 'a', targetId: 'b' })).toBe(true);
   });
 });

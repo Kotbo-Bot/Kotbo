@@ -37,6 +37,22 @@ export function isStaffGradeGrantable(guild: GuildWithRoles & { id?: string }, r
   return grantAdmin && roleId !== guild.id && !!guild.roles.cache.get(roleId);
 }
 
+/**
+ * Un octroi est-il légitime ? Les rôles que l'exécutant vient de se donner ne
+ * comptent pas : s'ajouter un rôle sécurité ne s'autorise pas soi-même.
+ */
+export function isTrustedGrant(p: {
+  executorId: string;
+  targetId: string | null;
+  ownerId: string;
+  executorRoleIds: string[];
+  securityRoleIds: string[];
+  addedRoleIds: string[];
+}): boolean {
+  const held = p.executorId === p.targetId ? p.executorRoleIds.filter((id) => !p.addedRoleIds.includes(id)) : p.executorRoleIds;
+  return isAdminLockBypassedCore(p.executorId, p.ownerId, held, p.securityRoleIds);
+}
+
 export function isAdminLockBypassedCore(
   actorId: string,
   ownerId: string,

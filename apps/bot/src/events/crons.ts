@@ -567,6 +567,14 @@ export async function registerCrons(client: Client): Promise<void> {
     });
   }, 5 * 60_000).unref?.();
 
+  // Admin Lock et anti-bot : rejoue le journal d'audit (démarrage puis toutes les heures).
+  const securityRecheck = () => runLocalSweep('admin-lock-recheck', async () => {
+    const { sweepGuildSecurity } = await import('../services/moderation/adminLockService.js');
+    await sweepGuildSecurity(client);
+  });
+  void securityRecheck();
+  cron.schedule('12 * * * *', () => void securityRecheck());
+
   // Sanctions : expiration des timeouts, bannissements et quarantaines. Hors file,
   // chaque processus ne pouvant lever que les sanctions des serveurs qu'il voit.
   cron.schedule('* * * * *', async () => {

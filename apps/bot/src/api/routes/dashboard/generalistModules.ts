@@ -1,4 +1,5 @@
 import { Prisma, type FunGameState } from '@prisma/client';
+import { auditCursorAt } from '../../../services/moderation/adminLockService.js';
 import { Hono } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import { AttachmentBuilder, Client, EmbedBuilder, PermissionFlagsBits, type ColorResolvable } from 'discord.js';
@@ -2753,7 +2754,12 @@ export function createGeneralistModulesRouter(client: Client) {
       const clampInt = (v: unknown, min: number, max: number) =>
         typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : undefined;
 
+      // Repère posé à l'activation : ce qui s'est passé protection coupée n'est pas rejoué.
+      const before = await prisma.autoModConfig.findUnique({ where: { guildId }, select: { adminLockEnabled: true, antiBotEnabled: true } });
+      const activating = (body.adminLockEnabled === true && !before?.adminLockEnabled) || (body.antiBotEnabled === true && !before?.antiBotEnabled);
+
       const configData = {
+        adminLockAuditCursor: activating ? auditCursorAt(Date.now()) : undefined,
         discordAutoModEnabled: true,
         spamEnabled: body.spamEnabled,
         spamLimit: body.spamLimit,
