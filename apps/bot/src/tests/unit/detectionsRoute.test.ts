@@ -93,6 +93,13 @@ describe('GET /detections', () => {
     expect(evidenceCalls).toEqual(SUSPECTS.map((userId) => ({ userId, deep: false })));
   });
 
+  test('un lot suivant ne rend que les suspects demandes', async () => {
+    const { body } = await dashboardCall(createMembersRouter(client), 'GET', `/api/dashboard/guilds/${GUILD}/detections?ids=${SUSPECTS[1]}`);
+
+    expect(body.detections.map((d: { id: string }) => d.id)).toEqual([SUSPECTS[1]]);
+    expect(body.pendingIds).toEqual([]);
+  });
+
   test("le detail d'un suspect rend l'analyse complete", async () => {
     evidenceResult = fullEvidence;
     const { status, body } = await dashboardCall(createMembersRouter(client), 'GET', `/api/dashboard/guilds/${GUILD}/detections/${SUSPECTS[0]}`);
