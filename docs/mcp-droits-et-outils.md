@@ -110,9 +110,12 @@ propriétaire y est refusée.
 
 | Module | Fichier de `tools/` | Lecture / écriture |
 |---|---|---|
+| Loterie | `lotteries.ts` | `READ_COMMUNITY` / `WRITE_COMMUNITY` |
+| Tournois | `tournaments.ts` | idem |
 
 Restent dans le dashboard :
 
+- tournois : les codes d'équipe ;
 
 ## Mode compact
 

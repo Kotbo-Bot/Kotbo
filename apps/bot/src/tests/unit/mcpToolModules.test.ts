@@ -78,6 +78,9 @@ describe('module d\'un outil MCP', () => {
     ['demote_staff', 'staff_directory'],
     ['get_bettor_standings', 'clans'],
     ['get_site_analytics', 'site'],
+    ['get_lotteries', 'lottery'],
+    ['settle_lottery_prize', 'lottery'],
+    ['get_tournament', 'tournaments'],
   ])('%s relève de %s', (name, moduleKey) => {
     expect(mcpToolModule(name)).toBe(moduleKey);
   });

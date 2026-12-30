@@ -20,6 +20,8 @@ const RULES: ReadonlyArray<readonly [RegExp, string]> = [
   // En tête : un outil qui toucherait la cellule ne doit relever d'aucun autre module.
   [/wellbeing/, 'wellbeing'],
   [/marketplace/, 'marketplace'],
+  [/lotter(y|ies)/, 'lottery'],
+  [/tournament/, 'tournaments'],
   [/rpg|economy|gambling|_coins$|^get_shop|_shop_/, 'economy'],
   [/ticket/, 'tickets'],
   [/sticky/, 'auto_thread'],
