@@ -76,6 +76,8 @@ export const DYNAMIC_MESSAGES: Record<string, () => string> = {
   mod_fun_name: m.mod_fun_name,
   mod_giveaways_desc: m.mod_giveaways_desc,
   mod_giveaways_name: m.mod_giveaways_name,
+  mod_helloasso_desc: m.mod_helloasso_desc,
+  mod_helloasso_name: m.mod_helloasso_name,
   mod_inbox_desc: m.mod_inbox_desc,
   mod_inbox_name: m.mod_inbox_name,
   mod_leveling_desc: m.mod_leveling_desc,

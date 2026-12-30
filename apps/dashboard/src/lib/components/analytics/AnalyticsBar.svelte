@@ -8,7 +8,6 @@
   import type { Snippet } from 'svelte';
   import { AdaptivePopover, DrillNav } from '@kotbo/ui';
   import AnalyticsFilterBar from './AnalyticsFilterBar.svelte';
-  import Papicon from '../Papicon.svelte';
   import { m } from '../../i18n';
   import { analyticsFilters as filters } from './analyticsFilters.svelte';
 
@@ -134,8 +133,7 @@
     color: var(--color-on-surface);
   }
 
-  .anx-bar__item:hover,
-  .anx-bar__item[aria-current='page'] {
+  .anx-bar__item:hover {
     background: var(--color-surface-container);
   }
 
