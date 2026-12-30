@@ -2,9 +2,13 @@
 import { authStore } from '../stores/auth.svelte';
 import { dashboardRequest } from './client';
 
-export interface HelloAssoTier {
-  min: number;
-  roleId: string;
+export interface HelloAssoFeatures {
+  member: { on: boolean; rules: Array<{ formSlug: string; roleId: string; months: number | null }> };
+  donor: { on: boolean; tiers: Array<{ min: number; roleId: string }> };
+  announce: { on: boolean; rules: Array<{ what: 'all' | 'membership' | 'donation'; channelId: string; message: string }> };
+  goals: { on: boolean; rules: Array<{ formSlug: string; target: number; channelId: string; message: string; messageId: string | null }> };
+  tickets: { on: boolean; rules: Array<{ formSlug: string; roleId: string }> };
+  reminders: { on: boolean; rules: Array<{ days: number; message: string }> };
 }
 
 export interface HelloAssoPayment {
@@ -12,7 +16,9 @@ export interface HelloAssoPayment {
   orderId: string;
   amount: number;
   campaign: string;
-  type: 'membership' | 'donation' | 'other';
+  type: 'membership' | 'donation' | 'ticket' | 'other';
+  formSlug: string;
+  expiresAt: string | null;
   createdAt: string;
   payerName: string | null;
   payerEmail: string | null;
@@ -27,8 +33,7 @@ export interface HelloAssoState {
     formSlug: string | null;
     minAmount: number | null;
     acceptMemberships: boolean;
-    memberRoleId: string | null;
-    donorTiers: HelloAssoTier[];
+    features: HelloAssoFeatures;
     webhookUrl: string;
     lastNotificationAt: string | null;
   } | null;
@@ -58,8 +63,8 @@ export function deleteHelloAsso(guildId = authStore.selectedGuildId) {
   return dashboardRequest<HelloAssoState>(base, { method: 'DELETE', guildId, errorContext: 'API Error (Delete HelloAsso):' });
 }
 
-export function saveHelloAssoRoles(input: { memberRoleId: string | null; donorTiers: HelloAssoTier[] }, guildId = authStore.selectedGuildId) {
-  return dashboardRequest<HelloAssoState>(`${base}/roles`, { method: 'PUT', payload: input, guildId, errorContext: 'API Error (HelloAsso roles):' });
+export function saveHelloAssoFeatures(features: HelloAssoFeatures, guildId = authStore.selectedGuildId) {
+  return dashboardRequest<HelloAssoState>(`${base}/features`, { method: 'PUT', payload: features, guildId, errorContext: 'API Error (HelloAsso features):' });
 }
 
 export function fetchHelloAssoPayments(guildId = authStore.selectedGuildId) {

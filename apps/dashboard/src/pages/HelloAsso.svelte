@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** Connexion HelloAsso : clés de l'association, conditions et URL de notification. */
+  /** Extension HelloAsso : aperçu, paiements, fonctionnalités, déclencheurs et connexion. */
   import { onMount } from 'svelte';
   import { router } from 'tinro';
   import ModulePage from '../lib/components/ModulePage.svelte';
@@ -8,7 +8,8 @@
   import Overview from '../lib/components/helloasso/Overview.svelte';
   import Journal from '../lib/components/helloasso/Journal.svelte';
   import PaymentDrawer from '../lib/components/helloasso/PaymentDrawer.svelte';
-  import RoleRules from '../lib/components/helloasso/RoleRules.svelte';
+  import Features from '../lib/components/helloasso/Features.svelte';
+  import Triggers from '../lib/components/helloasso/Triggers.svelte';
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
   import { confirmDialog } from '../lib/stores/confirmDialog.svelte';
   import { toast } from '../lib/stores/toast.svelte';
@@ -28,6 +29,11 @@
   let shownIds: string[] = [];
   const selected = $derived(payments.find((p) => p.id === selectedId) ?? null);
   const activeTab = $derived(connection ? tab : 'settings');
+  /** Assistant de première connexion : clés, URL à coller, puis choix des fonctionnalités. */
+  let setup = $state(0);
+  const steps = $derived([m.ha_step_keys(), m.ha_step_url(), m.ha_step_features()]);
+  const currentStep = $derived(connection ? setup : 1);
+  const anyFeature = $derived(Object.values(connection?.features ?? {}).some((feature) => feature.on));
   const roleName = (roleId: string) =>
     `@${((dashboardStore.state.discordRoles || []) as { id: string; name: string }[]).find((role) => role.id === roleId)?.name ?? roleId}`;
 
@@ -77,7 +83,9 @@
     event.preventDefault();
     saving = true;
     try {
+      const first = !connection;
       apply(await saveHelloAsso(form));
+      if (first) setup = 2;
       toast.success(m.ha_saved());
     } catch (err) {
       const code = (err as { code?: string }).code;
@@ -91,6 +99,9 @@
     if (!(await confirmDialog.danger(m.ha_disconnect(), m.ha_disconnect_confirm()))) return;
     try {
       apply(await deleteHelloAsso());
+      setup = 0;
+      tab = 'overview';
+      payments = [];
       toast.success(m.ha_disconnected());
     } catch {
       toast.error(m.ha_save_error());
@@ -103,18 +114,40 @@
   }
 </script>
 
+{#snippet webhook(current: NonNullable<HelloAssoState['connection']>)}
+  <SectionCard title={m.ha_url_title()} description={m.ha_url_help()} icon="arrow-up-right">
+    <div class="px-5 pb-5 pt-3 space-y-2">
+      <p class="font-mono text-body-sm text-on-surface break-all">{current.webhookUrl}</p>
+      <Button size="sm" onclick={() => copyUrl(current.webhookUrl)}>{m.ha_copy()}</Button>
+      <p class="text-2xs text-on-surface-variant">
+        {current.lastNotificationAt
+          ? m.ha_last_notification({ date: new Date(current.lastNotificationAt).toLocaleString(dateLocale()) })
+          : m.ha_no_notification()}
+      </p>
+    </div>
+  </SectionCard>
+{/snippet}
+
 <ModulePage title={m.ha_title()} description={m.ha_subtitle()} icon="coins" featureKey="helloasso">
   {#if loading}
     <Skeleton height="h-64" />
   {:else if state}
     <div class="space-y-4">
-      {#if connection}
+      {#if currentStep}
+        <ol class="flex flex-wrap gap-4 text-body-sm">
+          {#each steps as label, i (label)}
+            <li class={i + 1 === currentStep ? 'font-semibold text-on-surface' : 'text-on-surface-variant'} aria-current={i + 1 === currentStep ? 'step' : undefined}>{i + 1}. {label}</li>
+          {/each}
+        </ol>
+      {:else if connection}
         <Tabs
           label={m.ha_title()}
           tabs={[
             { id: 'overview', label: m.ha_tab_overview() },
             { id: 'payments', label: m.ha_tab_payments() },
-            { id: 'settings', label: m.ha_tab_settings() },
+            { id: 'features', label: m.ha_tab_features() },
+            { id: 'triggers', label: m.ha_tab_triggers() },
+            { id: 'settings', label: m.ha_tab_connection() },
           ]}
           active={activeTab}
           onchange={(id) => {
@@ -124,15 +157,22 @@
         />
       {/if}
 
-      {#if activeTab === 'overview'}
+      {#if connection && setup === 2}
+        {@render webhook(connection)}
+        <Button variant="primary" onclick={() => { setup = 0; tab = 'features'; }}>{m.ha_step_next()}</Button>
+      {:else if activeTab === 'overview'}
         <Overview {payments} onopen={openPayment} />
       {:else if activeTab === 'payments'}
         <Journal {payments} selected={selectedId} onopen={openPayment} onshown={(ids) => (shownIds = ids)} />
         {#if selected}
           <PaymentDrawer payment={selected} {roleName} onclose={() => (selectedId = null)} onstep={step} onchanged={loadPayments} />
         {/if}
+      {:else if activeTab === 'features' && connection}
+        <Features features={connection.features} {payments} onsaved={apply} />
+      {:else if activeTab === 'triggers'}
+        <Triggers />
       {:else}
-      {#if connection && !state.workflowReady && !connection.memberRoleId && !connection.donorTiers.length}
+      {#if connection && !state.workflowReady && !anyFeature}
         <Callout variant="warning" title={m.ha_workflow_missing()}>
           {#snippet actions()}
             <Button size="sm" onclick={() => router.goto('/workflows')}>{m.ha_workflow_open()}</Button>
@@ -184,19 +224,7 @@
       </SectionCard>
 
       {#if connection}
-        <SectionCard title={m.ha_url_title()} description={m.ha_url_help()} icon="arrow-up-right">
-          <div class="px-5 pb-5 pt-3 space-y-2">
-            <p class="font-mono text-body-sm text-on-surface break-all">{connection.webhookUrl}</p>
-            <Button size="sm" onclick={() => copyUrl(connection.webhookUrl)}>{m.ha_copy()}</Button>
-            <p class="text-2xs text-on-surface-variant">
-              {connection.lastNotificationAt
-                ? m.ha_last_notification({ date: new Date(connection.lastNotificationAt).toLocaleString(dateLocale()) })
-                : m.ha_no_notification()}
-            </p>
-          </div>
-        </SectionCard>
-
-        <RoleRules {state} onsaved={apply} />
+        {@render webhook(connection)}
 
         <SectionCard title={m.ha_member_title()} icon="users">
           <p class="px-5 pb-5 pt-3 text-body-sm text-on-surface-variant">{m.ha_member_help()}</p>

@@ -3,7 +3,8 @@
   import MetricTabs from '../analytics/MetricTabs.svelte';
   import TimeSeriesChart from '../analytics/TimeSeriesChart.svelte';
   import BarList from '../analytics/BarList.svelte';
-  import { ListGroup, Segmented } from '../ui';
+  import { router } from 'tinro';
+  import { Button, ListGroup, Segmented } from '../ui';
   import { m, dateLocale } from '../../i18n';
   import type { HelloAssoPayment } from '../../api';
   import PaymentRow from './PaymentRow.svelte';
@@ -59,12 +60,15 @@
 </script>
 
 <div class="space-y-4">
-  <Segmented
-    label={m.ha_period()}
-    value={period}
-    onchange={(value) => (period = value)}
-    options={(['7', '30', '90'] as const).map((value) => ({ value, label: m.ha_days({ count: value }) }))}
-  />
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <Segmented
+      label={m.ha_period()}
+      value={period}
+      onchange={(value) => (period = value)}
+      options={(['7', '30', '90'] as const).map((value) => ({ value, label: m.ha_days({ count: value }) }))}
+    />
+    <Button size="sm" icon="plus" onclick={() => router.goto('/?widgets=1')}>{m.ha_add_home()}</Button>
+  </div>
 
   <MetricTabs label={m.ha_indicators()} metrics={tabs} active={metric} onchange={(id) => (metric = id)} />
   <div class="section-card p-4">

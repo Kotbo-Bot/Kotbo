@@ -1,7 +1,9 @@
 <script lang="ts">
   /** Journal des paiements : recherche, filtre et lignes groupées par jour, comme les journaux. */
   import Papicon from '../Papicon.svelte';
-  import { Segmented } from '../ui';
+  import { Button, Segmented } from '../ui';
+  import { downloadCsv } from './csv';
+  import { typeLabel } from './format';
   import { m, dateLocale } from '../../i18n';
   import type { HelloAssoPayment } from '../../api';
   import PaymentRow from './PaymentRow.svelte';
@@ -32,6 +34,23 @@
   });
   $effect(() => onshown(shown.map((p) => p.id)));
 
+  /** Ce qui est affiché, filtre et recherche compris. */
+  function exportCsv() {
+    downloadCsv('helloasso.csv', [
+      [m.ha_date(), m.ha_order({ number: '' }).trim(), m.ha_type(), m.ha_campaign(), m.ha_amount(), m.ha_name(), m.ha_email(), 'Discord'],
+      ...shown.map((p) => [
+        new Date(p.createdAt).toLocaleDateString(dateLocale()),
+        p.orderId,
+        typeLabel(p.type),
+        p.campaign,
+        p.amount.toLocaleString(dateLocale(), { minimumFractionDigits: 2 }),
+        p.payerName ?? '',
+        p.payerEmail ?? '',
+        p.member?.username ?? p.member?.userId ?? '',
+      ]),
+    ]);
+  }
+
   const dayOf = (p: HelloAssoPayment) => new Date(p.createdAt).toLocaleDateString(dateLocale(), { weekday: 'long', day: 'numeric', month: 'long' });
 </script>
 
@@ -52,6 +71,7 @@
         { value: 'unlinked', label: m.ha_unlinked_filter({ count: payments.filter((p) => !p.member).length }) },
       ]}
     />
+    <Button size="sm" icon="download" disabled={!shown.length} onclick={exportCsv}>{m.ha_export()}</Button>
   </div>
 
   <div class="section-card-flush">
