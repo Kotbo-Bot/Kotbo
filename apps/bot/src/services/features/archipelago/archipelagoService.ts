@@ -40,6 +40,7 @@ import {
   type SeaProgress,
 } from './archipelagoEngine.js';
 import { bestiaryGain, type Bestiary } from './archipelagoBestiary.js';
+import type { Journal } from './archipelagoJournal.js';
 import { getArchipelagoSettings } from './archipelagoSettings.js';
 import { SEA_RADIUS, SEA_RULES, generateSea, nextTheme, type Sea, type SeaSize, type SeaTheme } from './archipelagoMap.js';
 import { NEW_SHIP, type Pet, type Ship, type WornDecors } from './archipelagoShip.js';
@@ -279,7 +280,9 @@ async function deliverSupplies(tx: Prisma.TransactionClient, seaId: string, user
 
 /** `RAID` : un siège commence, `RAID_LOST` : celui de la veille n'a pas été levé. */
 export type RaidNotice = 'RAID' | 'RAID_LOST';
-export type ArchipelagoActResult = { outcome: ArchipelagoOutcome; milestones: number[]; sea: Sea; notices: RaidNotice[] };
+/** Une mer telle qu'elle est un jour donné : de quoi la dessiner. */
+export type SeaMoment = { sea: Sea; progress: SeaProgress; dayKey: string };
+export type ArchipelagoActResult = SeaMoment & { outcome: ArchipelagoOutcome; milestones: number[]; notices: RaidNotice[] };
 
 /**
  * Le premier geste du jour sur la mer annonce le siège du jour, et pille la ville si celui de la
@@ -367,6 +370,7 @@ export async function actArchipelago(
           lit: { push: outcome.litIsland === null ? [] : [outcome.litIsland] },
           looted: { push: outcome.lootedCell === null ? [] : [outcome.lootedCell] },
           townGifts: progress.townGifts,
+          ...(outcome.townStage === null ? {} : { townGrownAt: new Date(context.now) }),
           whalePhotoDay: progress.whalePhotoDay,
           milestone: milestones.at(-1) ?? row.milestone,
           completedAt: milestones.includes(100) ? new Date(context.now) : null,
@@ -387,7 +391,7 @@ export async function actArchipelago(
     // La part et la page du joueur sont déjà dans ses doublons ; les autres reçoivent les leurs ici.
     await rewardCrew(tx, guildId, userId, outcome);
     await changePurse(tx, guildId, userId, outcome.doubloons);
-    return { outcome, milestones, sea, notices };
+    return { outcome, milestones, sea, progress, dayKey: context.dayKey, notices };
   });
 }
 
@@ -412,6 +416,31 @@ export type SeaOverview = {
 /** Le bestiaire d'un membre, toutes mers confondues. */
 export function getBestiary(guildId: string, userId: string): Promise<Bestiary> {
   return readBestiary(prisma, guildId, userId);
+}
+
+/** Ce que les autres ont fait depuis le dernier geste du membre. `null` s'il embarque pour la première fois dans cette mer. */
+export async function getJournal(guildId: string, userId: string): Promise<Journal | null> {
+  const sailor = await prisma.archipelagoSailor.findFirst({
+    where: { guildId, userId, sea: { completedAt: null } },
+    select: { lastActionAt: true, sea: { select: { id: true, seed: true, size: true, theme: true, townGifts: true, townGrownAt: true } } },
+  });
+  if (!sailor) return null;
+  const { lastActionAt: since, sea } = sailor;
+  // Les coups d'avant leur attribution n'ont pas d'auteur.
+  const where = { seaId: sea.id, userId: { notIn: [userId, ''] }, createdAt: { gt: since } };
+  const select = { userId: true } as const;
+  const [islands, krakenHits, raiders] = await Promise.all([
+    prisma.archipelagoDiscovery.findMany({ where, select }),
+    prisma.archipelagoKrakenHit.findMany({ where, select }),
+    prisma.archipelagoRaidHit.findMany({ where, select }),
+  ]);
+  const authors = (rows: readonly { userId: string }[]) => rows.map((row) => row.userId);
+  return {
+    townStage: sea.townGrownAt && sea.townGrownAt > since ? townStage(chartOf(sea), sea) : null,
+    krakenHits: authors(krakenHits),
+    raiders: authors(raiders),
+    islands: authors(islands),
+  };
 }
 
 /** Dernière mer du serveur, vue du dashboard. La consulter n'en ouvre pas une nouvelle. */

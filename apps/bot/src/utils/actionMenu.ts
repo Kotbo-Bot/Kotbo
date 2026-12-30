@@ -40,15 +40,17 @@ function menuItem(entry: MenuEntry): MenuActionItemBuilder {
   return entry.description ? item.setDescription(entry.description) : item;
 }
 
+/** Le menu « ... » seul, pour une rangée composée à part. */
+export const overflowMenu = (groups: readonly MenuGroup[]): OverflowMenuBuilder =>
+  new OverflowMenuBuilder().addGroups(...groups.map((group) =>
+    new OverflowMenuGroupBuilder().setLabel(group.label).addComponents(...group.entries.map(menuItem))));
+
 /** Boutons principaux, suivis du menu « ... » ; les groupes vides sont ignorés. */
 export function actionRows(buttons: ButtonBuilder[], groups: MenuGroup[]): ActionRowBuilder<MessageActionRowComponentBuilder>[] {
   if (buttons.length > MAX_BUTTONS) throw new RangeError(`${buttons.length} boutons visibles, ${MAX_BUTTONS} au plus`);
   const components: MessageActionRowComponentBuilder[] = [...buttons];
   const filled = groups.filter((group) => group.entries.length > 0);
-  if (filled.length > 0) {
-    components.push(new OverflowMenuBuilder().addGroups(...filled.map((group) =>
-      new OverflowMenuGroupBuilder().setLabel(group.label).addComponents(...group.entries.map(menuItem)))));
-  }
+  if (filled.length > 0) components.push(overflowMenu(filled));
   return components.length > 0 ? [new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(...components)] : [];
 }
 

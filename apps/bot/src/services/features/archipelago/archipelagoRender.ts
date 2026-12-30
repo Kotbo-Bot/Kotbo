@@ -19,7 +19,7 @@ import type { Pet, Ship, WornDecors } from './archipelagoShip.js';
 import { villageLandmarks, type Landmark, type SeaScene, type Shoreline } from './archipelagoTown.js';
 import {
   CORAL, CREW_COLORS, FOE_SPRITES, LANTERN_Y, SAIL_COLORS,
-  boat, bottle, box, buoy, campfire, castaway, chest, current, flare, kraken, lighthouse, merchant, oval, padlock, palm, parchment, pine, pirates, ruins, storm, tree, volcano, whale, whiteWhale, wreck,
+  boat, bottle, box, buoy, campfire, castaway, chest, current, flare, kraken, lighthouse, merchant, oval, padlock, palm, parchment, pine, pirates, polygon, ruins, storm, stroke, tree, volcano, whale, whiteWhale, wreck,
   type Sprite,
 } from '@kotbo/shared/archipelago/sprites';
 import { encodeCanvas } from '../../../utils/canvasEncode.js';
@@ -83,6 +83,10 @@ export type ShipImageInput = { theme: SeaTheme; ship: Ship; parts: readonly stri
 
 /** La photo de la baleine blanche, légendée du nom de son auteur. */
 export type PhotoImageInput = { theme: SeaTheme; caption: string; card: ImageCard };
+
+/** L'image d'une annonce : ce qui vient de surgir en mer, ou d'y être trouvé. */
+export type NewsSubject = 'KRAKEN' | 'BEATEN' | 'RIDDLE' | 'RAID';
+export type NewsImageInput = { theme: SeaTheme; subject: NewsSubject; card: ImageCard };
 
 /** Le parchemin de l'énigme. Un indice inconnu dit quand il se dévoilera. */
 export type RiddleImageInput = { theme: SeaTheme; clues: readonly { text: string; known: boolean }[]; found: boolean; card: ImageCard };
@@ -786,6 +790,57 @@ async function drawEncounterImage({ theme, encounter, ship, choices, card }: Enc
   return encodeCanvas(canvas, 'png');
 }
 
+/** Le fond de la mer : rais de lumière, sable, algues et bulles, aux couleurs de l'ambiance. */
+function fillDepths(ctx: SKRSContext2D, theme: SeaTheme): void {
+  box(ctx, 0, 0, WIDTH, HEIGHT, 0, SEA_PALETTES[theme].sea);
+  for (const top of [0, 210, 400]) box(ctx, 0, top, WIDTH, HEIGHT - top, 0, 'rgba(12, 50, 95, 0.2)');
+  for (const [x, width, lean] of [[380, 90, -190], [600, 130, -60], [830, 80, 130]] as const) {
+    polygon(ctx, [[x, 0], [x + width, 0], [x + width * 1.9 + lean, 640], [x - width * 0.5 + lean, 640]], 'rgba(255, 255, 255, 0.08)');
+  }
+  oval(ctx, 180, 760, 520, 170, '#d9bd84');
+  oval(ctx, 1040, 770, 500, 190, '#d9bd84');
+  oval(ctx, 600, 800, 900, 200, '#efd9a4');
+  for (const [x, y, height, color] of [[130, 650, 210, '#2f8f6b'], [178, 662, 150, '#46ab7f'], [1010, 655, 160, '#46ab7f'], [1062, 648, 240, '#2f8f6b'], [1112, 660, 130, '#46ab7f']] as const) {
+    stroke(ctx, color, 16, () => {
+      ctx.moveTo(x, y);
+      ctx.bezierCurveTo(x - 34, y - height * 0.35, x + 36, y - height * 0.65, x, y - height);
+    });
+  }
+  for (const [x, y, radius] of [[300, 420, 12], [322, 340, 8], [292, 262, 15], [842, 452, 14], [872, 372, 9], [846, 286, 18], [884, 190, 11], [850, 116, 7]] as const) {
+    oval(ctx, x, y, radius, radius, 'rgba(255, 255, 255, 0.32)');
+    oval(ctx, x - radius * 0.3, y - radius * 0.35, radius * 0.3, radius * 0.3, 'rgba(255, 255, 255, 0.85)');
+  }
+}
+
+/** Le sable qui retient le coffre, et les pièces tombées autour. */
+const spilledGold: Sprite = (ctx) => {
+  oval(ctx, -6, 26, 182, 22, '#efd9a4');
+  for (const [x, y] of [[-215, 22], [-178, 46], [-60, 52], [70, 44], [178, 26], [222, 50], [268, 34]] as const) {
+    oval(ctx, x, y + 4, 17, 10, '#c98a2b');
+    oval(ctx, x, y, 17, 10, '#ffd257');
+    oval(ctx, x, y, 9, 5, '#e9ad3c');
+  }
+};
+
+/** Ce que montre l'annonce de chaque nouvelle, du fond vers l'avant. */
+const NEWS_SCENES: Record<NewsSubject, readonly Placed[]> = {
+  KRAKEN: [{ x: 600, y: 520, sprite: kraken, scale: 8 }],
+  BEATEN: [{ x: 850, y: 400, sprite: kraken, scale: 3.4 }, { x: 420, y: 560, sprite: boat(CORAL), scale: 7 }],
+  RIDDLE: [{ x: 600, y: 655, sprite: chest, scale: 16 }, { x: 600, y: 655, sprite: spilledGold, scale: 1 }],
+  RAID: [{ x: 300, y: 400, sprite: pirates, scale: 4.4 }, { x: 900, y: 420, sprite: pirates, scale: 4.4 }, { x: 600, y: 610, sprite: pirates, scale: 7.4 }],
+};
+
+async function drawNewsImage({ theme, subject, card }: NewsImageInput): Promise<Buffer> {
+  const canvas = createCanvas(WIDTH, HEIGHT);
+  const ctx = canvas.getContext('2d');
+  // Le trésor est englouti : lui seul se montre sous l'eau.
+  if (subject === 'RIDDLE') fillDepths(ctx, theme);
+  else fillOpenSea(ctx, theme, 23);
+  for (const placed of NEWS_SCENES[subject]) drawSprite(ctx, placed);
+  drawCard(ctx, card);
+  return encodeCanvas(canvas, 'png');
+}
+
 /** Où pointent les étiquettes du bateau : cale, réserve, coque, canons. */
 const SHIP_PINS: readonly Point[] = [{ x: 850, y: 430 }, { x: 350, y: 430 }, { x: 600, y: 665 }, { x: 330, y: 600 }];
 
@@ -888,6 +943,10 @@ export function renderIslandImage(input: IslandImageInput): Promise<Buffer | nul
 
 export function renderEncounterImage(input: EncounterImageInput): Promise<Buffer | null> {
   return guarded(() => drawEncounterImage(input));
+}
+
+export function renderNewsImage(input: NewsImageInput): Promise<Buffer | null> {
+  return guarded(() => drawNewsImage(input));
 }
 
 export function renderShipImage(input: ShipImageInput): Promise<Buffer | null> {

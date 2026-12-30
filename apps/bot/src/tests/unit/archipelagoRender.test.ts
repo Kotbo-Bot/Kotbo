@@ -6,7 +6,7 @@ import { DECORS, NEW_SHIP, PETS, SAIL_COUNT, decorSlot } from '../../services/fe
 import type { SeaScene } from '../../services/features/archipelago/archipelagoTown.js';
 import { ARCHIPELAGO_FOE_KINDS, ARCHIPELAGO_SEA_THEMES } from '@kotbo/shared';
 import { SAIL_COLORS } from '@kotbo/shared/archipelago/sprites';
-import { renderEncounterImage, renderIslandImage, renderPhotoImage, renderRiddleImage, renderSeaImage, renderShipImage, type SeaImageInput } from '../../services/features/archipelago/archipelagoRender.js';
+import { renderEncounterImage, renderIslandImage, renderNewsImage, renderPhotoImage, renderRiddleImage, renderSeaImage, renderShipImage, type SeaImageInput } from '../../services/features/archipelago/archipelagoRender.js';
 
 const sea = generateSea(11, 'SMALL');
 const PLAIN: SeaScene = { stage: 0, feast: null };
@@ -25,6 +25,13 @@ const view = (over: Partial<SeaImageInput> = {}): SeaImageInput => ({
   selfLabel: 'Toi',
   card,
   ...over,
+});
+
+describe('rendu des annonces', () => {
+  test('chaque nouvelle a son dessin', async () => {
+    const images = await Promise.all((['KRAKEN', 'BEATEN', 'RIDDLE', 'RAID'] as const).map(async (subject) => (await renderNewsImage({ theme: 'SUNNY', subject, card }))!.toString('base64')));
+    expect(new Set(images).size).toBe(4);
+  });
 });
 
 describe('rendu de la mer', () => {

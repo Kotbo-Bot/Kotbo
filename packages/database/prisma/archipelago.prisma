@@ -70,6 +70,8 @@ model ArchipelagoSea {
   looted     String[] @default([])
   /// Marchandises données à la ville voisine du départ.
   townGifts  Int      @default(0)
+  /// Dernier passage de la ville à l'étape suivante, pour le journal de bord.
+  townGrownAt DateTime?
   /// Dernier jour où la baleine blanche a été photographiée, « 2026-12-22 ».
   whalePhotoDay String?
   /// Dernier palier d'exploration franchi : 0, 50 ou 100.

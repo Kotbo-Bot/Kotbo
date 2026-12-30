@@ -8,6 +8,7 @@ const { cellsWithin, generateSea, hexDistance, neighbors, townOf, whaleCell } = 
 const { foesOf } = await import('../../services/features/archipelago/archipelagoFoes');
 const { CARGO_MAX, DECORS, DECOR_SLOTS, NEW_SHIP, SHIP_LEVEL_MAX } = await import('../../services/features/archipelago/archipelagoShip');
 const { actionId, bestiaryLines, buildRulesView, clueTexts, contractLines, decorComponents, encounterComponents, islandComponents, outcomeLines, parseArchipelagoRoute, riddleComponents, seaComponents, shipComponents, statusLines, townLines } = await import('../../services/features/archipelago/archipelagoPanel');
+const { actionsOf } = await import('../helpers/actionNodes');
 const { SeededRng } = await import('../../utils/seededRng');
 type Island = ReturnType<typeof generateSea>['islands'][number];
 
@@ -33,7 +34,7 @@ function game(over: Partial<ReturnType<typeof createSailor>> = {}) {
 }
 
 const buttons = (rows: ReturnType<typeof seaComponents>) =>
-  rows.flatMap((row) => row.toJSON().components) as APIButtonComponentWithCustomId[];
+  rows.flatMap((row) => row.toJSON().components).filter((entry) => 'custom_id' in entry) as APIButtonComponentWithCustomId[];
 
 const berthOf = (island: Island): string =>
   island.cells.flatMap((cell) => neighbors(cell)).find((cell) => sea.cells.has(cell) && islandAt(sea, cell)?.id === island.id)!;
@@ -146,6 +147,12 @@ describe('boutons de L Archipel', () => {
     const ids = buttons(rows).map((entry) => entry.custom_id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids.filter((id) => parseArchipelagoRoute(id)?.kind === 'act').length).toBe(6);
+  });
+
+  test('en mer, l énigme, le classement, les règles, le bestiaire et les décorations sont dans le menu', () => {
+    const { buttons: visible, menu } = actionsOf({ components: seaComponents(game(), 'u1', 'fr') });
+    expect(visible.filter((id) => id !== 'do')).toEqual(['sea', 'ship']);
+    expect(menu.map((group) => group.actions)).toEqual([['riddle', 'top', 'rules'], ['beasts', 'decor']]);
   });
 
   test('sans vivres, les directions restent visibles mais éteintes', () => {
