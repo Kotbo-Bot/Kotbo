@@ -32,9 +32,19 @@ refusent d'accorder `Administrator`, `ManageGuild` ou `ManageRoles` sans
 `request_staff_approval` ; l'accord vaut une heure, pour cette action et une
 seule fois. Une permission que le membre ou le rôle a déjà ne demande rien.
 
+`promote_staff`, `add_staff_member_to_hierarchy` et `import_staff_role_members`
+suivent la même règle : le bot donne ensuite les rôles Discord du grade, de sa
+hiérarchie et du staff. Les grades que le membre tient déjà comptent aussi, car
+la synchronisation lui en rend les rôles.
+
 Un réglage qui ferait donner un tel rôle par le bot (grade ou hiérarchie staff,
-palier de niveau, saison, boutique, anniversaire, RPG, réponse automatique, menu
-d'accueil, automatisation) est refusé : il se fait depuis le dashboard.
+palier de niveau, saison, boutique, anniversaire, RPG, quête, macro de ticket,
+réponse automatique, menu d'accueil, automatisation) est refusé : il se fait
+depuis le dashboard. L'API REST des tickets refuse de même la macro.
+
+Une automatisation qui sanctionne, ferme un salon ou touche à un rôle suit les
+droits Discord du propriétaire de la clé, comme dans le dashboard. Une clé sans
+propriétaire ne peut pas en enregistrer.
 
 Les rôles de la cellule de suivi ne se modifient pas par le MCP, et le salon de
 ses alertes reste fermé, fils compris.

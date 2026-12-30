@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { planStaffRoles } from '../../services/staff/staffGradeRoles';
+import { planStaffRoles, reachableStaffRoleIds } from '../../services/staff/staffGradeRoles';
 
 const staffRoles = [
   { name: 'GAP RH', hierarchyId: 'rh', discordRoleId: 'r-gap' },
@@ -46,5 +46,34 @@ describe('planStaffRoles', () => {
     });
     expect(plan.add).toContain('essai');
     expect(plan.remove).not.toContain('essai');
+  });
+});
+
+describe('reachableStaffRoleIds', () => {
+  const reach = (grades: { hierarchyId: string | null; grade: string | null }[]) =>
+    reachableStaffRoleIds({ ...base, grades }).sort();
+
+  test('un grade amène son rôle, celui de son pôle et les rôles communs du staff', () => {
+    expect(reach([{ hierarchyId: null, grade: ' gap rh ' }])).toEqual(['essai', 'p-rh', 'r-gap', 'staff']);
+  });
+
+  test("sans grade précisé, tous ceux de la hiérarchie comptent", () => {
+    expect(reach([{ hierarchyId: 'rh', grade: null }])).toEqual(['essai', 'p-rh', 'r-gap', 'r-recruteur', 'staff']);
+  });
+
+  test('un grade inconnu amène quand même le rôle du pôle', () => {
+    expect(reach([{ hierarchyId: 'com', grade: 'Inconnu' }])).toEqual(['essai', 'p-com', 'staff']);
+  });
+
+  test('les grades déjà tenus sont rendus par la même synchronisation', () => {
+    expect(reach([{ hierarchyId: 'rh', grade: 'Recruteur' }, { hierarchyId: 'com', grade: 'Chargé de com' }]))
+      .toEqual(['essai', 'p-com', 'p-rh', 'r-com', 'r-recruteur', 'staff']);
+  });
+
+  test("couvre tout ce que la synchronisation donnerait", () => {
+    const memberGrades = [{ hierarchyId: 'com', grade: 'Chargé de com' }];
+    const planned = planStaffRoles({ ...base, gradeName: 'Helper', hierarchyId: 'tech', memberGrades }).add;
+    const reachable = reach([{ hierarchyId: null, grade: 'Helper' }, ...memberGrades]);
+    expect(planned.filter((id) => !reachable.includes(id))).toEqual([]);
   });
 });

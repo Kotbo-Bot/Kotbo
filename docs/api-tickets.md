@@ -49,7 +49,7 @@ Chemins sous `/api/v1/:guildId`, mêmes permissions. Avec des droits par module 
 | `DELETE` | `/ticket-types/:typeId` | Supprime le type. |
 | `GET`, `PATCH` | `/ticket-panel` | Panneau général : `channelId`, `style` (`BUTTONS` ou `DROPDOWN`), `title`, `description`, `buttonText`, `color`. |
 | `POST` | `/ticket-panel/send` | Publie le panneau, ou celui d'un type avec `typeId`. |
-| `GET`, `POST` | `/ticket-macros` | Liste et création. |
+| `GET`, `POST` | `/ticket-macros` | Liste et création. Un `addRoleId` qui donne Administrateur, Gérer le serveur ou Gérer les rôles est refusé (403). |
 | `PATCH`, `DELETE` | `/ticket-macros/:macroId` | Modification et suppression. |
 | `GET`, `POST` | `/ticket-articles` | Base de connaissances : liste et création (`title`, `content`, `category`, `keywords`, `ticketTypeIds`, `enabled`). |
 | `PATCH`, `DELETE` | `/ticket-articles/:articleId` | Modification (les champs absents sont conservés) et suppression. |

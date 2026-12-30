@@ -61,8 +61,8 @@ import { registerReadConfigsTools } from './tools/read-configs.js';
 import { withKeyAccessGate, withModuleGate, type McpKeyRule } from './toolModules.js';
 import { withCellRoleGuard, withWellbeingChannelGuard, type AlertChannel, type RoleRef } from './wellbeingGuard.js';
 import { markAudited, withAuditTrail, withKeyName } from './auditTrail.js';
-import { gainedElevatedPermissions, withAutoGrantGuard } from './elevatedPermissions.js';
-import { CELL_ROLE_REFUSAL, cellRoleIds } from '../../services/staff/wellbeingRoles.js';
+import { autoGrantRoleRefusal, withAutoGrantGuard } from './elevatedPermissions.js';
+import { cellRoleIds } from '../../services/staff/wellbeingRoles.js';
 import { cache } from '../../utils/cache.js';
 import { isModuleEnabled } from '../../services/core/moduleGate.js';
 
@@ -116,26 +116,13 @@ export function registerMcpTools(
     return [...(await cellRoleIds(guildId))].map((id) => ({ id, name: roles?.get(id)?.name ?? null }));
   };
 
-  // Un rôle inconnu passe : c'est à l'outil de le signaler.
-  const autoGrantRefusal = async (ref: string): Promise<string | null> => {
-    const roles = client.guilds.cache.get(guildId)?.roles.cache;
-    const wanted = ref.trim().replace(/^@/, '').toLowerCase();
-    const role = roles?.get(ref.match(/\d{16,20}/)?.[0] ?? '') ?? roles?.find((r) => r.name.toLowerCase() === wanted);
-    if (!role) return null;
-    if ((await cellRoleIds(guildId)).has(role.id)) return CELL_ROLE_REFUSAL;
-    const powers = gainedElevatedPermissions(0n, role.permissions.bitfield);
-    return powers.length > 0
-      ? `Le rôle ${role.name} donne ${powers.join(', ')} : un réglage qui l'attribue automatiquement se fait depuis le dashboard.`
-      : null;
-  };
-
   const tracked = (name: string, config: McpToolConfig, cb: McpToolHandler) =>
     withCellRoleGuard(
       name,
       withAutoGrantGuard(
         name,
         withAuditTrail(name, withKeyName(config, cb, options.keyName), (details) => audit(undefined, `Outil MCP - ${name}`, '', details)),
-        autoGrantRefusal,
+        (ref) => autoGrantRoleRefusal(client, guildId, ref),
       ),
       loadCellRoles,
     );

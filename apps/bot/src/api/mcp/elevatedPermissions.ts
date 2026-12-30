@@ -3,7 +3,8 @@
  * les accorder par le MCP demande l'accord d'un administrateur. Le verrou
  * Administrateur d'AutoMod, éteint par défaut, passe avant quand il est actif.
  */
-import { PermissionFlagsBits } from 'discord.js';
+import { PermissionFlagsBits, type Client } from 'discord.js';
+import { CELL_ROLE_REFUSAL, cellRoleIds } from '../../services/staff/wellbeingRoles.js';
 import { consumeApproval } from './staffApproval.js';
 import { err, type McpToolHandler } from './toolResult.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -35,8 +36,8 @@ export async function elevationRefusal(
  * automatisation...) : sans cette garde, ils contourneraient l'accord demandé
  * pour l'attribuer directement.
  */
-const AUTO_GRANT_TOOLS = /^(create|update)_(auto_response|season|staff_role|staff_hierarchy|workflow|welcome_menu_page)$|^save_(shop_offer|rpg_tower_reward|rpg_fishbook_reward)$|^create_level_role_reward$|^update_birthday_config$/;
-const GRANTED_ROLE_ARG = /^(role|role_id|roleId|gift_role_id|top_role_id|role_to_add|discord_role_id)$/;
+const AUTO_GRANT_TOOLS = /^(create|update)_(auto_response|season|staff_role|staff_hierarchy|workflow|welcome_menu_page|ticket_macro|quest_definition)$|^save_(shop_offer|rpg_quest|rpg_tower_reward|rpg_fishbook_reward)$|^create_level_role_reward$|^update_birthday_config$/;
+const GRANTED_ROLE_ARG = /^(role|role_id|roleId|gift_role_id|top_role_id|role_to_add|add_role_id|discord_role_id)$/;
 const ROLE_GIVING_ACTIONS = new Set(['AddRole', 'AddTemporaryRole']);
 
 /** Rôles (id ou nom) que l'appel demande au bot de distribuer. */
@@ -63,6 +64,19 @@ export function autoGrantedRoleRefs(toolName: string, args: Record<string, unkno
   };
   visit(args);
   return refs;
+}
+
+/** Raison de refuser qu'un réglage fasse donner ce rôle (id, mention ou nom), ou `null`. Un rôle inconnu passe : c'est à l'outil de le signaler. */
+export async function autoGrantRoleRefusal(client: Client, guildId: string, ref: string): Promise<string | null> {
+  const roles = client.guilds.cache.get(guildId)?.roles.cache;
+  const wanted = ref.trim().replace(/^@/, '').toLowerCase();
+  const role = roles?.get(ref.match(/\d{16,20}/)?.[0] ?? '') ?? roles?.find((r) => r.name.toLowerCase() === wanted);
+  if (!role) return null;
+  if ((await cellRoleIds(guildId)).has(role.id)) return CELL_ROLE_REFUSAL;
+  const powers = gainedElevatedPermissions(0n, role.permissions.bitfield);
+  return powers.length > 0
+    ? `Le rôle ${role.name} donne ${powers.join(', ')} : un réglage qui l'attribue automatiquement se fait depuis le dashboard.`
+    : null;
 }
 
 /** `refusalOf` rend la raison du refus pour un rôle, ou `null` s'il peut être distribué. */

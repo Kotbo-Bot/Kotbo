@@ -11,6 +11,7 @@ import prisma from '../../../utils/db.js';
 import { PermissionFlagsBits } from 'discord.js';
 import { z } from 'zod';
 import { APPROVAL_ID_DESCRIPTION, elevationRefusal, gainedElevatedPermissions } from '../elevatedPermissions.js';
+import { staffGradeRefusal } from '../staffGradeApproval.js';
 import { downloadPublicFile } from '../../../services/studio/studioExtras.js';
 import { type McpToolContext, SNOWFLAKE, err, ok, resolveMember, toolError } from '../toolkit.js';
 
@@ -302,11 +303,12 @@ export function registerWriteMembersNewTools(ctx: McpToolContext) {
           member: z.string().describe('Nom, mention ou ID du membre'),
           grade: z.string().describe('Grade global (ex: "Modérateur", "Administrateur", "Direction")'),
           display_name: z.string().optional().describe('Nom d\'affichage dans l\'organigramme staff'),
+          approval_id: z.string().optional().describe(APPROVAL_ID_DESCRIPTION),
           key_name: z.string().optional(),
         },
         _meta: toolMeta,
       },
-      guard('WRITE_MEMBERS', async ({ member, grade, display_name, key_name }) => {
+      guard('WRITE_MEMBERS', async ({ member, grade, display_name, approval_id, key_name }) => {
         const resolved = await resolveMember(guildId, member);
         if (!resolved.ok) return resolved.response;
 
@@ -315,6 +317,9 @@ export function registerWriteMembersNewTools(ctx: McpToolContext) {
         if (!discordMember) return err('Membre introuvable sur Discord');
 
         try {
+          const refusal = await staffGradeRefusal(ctx, { toolName: 'promote_staff', userId: resolved.userId, grade, approvalId: approval_id });
+          if (refusal) return refusal;
+
           const staffRecord = await addStaffMember(
             guildId,
             resolved.userId,

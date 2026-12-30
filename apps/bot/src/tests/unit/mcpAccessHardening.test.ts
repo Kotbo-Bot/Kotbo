@@ -3,6 +3,7 @@ import { PermissionFlagsBits } from 'discord.js';
 import { describeToolArgs, markAudited, withAuditTrail, withKeyName } from '../../api/mcp/auditTrail.js';
 import { autoGrantedRoleRefs, gainedElevatedPermissions, withAutoGrantGuard } from '../../api/mcp/elevatedPermissions.js';
 import { mcpKeyModule, mcpToolRight, withKeyAccessGate, type McpKeyRule } from '../../api/mcp/toolModules.js';
+import { workflowOwnerRefusal } from '../../api/mcp/workflowOwnerGuard.js';
 import { refersToCellRole, refersToChannel, withCellRoleGuard, withWellbeingChannelGuard } from '../../api/mcp/wellbeingGuard.js';
 
 const reply = () => mock(async () => ({ content: [{ type: 'text' as const, text: 'ok' }] }));
@@ -70,6 +71,15 @@ describe('rôle attribué par un réglage', () => {
     expect(autoGrantedRoleRefs('update_ticket_system_config', { staff_role_id: '4' })).toEqual([]);
   });
 
+  test('une macro de ticket et une quête donnent aussi des rôles', () => {
+    expect(autoGrantedRoleRefs('create_ticket_macro', { add_role_id: '1', remove_role_id: '2', allowed_role_ids: ['3'] })).toEqual(['1']);
+    expect(autoGrantedRoleRefs('update_ticket_macro', { macro_id: 'm', content: 'Bonjour' })).toEqual([]);
+    const quest = { conditions: { roleIds: ['4'] }, rewards: [{ type: 'LEVEL_XP', amount: 5 }, { type: 'ROLE', roleId: '5' }] };
+    for (const tool of ['create_quest_definition', 'update_quest_definition', 'save_rpg_quest']) {
+      expect(autoGrantedRoleRefs(tool, quest)).toEqual(['5']);
+    }
+  });
+
   test('dans une automatisation, seules les étapes qui donnent un rôle comptent, même sous une condition', () => {
     const give = (action: string, roleId: string) => ({ kind: 'action', action, values: { member: { from: 'context', path: 'member' }, role: { from: 'role', roleId } } });
     const recipe = {
@@ -90,6 +100,28 @@ describe('rôle attribué par un réglage', () => {
     await withAutoGrantGuard('create_staff_role', handler, refusalOf)({ discord_role_id: 'Membre' });
     expect(handler).toHaveBeenCalledTimes(1);
     expect(withAutoGrantGuard('get_staff_roles', handler, refusalOf)).toBe(handler);
+  });
+});
+
+describe("automatisation et droits du propriétaire de la clé", () => {
+  const graph = (type: string) => ({ nodes: [{ id: 'a', type, position: { x: 0, y: 0 }, config: {} }], edges: [] }) as never;
+  const ctx = (ownerId: string | null) => ({ client: {} as never, guildId: 'g', ownerId });
+  const deps = (admin: boolean, refusal: string | null) => ({ isAdmin: mock(async () => admin), refusalFor: mock(async () => refusal) });
+
+  test('sans sanction ni rôle, rien à vérifier', async () => {
+    const d = deps(false, 'non');
+    expect(await workflowOwnerRefusal(ctx(null), graph('SendMessage'), d)).toBeNull();
+    expect(d.refusalFor).not.toHaveBeenCalled();
+  });
+
+  test('un bannissement suit les droits du propriétaire', async () => {
+    expect(await workflowOwnerRefusal(ctx('u'), graph('BanMember'), deps(false, 'droit manquant'))).toContain('droit manquant');
+    expect(await workflowOwnerRefusal(ctx('u'), graph('BanMember'), deps(false, null))).toBeNull();
+    expect(await workflowOwnerRefusal(ctx('u'), graph('BanMember'), deps(true, 'droit manquant'))).toBeNull();
+  });
+
+  test('une clé sans propriétaire est refusée', async () => {
+    expect(await workflowOwnerRefusal(ctx(null), graph('BanMember'), deps(true, null))).toContain('aucun compte');
   });
 });
 

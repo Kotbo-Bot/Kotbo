@@ -9,6 +9,8 @@ import { describe, expect, mock, test } from 'bun:test';
 import path from 'node:path';
 
 const GUILD_ID = '111111111111111111';
+const POWER_ROLE = '333333333333333333';
+const PLAIN_ROLE = '444444444444444444';
 
 const ticket = {
   id: 't1', guildId: GUILD_ID, status: 'OPEN', priority: 'NORMAL', tags: [], reason: 'Sujet', description: 'Détail',
@@ -40,6 +42,11 @@ const fauxPrisma = {
     findFirst: mock(async ({ where }: { where: { id: string } }) => (where.id === 'a1' ? { id: 'a1', title: 'Titre', content: 'Texte', keywords: ['k'], ticketTypeIds: [], category: null, enabled: true, position: 0 } : null)),
     update: mock(async ({ data }: { data: Record<string, unknown> }) => { saved = data; return { id: 'a1', ...data }; }),
   },
+  ticketMacro: {
+    findFirst: mock(async ({ where }: { where: { id: string } }) => ({ id: where.id, name: 'Macro', content: 'Texte', addRoleId: POWER_ROLE })),
+    create: mock(async ({ data }: { data: Record<string, unknown> }) => ({ id: 'm1', ...data })),
+    update: mock(async ({ data }: { data: Record<string, unknown> }) => ({ id: 'm1', ...data })),
+  },
   wellbeingConfig: { findUnique: mock(async () => null) },
   dashboardAuditLog: { create: mock(async () => ({})) },
 };
@@ -65,7 +72,11 @@ mockerModule('../../api/mcp/restApi', {
 
 const { OUTGOING_EVENTS, subscribesTo, normalizeSubscribedEvents } = await import('../../services/integrations/outgoingWebhookEvents.js');
 const { createTicketsRestRouter, ticketListWhere } = await import('../../api/mcp/ticketsRestApi.js');
-const router = createTicketsRestRouter({ guilds: { cache: new Map() } } as never);
+const roles = new Map([
+  [POWER_ROLE, { id: POWER_ROLE, name: 'Gérant', permissions: { bitfield: 0x20n } }],
+  [PLAIN_ROLE, { id: PLAIN_ROLE, name: 'Client', permissions: { bitfield: 0n } }],
+]);
+const router = createTicketsRestRouter({ guilds: { cache: new Map([[GUILD_ID, { roles: { cache: roles }, channels: { cache: new Map() } }]]) } } as never);
 const call = (url: string, init: RequestInit = {}) =>
   router.request(`/api/v1/${GUILD_ID}${url}`, { ...init, headers: { 'x-api-key': 'mcp_ok', ...init.headers } });
 
@@ -98,6 +109,17 @@ describe('API REST des tickets', () => {
   test('un ticket d\'un autre serveur est introuvable', async () => {
     expect((await call('/tickets/autre')).status).toBe(404);
     expect((await call('/tickets/t1')).status).toBe(200);
+  });
+
+  test('une macro ne peut pas donner un rôle puissant', async () => {
+    permissions = ['WRITE_TICKETS'];
+    const macro = (addRoleId: string) => JSON.stringify({ name: 'Macro', content: 'Texte', addRoleId });
+    const headers = { 'content-type': 'application/json' };
+    expect((await call('/ticket-macros', { method: 'POST', headers, body: macro(POWER_ROLE) })).status).toBe(403);
+    expect((await call('/ticket-macros', { method: 'POST', headers, body: macro(PLAIN_ROLE) })).status).toBe(201);
+    // Posé depuis le dashboard, il ne bloque pas le changement du texte.
+    expect((await call('/ticket-macros/m1', { method: 'PATCH', headers, body: JSON.stringify({ content: 'Autre' }) })).status).toBe(200);
+    permissions = ['READ_TICKETS'];
   });
 
   test('prendre en charge sans membre du staff identifié : refusé', async () => {

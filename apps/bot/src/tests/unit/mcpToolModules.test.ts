@@ -74,6 +74,8 @@ describe('module d\'un outil MCP', () => {
     ['sync_staff_hierarchies', 'staff_roles'],
     ['add_staff_member_to_hierarchy', 'staff_roles'],
     ['get_staff_member', 'staff_directory'],
+    ['promote_staff', 'staff_directory'],
+    ['demote_staff', 'staff_directory'],
     ['get_bettor_standings', 'clans'],
     ['get_site_analytics', 'site'],
   ])('%s relève de %s', (name, moduleKey) => {

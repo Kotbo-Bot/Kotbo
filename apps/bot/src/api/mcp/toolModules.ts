@@ -50,7 +50,7 @@ const RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/staff_role|hierarch/, 'staff_roles'],
   [/staff_evaluation/, 'evaluations'],
   [/recruitment/, 'recruitment'],
-  [/^get_staff_(list|member)$/, 'staff_directory'],
+  [/^get_staff_(list|member)$|^(promote|demote)_staff$/, 'staff_directory'],
   [/analytics|pulse|hourly_activity|member_daily_stats|prediction/, 'analytics'],
   [/digest/, 'digest'],
   [/birthday/, 'birthdays'],
@@ -64,7 +64,7 @@ const RULES: ReadonlyArray<readonly [RegExp, string]> = [
 const KEY_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/antiraid/, 'raid_protection'],
   [/staff_api_key/, 'recruitment'],
-  [/^(promote|demote)_staff$|manager_note|call_permission|staff_(call|task|notification|alert|calendar)/, 'staff_directory'],
+  [/manager_note|call_permission|staff_(call|task|notification|alert|calendar)/, 'staff_directory'],
   [/audit_logs/, 'activity'],
   [/feature_access|feature_configuration|management_center|module_/, 'modules'],
   [/widget|overview_layout/, 'dashboard'],
