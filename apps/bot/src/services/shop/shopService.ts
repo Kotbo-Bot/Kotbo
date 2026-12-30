@@ -25,7 +25,8 @@ import prisma from '../../utils/db.js';
 import { notify } from '../notifications/notifyService.js';
 import { logger } from '../../utils/logger.js';
 import { isAutoGrantableRoleId } from '../../utils/adminLockPermissions.js';
-import { resolveGuildLocale } from '../../utils/i18n.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
+import { servedGuildIds } from '../../utils/servedGuilds.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { getModuleStates } from '../core/moduleGate.js';
 import { adminSpawnItem, getOrCreateRpgProfile } from '../features/economyService.js';
@@ -410,7 +411,7 @@ export async function purchaseShopOffer(client: Client, guildId: string, buyerId
       await deliverOrder(client, offer, order, member);
     } catch (err) {
       logger.warn('Shop', `Livraison impossible (${guildId}/${order.id}), remboursement :`, err);
-      await refundOrder(order, 'delivery_failed', null);
+      await refundOrder(order, 'COMPLETED', 'delivery_failed', null);
       throw new ShopError('delivery_failed');
     }
     await afterCompletion(client, guildId, settings.logChannelId, order);
@@ -480,20 +481,24 @@ async function extendRoleGrant(guildId: string, userId: string, roleId: string, 
   else await prisma.shopRoleGrant.create({ data: { guildId, userId, roleId, orderId, expiresAt } });
 }
 
-/** Rembourse l'acheteur, rend le stock et l'utilisation du code. */
-async function refundOrder(order: ShopOrder, reason: string, decidedBy: string | null): Promise<void> {
-  await prisma.$transaction(async (tx) => {
+/**
+ * Rembourse l'acheteur, rend le stock et l'utilisation du code. `from` est l'état attendu
+ * de la commande : `false`, sans rien rendre, si un autre passage l'a décidée entre-temps.
+ */
+async function refundOrder(order: ShopOrder, from: 'PENDING' | 'COMPLETED', reason: string, decidedBy: string | null): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
     const updated = await tx.shopOrder.updateMany({
-      where: { id: order.id, status: { not: 'REFUSED' } },
+      where: { id: order.id, status: from },
       data: { status: 'REFUSED', refusalReason: reason.slice(0, SHOP_LIMITS.note), decidedBy, decidedAt: new Date() },
     });
-    if (updated.count === 0) return;
+    if (updated.count === 0) return false;
     if (order.price > 0) {
       const profile = await tx.rpgProfile.findUnique({ where: { guildId_userId: { guildId: order.guildId, userId: order.buyerId } }, select: { id: true } });
       if (profile) await withoutCoinGain(() => tx.rpgProfile.update({ where: { id: profile.id }, data: { balance: { increment: order.price } } }));
     }
     if (order.offerId) await tx.shopOffer.updateMany({ where: { id: order.offerId, stock: { not: null } }, data: { stock: { increment: 1 } } });
     if (order.promoCodeId) await tx.shopPromoCode.updateMany({ where: { id: order.promoCodeId, uses: { gt: 0 } }, data: { uses: { decrement: 1 } } });
+    return true;
   });
 }
 
@@ -506,7 +511,7 @@ export async function decideShopOrder(client: Client, guildId: string, orderId: 
   const motive = typeof reason === 'string' && reason.trim() ? reason.trim() : '';
 
   if (!approve) {
-    await refundOrder(order, motive || 'refused', staffId);
+    if (!(await refundOrder(order, 'PENDING', motive || 'refused', staffId))) throw new ShopError('order_decided', 409);
     kotboEventBus.publish('shop:order-refused', {
       guildId,
       orderId: order.id,
@@ -526,8 +531,8 @@ export async function decideShopOrder(client: Client, guildId: string, orderId: 
   const offer = order.offerId ? await prisma.shopOffer.findUnique({ where: { id: order.offerId } }) : null;
   const member = await resolveMember(client, guildId, order.recipientId);
   if (!member || (!offer && order.kind !== 'CUSTOM')) {
-    await refundOrder(order, 'delivery_failed', staffId);
-    throw new ShopError('delivery_failed');
+    const refunded = await refundOrder(order, 'PENDING', 'delivery_failed', staffId);
+    throw refunded ? new ShopError('delivery_failed') : new ShopError('order_decided', 409);
   }
   // La décision se prend une fois : deux membres du staff qui cliquent en même temps
   // ne livrent pas deux fois.
@@ -537,8 +542,7 @@ export async function decideShopOrder(client: Client, guildId: string, orderId: 
     if (offer) await deliverOrder(client, offer, order, member);
   } catch (err) {
     logger.warn('Shop', `Livraison impossible après validation (${guildId}/${order.id}) :`, err);
-    await prisma.shopOrder.update({ where: { id: order.id }, data: { status: 'PENDING', decidedBy: null, decidedAt: null } });
-    await refundOrder(order, 'delivery_failed', staffId);
+    await refundOrder(order, 'COMPLETED', 'delivery_failed', staffId);
     throw new ShopError('delivery_failed');
   }
   const done = { ...order, status: 'COMPLETED' as const, decidedBy: staffId, decidedAt: new Date() };
@@ -594,14 +598,14 @@ export async function setShopSubscriptionCancelled(guildId: string, userId: stri
 export async function processShopRenewals(client: Client): Promise<{ charged: number; ended: number; expired: number }> {
   const now = new Date();
   const result = { charged: 0, ended: 0, expired: 0 };
+  const guildId = { in: servedGuildIds(client) };
 
   const due = await prisma.shopSubscription.findMany({
-    where: { status: { in: ['ACTIVE', 'GRACE'] }, nextChargeAt: { lte: now } },
+    where: { guildId, status: { in: ['ACTIVE', 'GRACE'] }, nextChargeAt: { lte: now } },
     orderBy: { nextChargeAt: 'asc' },
     take: 200,
   });
   for (const sub of due) {
-    if (!client.guilds.cache.has(sub.guildId)) continue;
     try {
       const outcome = await renewSubscription(client, sub, now);
       if (outcome === 'charged') result.charged += 1;
@@ -611,12 +615,9 @@ export async function processShopRenewals(client: Client): Promise<{ charged: nu
     }
   }
 
-  const expired = await prisma.shopRoleGrant.findMany({ where: { removedAt: null, expiresAt: { lte: now } }, take: 200 });
+  const expired = await prisma.shopRoleGrant.findMany({ where: { guildId, removedAt: null, expiresAt: { lte: now } }, take: 200 });
   for (const grant of expired) {
-    if (!client.guilds.cache.has(grant.guildId)) continue;
-    // Le même rôle peut aussi venir d'un abonnement en cours : on le laisse.
-    const subscribed = await prisma.shopSubscription.count({ where: { guildId: grant.guildId, userId: grant.userId, roleId: grant.roleId, status: { in: ['ACTIVE', 'GRACE'] } } });
-    if (!subscribed) {
+    if (!(await hasOtherRight(grant, now))) {
       const member = await resolveMember(client, grant.guildId, grant.userId);
       await member?.roles.remove(grant.roleId, m.x9_shop_reason_duration_over({}, { locale: await localeOf(client, grant.guildId) })).catch((err: unknown) => logger.warn('Shop', `Rôle temporaire non retiré (${grant.id}) :`, err));
     }
@@ -677,7 +678,12 @@ async function renewSubscription(client: Client, sub: ShopSubscriptionRow, now: 
       if (debited.count === 0) return false;
     }
     const next = new Date(Math.max(now.getTime(), sub.nextChargeAt.getTime()) + sub.periodDays * PERIOD_MS);
-    await tx.shopSubscription.update({ where: { id: sub.id }, data: { status: 'ACTIVE', graceUntil: null, nextChargeAt: next } });
+    const renewed = await tx.shopSubscription.updateMany({
+      where: { id: sub.id, status: sub.status, nextChargeAt: sub.nextChargeAt },
+      data: { status: 'ACTIVE', graceUntil: null, nextChargeAt: next },
+    });
+    // Lever annule le débit : la période a déjà été payée par un autre passage.
+    if (renewed.count === 0) throw new Error('abonnement modifié pendant le prélèvement');
     await tx.shopOrder.create({
       data: {
         guildId: sub.guildId,
@@ -710,7 +716,7 @@ async function renewSubscription(client: Client, sub: ShopSubscriptionRow, now: 
     await prisma.shopSubscription.update({ where: { id: sub.id }, data: { status: 'GRACE', graceUntil } });
     await notifyShopMember(sub.guildId, sub.userId, {
       title: m.shop_notify_sub_grace_title({}, { locale }),
-      body: m.shop_notify_sub_grace_body({ name, price: await formatShopPrice(sub.guildId, price), date: graceUntil.toLocaleDateString(locale === 'en' ? 'en-GB' : 'fr-FR') }, { locale }),
+      body: m.shop_notify_sub_grace_body({ name, price: await formatShopPrice(sub.guildId, price, locale), date: graceUntil.toLocaleDateString(locale === 'en' ? 'en-GB' : 'fr-FR') }, { locale }),
     });
     signalShop(sub.guildId, sub.userId);
     return 'grace';
@@ -723,10 +729,22 @@ async function renewSubscription(client: Client, sub: ShopSubscriptionRow, now: 
   return 'waiting';
 }
 
+/**
+ * Le membre garde-t-il ce rôle par un autre achat : abonnement en cours, rôle temporaire non
+ * échu, ou rôle acheté définitivement ? Le droit qui se termine doit déjà être clos ou échu.
+ */
+async function hasOtherRight({ guildId, userId, roleId }: { guildId: string; userId: string; roleId: string }, now: Date): Promise<boolean> {
+  const [subscriptions, grants, permanent] = await Promise.all([
+    prisma.shopSubscription.count({ where: { guildId, userId, roleId, status: { in: ['ACTIVE', 'GRACE'] } } }),
+    prisma.shopRoleGrant.count({ where: { guildId, userId, roleId, removedAt: null, expiresAt: { gt: now } } }),
+    prisma.shopOrder.count({ where: { guildId, recipientId: userId, kind: 'ROLE', status: 'COMPLETED', offer: { roleId, durationDays: null } } }),
+  ]);
+  return subscriptions + grants + permanent > 0;
+}
+
 async function endSubscription(client: Client, sub: ShopSubscriptionRow, now: Date): Promise<void> {
   await prisma.shopSubscription.update({ where: { id: sub.id }, data: { status: 'ENDED', endedAt: now, graceUntil: null } });
-  const otherGrant = await prisma.shopRoleGrant.count({ where: { guildId: sub.guildId, userId: sub.userId, roleId: sub.roleId, removedAt: null, expiresAt: { gt: now } } });
-  if (!otherGrant) {
+  if (!(await hasOtherRight(sub, now))) {
     const member = await resolveMember(client, sub.guildId, sub.userId);
     await member?.roles.remove(sub.roleId, m.x9_shop_reason_sub_ended({}, { locale: await localeOf(client, sub.guildId) })).catch((err: unknown) => logger.warn('Shop', `Rôle d'abonnement non retiré (${sub.id}) :`, err));
   }
@@ -736,9 +754,9 @@ async function endSubscription(client: Client, sub: ShopSubscriptionRow, now: Da
 // ─── Messages ───────────────────────────────────────────────────────────────
 
 /** Montant suivi du nom de la monnaie du serveur. */
-export async function formatShopPrice(guildId: string, amount: number): Promise<string> {
+export async function formatShopPrice(guildId: string, amount: number, locale: BotLocale): Promise<string> {
   const config = await prisma.economyConfig.findUnique({ where: { guildId }, select: { currencyName: true, currencyEmoji: true } });
-  return [amount.toLocaleString('fr-FR'), config?.currencyEmoji, config?.currencyName ?? 'KotboCoins'].filter(Boolean).join(' ');
+  return [amount.toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-US'), config?.currencyEmoji, config?.currencyName ?? 'KotboCoins'].filter(Boolean).join(' ');
 }
 
 async function localeOf(client: Client, guildId: string): Promise<'fr' | 'en'> {
@@ -759,7 +777,7 @@ async function notifyOrderDecision(client: Client, order: ShopOrder, approved: b
     ? { title: m.shop_notify_approved_title({}, { locale }), body: m.shop_notify_approved_body({ name: order.offerName }, { locale }) }
     : {
         title: m.shop_notify_refused_title({}, { locale }),
-        body: `${m.shop_notify_refused_body({ name: order.offerName, price: await formatShopPrice(order.guildId, order.price) }, { locale })}${reason ? `\n> ${reason.slice(0, 300)}` : ''}`,
+        body: `${m.shop_notify_refused_body({ name: order.offerName, price: await formatShopPrice(order.guildId, order.price, locale) }, { locale })}${reason ? `\n> ${reason.slice(0, 300)}` : ''}`,
       });
 }
 
@@ -789,7 +807,7 @@ async function afterCompletion(client: Client, guildId: string, logChannelId: st
       embeds: [
         new EmbedBuilder()
           .setTitle(m.shop_log_title({}, { locale }))
-          .setDescription(`${m.shop_log_body({ buyer: `<@${order.buyerId}>`, name: order.offerName, price: await formatShopPrice(guildId, order.price) }, { locale })}${gift ? `\n${gift}` : ''}`)
+          .setDescription(`${m.shop_log_body({ buyer: `<@${order.buyerId}>`, name: order.offerName, price: await formatShopPrice(guildId, order.price, locale) }, { locale })}${gift ? `\n${gift}` : ''}`)
           .setTimestamp(order.createdAt),
       ],
       allowedMentions: { parse: [] },
@@ -805,7 +823,7 @@ async function announcePendingOrder(client: Client, guildId: string, channelId: 
   const { getDashboardUrl } = await import('../../api/shared.js');
   const url = `${getDashboardUrl().replace(/\/$/, '')}/economy/boutique`;
   const lines = [
-    m.shop_pending_body({ buyer: `<@${order.buyerId}>`, name: order.offerName, price: await formatShopPrice(guildId, order.price) }, { locale }),
+    m.shop_pending_body({ buyer: `<@${order.buyerId}>`, name: order.offerName, price: await formatShopPrice(guildId, order.price, locale) }, { locale }),
     order.recipientId !== order.buyerId ? m.shop_log_gift({ recipient: `<@${order.recipientId}>` }, { locale }) : '',
     order.note ? `> ${order.note.slice(0, 500).split('\n').join('\n> ')}` : '',
     m.shop_pending_link({ url }, { locale }),

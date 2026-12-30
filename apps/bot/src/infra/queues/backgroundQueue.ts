@@ -64,7 +64,6 @@ export type BackgroundJobName =
   | 'site-scheduled-publish'
   | 'notification-dm-flush'
   | 'site-vote-reminders'
-  | 'shop-renewals'
   | 'site-weekly-summary'
   | 'acquisition-abandon-scan'
   | 'acquisition-alerts-check'
@@ -84,19 +83,10 @@ export type BackgroundJobName =
   | 'ranked-events'
   | 'ranked-streak-freezes'
   | 'ranked-logs-prune'
-  | 'black-market-cycle'
-  | 'drop-cycle'
-  | 'lottery-cycle'
   | 'form-closure-cycle'
   | 'tournament-events-extend'
-  | 'tournament-votes-cycle'
   | 'seasonal-events-cycle'
-  // Ces trois-la etaient enregistres par `crons.ts` sans figurer ici :
-  // le typecheck echouait sur leur handler.
-  | 'raid-cycle'
-  | 'tower-idle-expiration'
   | 'tower-daily-podium'
-  | 'clan-tower-cycle'
   | 'clan-weekly-digest'
   | 'campaign-cycle';
 

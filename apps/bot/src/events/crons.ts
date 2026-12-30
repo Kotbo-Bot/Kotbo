@@ -8,6 +8,7 @@ import { logger } from '../utils/logger.js';
 import pLimit from 'p-limit';
 import { runActivitySnapshot } from './advancedLogs.js';
 import { enqueueBackgroundJob, registerBackgroundJobHandlers, type BackgroundJobName } from '../infra/queues/backgroundQueue.js';
+import { trackActiveTask } from '../observability/eventLoopLag.js';
 import { captureException } from '../observability/sentry.js';
 import { checkYoutubeFollows } from '../services/integrations/youtubeService.js';
 import { checkTwitchFollows } from '../services/integrations/twitchService.js';
@@ -121,12 +122,16 @@ async function runLocalSweep(name: string, task: () => Promise<void>): Promise<v
   if (isInstanceBlocked() && !isJobAllowedWhileBlocked(name)) return;
   if (runningSweeps.has(name)) return;
   runningSweeps.add(name);
+  let untrack: (() => void) | undefined;
   try {
     await delay(startOffsetMs(name));
+    untrack = trackActiveTask(name);
     await task();
   } catch (error) {
     logger.error('Cron', `Erreur balayage ${name}:`, error);
+    captureException(error, `Cron:${name}`);
   } finally {
+    untrack?.();
     runningSweeps.delete(name);
   }
 }
@@ -251,21 +256,6 @@ export async function registerCrons(client: Client): Promise<void> {
       logger.debug('Cron', 'Clôture des giveaways arrivés à échéance...');
       await checkExpiredGiveaways(client);
     },
-    'black-market-cycle': async () => {
-      logger.debug('Cron', 'Cycle du marché noir (planification + annonces)...');
-      const { runBlackMarketCycle } = await import('../services/features/rpg/rpgBlackMarketService.js');
-      await runBlackMarketCycle(client);
-    },
-    'drop-cycle': async () => {
-      logger.debug('Cron', 'Cycle des drops (planification, publication, clôture)...');
-      const { runDropCycle } = await import('../services/features/dropService.js');
-      await runDropCycle(client);
-    },
-    'lottery-cycle': async () => {
-      logger.debug('Cron', 'Cycle des loteries (tirages échus, lots en attente)...');
-      const { runLotteryCycle } = await import('../services/features/lotteryService.js');
-      await runLotteryCycle(client);
-    },
     'form-closure-cycle': async () => {
       const { closeExpiredForms } = await import('../services/features/customFormService.js');
       await closeExpiredForms();
@@ -273,10 +263,6 @@ export async function registerCrons(client: Client): Promise<void> {
     'tournament-events-extend': async () => {
       const { extendRunningTournamentEvents } = await import('../services/features/tournaments/tournamentsService.js');
       await extendRunningTournamentEvents(client);
-    },
-    'tournament-votes-cycle': async () => {
-      const { runTournamentVotesCycle } = await import('../services/features/tournaments/tournamentVotesCycle.js');
-      await runTournamentVotesCycle(client);
     },
     'seasonal-events-cycle': async () => {
       logger.debug('Cron', 'Cycle des événements saisonniers (œufs, clôtures)...');
@@ -287,21 +273,6 @@ export async function registerCrons(client: Client): Promise<void> {
       logger.debug('Cron', 'Cycle des campagnes (étapes dues, mesures)...');
       const { runCampaignCycle } = await import('../services/features/campaignService.js');
       await runCampaignCycle(client);
-    },
-    'raid-cycle': async () => {
-      logger.debug('Cron', 'Cycle du raid hebdomadaire (ouverture, avancement, clôture)...');
-      const { runRaidCycle } = await import('../services/features/rpg/rpgRaidService.js');
-      await runRaidCycle(client);
-    },
-    'clan-tower-cycle': async () => {
-      logger.debug('Cron', 'Cycle de la Tour de clan (ouverture, clôture)...');
-      const { runClanTowerCycle } = await import('../services/features/rpg/rpgClanTowerService.js');
-      await runClanTowerCycle(client);
-    },
-    'tower-idle-expiration': async () => {
-      logger.debug('Cron', 'Clôture des ascensions de la Tour inactives...');
-      const { expireIdleTowerRuns } = await import('../services/features/rpg/rpgTowerService.js');
-      await expireIdleTowerRuns(client);
     },
     'tower-daily-podium': async () => {
       logger.debug('Cron', 'Podium du défi du jour de la Tour...');
@@ -500,10 +471,6 @@ export async function registerCrons(client: Client): Promise<void> {
       const { runWeeklySummaries } = await import('../services/site/siteAutoService.js');
       await runWeeklySummaries(client);
     },
-    'shop-renewals': async () => {
-      const { processShopRenewals } = await import('../services/shop/shopService.js');
-      await processShopRenewals(client);
-    },
     'acquisition-abandon-scan': async () => {
       const { scanAbandonedOnboardings } = await import('../services/analytics/acquisitionMaintenance.js');
       await scanAbandonedOnboardings();
@@ -640,7 +607,7 @@ export async function registerCrons(client: Client): Promise<void> {
 
   // Boutique : prélèvements d'abonnements et rôles temporaires échus (toutes les 15 minutes).
   cron.schedule('7-59/15 * * * *', async () => {
-    await runCronJob('shop-renewals', async () => {
+    await runLocalSweep('shop-renewals', async () => {
       const { processShopRenewals } = await import('../services/shop/shopService.js');
       await processShopRenewals(client);
     });
@@ -666,7 +633,7 @@ export async function registerCrons(client: Client): Promise<void> {
 
   // 🕯️ Marché noir: Toutes les minutes (planification de la prochaine ouverture + annonce)
   cron.schedule('* * * * *', async () => {
-    await runCronJob('black-market-cycle', async () => {
+    await runLocalSweep('black-market-cycle', async () => {
       const { runBlackMarketCycle } = await import('../services/features/rpg/rpgBlackMarketService.js');
       await runBlackMarketCycle(client);
     });
@@ -674,7 +641,7 @@ export async function registerCrons(client: Client): Promise<void> {
 
   // 🎁 Drops: Toutes les minutes (apparition à l'heure tirée au sort + clôture des expirés)
   cron.schedule('* * * * *', async () => {
-    await runCronJob('drop-cycle', async () => {
+    await runLocalSweep('drop-cycle', async () => {
       const { runDropCycle } = await import('../services/features/dropService.js');
       await runDropCycle(client);
     });
@@ -682,7 +649,7 @@ export async function registerCrons(client: Client): Promise<void> {
 
   // Loteries : toutes les minutes (tirage des loteries échues, reprise des lots en attente)
   cron.schedule('* * * * *', async () => {
-    await runCronJob('lottery-cycle', async () => {
+    await runLocalSweep('lottery-cycle', async () => {
       const { runLotteryCycle } = await import('../services/features/lotteryService.js');
       await runLotteryCycle(client);
     });
@@ -706,7 +673,7 @@ export async function registerCrons(client: Client): Promise<void> {
 
   // Tournois de votes : toutes les minutes (votes échus dépouillés, matchs suivants ouverts)
   cron.schedule('* * * * *', async () => {
-    await runCronJob('tournament-votes-cycle', async () => {
+    await runLocalSweep('tournament-votes-cycle', async () => {
       const { runTournamentVotesCycle } = await import('../services/features/tournaments/tournamentVotesCycle.js');
       await runTournamentVotesCycle(client);
     });
@@ -722,7 +689,7 @@ export async function registerCrons(client: Client): Promise<void> {
 
   // ⚔️ Raid hebdomadaire: Toutes les minutes (ouverture, barre de progression, clôture)
   cron.schedule('* * * * *', async () => {
-    await runCronJob('raid-cycle', async () => {
+    await runLocalSweep('raid-cycle', async () => {
       const { runRaidCycle } = await import('../services/features/rpg/rpgRaidService.js');
       await runRaidCycle(client);
     });
@@ -730,7 +697,7 @@ export async function registerCrons(client: Client): Promise<void> {
 
   // La Tour de clan : ouverture de la semaine, annonce et clôture (toutes les minutes)
   cron.schedule('* * * * *', async () => {
-    await runCronJob('clan-tower-cycle', async () => {
+    await runLocalSweep('clan-tower-cycle', async () => {
       const { runClanTowerCycle } = await import('../services/features/rpg/rpgClanTowerService.js');
       await runClanTowerCycle(client);
     });
@@ -738,7 +705,7 @@ export async function registerCrons(client: Client): Promise<void> {
 
   // La Tour : clôture des ascensions restées inactives (toutes les 5 minutes)
   cron.schedule('*/5 * * * *', async () => {
-    await runCronJob('tower-idle-expiration', async () => {
+    await runLocalSweep('tower-idle-expiration', async () => {
       const { expireIdleTowerRuns } = await import('../services/features/rpg/rpgTowerService.js');
       await expireIdleTowerRuns(client);
     });

@@ -9,6 +9,7 @@ import type { TournamentVote } from '@prisma/client';
 import { findTournamentMatch, tallyTournamentVotes, tournamentVoteResult } from '@kotbo/shared';
 import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
+import { servedGuildIds } from '../../../utils/servedGuilds.js';
 import { isModuleEnabled } from '../../core/moduleGate.js';
 import { loadTournament } from './tournamentLoad.js';
 import { finishVote, syncTournamentVotes } from './tournamentVotes.js';
@@ -30,10 +31,11 @@ async function closeVote(client: Client, vote: TournamentVote): Promise<void> {
 }
 
 export async function runTournamentVotesCycle(client: Client): Promise<void> {
-  const drawing = await prisma.tournament.findMany({ where: { status: 'RUNNING', drawStartsAt: { not: null } }, select: { id: true, guildId: true } });
-  for (const { id, guildId } of drawing) if (client.guilds.cache.has(guildId)) resumeTournamentDraw(client, id);
+  const guildId = { in: servedGuildIds(client) };
+  const drawing = await prisma.tournament.findMany({ where: { guildId, status: 'RUNNING', drawStartsAt: { not: null } }, select: { id: true } });
+  for (const { id } of drawing) resumeTournamentDraw(client, id);
 
-  const due = await prisma.tournamentVote.findMany({ where: { endsAt: { lte: new Date() }, messageId: { not: null } }, orderBy: { endsAt: 'asc' } });
+  const due = await prisma.tournamentVote.findMany({ where: { guildId, endsAt: { lte: new Date() }, messageId: { not: null } }, orderBy: { endsAt: 'asc' } });
   for (const vote of due) {
     // Module éteint : les votes attendent son retour, comme le reste du tournoi.
     if (!(await isModuleEnabled(vote.guildId, TOURNAMENTS_MODULE))) continue;
@@ -44,7 +46,7 @@ export async function runTournamentVotesCycle(client: Client): Promise<void> {
 
   // Un tournoi fini ou annulé garde des votes ouverts si le bot s'est arrêté à ce moment-là.
   const active = await prisma.tournament.findMany({
-    where: { OR: [{ status: 'RUNNING', voteMinutes: { gt: 0 } }, { votes: { some: {} } }] },
+    where: { guildId, OR: [{ status: 'RUNNING', voteMinutes: { gt: 0 } }, { votes: { some: {} } }] },
     select: { id: true, guildId: true },
   });
   for (const tournament of active) {

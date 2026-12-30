@@ -266,7 +266,7 @@ describe('reprise des versements restés en suspens', () => {
 
   test('seuls les ramassages ni versés ni abandonnés dont la tentative est ancienne sont relus', async () => {
     fauxPrisma.dropClaim.findMany.mockImplementation(async () => []);
-    await settlePendingDropClaims({} as never);
+    await settlePendingDropClaims({ guilds: { cache: new Map() } } as never);
 
     const [args] = fauxPrisma.dropClaim.findMany.mock.calls[0] as unknown as [{ where: { paidAt: null; abandonedAt: null; attemptedAt: { lte: Date } } }];
     expect(args.where.paidAt).toBeNull();
@@ -276,7 +276,7 @@ describe('reprise des versements restés en suspens', () => {
 
   test('bail pris : le gain est versé puis marqué', async () => {
     fauxPrisma.dropClaim.findMany.mockImplementation(async () => [enSuspens]);
-    await settlePendingDropClaims({} as never);
+    await settlePendingDropClaims({ guilds: { cache: new Map() } } as never);
 
     expect(addXp).toHaveBeenCalledTimes(1);
     expect(addXp.mock.calls[0]?.slice(0, 3)).toEqual([GUILD_ID, 'membre-2', 120]);
@@ -290,7 +290,7 @@ describe('reprise des versements restés en suspens', () => {
   test('bail déjà pris par un autre processus : rien n\'est versé', async () => {
     bailPris = false;
     fauxPrisma.dropClaim.findMany.mockImplementation(async () => [enSuspens]);
-    await settlePendingDropClaims({} as never);
+    await settlePendingDropClaims({ guilds: { cache: new Map() } } as never);
 
     expect(addXp).not.toHaveBeenCalled();
     expect(marquagesVerses()).toHaveLength(0);
@@ -299,7 +299,7 @@ describe('reprise des versements restés en suspens', () => {
   test('module éteint depuis : le gain promis attend, sans être retiré ni compté', async () => {
     levelingActif = false;
     fauxPrisma.dropClaim.findMany.mockImplementation(async () => [enSuspens]);
-    await settlePendingDropClaims({} as never);
+    await settlePendingDropClaims({ guilds: { cache: new Map() } } as never);
 
     expect(addXp).not.toHaveBeenCalled();
     expect(tx.dropClaim.deleteMany).not.toHaveBeenCalled();
@@ -309,7 +309,7 @@ describe('reprise des versements restés en suspens', () => {
 
   test('reprises épuisées : le ramassage est abandonné, sans nouveau versement', async () => {
     fauxPrisma.dropClaim.findMany.mockImplementation(async () => [{ ...enSuspens, attempts: DROP_CLAIM_SETTLE_MAX_ATTEMPTS }]);
-    await settlePendingDropClaims({} as never);
+    await settlePendingDropClaims({ guilds: { cache: new Map() } } as never);
 
     expect(addXp).not.toHaveBeenCalled();
     expect(dropClaimUpdateMany).toHaveBeenCalledWith({
@@ -321,7 +321,7 @@ describe('reprise des versements restés en suspens', () => {
   test('nouvel échec : le ramassage reste en suspens pour le passage suivant', async () => {
     addXp.mockImplementation(async () => { throw new Error('base indisponible'); });
     fauxPrisma.dropClaim.findMany.mockImplementation(async () => [enSuspens]);
-    await settlePendingDropClaims({} as never);
+    await settlePendingDropClaims({ guilds: { cache: new Map() } } as never);
 
     expect(tx.dropClaim.deleteMany).not.toHaveBeenCalled();
     expect(marquagesVerses()).toHaveLength(0);
