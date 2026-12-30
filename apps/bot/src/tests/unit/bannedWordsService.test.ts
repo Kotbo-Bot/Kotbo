@@ -8,7 +8,9 @@
 
 import { describe, it, expect } from 'bun:test';
 import { containsBannedWord } from '../../services/moderation/bannedWordsService.js';
-import { isNicknameProblematic } from '../../services/moderation/nicknameModerationService.js';
+import { nicknameIssue } from '../../services/moderation/nicknameModerationService.js';
+
+const isNicknameProblematic = (...args: Parameters<typeof nicknameIssue>): boolean => nicknameIssue(...args) !== null;
 
 describe('containsBannedWord - Détection automatique', () => {
   // ---------------------------------------------------------------------------

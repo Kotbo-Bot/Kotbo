@@ -26,6 +26,7 @@ export async function updateNicknameModerationConfig(
     checkInvisible?: boolean;
     checkGlobal?: boolean;
     checkCustom?: boolean;
+    disabledCategories?: string[];
     discordAutoModSync?: boolean;
   },
   guildId = authStore.selectedGuildId
@@ -35,6 +36,54 @@ export async function updateNicknameModerationConfig(
     payload,
     guildId,
     errorContext: 'API Error (Update Nickname Moderation Config):'
+  });
+}
+
+export interface NicknameScanPreview {
+  scanned: number;
+  skipped: number;
+  total: number;
+  /** Les premiers membres trouvés ; `total` les compte tous. */
+  matches: Array<{ userId: string; username: string; avatarUrl: string; name: string; word: string | null }>;
+}
+
+export interface NicknameRename {
+  id: string;
+  userId: string;
+  originalName: string;
+  word: string | null;
+  source: 'AUTO' | 'SCAN';
+  createdAt: string;
+  restoredAt: string | null;
+}
+
+/** Membres renommés par appel, au plus : la limite de l'API. */
+export const NICKNAME_RENAME_BATCH = 10;
+
+/** Un scan lit tous les membres, un lot attend Discord : plus long qu'une route ordinaire. */
+const NICKNAME_SCAN_TIMEOUT_MS = 90_000;
+
+export async function scanNicknames(guildId = authStore.selectedGuildId) {
+  return dashboardRequest<NicknameScanPreview>('/nickname-moderation/scan', {
+    method: 'POST', payload: {}, guildId, timeoutMs: NICKNAME_SCAN_TIMEOUT_MS, errorContext: 'API Error (Nickname Scan):',
+  });
+}
+
+export async function applyNicknameScan(userIds: string[], guildId = authStore.selectedGuildId) {
+  return dashboardRequest<{ renamed: number; unchanged: number; failed: number }>('/nickname-moderation/scan/apply', {
+    method: 'POST', payload: { userIds }, guildId, timeoutMs: NICKNAME_SCAN_TIMEOUT_MS, errorContext: 'API Error (Nickname Scan Apply):',
+  });
+}
+
+export async function fetchNicknameRenames(guildId = authStore.selectedGuildId) {
+  return dashboardRequest<{ renames: NicknameRename[]; keptDays: number }>('/nickname-moderation/renames', {
+    method: 'GET', guildId, silent: true, errorContext: 'API Error (Nickname Renames):',
+  });
+}
+
+export async function restoreNickname(renameId: string, guildId = authStore.selectedGuildId) {
+  return dashboardRequest<{ ok: true; authorized: boolean }>(`/nickname-moderation/renames/${renameId}/restore`, {
+    method: 'POST', payload: {}, guildId, errorContext: 'API Error (Nickname Restore):',
   });
 }
 

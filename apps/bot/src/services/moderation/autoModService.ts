@@ -9,7 +9,7 @@ import { logger } from '../../utils/logger.js';
 import { isChannelExempt } from '../../utils/channelExemption.js';
 import { cache } from '../../utils/cache.js';
 import { getAutomodWarnWeight, registerWarnSanction, registerTimeoutSanction } from './sanctionService.js';
-import { loadBannedWords, loadGlobalWords, loadCustomWords } from './bannedWordsService.js';
+import { loadSelectedWords } from './bannedWordsService.js';
 import { isReservedByNicknameModeration } from './nicknameModerationService.js';
 import { mirrorModlogToStaffServer } from '../staff/staffServerService.js';
 import { getUppercasePercentage } from './capsDetection.js';
@@ -612,6 +612,7 @@ export async function syncDiscordAutoModProfileRule(client: Client, guildId: str
         nicknameModerationBypass: true,
         nickModCheckGlobal: true,
         nickModCheckCustom: true,
+        nickModDisabledCategories: true,
       }
     });
 
@@ -642,16 +643,11 @@ export async function syncDiscordAutoModProfileRule(client: Client, guildId: str
     }
 
     // Charger les mots bannis
-    const checkGlobal = guildDb.nickModCheckGlobal ?? true;
-    const checkCustom = guildDb.nickModCheckCustom ?? true;
-    let bannedWords: string[] = [];
-    if (checkGlobal && checkCustom) {
-      bannedWords = await loadBannedWords(guildId);
-    } else if (checkGlobal) {
-      bannedWords = await loadGlobalWords();
-    } else if (checkCustom) {
-      bannedWords = await loadCustomWords(guildId);
-    }
+    const bannedWords = await loadSelectedWords(guildId, {
+      checkGlobal: guildDb.nickModCheckGlobal,
+      checkCustom: guildDb.nickModCheckCustom,
+      disabledCategories: guildDb.nickModDisabledCategories,
+    });
 
     // Limites de Discord: mots clés <= 60 caractères, max 1000 mots
     const keywords = bannedWords

@@ -159,6 +159,7 @@ export function registerReadConfigsTools(ctx: McpToolContext) {
             nickModCheckInvisible: true,
             nickModCheckGlobal: true,
             nickModCheckCustom: true,
+            nickModDisabledCategories: true,
           }
         });
         return ok(guild);

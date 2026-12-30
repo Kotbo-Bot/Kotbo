@@ -2644,6 +2644,7 @@
   "rpg_item_no_clan_desc": "**{item}** verse des points de clan : rejoignez un clan avant de le consommer, sinon il serait perdu.",
   "nickmod_safe_nickname": "pseudo non conforme | automod",
   "nickmod_rename_reason": "Automod : pseudo non conforme - original : \"{original}\"",
+  "nickmod_restore_reason": "Pseudo rendu depuis le dashboard",
   "nickmod_log_title_auto": "Pseudo non conforme | Automod",
   "nickmod_log_title_rescan": "Pseudo non conforme | Rescan",
   "nickmod_log_member": "Membre",

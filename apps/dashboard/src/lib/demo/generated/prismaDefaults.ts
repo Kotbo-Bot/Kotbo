@@ -954,6 +954,18 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "createdAt": "__NOW__",
     "updatedAt": "__NOW__"
   },
+  "NicknameRename": {
+    "id": "",
+    "guildId": "",
+    "userId": "",
+    "originalName": "",
+    "originalNickname": null,
+    "word": null,
+    "source": "",
+    "createdAt": "__NOW__",
+    "restoredAt": null,
+    "restoredBy": null
+  },
   "EmojiBanRule": {
     "id": "",
     "guildId": "",
@@ -3422,6 +3434,7 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "nickModCheckInvisible": true,
     "nickModCheckGlobal": true,
     "nickModCheckCustom": true,
+    "nickModDisabledCategories": [],
     "nickModDiscordAutoModSync": false,
     "githubReleasesEnabled": false,
     "githubReleasesChannelId": null,
