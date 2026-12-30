@@ -1371,8 +1371,8 @@
               </ListRow>
               {#if ticketInactivityEnabled}
                 {@render numberRow(m.e1_tickets_delay_hours(), 'tkc-inactivity-hours', ticketInactivityHours, (v) => (ticketInactivityHours = v), 1, 168, m.tkc2_unit_h())}
-                <ListRow stacked label={m.e1_tickets_inactivity_message_label()}>
-                  <FormTextarea id="tkc-inactivity-message" ariaLabel={m.e1_tickets_inactivity_message_label()} bind:value={ticketInactivityMessage} placeholder={m.e1_tickets_inactivity_ph({ user: '{user}' })} className="w-full h-20" />
+                <ListRow stacked label={m.e1_tickets_inactivity_message_label({ user: '{user}' })}>
+                  <FormTextarea id="tkc-inactivity-message" ariaLabel={m.e1_tickets_inactivity_message_label({ user: '{user}' })} bind:value={ticketInactivityMessage} placeholder={m.e1_tickets_inactivity_ph({ user: '{user}' })} className="w-full h-20" />
                 </ListRow>
                 <ListRow label={m.tkr_close_enable()} description={m.tkr_close_desc()}>
                   <ToggleSwitch checked={ticketInactivityCloseEnabled} onToggle={(v) => (ticketInactivityCloseEnabled = v)} ariaLabel={m.tkr_close_enable()} />
@@ -1563,11 +1563,11 @@
             <div class="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
               <div class={formCardClass}>
                 <label class="block">
-                  <span class={labelClass}>{m.e1_tickets_welcome_title_label()}</span>
+                  <span class={labelClass}>{m.e1_tickets_welcome_title_label({ type_label: '{type_label}' })}</span>
                   <FormInput type="text" bind:value={ticketWelcomeTitle} placeholder={m.e1_tickets_welcome_title_ph({ type_label: '{type_label}' })} className="w-full" />
                 </label>
                 <label class="block">
-                  <span class={labelClass}>{m.e1_tickets_welcome_desc_label()}</span>
+                  <span class={labelClass}>{m.e1_tickets_welcome_desc_label({ user: '{user}', staff_mention: '{staff_mention}', reason: '{reason}', description: '{description}' })}</span>
                   <FormTextarea bind:value={ticketWelcomeDesc} placeholder={m.e1_tickets_welcome_desc_ph({ user: '{user}', staff_mention: '{staff_mention}' })} className="w-full h-32" />
                   <span class="mt-1 block text-2xs text-on-surface-variant">{m.e1_tickets_default_hint()}</span>
                 </label>

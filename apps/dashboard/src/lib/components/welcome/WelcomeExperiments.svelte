@@ -392,7 +392,7 @@
             <input class="input" maxlength="40" aria-label={m.wx_field_variant_name()} bind:value={variant.name} />
             <input class="input" type="number" min="1" max="100" aria-label={m.wx_field_weight()} bind:value={variant.weight} />
           </div>
-          <textarea class="input h-24 mt-2" maxlength="2000" aria-label={m.wx_field_message()} bind:value={variant.message} placeholder={index === 0 ? m.wx_field_message_control_ph() : m.wx_field_message_ph()}></textarea>
+          <textarea class="input h-24 mt-2" maxlength="2000" aria-label={m.wx_field_message()} bind:value={variant.message} placeholder={index === 0 ? m.wx_field_message_control_ph() : m.wx_field_message_ph({ user: '{user}' })}></textarea>
           <div class="grid gap-3 sm:grid-cols-2 mt-2">
             <label class="text-2xs text-on-surface-variant">
               {m.wx_field_image()}
