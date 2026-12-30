@@ -309,11 +309,13 @@ export async function findOngoingGroupSanction(guild: Guild, userId: string): Pr
     where: { guildId: guild.id, targetUserId: { in: others }, status: SanctionStatus.ACTIVE, type: { in: ONGOING_TYPES }, archivedAt: null },
     orderBy: { createdAt: 'desc' },
   });
-  if (active) return active;
+  return active ?? findStandingBan(guild, others);
+}
 
-  // Un bannissement définitif est clos dès qu'il est posé : on regarde si le compte l'est toujours.
+/** Un bannissement définitif est clos dès qu'il est posé : on regarde si le compte l'est toujours. */
+async function findStandingBan(guild: Guild, userIds: string[]): Promise<Sanction | null> {
   const bans = await prisma.sanction.findMany({
-    where: { guildId: guild.id, targetUserId: { in: others }, type: SanctionType.BAN, archivedAt: null },
+    where: { guildId: guild.id, targetUserId: { in: userIds }, type: SanctionType.BAN, archivedAt: null },
     orderBy: { createdAt: 'desc' },
     take: 5,
   });
@@ -390,11 +392,52 @@ export async function onAccountsLinked(client: Client, guildId: string, userIds:
   const guild = client.guilds.cache.get(guildId);
   if (!guild) return;
   const settings = await getLinkedSanctionSettings(guildId);
+  await syncOngoingSanctions(guild, userIds, settings).catch((error) => {
+    logger.error('LinkedSanctions', `Rattrapage des sanctions impossible (${userIds.join(', ')}):`, error);
+  });
+  if (!settings.oneAccountPerPerson) return;
   for (const userId of userIds) {
     const member = await guild.members.fetch(userId).catch(() => null);
-    if (!member) continue;
-    if (settings.oneAccountPerPerson) await enforceOneAccount(member).catch(() => null);
-    if (settings.trapMode) await enforceGroupSanction(member, 'message').catch(() => null);
+    if (member) await enforceOneAccount(member).catch(() => null);
+  }
+}
+
+/**
+ * Recopie les sanctions encore en cours sur tout le groupe, y compris sur les
+ * comptes absents (un bannissement se pose par id). Une par nature, et le
+ * bannissement définitif l'emporte : une copie temporaire débannirait à échéance.
+ */
+async function syncOngoingSanctions(guild: Guild, userIds: string[], settings: LinkedSanctionSettings): Promise<void> {
+  const ids = [...new Set((await Promise.all(userIds.map((id) => altAccountService.getAllLinkedUserIds(guild.id, id)))).flat())];
+  if (ids.length < 2) return;
+
+  const active = await prisma.sanction.findMany({
+    where: { guildId: guild.id, targetUserId: { in: ids }, status: SanctionStatus.ACTIVE, type: { in: ONGOING_TYPES }, archivedAt: null },
+    orderBy: { createdAt: 'desc' },
+  });
+  const ban = await findStandingBan(guild, ids);
+
+  const done = new Set<string>();
+  for (const lead of ban ? [ban, ...active] : active) {
+    const key = propagationKeyOf(lead.type);
+    if (!key || done.has(key) || !(settings.trapMode || settings.propagate[key])) continue;
+    done.add(key);
+
+    // Un compte qui porte déjà la même sanction n'en reçoit pas un double.
+    const covered = new Set(active.filter((s) => s.type === lead.type).map((s) => s.targetUserId));
+    const touched: string[] = [];
+    for (const userId of ids) {
+      if (covered.has(userId)) continue;
+      const reason = `[Comptes liés] ${lead.reason.replace('[Comptes liés] ', '')}`;
+      const copy = await applyGroupSanction({ guild, lead, userId, reason }).catch((error) => {
+        logger.error('LinkedSanctions', `Copie de la sanction ${lead.id} sur ${userId} impossible:`, error);
+        return null;
+      });
+      if (copy) touched.push(userId);
+    }
+    if (touched.length === 0) continue;
+    broadcastDashboardStateChange(guild.id, 'sanctions_updated');
+    await postGroupLog(guild, lead, touched, [], 'propagated').catch(() => null);
   }
 }
 

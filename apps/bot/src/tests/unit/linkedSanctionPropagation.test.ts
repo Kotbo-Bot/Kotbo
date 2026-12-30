@@ -189,6 +189,30 @@ describe('propagation aux comptes liés', () => {
   });
 });
 
+describe('rattrapage à la liaison', () => {
+  test('un bannissement définitif en cours s\'applique aux comptes liés, même absents, sans mode Piège', async () => {
+    const lead = makeRow({ status: 'RESOLVED' });
+    rows.push(lead);
+    bannedIds.add(LEAD_USER);
+    members.delete(ALT_2);
+
+    await service.onAccountsLinked(client, GUILD, [LEAD_USER, ALT_1]);
+    await service.onAccountsLinked(client, GUILD, [LEAD_USER, ALT_1]);
+
+    expect(banCalls.sort()).toEqual([ALT_1, ALT_2]);
+  });
+
+  test('un type désactivé ou un bannissement déjà levé ne s\'applique pas', async () => {
+    rows.push(makeRow({ status: 'RESOLVED' }));
+    await service.onAccountsLinked(client, GUILD, [LEAD_USER, ALT_1]);
+    metadata = { linkedSanctions: { propagate: { BAN: false } } };
+    bannedIds.add(LEAD_USER);
+    await service.onAccountsLinked(client, GUILD, [LEAD_USER, ALT_1]);
+
+    expect(banCalls).toEqual([]);
+  });
+});
+
 describe('levée d\'un groupe', () => {
   test('lève tous les bannissements du groupe et clôt les sanctions actives', async () => {
     const lead = makeRow({});
