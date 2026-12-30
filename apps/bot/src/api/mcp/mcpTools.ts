@@ -63,6 +63,9 @@ import { registerTournamentTools } from './tools/tournaments.js';
 import { registerReactionRoleTools } from './tools/reaction-roles.js';
 import { registerConfessionTools } from './tools/confessions.js';
 import { registerDropTools } from './tools/drops.js';
+import { registerFunChannelTools } from './tools/fun-channels.js';
+import { registerArchipelagoTools } from './tools/archipelago.js';
+import { registerPrestigeTools } from './tools/prestige.js';
 import { withKeyAccessGate, withModuleGate, type McpKeyRule } from './toolModules.js';
 import { withCellRoleGuard, withWellbeingChannelGuard, type AlertChannel, type RoleRef } from './wellbeingGuard.js';
 import { markAudited, withAuditTrail, withKeyName } from './auditTrail.js';
@@ -276,4 +279,7 @@ export function registerMcpTools(
   registerReactionRoleTools(ctx);
   registerConfessionTools(ctx);
   registerDropTools(ctx);
+  registerFunChannelTools(ctx);
+  registerArchipelagoTools(ctx);
+  registerPrestigeTools(ctx);
 }

@@ -115,11 +115,15 @@ propriétaire y est refusée.
 | Rôles par réaction | `reaction-roles.ts` | idem |
 | Confessions | `confessions.ts` | idem |
 | Drops | `drops.ts` | idem |
+| Salons fun | `fun-channels.ts` | idem |
+| L'Archipel | `archipelago.ts` | idem |
+| Prestige | `prestige.ts` | idem |
 
 Restent dans le dashboard :
 
 - confessions : l'auteur, les révélations et l'affichage des auteurs au staff ;
 - tournois : les codes d'équipe ;
+- prestige : l'échelle des paliers, la création des rôles en série et l'érosion.
 
 ## Mode compact
 

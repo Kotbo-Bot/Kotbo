@@ -84,6 +84,9 @@ describe('module d\'un outil MCP', () => {
     ['create_reaction_role_menu', 'reaction_roles'],
     ['get_confessions', 'confessions'],
     ['update_drop_type', 'drops'],
+    ['reset_fun_game', 'fun'],
+    ['get_archipelago', 'archipelago'],
+    ['set_prestige_tier_role', 'prestige'],
   ])('%s relève de %s', (name, moduleKey) => {
     expect(mcpToolModule(name)).toBe(moduleKey);
   });
