@@ -16,12 +16,12 @@
   import { m, dateLocale } from '../lib/i18n';
   import { deleteHelloAsso, fetchHelloAsso, fetchHelloAssoPayments, saveHelloAsso, type HelloAssoPayment, type HelloAssoState } from '../lib/api';
 
-  let state = $state<HelloAssoState | null>(null);
+  let view = $state<HelloAssoState | null>(null);
   let loading = $state(true);
   let saving = $state(false);
   let form = $state({ organizationSlug: '', clientId: '', clientSecret: '', formSlug: '', minAmount: null as number | null, acceptMemberships: true });
 
-  const connection = $derived(state?.connection ?? null);
+  const connection = $derived(view?.connection ?? null);
 
   let tab = $state('overview');
   let payments = $state<HelloAssoPayment[]>([]);
@@ -56,7 +56,7 @@
   }
 
   function apply(next: HelloAssoState | null) {
-    state = next;
+    view = next;
     const saved = next?.connection;
     form = {
       organizationSlug: saved?.organizationSlug ?? '',
@@ -71,7 +71,7 @@
   onMount(async () => {
     try {
       apply(await fetchHelloAsso());
-      if (state?.connection) await loadPayments();
+      if (view?.connection) await loadPayments();
     } catch {
       toast.error(m.ha_load_error());
     } finally {
@@ -131,7 +131,7 @@
 <ModulePage title={m.ha_title()} description={m.ha_subtitle()} icon="coins" featureKey="helloasso">
   {#if loading}
     <Skeleton height="h-64" />
-  {:else if state}
+  {:else if view}
     <div class="space-y-4">
       {#if currentStep}
         <ol class="flex flex-wrap gap-4 text-body-sm">
@@ -172,7 +172,7 @@
       {:else if activeTab === 'triggers'}
         <Triggers />
       {:else}
-      {#if connection && !state.workflowReady && !anyFeature}
+      {#if connection && !view.workflowReady && !anyFeature}
         <Callout variant="warning" title={m.ha_workflow_missing()}>
           {#snippet actions()}
             <Button size="sm" onclick={() => router.goto('/workflows')}>{m.ha_workflow_open()}</Button>
