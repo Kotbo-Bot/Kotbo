@@ -31,6 +31,7 @@ function mockerModule(relatif: string, overrides: Record<string, unknown>): void
 
 const realDiscordUtils = await import('../../utils/discord.js');
 mockerModule('../../utils/db', { default: prismaMock, prisma: prismaMock, prismaRead: prismaMock });
+mockerModule('../../services/core/moduleGate', { isModuleEnabled: async () => true });
 mockerModule('../../utils/discord', { ...realDiscordUtils, RENAME_TIMEOUT_MS: RENAME_BOUND_MS });
 
 const { registerStatsChannelListener, updateGuildStats } = await import('../../events/stats.js');
@@ -70,6 +71,8 @@ const guild = {
 const handlers = new Map<string, (...args: unknown[]) => void>();
 const client = {
   guilds: { cache: new Collection<string, unknown>([[GUILD_ID, guild]]) },
+  // Comme en service : les écouteurs sont enregistrés pendant `ClientReady`.
+  isReady: () => true,
   on: (event: string, handler: (...args: unknown[]) => void) => {
     handlers.set(event, handler);
     return client;
@@ -132,7 +135,7 @@ describe('renommage borné des salons statistiques', () => {
 
     try {
       registerStatsChannelListener(client);
-      handlers.get(Events.ClientReady)?.();
+      expect(handlers.has(Events.ClientReady)).toBe(false);
       expect(globalTicks).toHaveLength(1);
 
       // L'intervalle de 10 minutes tombe alors que la première passe n'est pas finie :

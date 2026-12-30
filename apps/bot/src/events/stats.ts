@@ -8,6 +8,7 @@ import { readStatsConfig } from '../services/analytics/statsConfig.js';
 import * as m from '../lib/paraglide/messages.js';
 import { resolveGuildLocale } from '../utils/i18n.js';
 import { isInstanceBlocked } from '../services/system/instanceBlock.js';
+import { isModuleEnabled } from '../services/core/moduleGate.js';
 
 const updateTimeouts = new Map<string, NodeJS.Timeout>();
 
@@ -19,10 +20,15 @@ const pendingRenames = new Set<string>();
 let globalPassRunning = false;
 
 export function registerStatsChannelListener(client: Client): void {
-  client.on(Events.ClientReady, () => {
-    updateAllGuildsStats(client);
-    setInterval(() => { if (!isInstanceBlocked()) void updateAllGuildsStats(client); }, 10 * 60 * 1000);
-  });
+  const start = () => {
+    const pass = () => updateAllGuildsStats(client)
+      .catch((err) => logger.error('StatsChannels', 'Passe globale en échec :', err));
+    void pass();
+    setInterval(() => { if (!isInstanceBlocked()) void pass(); }, 10 * 60 * 1000);
+  };
+  // Enregistré pendant `ClientReady`, émis une seule fois : l'attendre ne démarrerait jamais.
+  if (client.isReady()) start();
+  else client.once(Events.ClientReady, start);
 
   client.on(Events.GuildMemberAdd, (member) => {
     triggerDebouncedUpdate(client, member.guild.id);
@@ -54,13 +60,14 @@ async function updateAllGuildsStats(client: Client): Promise<void> {
   globalPassRunning = true;
   try {
     const activeConfigs = await prisma.guild.findMany({
-      where: { statsEnabled: true },
+      // Les serveurs d'un autre shard ou d'un bot perso ont leur propre passe.
+      where: { statsEnabled: true, id: { in: [...client.guilds.cache.keys()] } },
       select: { id: true }
     });
 
     for (const config of activeConfigs) {
       try {
-        await updateGuildStats(client, config.id);
+        if (await isModuleEnabled(config.id, 'analytics')) await updateGuildStats(client, config.id);
       } catch (err) {
         logger.error('StatsChannels', `Erreur lors de la mise à jour globale des stats pour ${config.id} :`, err);
       }
