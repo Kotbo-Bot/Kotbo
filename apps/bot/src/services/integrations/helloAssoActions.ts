@@ -21,6 +21,8 @@ import {
 
 const LOG = 'HelloAsso';
 const DAY = 86_400_000;
+/** Nom et e-mail du payeur sont effacés au bout de 13 mois. */
+const PAYER_RETENTION_MS = 396 * DAY;
 
 const euros = (cents: number, locale: string) =>
   (cents / 100).toLocaleString(locale, { style: 'currency', currency: 'EUR', maximumFractionDigits: cents % 100 ? 2 : 0 });
@@ -167,6 +169,10 @@ async function remind(guild: Guild, features: HelloAssoFeatures, payment: HelloA
 }
 
 async function sweep(client: Client): Promise<void> {
+  await prisma.helloAssoPayment.updateMany({
+    where: { createdAt: { lt: new Date(Date.now() - PAYER_RETENTION_MS) }, OR: [{ payerName: { not: null } }, { payerEmail: { not: null } }] },
+    data: { payerName: null, payerEmail: null },
+  });
   const connections = await prisma.helloAssoConnection.findMany({ select: { guildId: true, features: true } });
   for (const connection of connections) {
     const guild = client.guilds.cache.get(connection.guildId);

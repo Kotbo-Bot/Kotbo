@@ -134,6 +134,7 @@ const STATIC_SOURCES: GdprSource[] = [
   { category: 'identity', key: 'wrappedSlideReaction', label: 'Réactions au Wrapped du serveur', model: 'wrappedSlideReaction', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'wrappedBaseline', label: 'XP et solde de référence', model: 'wrappedBaseline', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'identity', key: 'voiceCoPresenceDailyStat', label: 'Temps de vocal partagé', model: 'voiceCoPresenceDailyStat', where: ({ discordId }) => ({ OR: [{ userIdA: discordId }, { userIdB: discordId }] }), project: projectVoiceCoPresence },
+  { category: 'identity', key: 'helloAssoPayment', label: 'Paiements HelloAsso', model: 'helloAssoPayment', where: ({ discordId }) => ({ userId: discordId }), project: ({ emailHash: _emailHash, ...payment }) => payment },
   { category: 'identity', key: 'boostEvent', label: 'Boosts du serveur', model: 'boostEvent', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'moderation', key: 'discordAutoModEvent', label: "Événements de l'automod Discord", model: 'discordAutoModEvent', where: ({ discordId }) => ({ userId: discordId }) },
   { category: 'moderation', key: 'tagAutomodEvent', label: "Événements de l'automod des tags", model: 'tagAutomodEvent', where: ({ discordId }) => ({ userId: discordId }) },

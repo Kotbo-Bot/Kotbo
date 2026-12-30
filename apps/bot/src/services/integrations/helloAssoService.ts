@@ -21,7 +21,6 @@ import { onNewPayment, rolesStillDue } from './helloAssoActions.js';
 
 const API = 'https://api.helloasso.com';
 /** Au-delà, le nom et l'e-mail du payeur sont effacés. */
-const PAYER_RETENTION_MS = 396 * 24 * 3_600_000;
 export const HELLOASSO_EVENT = 'helloasso:paid';
 export const HELLOASSO_EVENTS = [
   HELLOASSO_EVENT, 'helloasso:membership', 'helloasso:donation', 'helloasso:ticket',
@@ -190,10 +189,6 @@ async function recordOrder(connection: Connection, orderId: string) {
   if (!order || order.email === '' || order.organizationSlug.toLowerCase() !== connection.organizationSlug.toLowerCase()) return null;
   if (order.paidCents <= 0 && !(order.isMembership && order.totalCents === 0)) return null;
 
-  await prisma.helloAssoPayment.updateMany({
-    where: { guildId: connection.guildId, createdAt: { lt: new Date(Date.now() - PAYER_RETENTION_MS) }, payerEmail: { not: null } },
-    data: { payerName: null, payerEmail: null },
-  });
   const where = { guildId_orderId: { guildId: connection.guildId, orderId: order.orderId } };
   const known = await prisma.helloAssoPayment.findUnique({ where });
   if (known) return { order, payment: known, isNew: false };
