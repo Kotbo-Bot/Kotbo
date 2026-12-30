@@ -2,6 +2,7 @@ import { OpenAPIHono } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import type { Client } from 'discord.js';
 import { getApiUrl, getDashboardUrl } from '../../../shared.js';
+import { relayedClientIp } from '../../../shared/clientIp.js';
 import { getAllInstances } from '../../../../utils/instanceResolver.js';
 import { logger } from '../../../../utils/logger.js';
 import { handleSiteRequest, robotsTxt } from '../../../../services/site/sitePages.js';
@@ -24,12 +25,6 @@ const RATE_WINDOW_MS = 60_000;
 const RATE_MAX = 240;
 const MAX_TRACKED = 20_000;
 const hits = new Map<string, number[]>();
-
-function clientIp(c: Context): string {
-  const forwarded = c.req.header('x-forwarded-for');
-  if (forwarded) return forwarded.split(',')[0].trim();
-  return c.req.header('cf-connecting-ip') ?? c.req.header('x-real-ip') ?? 'unknown';
-}
 
 function rateLimited(ip: string): boolean {
   const now = Date.now();
@@ -121,7 +116,7 @@ export function createSiteRenderRouter(client: Client): OpenAPIHono {
       return c.redirect(`${getDashboardUrl().replace(/\/$/, '')}/s${rest}${url.search}`, 302);
     }
 
-    const ip = clientIp(c);
+    const ip = relayedClientIp(c) ?? 'unknown';
     if (rateLimited(ip)) {
       return c.body('Trop de requêtes', 429, { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': '60' });
     }

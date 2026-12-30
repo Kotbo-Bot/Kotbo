@@ -8,6 +8,7 @@
 import type { Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import type { Client } from 'discord.js';
+import { clientIp } from '../../shared/clientIp.js';
 import {
   HttpError,
   auditActorStore,
@@ -91,8 +92,7 @@ export function fail(c: Context, err: unknown, fallbackMessage: string, scope = 
 export const auditUserOf = (c: Context): string =>
   c.var.dashboardUser.username ?? `User${c.var.dashboardUser.userId}`;
 
-export const requestIp = (c: Context): string | null =>
-  c.req.header('x-forwarded-for')?.split(',')[0].trim() || null;
+export { clientIp as requestIp };
 
 /** Session obligatoire, avec le 401 JSON qu'attend le dashboard. */
 export const dashboardAuth = createMiddleware(async (c, next) => {
@@ -127,7 +127,7 @@ export function guildRoute(client: Client, options: { invalidateCache?: boolean 
       const method = c.req.method;
       const context = errorContext.getStore();
       if (context) context.guildId = parts[3];
-      await auditGlobalAdminWrite(client, user, parts, method, requestIp(c));
+      await auditGlobalAdminWrite(client, user, parts, method, clientIp(c));
       const gate = await evaluateGuildGate(client, user, parts, method);
       if (gate.denied) return c.json(gate.denied.body, gate.denied.status as 403);
       c.set('access', gate.access);
