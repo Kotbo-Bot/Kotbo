@@ -57,9 +57,7 @@
     daysLeftInMonth,
     forecast,
     FORECAST_MIN_DAYS,
-    movingAverage,
     resolveGranularity,
-    smoothingWindow,
     trendPct,
     type Granularity,
     type ResolvedGranularity,
@@ -114,7 +112,7 @@
   // ── Réglages retenus ───────────────────────────────────────────────────────
   const PREFS_KEY = 'kotbo.analytics.chart';
 
-  function readPrefs(): { granularity?: Granularity; view?: View; smooth?: boolean; forecast?: boolean } {
+  function readPrefs(): { granularity?: Granularity; view?: View; forecast?: boolean } {
     try {
       return JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}');
     } catch {
@@ -125,11 +123,10 @@
   const stored = typeof window === 'undefined' ? {} : readPrefs();
   let granularity = $state<Granularity>(stored.granularity ?? 'auto');
   let view = $state<View>(stored.view ?? 'line');
-  let smooth = $state(stored.smooth ?? false);
   let showForecast = $state(stored.forecast ?? false);
 
   $effect(() => {
-    const prefs = { granularity, view, smooth, forecast: showForecast };
+    const prefs = { granularity, view, forecast: showForecast };
     try {
       localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
     } catch {
@@ -263,15 +260,6 @@
   const chartPrevious = $derived(
     compare && !stacked
       ? { label: m.anx_trend_previous(), values: projection ? [...shaped.previous, ...pad(projection.values.length)] : shaped.previous }
-      : null,
-  );
-
-  const chartSmoothed = $derived(
-    smooth && !stacked
-      ? {
-          label: m.anx_series_smoothed(),
-          values: [...movingAverage(shaped.values, smoothingWindow(resolved)), ...(projection ? pad(projection.values.length) : [])],
-        }
       : null,
   );
 
@@ -463,9 +451,6 @@
       </div>
     </div>
   <div class="chart-card__layers">
-    <button type="button" class="filter-pill" aria-pressed={smooth} disabled={stacked} onclick={() => (smooth = !smooth)}>
-      {m.anx_opt_smooth()}
-    </button>
     <button type="button" class="filter-pill" aria-pressed={compare} disabled={stacked} onclick={onToggleCompare}>
       {m.anx_opt_previous()}
     </button>
@@ -567,7 +552,6 @@
         mode={chartMode}
         main={chartMain}
         previous={chartPrevious}
-        smoothed={chartSmoothed}
         projection={chartProjection}
         {markers}
         format={metric.format}
