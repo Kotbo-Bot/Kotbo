@@ -28,14 +28,14 @@ export const isReadTool = (name: string) => /^(get|list|search|read)_/.test(name
 
 type Tool = { config: McpToolConfig; handler: McpToolHandler };
 
-function collectTools(guildId: string, permissions: Parameters<typeof registerMcpTools>[2], client: Client, ownerId: string | null, keyId: string) {
+function collectTools(guildId: string, client: Client, key: ApiKey) {
   const tools = new Map<string, Tool>();
   const collector = {
     registerTool: (name: string, config: McpToolConfig, handler: McpToolHandler) => {
       if (isReadTool(name)) tools.set(name, { config, handler });
     },
   };
-  registerMcpTools(collector as unknown as McpServer, guildId, permissions, client, { ownerId, keyId });
+  registerMcpTools(collector as unknown as McpServer, guildId, key.permissions, client, { ownerId: key.ownerId ?? null, keyId: key.id, keyName: key.name });
   return tools;
 }
 
@@ -131,7 +131,7 @@ export function createRestApiRouter(client: Client) {
     if (auth instanceof Response) return auth;
     const { key } = auth;
 
-    const tools = collectTools(guildId, key.permissions, client, key.ownerId ?? null, key.id);
+    const tools = collectTools(guildId, client, key);
     const toolName = c.req.param('toolName');
 
     if (!toolName) {

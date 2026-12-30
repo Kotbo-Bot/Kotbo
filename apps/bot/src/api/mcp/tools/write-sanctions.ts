@@ -2,7 +2,7 @@
 import { releaseJail } from '../../../services/moderation/jailService.js';
 import { generateTranscriptFromMessages } from '../../../services/features/transcriptService.js';
 import { decideAppeal, ensureDefaultAppealForm, getAppealConfig, requestAppealInfo, sendPreActionAppealDM, upsertAppealConfig } from '../../../services/moderation/banAppealService.js';
-import { recordAppliedSanction, registerBanSanction, registerKickSanction, registerTimeoutSanction, registerWarnSanction, runGuildBan } from '../../../services/moderation/sanctionService.js';
+import { recordAppliedSanction, registerBanSanction, registerKickSanction, registerSoftbanSanction, registerTimeoutSanction, registerWarnSanction, runGuildBan } from '../../../services/moderation/sanctionService.js';
 import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
 import { loadEvidenceMessages, MAX_EVIDENCE_MESSAGES, parseEvidenceLinks } from '../../evidence.js';
@@ -11,6 +11,8 @@ import { z } from 'zod';
 import { type McpToolContext, err, ok, resolveChannel, resolveMember, toolError } from '../toolkit.js';
 
 const MAX_TIMEOUT_SECONDS = 27 * 24 * 60 * 60;
+/** Un softban sert à effacer les messages récents : même fenêtre que la commande /sanction softban. */
+const SOFTBAN_DELETE_SECONDS = 7 * 24 * 60 * 60;
 const MAX_TEMP_BAN_SECONDS = 365 * 24 * 60 * 60;
 
 export function registerWriteSanctionsTools(ctx: McpToolContext) {
@@ -42,6 +44,10 @@ export function registerWriteSanctionsTools(ctx: McpToolContext) {
         }
         if (type === 'TIMEOUT' && duration_seconds! > MAX_TIMEOUT_SECONDS) {
           return err('duration_seconds ne peut pas dépasser 27 jours pour un TIMEOUT');
+        }
+
+        if (type === 'BAN' && duration_seconds) {
+          return err('Un BAN est définitif : utilise TEMP_BAN pour une durée, ou retire duration_seconds.');
         }
 
         const resolved = await resolveMember(guildId, member);
@@ -92,22 +98,25 @@ export function registerWriteSanctionsTools(ctx: McpToolContext) {
               client,
               ...(duration_seconds ? { temporaryDurationMs: duration_seconds * 1000 } : {}),
             }));
+          } else if (type === 'SOFTBAN') {
+            if (!target.bannable) return err('Le bot ne peut pas bannir ce membre (hiérarchie des rôles).');
+            await sendPreActionAppealDM(client, guildId, member_id, type).catch(() => false);
+            const motif = `${reason} | ${actorTag}`;
+            await discordGuild.members.ban(member_id, { deleteMessageSeconds: SOFTBAN_DELETE_SECONDS, reason: motif });
+            const lifted = await discordGuild.members.unban(member_id, motif).then(() => true, (e) => {
+              logger.error('MCP', `Softban de ${member_id} sur ${guildId} : débannissement en échec:`, e);
+              return false;
+            });
+            if (!lifted) {
+              await audit(key_name, 'Sanction MCP - SOFTBAN incomplet', `Cible: ${targetData.tag} (${member_id})`, `Banni, mais pas débanni | Raison: ${reason}`);
+              return err("Le membre est banni, mais le débannissement a échoué. Ne relance pas la sanction : débannis-le avec revoke_sanction (type BAN).");
+            }
+            sanction = await recordAppliedSanction(guildId, 'Softban', () => registerSoftbanSanction({ guildId, target: targetData, moderator: actor, reason, client }));
           } else {
             return err(`Type de sanction non supporté via MCP : ${type}`);
           }
 
-          await prisma.dashboardAuditLog.create({
-            data: {
-              guildId,
-              user: actorTag,
-              action: `Sanction MCP - ${type}`,
-              context: `Cible: ${targetData.tag} (${member_id})`,
-              module: 'MCP',
-              eventType: 'Action',
-              details: `Type: ${type} | Cible: ${targetData.tag} | Raison: ${reason}`,
-              dateIso: new Date(),
-            },
-          }).catch((e) => logger.error('MCP', `Audit de la sanction ${type} sur ${member_id} en échec:`, e));
+          await audit(key_name, `Sanction MCP - ${type}`, `Cible: ${targetData.tag} (${member_id})`, `Type: ${type} | Cible: ${targetData.tag} | Raison: ${reason}`);
 
           // Kick et ban passent par recordAppliedSanction : `null` veut dire que Discord a
           // appliqué l'action mais pas le casier. L'agent ne doit pas la relancer.

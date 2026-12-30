@@ -2,6 +2,7 @@
 import { getEvaluationsDashboardData } from '../../../services/staff/staffEvaluationService.js';
 import { getAbsences, getCallPermissionConfig, getCalls, getMeetings, getNotifications, getPolls, getStaffAlertsAndProgression, getStaffCalendarData, getTasks } from '../../../services/staff/staffLeadershipService.js';
 import { getAPIKeys, getStaffHierarchies, getStaffRoles } from '../../../services/staff/staffManagementService.js';
+import { absentUserIds } from '../../../services/staff/absenceStatus.js';
 import { getCandidatures } from '../../../services/staff/recruitmentService.js';
 import prisma from '../../../utils/db.js';
 import { z } from 'zod';
@@ -16,7 +17,7 @@ export function registerReadStaffTools(ctx: McpToolContext) {
       {
         description: 'Récupère la liste des membres du staff du serveur.',
         inputSchema: {
-          include_inactive: z.boolean().default(false).describe('Inclure les membres inactifs'),
+          include_inactive: z.boolean().default(false).describe('Inclure les membres suspendus'),
         },
         _meta: toolMeta,
       },
@@ -24,16 +25,17 @@ export function registerReadStaffTools(ctx: McpToolContext) {
         const staffMembers = await prisma.staffMember.findMany({
           where: {
             guildId,
-            ...(include_inactive ? {} : {}),
+            ...(include_inactive ? {} : { suspendedAt: null }),
           },
           include: {
             absences: {
-              where: { status: { in: ['PENDING', 'APPROVED'] } },
-              select: { id: true, startDate: true, endDate: true, type: true },
+              where: { isVoid: false, status: { in: ['PENDING', 'APPROVED', 'ACKNOWLEDGED'] } },
+              select: { id: true, startDate: true, endDate: true, type: true, status: true },
             },
           },
           orderBy: { joinedStaffAt: 'desc' },
         });
+        const absent = await absentUserIds(guildId, staffMembers.map((s) => s.userId));
 
         return ok(
           staffMembers.map((s) => ({
@@ -43,9 +45,11 @@ export function registerReadStaffTools(ctx: McpToolContext) {
             displayName: s.displayName,
             grade: s.grade,
             joinedStaffAt: s.joinedStaffAt.toISOString(),
-            isCurrentlyAbsent: s.absences.length > 0,
+            suspended: s.suspendedAt !== null,
+            isCurrentlyAbsent: absent.has(s.userId),
             absences: s.absences.map((a) => ({
               type: a.type,
+              status: a.status,
               from: a.startDate.toISOString(),
               until: a.endDate?.toISOString() ?? null,
             })),

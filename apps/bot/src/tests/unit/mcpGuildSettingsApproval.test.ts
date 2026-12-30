@@ -50,7 +50,7 @@ beforeEach(() => {
 
 describe('update_guild_settings', () => {
   test('refuse de toucher au serveur sans approbation staff', async () => {
-    const result = await updateGuildSettings({ name: 'Autre nom', icon_url: 'https://exemple.test/icone.png' });
+    const result = await updateGuildSettings({ name: 'Autre nom', description: 'Autre description' });
 
     expect(result.isError).toBe(true);
     const [content] = result.content;
@@ -60,13 +60,13 @@ describe('update_guild_settings', () => {
 
   test('lie l\'approbation aux réglages modifiés, triés', async () => {
     approved = true;
-    await updateGuildSettings({ name: 'Autre nom', icon_url: 'https://exemple.test/icone.png', approval_id: '0123456789abcdef' });
+    await updateGuildSettings({ name: 'Autre nom', description: 'Autre description', approval_id: '0123456789abcdef' });
 
     expect(consumed).toEqual([
       {
         guildId: GUILD_ID,
         context: 'mcp_approve:0123456789abcdef',
-        action: "Demande d'approbation : update_guild_settings:icon_url,name",
+        action: "Demande d'approbation : update_guild_settings:description,name",
       },
     ]);
   });
@@ -77,6 +77,15 @@ describe('update_guild_settings', () => {
 
     expect(result.isError).toBeFalsy();
     expect(edits).toEqual([{ description: 'Nouvelle description', reason: 'Modifié via MCP' }]);
+  });
+
+  test("refuse un chemin de fichier local comme image, sans gâcher l'accord", async () => {
+    approved = true;
+    const result = await updateGuildSettings({ icon_url: '/etc/passwd', approval_id: '0123456789abcdef' });
+
+    expect(result.isError).toBe(true);
+    expect(consumed).toEqual([]);
+    expect(edits).toEqual([]);
   });
 
   test('ne consomme aucune approbation quand rien n\'est à modifier', async () => {

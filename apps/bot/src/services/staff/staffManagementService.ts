@@ -1228,6 +1228,9 @@ export const deleteStaffRole = async (guildId: string, roleId: string) => {
   });
 };
 
+/** Permissions qu'une clé peut porter : celles que le serveur sait réellement honorer. */
+export const ALLOWED_API_KEY_PERMISSIONS = ['recruitment:forms', 'recruitment:manage'] as const;
+
 export const createAPIKey = async (
   guildId: string,
   createdByUserId: string,
