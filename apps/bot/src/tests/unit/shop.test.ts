@@ -210,7 +210,7 @@ describe('décision du staff', () => {
     const row = { id: 'o1', guildId: 'g', buyerId: 'a', recipientId: 'a', price: 100, status: 'PENDING', offerId: null, promoCodeId: null };
     pendingOrder = row;
     // Le second membre du staff a lu la commande avant que le premier la valide.
-    const refusal = decideShopOrder({} as never, 'g', 'o1', false, 'staff', 'non');
+    const refusal = decideShopOrder({} as never, 'g', 'o1', 'staff', false, 'non');
     row.status = 'COMPLETED';
     await expect(refusal).rejects.toMatchObject({ code: 'order_decided' });
     expect(counts.refunds).toBe(0);
