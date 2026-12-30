@@ -1,7 +1,7 @@
 <script lang="ts">
   import ChannelSelect from '../../lib/components/ChannelSelect.svelte';
   import { explainDisabled } from '../../lib/actions/explainDisabled';
-  import { m, dateLocale } from '../../lib/i18n';
+  import { dynamicMessage, m, dateLocale } from '../../lib/i18n';
   import { onMount } from 'svelte';
   import { authStore } from '../../lib/stores/auth.svelte';
   import { dashboardStore } from '../../lib/stores/dashboard.svelte';
@@ -1038,7 +1038,7 @@
                   <label class="block">
                     <span class="text-xs font-medium text-on-surface-variant">{m.rsg_tr_weekday()}</span>
                     <select bind:value={tr.recapWeekday} class="mt-1 w-full rounded-lg bg-surface-container border border-field-border px-3 py-2 text-body-sm text-on-surface">
-                      {#each [1, 2, 3, 4, 5, 6, 0] as day (day)}<option value={day}>{m[`rsg_day_${day}` as 'rsg_day_0']()}</option>{/each}
+                      {#each [1, 2, 3, 4, 5, 6, 0] as day (day)}<option value={day}>{dynamicMessage(`rsg_day_${day}`)}</option>{/each}
                     </select>
                   </label>
                 {/if}
@@ -1074,11 +1074,11 @@
               </label>
               <div>
                 <p class="text-xs font-medium text-on-surface-variant mb-2">{m.rsg_tr_types()}</p>
-                {@render chipPicker(TR_TYPES, tr.modlogTypes ?? [], (v) => m[`rsg_type_${v}` as 'rsg_type_BAN'](), (v) => toggleTr('modlogTypes', v))}
+                {@render chipPicker(TR_TYPES, tr.modlogTypes ?? [], (v) => dynamicMessage(`rsg_type_${v}`) ?? v, (v) => toggleTr('modlogTypes', v))}
               </div>
               <div>
                 <p class="text-xs font-medium text-on-surface-variant mb-2">{m.rsg_tr_sources()}</p>
-                {@render chipPicker(TR_SOURCES, tr.modlogSources ?? [], (v) => m[`rsg_src_${v}` as 'rsg_src_AI'](), (v) => toggleTr('modlogSources', v))}
+                {@render chipPicker(TR_SOURCES, tr.modlogSources ?? [], (v) => dynamicMessage(`rsg_src_${v}`) ?? v, (v) => toggleTr('modlogSources', v))}
               </div>
               <div class="flex items-start justify-between gap-4 rounded-xl border border-outline-variant/30 px-4 py-3">
                 <div class="min-w-0">
