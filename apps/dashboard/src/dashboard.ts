@@ -8,6 +8,7 @@ import './lib/kotboUiBridge'
 import { mount } from 'svelte'
 import './app.css'
 import App from './App.svelte'
+import { isPublicPath } from './lib/publicPaths'
 import { API_BASE_URL } from './lib/api/base'
 
 if (import.meta.env.VITE_DEMO !== '1') {
@@ -75,6 +76,10 @@ window.addEventListener('unhandledrejection', (event) => {
     event.preventDefault()
   }
 })
+
+// La mise en page n'est pas dans le bloc de départ : demandée tout de suite pour
+// les pages qui l'affichent, sans attendre le premier rendu.
+if (!isPublicPath(window.location.pathname)) void import('./lib/components/MainLayout.svelte')
 
 const app = mount(App, {
   target: document.getElementById('app'),

@@ -8,8 +8,8 @@
     Record<string, never>,
     { default: { meta: ReturnType<typeof meta> } }
   >;
-  import MainLayout from "./lib/components/MainLayout.svelte";
-  import AdminShellHost from "./lib/components/admin/AdminShellHost.svelte";
+  import LazyShell from "./lib/components/LazyShell.svelte";
+  import { isPublicPath } from "./lib/publicPaths";
   import { authStore } from "./lib/stores/auth.svelte";
   import { rememberLoginReturn } from "./lib/loginReturn";
   import { dashboardStore } from "./lib/stores/dashboard.svelte";
@@ -102,34 +102,15 @@
   // src/lib/lazyRoutes.ts.
   import Login from "./pages/Login.svelte";
 
+  const loadMainLayout = () => import("./lib/components/MainLayout.svelte");
+  const loadAdminShell = () => import("./lib/components/admin/AdminShellHost.svelte");
+
   const isPublicPage = $derived(
-    /^\/\d{17,19}\/news\/?$/.test($router.path) ||
-      /^\/\d{17,19}\/leveling\/classement(\/\d{17,20})?\/?$/.test($router.path) ||
-      /^\/\d{17,19}\/prestige\/classement\/?$/.test($router.path) ||
-      /^\/\d{17,19}\/leveling\/clan\/?$/.test($router.path) ||
-      /^\/\d{17,19}\/clan\/?$/.test($router.path) ||
-      /^\/\d{17,19}\/rpg\/?$/.test($router.path) ||
-      /^\/\d{17,19}\/clan-rpg\/?$/.test($router.path) ||
-      /^\/\d{17,19}\/giveaways(\/[A-Za-z0-9_-]+)?\/?$/.test($router.path) ||
-      /^\/\d{17,19}\/lotteries(\/[A-Za-z0-9_-]+)?\/?$/.test($router.path) ||
-      /^\/\d{17,19}\/tournaments\/[A-Za-z0-9_-]+\/?$/.test($router.path) ||
-      /^\/\d{17,19}\/brackets\/[A-Za-z0-9_-]+\/?$/.test($router.path) ||
-      /^\/\d{17,19}\/quiz\/[A-Za-z0-9_-]+(\/presentation)?\/?$/.test($router.path) ||
+    isPublicPath($router.path) ||
       // Un membre sans role de staff n'a pas de tableau de bord autour du
       // profil : il le voit comme un visiteur, depuis « Mon espace ».
       ($router.path.startsWith("/profile/") &&
-        (!authStore.isAuthenticated || (authStore.initialized && !authStore.hasGuildAccess))) ||
-      $router.path.startsWith("/transcripts/") ||
-      $router.path.startsWith("/t/") ||
-      $router.path.startsWith("/sanction-evidence/") ||
-      $router.path.startsWith("/form/") ||
-      $router.path.startsWith("/appeal/") ||
-      // Formulaire de support et boutique : ouverts sans compte Discord.
-      $router.path.startsWith("/support/") ||
-      $router.path.startsWith("/boutique/") ||
-      $router.path.startsWith("/verify/") ||
-      // Wrapped partagé : lien public d'un membre, ou version publique d'un serveur.
-      $router.path.startsWith("/w/"),
+        (!authStore.isAuthenticated || (authStore.initialized && !authStore.hasGuildAccess))),
   );
 
   // `/profile/<id>` cible un autre membre, `/profile/<onglet>` mon propre profil :
@@ -870,18 +851,18 @@
             {/await}
           </Route>
         {:else if noGuildAccess || routeFeatureDenied || routeNeedsAdmin}
-          <MainLayout>
+          <LazyShell load={loadMainLayout}>
             <NoAccessNotice reason={noGuildAccess ? "guild" : "feature"} />
-          </MainLayout>
+          </LazyShell>
         {:else if disabledModuleForRoute}
-          <MainLayout>
+          <LazyShell load={loadMainLayout}>
             <ModuleDisabledNotice moduleKey={disabledModuleForRoute} />
-          </MainLayout>
+          </LazyShell>
         {:else if $router.path === "/admin" || $router.path.startsWith("/admin/")}
           {#if authStore.isBotAdmin}
             <!-- Coquille admin persistante : la barre laterale, le bandeau d'en-tete
                  et la sonde de sante restent montes pendant toute la navigation. -->
-            <AdminShellHost>
+            <LazyShell load={loadAdminShell}>
             <LazyRoute
               path="/admin"
               load={() => import("./pages/admin/Overview.svelte")}
@@ -1003,18 +984,18 @@
             <Route fallback>
               <NotFound />
             </Route>
-            </AdminShellHost>
+            </LazyShell>
           {:else if !authStore.initialized}
             <div class="min-h-screen bg-surface flex items-center justify-center">
               <div class="w-8 h-8 rounded-full border-2 border-primary border-t-transparent animate-spin"></div>
             </div>
           {:else}
-            <MainLayout>
+            <LazyShell load={loadMainLayout}>
               <NoAccessNotice reason="feature" />
-            </MainLayout>
+            </LazyShell>
           {/if}
         {:else}
-          <MainLayout>
+          <LazyShell load={loadMainLayout}>
             <LazyRoute
               path="/"
               load={() => import("./pages/Home.svelte")}
@@ -1505,7 +1486,7 @@
             <Route fallback>
               <NotFound />
             </Route>
-          </MainLayout>
+          </LazyShell>
         {/if}
       {:else if $router.path !== "/login"}
         <!-- Fallback for unauthenticated users -->
