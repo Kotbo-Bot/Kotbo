@@ -5053,7 +5053,6 @@
   "am_adminlock_staff_grant": "Donner les rôles Administrateur avec les grades",
   "am_adminlock_staff_grant_desc": "À la montée ou à la descente de grade, Kotbo attribue aussi le rôle Administrateur lié au grade, sans demande d'approbation. Toute personne pouvant gérer les grades peut alors donner ces droits.",
   "ba_page_title": "Contestations de ban",
-  "ba_page_desc": "Un membre banni peut contester son ban avec un formulaire. Tu décides ici.",
   "ba_status_pending": "En attente",
   "ba_status_needs_info": "Attente d'infos",
   "ba_status_accepted": "Accepté",
@@ -5096,7 +5095,6 @@
   "ba_deny": "Refuser",
   "ba_deny_permanent": "Refus définitif",
   "ba_request_info": "Demander plus d'infos",
-  "ba_decision_hint": "Accepter : le membre est débanni et reçoit une invitation en message privé. Refuser : il reçoit ta raison et doit attendre {days} jours avant de recommencer.",
   "ba_decision_label": "Décision : {status}",
   "ba_decided_by": " par {tag}",
   "ba_decided_at": " le {date}",
@@ -25643,5 +25641,7 @@
   "so_less": "Moins",
   "so_more": "Plus",
   "so_empty_day": "Aucune sanction ce jour-là.",
-  "so_reports_todo": "Rapports à rédiger"
+  "so_reports_todo": "Rapports à rédiger",
+  "so_appeals_inbox": "Demandes",
+  "so_appeals_pick": "Choisis une demande dans la liste."
 }

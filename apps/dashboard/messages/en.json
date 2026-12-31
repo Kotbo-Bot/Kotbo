@@ -5053,7 +5053,6 @@
   "am_adminlock_staff_grant": "Grant Administrator roles with staff grades",
   "am_adminlock_staff_grant_desc": "On promotion or demotion, Kotbo also assigns the Administrator role linked to the grade, without an approval request. Anyone who can manage grades can then hand out these rights.",
   "ba_page_title": "Ban appeals",
-  "ba_page_desc": "A banned member can appeal with a form. You decide here.",
   "ba_status_pending": "Pending",
   "ba_status_needs_info": "Awaiting info",
   "ba_status_accepted": "Accepted",
@@ -5096,7 +5095,6 @@
   "ba_deny": "Deny",
   "ba_deny_permanent": "Deny permanently",
   "ba_request_info": "Ask for more info",
-  "ba_decision_hint": "Accept: the member is unbanned and gets an invite by DM. Deny: they get your reason and must wait {days} days before trying again.",
   "ba_decision_label": "Decision: {status}",
   "ba_decided_by": " by {tag}",
   "ba_decided_at": " on {date}",
@@ -25643,5 +25641,7 @@
   "so_less": "Less",
   "so_more": "More",
   "so_empty_day": "No sanction that day.",
-  "so_reports_todo": "Reports to write"
+  "so_reports_todo": "Reports to write",
+  "so_appeals_inbox": "Requests",
+  "so_appeals_pick": "Pick a request from the list."
 }

@@ -1,7 +1,9 @@
 <script lang="ts">
   import AiAssist from '../lib/components/AiAssist.svelte';
   import ChannelSelect from '../lib/components/ChannelSelect.svelte';
-  import { Tabs } from '../lib/components/ui';
+  import '../lib/styles/inbox.css';
+  import { Button, Menu, Segmented, Tabs, type MenuItem } from '../lib/components/ui';
+  import { formatRelative } from '../lib/components/staff/format';
   import { pageTabItems } from '../lib/config/pageTabs';
   import { gotoTab } from '../lib/tabRouting';
   import { onMount } from 'svelte';
@@ -70,7 +72,9 @@
   interface BlacklistEntry { id: string; userId: string; reason: string | null; addedByTag: string | null; createdAt: string; }
 
   // ── State ──────────────────────────────────────────────────────────────────
-  let tab = $state<'queue' | 'history' | 'config' | 'blacklist'>('queue');
+  let tab = $state<'inbox' | 'config' | 'blacklist'>('inbox');
+  let view = $state<'queue' | 'history'>('queue');
+  let pane = $state<'list' | 'conv' | 'info'>('list');
   let appeals = $state<Appeal[]>([]);
   let loading = $state(true);
   let detail = $state<AppealDetail | null>(null);
@@ -131,6 +135,7 @@
   );
   const queue = $derived(appeals.filter(a => a.status === 'PENDING' || a.status === 'NEEDS_INFO'));
   const history = $derived(appeals.filter(a => a.status !== 'PENDING' && a.status !== 'NEEDS_INFO'));
+  const list = $derived(view === 'queue' ? queue : history);
   const publicUrl = $derived(`${window.location.origin}/appeal/${authStore.selectedGuildId}`);
   // Meme garde que l'onglet Configuration de Sanctions.svelte.
   const canManageSanctionSettings = $derived(
@@ -228,7 +233,9 @@
   }
 
   async function openDetail(appealId: string) {
-    if (detail?.appeal.id === appealId) { detail = null; return; }
+    pane = 'conv';
+    if (detail?.appeal.id === appealId) return;
+    detail = null;
     detailLoading = true;
     actionReason = '';
     try {
@@ -325,6 +332,7 @@
       if (res.ok) {
         toast.success(decision === 'ACCEPTED' ? m.ba_accepted_toast() : m.ba_denied_toast());
         detail = null;
+        pane = 'list';
         await loadAppeals();
       } else {
         toast.error((await res.json()).error || m.ba_error());
@@ -347,6 +355,7 @@
       if (res.ok) {
         toast.success(m.ba_info_sent());
         detail = null;
+        pane = 'list';
         await loadAppeals();
       } else {
         toast.error((await res.json()).error || m.ba_error());
@@ -425,38 +434,33 @@
   });
 </script>
 
-<ModulePage
-  title={m.ba_page_title()}
-  description={m.ba_page_desc()}
-  icon="gavel"
-  featureKey="ban_appeals"
->
-  {#snippet actions()}
-    <button onclick={copyPublicUrl}
-      class="px-4 py-2 rounded-xl bg-surface-container text-xs font-bold flex items-center gap-2 hover:bg-surface-container-high transition-colors"
-      title={publicUrl}>
-      <Papicon icon="link" size={14} /> {m.ba_copy_public_link()}
-    </button>
-  {/snippet}
-
-  <!-- Meme montage que les pseudos dans Filtres : la barre de Sanctions reste. -->
-  <Tabs
-    label={m.nav_security_sanctions()}
-    tabs={pageTabItems('/security/sanctions', (id) => id !== 'settings' || canManageSanctionSettings)}
-    active="appeals"
-    onchange={(id) => gotoTab('/security/sanctions', id, 'sanctions')}
-  />
+<ModulePage title={m.ba_page_title()} icon="gavel" featureKey="ban_appeals" headless>
+  {#snippet children({ pageMenu, menuLabel }: { pageMenu: MenuItem[]; menuLabel: string })}
+  <div class="space-y-4">
+    <div class="flex flex-wrap items-center gap-x-5 gap-y-3">
+      <p class="text-2xl font-semibold tracking-tight text-on-surface font-headline" aria-hidden="true">{m.sc_page_title()}</p>
+      <!-- Meme montage que les pseudos dans Filtres : la barre de Sanctions reste. -->
+      <Tabs
+        label={m.nav_security_sanctions()}
+        tabs={pageTabItems('/security/sanctions', (id) => id !== 'settings' || canManageSanctionSettings)}
+        active="appeals"
+        onchange={(id) => gotoTab('/security/sanctions', id, 'sanctions')}
+      />
+      <div class="ml-auto flex flex-wrap items-center gap-2">
+        <Button size="sm" icon="link" title={publicUrl} onclick={copyPublicUrl}>{m.ba_copy_public_link()}</Button>
+        {#if pageMenu.length > 0}<Menu items={pageMenu} label={menuLabel} />{/if}
+      </div>
+    </div>
 
   <Tabs
     label={m.nav_ban_appeals()}
     tabs={[
-      { id: 'queue', label: m.ba_tab_queue({ count: queue.length }) },
-      { id: 'history', label: m.ba_tab_history() },
+      { id: 'inbox', label: m.so_appeals_inbox() },
       { id: 'config', label: m.ba_tab_config() },
       { id: 'blacklist', label: m.ba_tab_blacklist({ count: blacklist.length }) },
     ]}
     active={tab}
-    onchange={(id) => { tab = id as typeof tab; detail = null; }}
+    onchange={(id) => { tab = id as typeof tab; }}
   />
 
   {#if loading}
@@ -464,59 +468,65 @@
       <div class="w-10 h-10 rounded-full border-4 border-primary/20 border-t-primary animate-spin"></div>
     </div>
 
-  {:else if tab === 'queue' || tab === 'history'}
-    {@const list = tab === 'queue' ? queue : history}
-    {#if list.length === 0}
-      <div class="text-center py-16 text-on-surface-variant flex flex-col items-center justify-center">
-        <div class="mb-4 text-on-surface-variant/30">
-          <Papicon icon={tab === 'queue' ? 'check' : 'inbox'} size={48} />
-        </div>
-        <p class="text-sm">{tab === 'queue' ? m.ba_empty_queue() : m.ba_empty_history()}</p>
-      </div>
-    {:else}
-      <div class="space-y-3">
-        {#each list as appeal (appeal.id)}
-          {@const meta = STATUS_META[appeal.status] ?? STATUS_META.PENDING}
-          <div class="rounded-xl border border-outline-variant/20 bg-surface overflow-hidden">
-            <button onclick={() => openDetail(appeal.id)}
-              class="w-full p-4 flex items-center gap-4 hover:bg-surface-container/40 transition-colors text-left">
-              {#if appeal.avatar}
-                <img src={`https://cdn.discordapp.com/avatars/${appeal.userId}/${appeal.avatar}.png?size=64`} alt=""
-                  class="w-10 h-10 rounded-full shrink-0" />
-              {:else}
-                <div class="w-10 h-10 rounded-full bg-surface-container flex items-center justify-center font-bold text-sm shrink-0">
-                  {(appeal.userTag || '?').charAt(0).toUpperCase()}
-                </div>
-              {/if}
-              <div class="flex-1 min-w-0">
-                <p class="font-semibold text-on-surface text-sm truncate">{appeal.userTag || appeal.userId}</p>
-                <p class="text-xs text-on-surface-variant mt-0.5 truncate">
-                  {formatDate(appeal.createdAt)}
-                  {#if appeal.sanctions && appeal.sanctions.length > 0}
-                    · {m.ba_contested_count({ count: appeal.sanctions.length })}
-                  {/if}
-                  {#if appeal.banReason} · {m.ba_ban_label()} {appeal.banReason}{/if}
-                </p>
-              </div>
-              <span class="px-2.5 py-1 rounded-full text-2xs font-bold border shrink-0 {meta.classes}">{meta.label}</span>
-              <Papicon icon={detail?.appeal.id === appeal.id ? 'expand_less' : 'expand_more'} size={18} />
-            </button>
-
-            {#if detail?.appeal.id === appeal.id}
-              <div class="border-t border-outline-variant/10 p-5 space-y-5 bg-surface-container-low/30">
-                {#if detailLoading}
-                  <div class="flex justify-center py-6">
-                    <div class="w-7 h-7 rounded-full border-3 border-primary/20 border-t-primary animate-spin"></div>
-                  </div>
+  {:else if tab === 'inbox'}
+    <div class="tk-shell" data-pane={pane}>
+      <div class="tk-grid">
+        <section class="tk-pane tk-list">
+          <div class="p-3">
+            <Segmented
+              label={m.nav_ban_appeals()}
+              stretch
+              options={[
+                { value: 'queue', label: m.ba_tab_queue({ count: queue.length }) },
+                { value: 'history', label: m.ba_tab_history() },
+              ]}
+              value={view}
+              onchange={(next) => { view = next; detail = null; pane = 'list'; }}
+            />
+          </div>
+          <div class="flex-1 overflow-y-auto border-t border-outline-variant/40">
+            {#each list as appeal, index (appeal.id)}
+              {@const meta = STATUS_META[appeal.status] ?? STATUS_META.PENDING}
+              <button type="button" class="inbox-row inbox-row--in {detail?.appeal.id === appeal.id ? 'inbox-row--active' : ''}"
+                style="--i: {Math.min(index, 8)};" aria-current={detail?.appeal.id === appeal.id ? 'true' : undefined}
+                onclick={() => openDetail(appeal.id)}>
+                {#if appeal.avatar}
+                  <img src={`https://cdn.discordapp.com/avatars/${appeal.userId}/${appeal.avatar}.png?size=64`} alt="" class="w-9 h-9 rounded-full object-cover shrink-0" />
                 {:else}
-                  <!-- Le casier du membre, pour juger la demande à la lumière de ses autres sanctions -->
-                  {#if memberCaseModal.canOpen}
-                    <button type="button" class="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
-                      onclick={() => memberCaseModal.show(appeal.userId, appeal.userTag || appeal.userId)}>
-                      <Papicon icon="user" size={14} /> {m.ba_open_member_case()}
-                    </button>
-                  {/if}
+                  <span class="w-9 h-9 rounded-full bg-surface-container flex items-center justify-center text-body-sm font-semibold text-on-surface-variant shrink-0">{(appeal.userTag || '?').charAt(0).toUpperCase()}</span>
+                {/if}
+                <span class="min-w-0 flex-1">
+                  <span class="flex items-baseline justify-between gap-2">
+                    <span class="text-body-sm font-semibold text-on-surface truncate">{appeal.userTag || appeal.userId}</span>
+                    <span class="text-2xs shrink-0 text-on-surface-variant" title={formatDate(appeal.createdAt)}>{formatRelative(appeal.createdAt)}</span>
+                  </span>
+                  <span class="block text-body-sm text-on-surface-variant truncate">{view === 'history' ? meta.label : appeal.banReason || meta.label}</span>
+                </span>
+              </button>
+            {:else}
+              <p class="px-4 py-8 text-body-sm text-on-surface-variant">{view === 'queue' ? m.ba_empty_queue() : m.ba_empty_history()}</p>
+            {/each}
+          </div>
+        </section>
 
+        <section class="tk-pane tk-conv">
+          {#if detailLoading}
+            <div class="flex-1 flex items-center justify-center">
+              <div class="w-8 h-8 rounded-full border-4 border-primary border-t-transparent animate-spin"></div>
+            </div>
+          {:else if !detail}
+            <p class="px-8 py-16 text-body-sm text-on-surface-variant">{m.so_appeals_pick()}</p>
+          {:else}
+            {@const meta = STATUS_META[detail.appeal.status] ?? STATUS_META.PENDING}
+            <div class="shrink-0 flex flex-wrap items-center gap-2 border-b border-outline-variant/40 px-4 py-3">
+              <button type="button" class="tk-back -ml-2 p-2 rounded-lg hover:bg-surface-container" aria-label={m.tkt2_back_list()} onclick={() => (pane = 'list')}>
+                <Papicon icon="arrow-left" size={18} />
+              </button>
+              <h3 class="text-base font-semibold text-on-surface break-words">{detail.appeal.userTag || detail.appeal.userId}</h3>
+              <span class="px-2 py-0.5 rounded-full text-xs font-semibold border {meta.classes}">{meta.label}</span>
+              <span class="ml-auto"><Button size="sm" class="tk-infos" icon="sliders" onclick={() => (pane = 'info')}>{m.tkt2_infos()}</Button></span>
+            </div>
+            <div class="flex-1 overflow-y-auto p-4 space-y-5">
                   <!-- Sanctions contestées : un verdict par ligne -->
                   {#if detail.appeal.sanctions && detail.appeal.sanctions.length > 0}
                     {@const decided = detail.appeal.status !== 'PENDING' && detail.appeal.status !== 'NEEDS_INFO'}
@@ -631,54 +641,11 @@
                       {/if}
                     </div>
                   {/if}
-
-                  <!-- Contexte -->
-                  <div class="grid md:grid-cols-2 gap-4">
-                    <div>
-                      <p class="text-body-sm font-medium text-on-surface-variant mb-2">
-                        {m.ba_sanction_history({ count: detail.sanctions.length })}
-                      </p>
-                      {#if detail.sanctions.length === 0}
-                        <p class="text-xs text-on-surface-variant italic">{m.ba_no_sanction()}</p>
-                      {:else}
-                        <div class="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                          {#each detail.sanctions as s}
-                            <div class="rounded-lg bg-surface border border-outline-variant/15 px-3 py-2 text-xs {s.archivedAt ? 'opacity-80' : ''}">
-                              <span class="font-bold">{TYPE_LABELS[s.type] ?? s.type}</span>
-                              <span class="text-on-surface-variant"> · {formatDate(s.createdAt)}{s.moderatorTag ? ` · ${s.moderatorTag}` : ''}</span>
-                              {#if s.archivedAt}<span class="ml-1 text-success font-semibold">· {m.ba_badge_archived()}</span>{/if}
-                              {#if !s.appealable}<span class="ml-1 text-error font-semibold">· {m.ba_badge_locked()}</span>{/if}
-                              <p class="text-on-surface-variant mt-0.5 truncate">{s.reason}</p>
-                            </div>
-                          {/each}
-                        </div>
-                      {/if}
-                    </div>
-                    <div>
-                      <p class="text-body-sm font-medium text-on-surface-variant mb-2">
-                        {m.ba_previous_appeals({ count: detail.previousAppeals.length })}
-                      </p>
-                      {#if detail.previousAppeals.length === 0}
-                        <p class="text-xs text-on-surface-variant italic">{m.ba_first_appeal()}</p>
-                      {:else}
-                        <div class="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                          {#each detail.previousAppeals as pa}
-                            {@const pmeta = STATUS_META[pa.status] ?? STATUS_META.PENDING}
-                            <div class="rounded-lg bg-surface border border-outline-variant/15 px-3 py-2 text-xs flex items-center justify-between gap-2">
-                              <span class="text-on-surface-variant">{formatDate(pa.createdAt)}</span>
-                              <span class="px-2 py-0.5 rounded-full text-2xs font-bold border {pmeta.classes}">{pmeta.label}</span>
-                            </div>
-                          {/each}
-                        </div>
-                      {/if}
-                    </div>
-                  </div>
-
-                  <AiAssist task="ban_appeal_summary" context={() => appealText(detail!)} names={appealNames(detail!)} />
-
+            </div>
+            <div class="shrink-0 max-h-[55%] overflow-y-auto border-t border-outline-variant/40 p-4">
                   <!-- Décision -->
-                  {#if appeal.status === 'PENDING' || appeal.status === 'NEEDS_INFO'}
-                    <div class="space-y-3 pt-2 border-t border-outline-variant/10">
+                  {#if detail.appeal.status === 'PENDING' || detail.appeal.status === 'NEEDS_INFO'}
+                    <div class="space-y-3 ">
                       <textarea aria-label={m.ba_decision_placeholder()} bind:value={actionReason} rows="2"
                         placeholder={m.ba_decision_placeholder()}
                         class="w-full bg-surface rounded-xl px-4 py-3 text-sm outline-none border border-field-border focus:border-primary transition-colors resize-y"></textarea>
@@ -701,9 +668,6 @@
                           <Papicon icon="message-square" size={14} /> {m.ba_request_info()}
                         </button>
                       </div>
-                      <p class="text-2xs text-on-surface-variant">
-                        {m.ba_decision_hint({ days: config?.cooldownDays ?? 30 })}
-                      </p>
                     </div>
                   {:else}
                     <div class="rounded-lg bg-surface border border-outline-variant/15 p-3 text-sm">
@@ -726,13 +690,66 @@
                       </p>
                     </div>
                   {/if}
-                {/if}
-              </div>
-            {/if}
-          </div>
-        {/each}
+            </div>
+          {/if}
+        </section>
+
+        <aside class="tk-pane tk-side">
+          {#if detail}
+            <div class="flex-1 overflow-y-auto p-4 space-y-4">
+              <button type="button" class="tk-back -ml-2 p-2 rounded-lg hover:bg-surface-container" aria-label={m.tkt2_back_conv()} onclick={() => (pane = 'conv')}>
+                <Papicon icon="arrow-left" size={18} />
+              </button>
+              {#if memberCaseModal.canOpen}
+                <Button size="sm" icon="user" onclick={() => memberCaseModal.show(detail!.appeal.userId, detail!.appeal.userTag || detail!.appeal.userId)}>{m.ba_open_member_case()}</Button>
+              {/if}
+                  <!-- Contexte -->
+                  <div class="space-y-4">
+                    <div>
+                      <p class="text-body-sm font-medium text-on-surface-variant mb-2">
+                        {m.ba_sanction_history({ count: detail.sanctions.length })}
+                      </p>
+                      {#if detail.sanctions.length === 0}
+                        <p class="text-xs text-on-surface-variant italic">{m.ba_no_sanction()}</p>
+                      {:else}
+                        <div class="space-y-1.5">
+                          {#each detail.sanctions as s}
+                            <div class="rounded-lg bg-surface border border-outline-variant/15 px-3 py-2 text-xs {s.archivedAt ? 'opacity-80' : ''}">
+                              <span class="font-bold">{TYPE_LABELS[s.type] ?? s.type}</span>
+                              <span class="text-on-surface-variant"> · {formatDate(s.createdAt)}{s.moderatorTag ? ` · ${s.moderatorTag}` : ''}</span>
+                              {#if s.archivedAt}<span class="ml-1 text-success font-semibold">· {m.ba_badge_archived()}</span>{/if}
+                              {#if !s.appealable}<span class="ml-1 text-error font-semibold">· {m.ba_badge_locked()}</span>{/if}
+                              <p class="text-on-surface-variant mt-0.5 truncate">{s.reason}</p>
+                            </div>
+                          {/each}
+                        </div>
+                      {/if}
+                    </div>
+                    <div>
+                      <p class="text-body-sm font-medium text-on-surface-variant mb-2">
+                        {m.ba_previous_appeals({ count: detail.previousAppeals.length })}
+                      </p>
+                      {#if detail.previousAppeals.length === 0}
+                        <p class="text-xs text-on-surface-variant italic">{m.ba_first_appeal()}</p>
+                      {:else}
+                        <div class="space-y-1.5">
+                          {#each detail.previousAppeals as pa}
+                            {@const pmeta = STATUS_META[pa.status] ?? STATUS_META.PENDING}
+                            <div class="rounded-lg bg-surface border border-outline-variant/15 px-3 py-2 text-xs flex items-center justify-between gap-2">
+                              <span class="text-on-surface-variant">{formatDate(pa.createdAt)}</span>
+                              <span class="px-2 py-0.5 rounded-full text-2xs font-bold border {pmeta.classes}">{pmeta.label}</span>
+                            </div>
+                          {/each}
+                        </div>
+                      {/if}
+                    </div>
+                  </div>
+              <AiAssist task="ban_appeal_summary" context={() => appealText(detail!)} names={appealNames(detail!)} />
+            </div>
+          {/if}
+        </aside>
       </div>
-    {/if}
+    </div>
 
   {:else if tab === 'config'}
     {#if config}
@@ -1020,4 +1037,6 @@
       </div>
     {/if}
   {/if}
+  </div>
+  {/snippet}
 </ModulePage>

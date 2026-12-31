@@ -7,6 +7,7 @@
   sujet, ancienneté. `j` / `k` parcourent la liste au clavier.
 -->
 <script lang="ts">
+  import '../../styles/inbox.css';
   import { menuKeys } from '../../actions/menuKeys';
   import { userPrefs } from '../../stores/userPreferences.svelte';
   import { modKey } from '../../platform';
@@ -509,56 +510,6 @@
   .inbox-pill--warn { background: color-mix(in srgb, var(--color-warning) 15%, transparent); color: var(--color-warning); }
   .inbox-pill--bad { background: color-mix(in srgb, var(--color-error) 15%, transparent); color: var(--color-error); }
   .inbox-pill--info { background: color-mix(in srgb, #38bdf8 15%, transparent); color: #7dd3fc; }
-  .inbox-row {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    width: 100%;
-    height: 4rem;
-    flex-shrink: 0;
-    padding: 0 0.875rem;
-    text-align: left;
-    transition: background-color 120ms ease;
-  }
-  /* Téléphone : la ligne grandit pour loger les pastilles. */
-  @media (max-width: 767px) {
-    .inbox-row {
-      height: auto;
-      min-height: 5.25rem;
-      align-items: flex-start;
-      padding-block: 0.75rem;
-    }
-  }
-  .inbox-row + .inbox-row::before {
-    content: '';
-    position: absolute;
-    inset: 0 0.875rem auto;
-    height: 1px;
-    background: color-mix(in srgb, var(--outline-variant) 70%, transparent);
-  }
-  .inbox-row:hover {
-    background: var(--surface-container);
-  }
-  .inbox-row--active {
-    background: color-mix(in srgb, var(--color-primary) 10%, transparent);
-  }
-  .inbox-row--in {
-    animation: inbox-in 300ms ease-out both;
-    animation-delay: calc(var(--i, 0) * 28ms);
-  }
-  .inbox-dot {
-    position: absolute;
-    right: -1px;
-    bottom: -1px;
-    width: 0.75rem;
-    height: 0.75rem;
-    border-radius: 999px;
-    border: 2px solid var(--surface-container-low);
-  }
-  @keyframes inbox-in {
-    from { opacity: 0; transform: translateY(8px); }
-  }
   @keyframes inbox-pop {
     from { opacity: 0; transform: translateY(-4px) scale(0.98); }
   }

@@ -35,6 +35,7 @@
   import TicketWellbeingTransfer from '../lib/components/tickets/TicketWellbeingTransfer.svelte';
   import type { InboxTicket, InboxView } from '../lib/api';
   import { resolveUserAvatarSrc } from '../lib/discordMedia';
+  import '../lib/styles/inbox.css';
   import { MessageList } from '@arcscord/discord-ui-svelte';
   import DiscordScope from '../lib/components/discord/DiscordScope.svelte';
   import { themeStore } from '../lib/stores/theme.svelte';
@@ -1257,150 +1258,8 @@
   .scrollbar-hide::-webkit-scrollbar { display: none; }
   .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
 
-  /* ── Mise en page : suit la largeur de la zone, pas celle de la fenêtre ── */
-  .tk-shell {
-    container-type: inline-size;
-    /* La barre du haut ne doit pas masquer le début de la boîte quand on y revient. */
-    scroll-margin-top: calc(3.25rem + env(safe-area-inset-top, 0px));
-  }
-  .tk-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 1rem;
-    /* Barre du haut 3.5rem + marges de la page + onglets : la grille tient dans l'écran, sans défilement de page. */
-    height: calc(100dvh - 14.5rem);
-    min-height: 32rem;
-  }
-  .tk-pane {
-    display: none;
-    flex-direction: column;
-    min-width: 0;
-    min-height: 0;
-    overflow: hidden;
-    border: 1px solid color-mix(in srgb, var(--outline-variant) 60%, transparent);
-    border-radius: 0.75rem;
-    background: color-mix(in srgb, var(--surface-container-low) 60%, transparent);
-  }
-
-  /* Une colonne : liste → conversation → infos, avec un glissement entre les écrans. */
-  .tk-shell[data-pane='list'] .tk-list,
-  .tk-shell[data-pane='conv'] .tk-conv,
-  .tk-shell[data-pane='info'] .tk-side {
-    display: flex;
-  }
-  /*
-   * Une colonne, façon pile d'écrans iPhone : la conversation puis les infos sont des
-   * feuilles posées sur la liste. Les trois restent rendues : en glissant, on voit
-   * l'écran du dessous (décalé d'un quart de largeur, assombri). Le geste est dans
-   * actions/swipeBack.ts ; ici, seuls les états de repos.
-   */
-  @container (max-width: 39.999rem) {
-    .tk-grid {
-      position: relative;
-      overflow: hidden;
-    }
-    .tk-shell .tk-pane {
-      display: flex;
-      /* Opaque : les feuilles se recouvrent, la liste ne doit pas transparaître dessous. */
-      background: var(--surface-container-low);
-    }
-    .tk-shell[data-immersive='true'] .tk-grid {
-      /* Sans la barre d'onglets : sa hauteur et sa marge reviennent à la conversation. */
-      height: calc(100dvh - calc(3.25rem + env(safe-area-inset-top, 0px)) - var(--mobile-tabbar-clearance, 3.8125rem));
-      min-height: 0;
-    }
-    .tk-shell .tk-list {
-      transition: transform 300ms cubic-bezier(0.32, 0.72, 0, 1), filter 300ms cubic-bezier(0.32, 0.72, 0, 1);
-    }
-    .tk-shell .tk-conv,
-    .tk-shell .tk-side {
-      position: absolute;
-      inset: 0;
-      z-index: 2;
-      visibility: hidden;
-      transform: translate3d(100%, 0, 0);
-      box-shadow: -14px 0 40px rgb(0 0 0 / 0.45);
-      /* La visibilité attend la fin de la glissade : la feuille ne disparaît pas avant d'être sortie. */
-      transition: transform 300ms cubic-bezier(0.32, 0.72, 0, 1), filter 300ms cubic-bezier(0.32, 0.72, 0, 1), visibility 0s linear 300ms;
-    }
-    .tk-shell .tk-side {
-      z-index: 3;
-    }
-    .tk-shell[data-pane='conv'] .tk-conv,
-    .tk-shell[data-pane='info'] .tk-side {
-      visibility: visible;
-      transform: none;
-      transition-delay: 0s;
-    }
-    .tk-shell[data-pane='info'] .tk-conv {
-      visibility: visible;
-      transform: translate3d(-25%, 0, 0);
-      filter: brightness(0.7);
-      transition-delay: 0s;
-    }
-    .tk-shell[data-pane='conv'] .tk-list,
-    .tk-shell[data-pane='info'] .tk-list {
-      transform: translate3d(-25%, 0, 0);
-      filter: brightness(0.7);
-    }
-  }
-  .tk-back {
-    display: inline-flex;
-  }
-  .tk-shell :global(.tk-infos) {
-    display: inline-flex;
-  }
-
-  /* Deux colonnes : la liste reste là, le panneau de droite devient « Infos ». */
-  @container (min-width: 40rem) {
-    .tk-grid {
-      grid-template-columns: 18.75rem minmax(0, 1fr);
-    }
-    .tk-shell .tk-list {
-      display: flex;
-    }
-    .tk-shell .tk-conv {
-      display: flex;
-    }
-    .tk-shell[data-pane='info'] .tk-conv {
-      display: none;
-    }
-    .tk-shell .tk-side {
-      display: none;
-    }
-    .tk-shell[data-pane='info'] .tk-side {
-      display: flex;
-    }
-    .tk-shell .tk-back {
-      display: none;
-    }
-    .tk-shell .tk-side .tk-back {
-      display: inline-flex;
-    }
-  }
-  /* Trois colonnes. */
-  @container (min-width: 66.25rem) {
-    .tk-grid {
-      grid-template-columns: 18.75rem minmax(0, 1fr) 20rem;
-    }
-    .tk-shell .tk-conv,
-    .tk-shell[data-pane='info'] .tk-conv {
-      display: flex;
-    }
-    .tk-shell .tk-side {
-      display: flex;
-    }
-    .tk-shell :global(.tk-infos),
-    .tk-shell .tk-side .tk-back {
-      display: none;
-    }
-  }
-
   .tk-fade {
     animation: tk-rise 260ms ease-out both;
-  }
-  @keyframes tk-rise {
-    from { opacity: 0; transform: translateY(6px); }
   }
   /* Balayer entre onglets : la voisine arrive collée à côté, sans faire défiler la page de côté. */
   /* Le rognage se fait sur l'enveloppe : sur la page elle-même, il couperait la voisine qui arrive à côté. */
