@@ -10,7 +10,25 @@ import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
 import { awardRpgGuildXp, getOrCreateEconomyConfig } from '../economyService.js';
 import { shouldAwardClanPoints } from './rpgBestiaryPolicy.js';
+import { resolveMemberClan } from './rpgClanTowerService.js';
 import { asRpgTeamMode } from './rpgTeamResolver.js';
+
+/**
+ * Un joueur recevrait-il des points d'équipe ? Mêmes conditions que `awardRpgTeamPoints`, à
+ * vérifier avant de les faire payer. `off` : le serveur n'en verse à personne ; `no_team` : le
+ * joueur n'a ni clan ni guilde.
+ */
+export async function rpgTeamPointsAccess(client: Client, guildId: string, userId: string): Promise<'ok' | 'off' | 'no_team'> {
+  const config = await getOrCreateEconomyConfig(guildId);
+  if (asRpgTeamMode(config.raidTeamMode) === 'RPG_GUILD') {
+    if (!config.guildsEnabled) return 'off';
+    const profile = await prisma.rpgProfile.findUnique({ where: { guildId_userId: { guildId, userId } }, select: { rpgGuildId: true } });
+    return profile?.rpgGuildId ? 'ok' : 'no_team';
+  }
+  const guild = await prisma.guild.findUnique({ where: { id: guildId }, select: { clansEnabled: true, clanPointsFromRpg: true } });
+  if (!shouldAwardClanPoints(guild, 1)) return 'off';
+  return (await resolveMemberClan(client, guildId, userId)) ? 'ok' : 'no_team';
+}
 
 /**
  * Verse à un joueur les points d'équipe gagnés par une action personnelle.

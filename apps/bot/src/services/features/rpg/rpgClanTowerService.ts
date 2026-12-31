@@ -10,6 +10,7 @@
 import { escapeMarkdown, type Client } from 'discord.js';
 import { Prisma, type RpgClanTowerEvent } from '@prisma/client';
 import prisma from '../../../utils/db.js';
+import { truncate } from '../../../utils/embeds.js';
 import { logger } from '../../../utils/logger.js';
 import { servedGuildIds } from '../../../utils/servedGuilds.js';
 import { resolveGuildLocale } from '../../../utils/i18n.js';
@@ -204,6 +205,11 @@ export async function runClanTowerCycle(client: Client): Promise<void> {
   }
 }
 
+/** Écart minimal entre deux ouvertures : la durée maximale d'une Tour de clan. */
+const MIN_GAP_MS = 96 * 3_600_000;
+/** Temps pendant lequel une annonce d'ouverture manquée est retentée. */
+const ANNOUNCE_RETRY_MS = 10 * 60_000;
+
 async function openDueEvent(client: Client, guildId: string): Promise<void> {
   // On y entre par `/tour` : sans la Tour, l'événement serait annoncé sans pouvoir s'y rendre.
   const [settings, economy, tower, clans] = await Promise.all([
@@ -229,14 +235,23 @@ async function openDueEvent(client: Client, guildId: string): Promise<void> {
   // levait alors une violation d'unicité, rattrapée mais écrite par Prisma dans les logs à
   // chaque passage. `skipDuplicates` s'en tient au conflit, et l'unicité départage toujours
   // deux processus qui ouvriraient la même semaine.
+  //
+  // Un horaire changé en pleine semaine donne une autre heure d'ouverture : sans regarder les
+  // jours voisins, une seconde semaine s'ouvrait à côté de la première, avec son propre podium.
+  const recent = await prisma.rpgClanTowerEvent.findFirst({
+    where: { guildId, startsAt: { gt: new Date(window.opensAt.getTime() - MIN_GAP_MS), not: window.opensAt } },
+    select: { id: true },
+  });
+  if (recent) return;
   const created = await prisma.rpgClanTowerEvent.createMany({
     data: { guildId, startsAt: window.opensAt, endsAt: window.closesAt, seed: newTowerSeed() },
     skipDuplicates: true,
   });
-  if (created.count === 0) return;
   const event = await prisma.rpgClanTowerEvent.findUnique({ where: { guildId_startsAt: { guildId, startsAt: window.opensAt } } });
   if (!event) return;
-  logger.info('RpgClanTower', `Tour de clan ouverte sur ${guildId} jusqu'au ${event.endsAt.toISOString()}.`);
+  if (created.count > 0) logger.info('RpgClanTower', `Tour de clan ouverte sur ${guildId} jusqu'au ${event.endsAt.toISOString()}.`);
+  // Le cycle repasse chaque minute : une annonce manquée est retentée, puis abandonnée.
+  if (event.announcedAt || now.getTime() - event.createdAt.getTime() > ANNOUNCE_RETRY_MS) return;
   await announceOpening(client, guildId, settings, event).catch((err) => {
     logger.warn('RpgClanTower', `Ouverture non annoncée sur ${guildId} :`, err);
   });
@@ -245,17 +260,24 @@ async function openDueEvent(client: Client, guildId: string): Promise<void> {
 async function announceOpening(client: Client, guildId: string, settings: ClanTowerConfigView, event: RpgClanTowerEvent): Promise<void> {
   if (!settings.announceChannelId) return;
   const channel = await client.channels.fetch(settings.announceChannelId).catch(() => null);
-  if (!channel?.isTextBased() || !channel.isSendable() || !('guildId' in channel) || channel.guildId !== guildId) return;
+  if (!channel?.isTextBased() || !channel.isSendable() || !('guildId' in channel) || channel.guildId !== guildId) {
+    throw new Error(`salon ${settings.announceChannelId} injoignable`);
+  }
   const locale = await resolveGuildLocale(guildId);
   const end = `<t:${Math.floor(event.endsAt.getTime() / 1000)}:F>`;
+  // Réservée avant l'envoi : deux processus ne publient pas deux fois.
+  const claimed = await prisma.rpgClanTowerEvent.updateMany({ where: { id: event.id, announcedAt: null }, data: { announcedAt: new Date() } });
+  if (claimed.count === 0) return;
   await channel.send({
     content: [
       `## ${m.clan_tower_announce_title({ name: settings.name }, { locale })}`,
       m.clan_tower_announce_body({ end, points: settings.pointsPerFloor }, { locale }),
     ].join('\n'),
     allowedMentions: { parse: [] },
+  }).catch(async (err) => {
+    await prisma.rpgClanTowerEvent.update({ where: { id: event.id }, data: { announcedAt: null } });
+    throw err;
   });
-  await prisma.rpgClanTowerEvent.update({ where: { id: event.id }, data: { announcedAt: new Date() } });
 }
 
 async function closeDueEvents(guildId: string): Promise<void> {
@@ -274,12 +296,7 @@ export type ClanTowerResults = {
  * plus rien conquérir.
  */
 export async function closeClanTowerEvent(event: RpgClanTowerEvent): Promise<ClanTowerResults | null> {
-  const taken = await prisma.rpgClanTowerEvent.updateMany({
-    where: { id: event.id, status: 'OPEN' },
-    data: { status: 'CLOSED', closedAt: new Date() },
-  });
-  if (taken.count === 0) return null;
-
+  // Tout se lit avant de clore : une lecture en échec après coup laissait la semaine close et impayée.
   const [settings, standings, clans, guild] = await Promise.all([
     getClanTowerConfig(event.guildId),
     getClanTowerStandings(event.id),
@@ -290,6 +307,12 @@ export async function closeClanTowerEvent(event: RpgClanTowerEvent): Promise<Cla
   // Un clan supprimé pendant la semaine ne reçoit rien : ses points n'auraient plus de ligne.
   const awards = clanTowerAwards(standings.filter((standing) => names.has(standing.clanId)), settings)
     .map((award) => ({ ...award, name: names.get(award.clanId)! }));
+
+  const taken = await prisma.rpgClanTowerEvent.updateMany({
+    where: { id: event.id, status: 'OPEN' },
+    data: { status: 'CLOSED', closedAt: new Date() },
+  });
+  if (taken.count === 0) return null;
 
   if (guild?.clansEnabled) {
     for (const award of awards) await payAward(event.guildId, guild.currentClanSeason, award);
@@ -326,7 +349,12 @@ async function payAward(guildId: string, season: number, award: ClanTowerAward):
       logger.error('RpgClanTower', `Points de la Tour de clan non versés à ${userId} (${award.clanId}) :`, err);
     }
   };
-  for (const climber of award.climbers) await credit(climber.userId, climber.points);
+  const { getAllLinkedUserIds } = await import('../../moderation/altAccountService.js');
+  for (const climber of award.climbers) {
+    // Compte principal, comme partout dans les clans : un double compte n'a qu'une ligne par saison.
+    const linked = await getAllLinkedUserIds(guildId, climber.userId).catch(() => [climber.userId]);
+    await credit(linked.sort()[0] ?? climber.userId, climber.points);
+  }
   await credit(CLAN_WIDE_USER_ID, award.podium);
 }
 
@@ -340,7 +368,7 @@ async function postResults(guildId: string, settings: ClanTowerConfigView, award
       const best = award.climbers[0];
       lines.push(m.clan_tower_results_line({
         rank: award.rank,
-        clan: escapeMarkdown(award.name.length > 60 ? `${award.name.slice(0, 59)}…` : award.name),
+        clan: escapeMarkdown(truncate(award.name, 60)),
         floors: award.floors,
         points: award.total.toLocaleString(locale),
         user: best ? `<@${best.userId}>` : '-',

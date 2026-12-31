@@ -14,9 +14,11 @@ const data = new SlashCommandBuilder()
   .setDescriptionLocalizations(meta.descriptionLocalizations);
 
 async function execute(interaction: ChatInputCommandInteraction) {
+  // L'accueil lit la base et dessine une image : au-delà de trois secondes, Discord abandonne.
+  await interaction.deferReply();
   const locale = await getEffectiveLocale(interaction);
   const view = await buildTowerHomeView(interaction.client, interaction.guildId!, interaction.user.id, locale);
-  await interaction.reply(renderPanelView(view));
+  await interaction.editReply(renderPanelView(view));
 }
 
 export const towerCommand = { data, execute } satisfies SlashCommandDefinition;

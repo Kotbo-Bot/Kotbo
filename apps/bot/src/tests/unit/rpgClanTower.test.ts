@@ -124,6 +124,8 @@ describe('salles conquises par le clan', () => {
     expect(step.floor).toBe(2);
     expect(step.state.floorsCleared).toBe(1);
     expect(step.state.notice).toMatchObject({ k: 'exit', exit: 'BOSS', conquered: true });
+    // Les conquêtes de l'étage quitté ne sont pas celles du nouveau.
+    expect(step.state.map!.conquered).toEqual([]);
   });
 
   test('une élite conquise se traverse, et sa clé compte déjà', () => {

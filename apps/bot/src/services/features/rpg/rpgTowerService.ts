@@ -14,6 +14,7 @@ import { upsertRetryingRace } from '../../../utils/upsertRetry.js';
 import { logger } from '../../../utils/logger.js';
 import { servedGuildIds } from '../../../utils/servedGuilds.js';
 import { kotboEventBus } from '@kotbo/core';
+import { lookupNetworkLink, resolveDataGuild } from '../../network/networkScope.js';
 import { resolveGuildLocale } from '../../../utils/i18n.js';
 import { resolveGuildTimezone } from '../../../utils/timezone.js';
 import * as m from '../../../lib/paraglide/messages.js';
@@ -28,7 +29,7 @@ import { listGuildMonsters } from './rpgBestiaryService.js';
 import { assertGuildTitle, grantTitle } from './rpgTitleService.js';
 import { assertFirstKillRole, grantRpgRewardRole } from './rpgFirstKillService.js';
 import { addInventoryQuantity, lockRpgProfile } from './rpgInventoryWrites.js';
-import { awardRpgTeamPoints } from './rpgTeamRewards.js';
+import { awardRpgTeamPoints, rpgTeamPointsAccess } from './rpgTeamRewards.js';
 import { trackRpgObjective } from './rpgObjectiveTracker.js';
 import {
   clansEnabled,
@@ -66,7 +67,6 @@ import {
   STARTING_POTIONS,
   TOWER_DEFAULTS,
   TOWER_RARITIES,
-  TOWER_RANGES,
   TOWER_REWARDS_PER_GUILD_MAX,
   applyWeeklyCap,
   computeTowerEntryStats,
@@ -148,6 +148,8 @@ export type TowerRefusal =
   /** Article à quantité limitée déjà acheté autant de fois que permis sur la période. */
   | { kind: 'limit'; max: number; period: TowerRewardLimitPeriod }
   | { kind: 'unavailable' }
+  /** Récompense en points d'équipe, pour un joueur sans clan ni guilde. */
+  | { kind: 'no_team' }
   | { kind: 'upgrade_max' }
   | { kind: 'daily_disabled' }
   | { kind: 'daily_done' }
@@ -494,7 +496,7 @@ export async function startTowerRun(
   // La Tour de clan se joue à égalité, comme l'ascension du jour : sans héritage ni compétence.
   const daily = options.daily === true || clanRun;
 
-  const { active } = await getActiveTowerRun(client, guildId, userId);
+  const { active, expired } = await getActiveTowerRun(client, guildId, userId);
   if (active) throw new TowerRefused({ kind: 'active_run' });
 
   const clanEntry = clanRun ? await clanTowerEntry(client, guildId, userId) : null;
@@ -503,6 +505,8 @@ export async function startTowerRun(
     previewTowerEntry(guildId, userId, { daily }),
     getOrCreateTowerProfile(guildId, userId),
   ]);
+  // La partie précédente vient d'expirer ici même : son bilan attend le joueur à l'accueil.
+  if (expired && !expired.alreadySettled) await keepPendingSettlement(towerProfile.id, expired);
   if (!clanRun && daily && !settings.dailyEnabled) throw new TowerRefused({ kind: 'daily_disabled' });
 
   const dayKey = clanEntry ? clanEntry.attemptKey : await currentTowerDay(guildId);
@@ -638,6 +642,8 @@ export async function actTowerRun(
     return { active: null, settlement: await settleRun(client, run, state, 'LEFT', settings, false) };
   }
 
+  // Un fantôme repris entre-temps par un autre joueur n'a plus rien à donner.
+  await dropClaimedGhosts(state);
   // La source commune se lit au moment de l'action : d'autres joueurs y puisent et y versent.
   // La Tour de clan n'y a pas accès : rien n'en sort, rien n'y entre.
   state.fountainPool = settings.fountainGold;
@@ -653,7 +659,8 @@ export async function actTowerRun(
     throw err;
   }
   // Nouvel étage : on y pose les fantômes des joueurs tombés sur la même carte.
-  if (step.state.map && (!state.map || towerLayoutKey(step.state.map.layout) !== towerLayoutKey(state.map.layout))) {
+  // L'étage compte autant que la carte : une tour d'un seul étage dessiné redonne la même.
+  if (step.state.map && (step.floor !== run.floor || !state.map || towerLayoutKey(step.state.map.layout) !== towerLayoutKey(state.map.layout))) {
     await attachGhosts(guildId, userId, step.state, run.mode !== 'CLASSIC');
   }
   // Tour de clan : sur le nouvel étage, ce que le clan y a déjà conquis reste vaincu.
@@ -679,11 +686,12 @@ export async function actTowerRun(
       },
     });
     if (written.count === 0) throw new TowerRefused({ kind: 'stale' });
+    // Repris au même instant par un autre : l'action est annulée, la suivante se jouera sans lui.
+    if (ghostTaken && !(await claimGhost(tx, ghostTaken, userId))) throw new TowerRefused({ kind: 'stale' });
     if (fountainDelta !== 0 && !clanRun && !(await moveFountainGold(tx, guildId, fountainDelta))) {
       throw new TowerRefused({ kind: 'action', reason: 'fountain_dry' });
     }
   });
-  if (ghostTaken) await claimGhost(ghostTaken, userId).catch((err) => logger.warn('RpgTower', `Fantôme ${ghostTaken} non marqué comme repris :`, err));
   const climbed = step.state.floorsCleared - state.floorsCleared;
   if (clanRun && run.clanEventId && run.clanId) {
     const eventId = run.clanEventId;
@@ -1148,11 +1156,23 @@ const IDLE_SWEEP_BATCH = 200;
  */
 export async function expireIdleTowerRuns(client: Client): Promise<number> {
   const now = Date.now();
+  const served = servedGuildIds(client);
+  // Chaque serveur est lu avec son propre délai : lues avec le plus court, les parties encore
+  // valables d'un serveur au long délai remplissaient le lot et bloquaient tous les autres.
+  const delays = await prisma.rpgTowerConfig.findMany({
+    where: { guildId: { in: served }, idleTimeoutMinutes: { not: TOWER_DEFAULTS.idleTimeoutMinutes } },
+    select: { guildId: true, idleTimeoutMinutes: true },
+  });
+  const custom = new Set(delays.map((row) => row.guildId));
+  const byDelay = new Map([[TOWER_DEFAULTS.idleTimeoutMinutes, served.filter((id) => !custom.has(id))]]);
+  for (const row of delays) byDelay.set(row.idleTimeoutMinutes, [...(byDelay.get(row.idleTimeoutMinutes) ?? []), row.guildId]);
   const candidates = await prisma.rpgTowerRun.findMany({
     where: {
-      guildId: { in: servedGuildIds(client) },
       status: 'ACTIVE',
-      lastActionAt: { lt: new Date(now - TOWER_RANGES.idleTimeoutMinutes.min * 60 * 1000) },
+      OR: [...byDelay].map(([minutes, guildIds]) => ({
+        guildId: { in: guildIds },
+        lastActionAt: { lt: new Date(now - minutes * 60 * 1000) },
+      })),
     },
     orderBy: { lastActionAt: 'asc' },
     take: IDLE_SWEEP_BATCH,
@@ -1174,11 +1194,7 @@ export async function expireIdleTowerRuns(client: Client): Promise<number> {
       // Soldée entre-temps par le joueur lui-même : il a déjà vu son bilan.
       if (settlement.alreadySettled) continue;
       // Le joueur n'était pas là : son bilan l'attend à sa prochaine visite.
-      await prisma.rpgTowerProfile.update({
-        where: { id: run.profileId },
-        // Aller-retour JSON : les dates des récompenses deviennent du texte, comme à la relecture.
-        data: { pendingSettlement: JSON.parse(JSON.stringify(settlement)) as Prisma.InputJsonValue },
-      });
+      await keepPendingSettlement(run.profileId, settlement);
       closed += 1;
     } catch (err) {
       logger.error('RpgTower', `Partie ${run.id} expirée non soldée :`, err);
@@ -1186,6 +1202,14 @@ export async function expireIdleTowerRuns(client: Client): Promise<number> {
   }
   if (closed > 0) logger.info('RpgTower', `${closed} ascension(s) inactive(s) soldée(s).`);
   return closed;
+}
+
+async function keepPendingSettlement(profileId: string, settlement: TowerSettlement): Promise<void> {
+  await prisma.rpgTowerProfile.update({
+    where: { id: profileId },
+    // Aller-retour JSON : les dates des récompenses deviennent du texte, comme à la relecture.
+    data: { pendingSettlement: JSON.parse(JSON.stringify(settlement)) as Prisma.InputJsonValue },
+  });
 }
 
 /**
@@ -1239,13 +1263,18 @@ export async function buyTowerReward(
   userId: string,
   rewardId: string,
 ): Promise<{ reward: RpgTowerReward; stat: TowerStatGrant | null }> {
-  const reward = await prisma.rpgTowerReward.findUnique({ where: { id: rewardId } });
-  if (!reward || reward.guildId !== guildId || reward.kind !== 'SHOP' || !reward.enabled) {
-    throw new TowerRefused({ kind: 'unavailable' });
-  }
+  if (!(await isTowerOpen(guildId))) throw new TowerRefused({ kind: 'disabled' });
+  // Le serveur se filtre en base : en réseau, l'article porte l'identifiant du serveur principal.
+  const reward = await prisma.rpgTowerReward.findFirst({ where: { id: rewardId, guildId } });
+  if (!reward || reward.kind !== 'SHOP' || !reward.enabled) throw new TowerRefused({ kind: 'unavailable' });
   // Ce que la récompense donne doit encore exister avant de débiter : un objet retiré du
   // catalogue, un titre ou un rôle supprimé faisaient payer le joueur pour rien.
   if (!(await rewardStillGrantable(client, guildId, reward))) throw new TowerRefused({ kind: 'unavailable' });
+  // Des points d'équipe sans équipe pour les recevoir : refusés avant paiement.
+  if (reward.clanPoints > 0 && client) {
+    const access = await rpgTeamPointsAccess(client, guildId, userId);
+    if (access !== 'ok') throw new TowerRefused({ kind: access === 'off' ? 'unavailable' : 'no_team' });
+  }
   // Au plafond d'énergie max, un article d'énergie ne rapporterait plus rien.
   if (reward.maxEnergy > 0) {
     const rpg = await prisma.rpgProfile.findUnique({ where: { guildId_userId: { guildId, userId } }, select: { bonusMaxEnergy: true } });
@@ -1289,6 +1318,7 @@ async function rewardStillGrantable(client: Client | null, guildId: string, rewa
 }
 
 export async function buyTowerUpgrade(guildId: string, userId: string, id: string): Promise<{ upgrade: TowerUpgradeDef; level: number }> {
+  if (!(await isTowerOpen(guildId))) throw new TowerRefused({ kind: 'disabled' });
   const settings = await getTowerConfig(guildId);
   const upgrade = settings.upgrades.find((candidate) => candidate.id === id && candidate.enabled);
   if (!upgrade) throw new TowerRefused({ kind: 'unavailable' });
@@ -1339,26 +1369,35 @@ export async function payTowerDailyPodiums(now = new Date()): Promise<number> {
     where: { dailyEnabled: true, enabled: true },
     select: { guildId: true, dailyPaidKey: true },
   });
-  let paid = 0;
+  // En réseau, les réglages sont propres à chaque serveur mais les ascensions sont communes :
+  // un seul podium par serveur de données, sans quoi chaque serveur rattaché le repayait.
+  const groups = new Map<string, typeof configs>();
   for (const config of configs) {
+    const dataGuildId = await resolveDataGuild(config.guildId, 'RpgTowerRun', (id) => lookupNetworkLink(prisma, id));
+    groups.set(dataGuildId, [...(groups.get(dataGuildId) ?? []), config]);
+  }
+  let paid = 0;
+  for (const [guildId, members] of groups) {
+    const guildIds = members.map((config) => config.guildId);
+    let paidKey = members.reduce<string | null>((last, config) => (config.dailyPaidKey && (!last || config.dailyPaidKey > last) ? config.dailyPaidKey : last), null);
     try {
-      const yesterday = previousTowerDayKey(await currentTowerDay(config.guildId, now));
+      const yesterday = previousTowerDayKey(await currentTowerDay(guildId, now));
       if (!yesterday) continue;
       // L'avant-veille d'abord : une ascension de la veille gardée ouverte toute une journée ne
       // doit pas priver son podium de paiement. Les clés AAAA-MM-JJ se comparent comme du texte.
       for (const day of [previousTowerDayKey(yesterday), yesterday]) {
-        if (!day || (config.dailyPaidKey !== null && config.dailyPaidKey >= day)) continue;
+        if (!day || (paidKey !== null && paidKey >= day)) continue;
         // La veille : on attend que ses dernières ascensions soient closes, le classement ne
         // bougera plus. L'avant-veille se paie sans attendre, sur ce qui est fini.
         if (day === yesterday) {
-          const running = await prisma.rpgTowerRun.count({ where: { guildId: config.guildId, mode: 'DAILY', dailyKey: day, status: 'ACTIVE' } });
+          const running = await prisma.rpgTowerRun.count({ where: { guildId, mode: 'DAILY', dailyKey: day, status: 'ACTIVE' } });
           if (running > 0) break;
         }
-        paid += await payTowerDailyPodium(config.guildId, day);
-        config.dailyPaidKey = day;
+        paid += await payTowerDailyPodium(guildId, guildIds, day);
+        paidKey = day;
       }
     } catch (err) {
-      logger.error('RpgTower', `Podium du défi non versé sur ${config.guildId} :`, err);
+      logger.error('RpgTower', `Podium du défi non versé sur ${guildId} :`, err);
     }
   }
   if (paid > 0) logger.info('RpgTower', `${paid} place(s) de podium du défi payée(s).`);
@@ -1366,16 +1405,17 @@ export async function payTowerDailyPodiums(now = new Date()): Promise<number> {
 }
 
 /** Paie le podium du défi du jour `day`, s'il ne l'a pas déjà été ; renvoie les places payées. */
-async function payTowerDailyPodium(guildId: string, day: string): Promise<number> {
+async function payTowerDailyPodium(guildId: string, configGuildIds: string[], day: string): Promise<number> {
   const podium = (await getTowerDailyLeaderboard(guildId, day, TOWER_DAILY_PODIUM_SHARDS.length))
     .filter((entry) => entry.floorsCleared > 0);
   return prisma.$transaction(async (tx) => {
     // Réservé d'abord : deux passages simultanés ne paient pas deux fois.
     const claimed = await tx.rpgTowerConfig.updateMany({
-      where: { guildId, OR: [{ dailyPaidKey: null }, { dailyPaidKey: { lt: day } }] },
+      where: { guildId: { in: configGuildIds }, OR: [{ dailyPaidKey: null }, { dailyPaidKey: { lt: day } }] },
       data: { dailyPaidKey: day },
     });
-    if (claimed.count === 0) return 0;
+    // Une seule ligne déjà marquée dans le réseau suffit : ce podium a été payé.
+    if (claimed.count < configGuildIds.length) return 0;
     for (const [index, entry] of podium.entries()) {
       const shards = TOWER_DAILY_PODIUM_SHARDS[index];
       await tx.rpgTowerProfile.update({
@@ -1567,8 +1607,21 @@ async function moveFountainGold(tx: Prisma.TransactionClient, guildId: string, d
 }
 
 /** Marque un fantôme comme repris : un seul joueur récupère son équipement. */
-async function claimGhost(runId: string, userId: string): Promise<void> {
-  await prisma.rpgTowerRun.updateMany({ where: { id: runId, ghostClaimedBy: null }, data: { ghostClaimedBy: userId } });
+async function claimGhost(tx: Prisma.TransactionClient, runId: string, userId: string): Promise<boolean> {
+  const claimed = await tx.rpgTowerRun.updateMany({ where: { id: runId, ghostClaimedBy: null }, data: { ghostClaimedBy: userId } });
+  return claimed.count > 0;
+}
+
+/** Retire de l'étage les fantômes qu'un autre joueur a déjà repris. */
+async function dropClaimedGhosts(state: TowerState): Promise<void> {
+  const map = state.map;
+  if (!map?.ghosts?.length) return;
+  const free = await prisma.rpgTowerRun.findMany({
+    where: { id: { in: map.ghosts.map((ghost) => ghost.runId) }, ghostClaimedBy: null },
+    select: { id: true },
+  });
+  const ids = new Set(free.map((row) => row.id));
+  map.ghosts = map.ghosts.filter((ghost) => ids.has(ghost.runId));
 }
 
 /**

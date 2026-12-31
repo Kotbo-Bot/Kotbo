@@ -947,6 +947,8 @@ function climb(state: TowerState, floor: number, rules: TowerRules, floors: read
   arrive(map, rng);
   // Les fantômes appartiennent à une carte : ceux du nouvel étage sont chargés par le service.
   map.ghosts = [];
+  // De même pour les salles du clan : celles de l'étage quitté restaient dessinées sur le nouveau.
+  map.conquered = [];
   // Le mercenaire ne suit pas l'escalier : il est engagé pour un étage.
   state.ally = false;
   prepareFloor(map, rng);

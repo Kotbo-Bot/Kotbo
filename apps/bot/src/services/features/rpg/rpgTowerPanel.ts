@@ -193,8 +193,20 @@ function separator(container: ContainerBuilder): void {
   container.addSeparatorComponents(new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small));
 }
 
+/** Discord refuse un message de plus de 4 000 caractères, tous textes réunis ; la marge est pour `withNote`. */
+const TEXT_BUDGET = 3590;
+
+function textRoom(container: ContainerBuilder): number {
+  const length = (component: unknown) => (component instanceof TextDisplayBuilder ? component.data.content?.length ?? 0 : 0);
+  return container.components.reduce((room, component) => room - (component instanceof SectionBuilder
+    ? component.components.reduce((sum, text) => sum + length(text), 0)
+    : length(component)), TEXT_BUDGET);
+}
+
 function textBlock(container: ContainerBuilder, content: string): void {
-  container.addTextDisplayComponents(new TextDisplayBuilder().setContent(truncate(content, 3900)));
+  const room = textRoom(container);
+  if (room <= 0) return;
+  container.addTextDisplayComponents(new TextDisplayBuilder().setContent(truncate(content, room)));
 }
 
 function percent(value: number): string {
@@ -781,9 +793,11 @@ function floorTitle(floor: number, name: string, locale: Locale): string {
 function towerLadder(state: TowerState, floor: number, config: TowerConfigView, locale: Locale, recordFloor: number | null, mode: string): TowerLadderEntry[] {
   // Le défi du jour ne monte que sur des étages générés : les étages dessinés n'y figurent pas.
   const floors = mode === 'DAILY' ? [] : config.floors;
+  // Après le dernier étage dessiné, un serveur aux étages générés ne revient pas aux siens.
+  const drawn = (state.rules?.floorsAfter ?? config.floorsAfter) === 'GENERATE' ? towerFloorCount(floors) : Infinity;
   const entries: TowerLadderEntry[] = [];
   for (let n = floor + 2; n >= Math.max(1, floor - 2); n--) {
-    const layout = n === floor ? state.map?.layout : floorLayout(floors, n, state.seed ?? 0);
+    const layout = n === floor ? state.map?.layout : n <= drawn ? floorLayout(floors, n, state.seed ?? 0) : null;
     entries.push({
       label: floorTitle(n, layout?.name ?? '', locale),
       status: n === floor ? 'current' : n > floor ? 'next' : 'done',
@@ -1000,6 +1014,7 @@ export function towerRefusalText(refusal: TowerRefusal, config: TowerConfigView,
       if (refusal.period === 'DAILY') return m.tower_refused_limit_daily({ max: refusal.max }, { locale });
       if (refusal.period === 'WEEKLY') return m.tower_refused_limit_weekly({ max: refusal.max }, { locale });
       return m.tower_refused_limit({ max: refusal.max }, { locale });
+    case 'no_team': return m.tower_refused_no_team({}, { locale });
     case 'unavailable': return m.tower_refused_unavailable({}, { locale });
     case 'upgrade_max': return m.tower_refused_upgrade_max({}, { locale });
     case 'daily_disabled': return m.tower_refused_daily_disabled({}, { locale });
@@ -1840,7 +1855,7 @@ async function buildTowerShopView(guildId: string, ownerId: string, locale: Loca
   const container = new ContainerBuilder().setAccentColor(RPG_COLORS.trade);
   textBlock(container, [
     header(config, m.tower_shop_title({}, { locale })),
-    m.tower_shop_balance({ shards: shard(shop.profile.shards), emoji: shardIcon(config), currency: config.currencyName }, { locale }),
+    m.tower_shop_balance({ shards: shop.profile.shards.toLocaleString(locale), emoji: shardIcon(config), currency: config.currencyName }, { locale }),
   ].join('\n'));
   separator(container);
 
@@ -1870,7 +1885,8 @@ async function buildTowerShopView(guildId: string, ownerId: string, locale: Loca
           `-# ${m.tower_upgrade_per_level({ effect }, { locale })}`,
           upgrade.description ? `-# ${upgrade.description}` : null,
         ].filter((line): line is string => line !== null).join('\n'),
-        500,
+        // Une section sans texte serait refusée par Discord : il en reste toujours un caractère.
+        Math.min(500, Math.max(1, textRoom(container))),
       )))
       .setButtonAccessory(button(
         `twr:upg:${ownerId}:${upgrade.id}:${current}`,
@@ -1905,7 +1921,8 @@ async function buildTowerShopView(guildId: string, ownerId: string, locale: Loca
         [title, contents || null, reward.description ? `-# ${reward.description}` : null]
           .filter((line): line is string => line !== null)
           .join('\n'),
-        500,
+        // Une section sans texte serait refusée par Discord : il en reste toujours un caractère.
+        Math.min(500, Math.max(1, textRoom(container))),
       )))
       .setButtonAccessory(button(
         `twr:buy:${ownerId}:${reward.id}:${current}`,
@@ -1938,10 +1955,6 @@ async function buildTowerShopView(guildId: string, ownerId: string, locale: Loca
   }
   nav.push(button(`twr:home:${ownerId}`, m.tower_btn_home({}, { locale }), ButtonStyle.Secondary, icon('rpgBack')));
   return { embeds: [], container, components: [row(...nav)] };
-}
-
-function shard(value: number): string {
-  return value.toLocaleString('fr-FR');
 }
 
 async function buildTowerLeaderboardView(guildId: string, ownerId: string, locale: Locale): Promise<PanelView> {
@@ -2252,10 +2265,15 @@ async function handleRefusal(
   ownerId: string,
   locale: Locale,
   refusal: TowerRefusal,
+  shopPage: number | null,
 ): Promise<void> {
   const config = await getTowerConfig(guildId);
   const text = towerRefusalText(refusal, config, locale);
-  await respond(interaction, withNote(await currentView(interaction.client, guildId, ownerId, locale), text));
+  // Un achat refusé laisse le joueur devant la boutique, à la page où il a cliqué.
+  const view = shopPage !== null && refusal.kind !== 'disabled'
+    ? await buildTowerShopView(guildId, ownerId, locale, shopPage)
+    : await currentView(interaction.client, guildId, ownerId, locale);
+  await respond(interaction, withNote(view, text));
 }
 
 export async function handleTowerButton(client: Client, customId: string, interaction: ButtonInteraction): Promise<void> {
@@ -2296,7 +2314,11 @@ export async function handleTowerButton(client: Client, customId: string, intera
       }
       case 'quitask': {
         const version = Number.parseInt(rest[0] ?? '', 10);
-        const { active } = await getActiveTowerRun(client, guildId, ownerId);
+        const { active, expired } = await getActiveTowerRun(client, guildId, ownerId);
+        if (expired) {
+          await respond(interaction, await buildTowerSettlementView(guildId, ownerId, locale, expired));
+          return;
+        }
         if (!active || active.run.version !== version) throw new TowerRefused({ kind: 'stale' });
         if (active.state.phase === 'COMBAT') throw new TowerRefused({ kind: 'in_combat' });
         await respond(interaction, leaveConfirmView(await getTowerPlayConfig(guildId, active.run.mode), ownerId, version, active, locale));
@@ -2314,8 +2336,8 @@ export async function handleTowerButton(client: Client, customId: string, intera
         const view = await buildTowerShopView(guildId, ownerId, locale, Number.parseInt(rest[1] ?? '0', 10) || 0);
         // La stat gagnée est dite en clair : celle d'un article aléatoire n'est connue qu'ici.
         const note = stat
-          ? m.tower_shop_bought_stat({ emoji: reward.emoji, name: reward.name, stat: statGrantText(stat, locale) }, { locale })
-          : m.tower_shop_bought({ emoji: reward.emoji, name: reward.name }, { locale });
+          ? m.tower_shop_bought_stat({ emoji: rewardIcon(reward), name: reward.name, stat: statGrantText(stat, locale) }, { locale })
+          : m.tower_shop_bought({ emoji: rewardIcon(reward), name: reward.name }, { locale });
         await respond(interaction, withNote(view, note));
         return;
       }
@@ -2343,7 +2365,8 @@ export async function handleTowerButton(client: Client, customId: string, intera
     }
   } catch (err) {
     if (err instanceof TowerRefused) {
-      await handleRefusal(interaction, guildId, ownerId, locale, err.refusal).catch((inner) => replyPanelError(interaction, inner, locale));
+      const shopPage = action === 'buy' || action === 'upg' ? mask(rest[1]) : null;
+      await handleRefusal(interaction, guildId, ownerId, locale, err.refusal, shopPage).catch((inner) => replyPanelError(interaction, inner, locale));
       return;
     }
     await replyPanelError(interaction, err, locale);
