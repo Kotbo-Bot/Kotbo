@@ -94,9 +94,11 @@ const data = new SlashCommandBuilder()
 for (const def of PANEL_SUBCOMMANDS) data.addSubcommand((sub) => addPanelSubcommand(sub, def));
 
 async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
+  // Renommer un fil ou relire ses messages peut dépasser les trois secondes de Discord.
+  await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
   const locale = await getEffectiveLocale(interaction);
   const title = m.thread_rename_title({}, { locale });
-  const fail = (text: string) => interaction.reply({ embeds: [errorEmbed(title, text)], flags: [MessageFlags.Ephemeral] });
+  const fail = (text: string) => interaction.editReply({ embeds: [errorEmbed(title, text)] });
 
   const thread = interaction.channel;
   if (!interaction.inCachedGuild() || !thread?.isThread()) {
@@ -116,7 +118,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       return;
     }
     if (def.action === 'manage') {
-      await interaction.reply({ ...(await buildManageMenu(ctx)), flags: [MessageFlags.Ephemeral] });
+      await interaction.editReply(await buildManageMenu(ctx));
       return;
     }
     const values = def.option === 'member'
@@ -124,8 +126,6 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       : def.option === 'message'
         ? [interaction.options.getString('message', true)]
         : def.option === 'seconds' ? [String(interaction.options.getInteger('seconds', true))] : [];
-    // Fermer un fil peut prendre un instant : on accuse réception d'abord.
-    await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
     const result = await runThreadAction(ctx, def.action, values);
     await interaction.editReply({ embeds: [(result.ok ? successEmbed : errorEmbed)(`/${meta.name} ${subcommand}`, result.message)] });
     return;
@@ -139,7 +139,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
 
   if (ctx) {
     const result = await runThreadAction(ctx, 'rename', [name]);
-    await interaction.reply({ embeds: [(result.ok ? successEmbed : errorEmbed)(title, result.message)], flags: [MessageFlags.Ephemeral] });
+    await interaction.editReply({ embeds: [(result.ok ? successEmbed : errorEmbed)(title, result.message)] });
     return;
   }
 
@@ -160,10 +160,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     return;
   }
 
-  await interaction.reply({
-    embeds: [successEmbed(title, m.thread_rename_done({ name }, { locale }))],
-    flags: [MessageFlags.Ephemeral],
-  });
+  await interaction.editReply({ embeds: [successEmbed(title, m.thread_rename_done({ name }, { locale }))] });
 }
 
 export const threadCommand = { data, execute } satisfies SlashCommandDefinition;

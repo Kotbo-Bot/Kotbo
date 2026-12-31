@@ -69,6 +69,11 @@ describe('nom et message de départ', () => {
     expect(buildThreadPanelName({ nameTemplate: '#{count} {title} ({user})' }, vars)).toBe('#4 Mon idée super (Léa)');
   });
 
+  test('un titre qui contient une variable ou `$&` reste tel quel', () => {
+    expect(buildThreadPanelName({ nameTemplate: '{title} ({user})' }, { ...vars, title: '$& {user}' })).toBe('$& {user} (Léa)');
+    expect(buildThreadPanelStarter({ starterMessage: '{title} {inconnu}' }, { userMention: '<@1>', title: "$' {answers}", count: 1, answers: [] })).toBe("$' {answers} {inconnu}");
+  });
+
   test('un modèle qui finit vide retombe sur le titre', () => {
     expect(buildThreadPanelName({ nameTemplate: '   ' }, vars)).toBe('Mon idée super');
   });

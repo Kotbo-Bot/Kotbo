@@ -39,6 +39,7 @@ import {
   THREAD_ACTIONS,
   THREAD_ACTION_LABELS,
   THREAD_PANEL_PREFIX,
+  MAX_APPLIED_TAGS,
   availableThreadActions,
   buildThreadPanelModal,
   canRunThreadAction,
@@ -58,6 +59,9 @@ import {
 } from '../services/features/threadPanelService.js';
 import { getEffectiveLocale, type BotLocale } from '../utils/i18n.js';
 import { logger } from '../utils/logger.js';
+import { cache } from '../utils/cache.js';
+import { withLock } from '../utils/keyedLock.js';
+import { bypassesMaintenance } from '../utils/maintenance.js';
 
 type PanelInteraction =
   | ButtonInteraction<'cached'>
@@ -67,11 +71,11 @@ type PanelInteraction =
 
 const EPHEMERAL = { flags: [MessageFlags.Ephemeral] as const };
 
-/** Demandes d'accès en attente, `fil:membre` : une seule à la fois par membre. */
-const pendingRequests = new Map<string, { messageId: string; expiresAt: number }>();
+/** Demande d'accès en attente : une seule à la fois par membre et par fil. Contient l'identifiant de son message. */
+const joinRequestKey = (threadId: string, userId: string) => `tpanel:join:${threadId}:${userId}`;
 
 /** Passé ce délai sans réponse, le membre peut renvoyer une demande. */
-const JOIN_REQUEST_TTL_MS = 30 * 60 * 1000;
+const JOIN_REQUEST_TTL_SECONDS = 30 * 60;
 
 function formatDuration(seconds: number, locale: BotLocale): string {
   if (seconds >= 3600) return `${Math.ceil(seconds / 3600)} h`;
@@ -197,10 +201,16 @@ async function handleActionChoice(interaction: StringSelectMenuInteraction<'cach
       await respond(interaction, { ok: false, message: t('Aucun tag à choisir pour ce post.', 'No tag to pick for this post.') });
       return;
     }
+    // Les tags posés d'office prennent leur place sur le total que Discord accepte.
+    const room = MAX_APPLIED_TAGS - thread.appliedTags.filter((id) => !button?.forumChoiceTagIds.includes(id)).length;
+    if (room <= 0) {
+      await respond(interaction, { ok: false, message: t('Ce post porte déjà tous les tags qu’il peut avoir.', 'This post already has as many tags as it can hold.') });
+      return;
+    }
     const select = new StringSelectMenuBuilder()
       .setCustomId(`${THREAD_PANEL_PREFIX}:s:tags`)
       .setMinValues(0)
-      .setMaxValues(Math.min(tags.length, 5))
+      .setMaxValues(Math.min(tags.length, room))
       .addOptions(tags.map((tag) => ({ label: tag.name, value: tag.id, default: thread.appliedTags.includes(tag.id) })));
     await interaction.update({ content: t('Tags du post :', 'Post tags:'), components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select)] });
     return;
@@ -258,7 +268,7 @@ async function handleOpen(interaction: ButtonInteraction<'cached'>, panelId: str
     await interaction.reply({ content: `❌ ${text}`, ...EPHEMERAL });
     return;
   }
-  await interaction.showModal(buildThreadPanelModal(panel.row.id, button, threadPanelParent(interaction.guild, panel, button), locale));
+  await interaction.showModal(buildThreadPanelModal(panel.row.id, button, await threadPanelParent(interaction.guild, panel, button), locale));
 }
 
 async function handleForm(interaction: ModalSubmitInteraction<'cached'>, panelId: string, buttonId: string, locale: BotLocale): Promise<void> {
@@ -270,12 +280,6 @@ async function handleForm(interaction: ModalSubmitInteraction<'cached'>, panelId
     await interaction.editReply(t('❌ Ce panneau a changé entre-temps : réessaie.', '❌ This panel changed in the meantime: try again.'));
     return;
   }
-  // Deuxième contrôle : deux formulaires envoyés coup sur coup passeraient la limite.
-  if (await checkThreadPanelOpen(interaction.member, panel, button)) {
-    await interaction.editReply(t('❌ Tu ne peux plus ouvrir de fil avec ce bouton pour le moment.', '❌ You can’t open a thread with this button right now.'));
-    return;
-  }
-
   const title = interaction.fields.getTextInputValue('title').trim();
   const answers: ThreadPanelAnswer[] = button.fields.map((field) => ({
     label: field.label,
@@ -283,7 +287,17 @@ async function handleForm(interaction: ModalSubmitInteraction<'cached'>, panelId
   }));
   const chosenTagIds = interaction.fields.fields.has('tags') ? [...interaction.fields.getStringSelectValues('tags')] : [];
 
-  const result = await createPanelThread({ member: interaction.member, panel, button, title, answers, chosenTagIds, locale });
+  // Deuxième contrôle, sous verrou avec la création : deux formulaires envoyés
+  // ensemble passeraient la limite et prendraient le même numéro.
+  const result = await withLock(`tpanel-open:${panel.row.id}:${button.id}`, async () => (
+    await checkThreadPanelOpen(interaction.member, panel, button)
+      ? null
+      : createPanelThread({ member: interaction.member, panel, button, title, answers, chosenTagIds, locale })
+  ));
+  if (!result) {
+    await interaction.editReply(t('❌ Tu ne peux plus ouvrir de fil avec ce bouton pour le moment.', '❌ You can’t open a thread with this button right now.'));
+    return;
+  }
   if (result.ok) {
     await interaction.editReply(t(`✅ Ton fil est prêt : ${result.thread}`, `✅ Your thread is ready: ${result.thread}`));
     return;
@@ -304,7 +318,8 @@ async function handleJoinRequest(interaction: ButtonInteraction<'cached'>, threa
   await interaction.deferReply(EPHEMERAL);
   const record = await getPanelThread(threadId);
   const thread = record ? await interaction.client.channels.fetch(threadId).catch(() => null) : null;
-  if (!record || record.closedAt || !thread?.isThread()) {
+  // Un message relance un fil fermé sans passer par ici : Discord fait foi, pas `closedAt`.
+  if (!record || !thread?.isThread() || (record.closedAt && thread.archived)) {
     await interaction.editReply(t('❌ Ce fil est fermé.', '❌ This thread is closed.'));
     return;
   }
@@ -316,9 +331,9 @@ async function handleJoinRequest(interaction: ButtonInteraction<'cached'>, threa
     await interaction.editReply(t(`Tu es déjà dans ce fil : ${thread}`, `You’re already in this thread: ${thread}`));
     return;
   }
-  const key = `${threadId}:${interaction.user.id}`;
-  const pending = pendingRequests.get(key);
-  if (pending && pending.expiresAt > Date.now() && await thread.messages.fetch(pending.messageId).catch(() => null)) {
+  const key = joinRequestKey(threadId, interaction.user.id);
+  const pending = await cache.get<string>(key);
+  if (pending && await thread.messages.fetch(pending).catch(() => null)) {
     await interaction.editReply(t('Ta demande attend déjà une réponse.', 'Your request is already waiting for an answer.'));
     return;
   }
@@ -338,7 +353,7 @@ async function handleJoinRequest(interaction: ButtonInteraction<'cached'>, threa
     await interaction.editReply(t('❌ Impossible de transmettre ta demande.', '❌ Couldn’t pass on your request.'));
     return;
   }
-  pendingRequests.set(key, { messageId: sent.id, expiresAt: Date.now() + JOIN_REQUEST_TTL_MS });
+  await cache.set(key, sent.id, JOIN_REQUEST_TTL_SECONDS);
   await interaction.editReply(t(`✅ Demande envoyée à <@${record.ownerId}>.`, `✅ Request sent to <@${record.ownerId}>.`));
 }
 
@@ -350,7 +365,7 @@ async function handleJoinDecision(interaction: ButtonInteraction<'cached'>, deci
     return;
   }
   await interaction.deferUpdate();
-  pendingRequests.delete(`${thread.id}:${userId}`);
+  await cache.delete(joinRequestKey(thread.id, userId));
 
   let outcome: string;
   if (decision === 'ok') {
@@ -374,13 +389,19 @@ async function route(interaction: PanelInteraction, locale: BotLocale): Promise<
 
   if (kind === 'open' && interaction.isButton()) return handleOpen(interaction, a, b, locale);
   if (kind === 'form' && interaction.isModalSubmit()) return handleForm(interaction, a, b, locale);
-  if (kind === 'join' && interaction.isButton()) return handleJoinRequest(interaction, a, locale);
+  if (kind === 'join' && interaction.isButton()) {
+    // Double clic : le second attend, et trouve la demande du premier.
+    return withLock(joinRequestKey(a, interaction.user.id), () => handleJoinRequest(interaction, a, locale));
+  }
 
+  // Le menu interroge Discord (propriétaire, derniers messages) : on accuse réception d'abord.
+  const manage = kind === 'manage' && interaction.isButton();
+  if (manage) await interaction.deferReply(EPHEMERAL);
   const ctx = await threadContext(interaction, locale);
   if (!ctx) return;
 
-  if (kind === 'manage' && interaction.isButton()) {
-    await interaction.reply({ ...(await buildManageMenu(ctx)), ...EPHEMERAL });
+  if (manage) {
+    await interaction.editReply(await buildManageMenu(ctx));
     return;
   }
   if (kind === 'close' && interaction.isButton()) return runAndRespond(interaction, ctx, 'close');
@@ -403,6 +424,9 @@ export function registerThreadPanelListener(client: Client): void {
   client.on(Events.InteractionCreate, async (interaction: Interaction) => {
     if (!interaction.isButton() && !interaction.isModalSubmit() && !interaction.isStringSelectMenu() && !interaction.isUserSelectMenu()) return;
     if (!interaction.customId.startsWith(`${THREAD_PANEL_PREFIX}:`) || !interaction.inCachedGuild()) return;
+    // L'écouteur d'index.ts répond déjà dans ces cas : ici, il suffit de ne rien faire.
+    if (global.KOTBO_BLACKLIST?.has(interaction.user.id) || global.KOTBO_INSTANCE_BANNED) return;
+    if (global.KOTBO_MAINTENANCE_MODE && !(await bypassesMaintenance(interaction.user.id))) return;
     const locale = await getEffectiveLocale(interaction);
     try {
       await route(interaction as PanelInteraction, locale);

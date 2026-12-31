@@ -69,6 +69,7 @@ import { registerNicknameModerationListener } from './events/nicknameModeration.
 import { registerTagAutomodListener } from './events/tagAutomod.js';
 import { registerTempVoiceListener } from './events/tempVoice.js';
 import { registerThreadPanelListener } from './events/threadPanel.js';
+import { bypassesMaintenance } from './utils/maintenance.js';
 import { registerHoneypotListener } from './events/honeypot.js';
 import { registerMessageLoggingListener } from './events/messageLogging.js';
 import { registerMessageSnipeListener } from './events/messageSnipe.js';
@@ -900,18 +901,14 @@ client.on(Events.InteractionCreate, async (interaction) => {
     }
 
     // 2. Vérification du mode maintenance (sauf pour créateur et admins globaux)
-    if (global.KOTBO_MAINTENANCE_MODE && interaction.user.id !== process.env.DISCORD_CLIENT_OWNER_ID) {
-      // Allow global admins bypass
-      const admin = await prisma.globalAdmin.findUnique({ where: { userId: interaction.user.id } });
-      if (!admin) {
-        if (interaction.isRepliable()) {
-          await interaction.reply({
-            content: m.y3_index_maintenance({}, { locale: await getEffectiveLocale(interaction) }),
-            flags: [MessageFlags.Ephemeral]
-          });
-        }
-        return;
+    if (global.KOTBO_MAINTENANCE_MODE && !(await bypassesMaintenance(interaction.user.id))) {
+      if (interaction.isRepliable()) {
+        await interaction.reply({
+          content: m.y3_index_maintenance({}, { locale: await getEffectiveLocale(interaction) }),
+          flags: [MessageFlags.Ephemeral]
+        });
       }
+      return;
     }
 
     // 2bis. Instance self-host desactivee a distance (voir statsService.ts /

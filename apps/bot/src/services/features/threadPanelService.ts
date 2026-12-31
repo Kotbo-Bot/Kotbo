@@ -17,6 +17,7 @@ import {
   ButtonBuilder,
   ButtonStyle,
   ChannelType,
+  DiscordAPIError,
   EmbedBuilder,
   LabelBuilder,
   ModalBuilder,
@@ -47,6 +48,7 @@ import {
 import prisma from '../../utils/db.js';
 import { cache } from '../../utils/cache.js';
 import { logger } from '../../utils/logger.js';
+import { withLock } from '../../utils/keyedLock.js';
 import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 
@@ -131,7 +133,8 @@ export async function publishThreadPanel(client: Client, guildId: string, panelI
   const panel = await loadThreadPanel(guildId, panelId);
   if (!panel) throw new Error('Panneau introuvable.');
   if (panel.data.buttons.length === 0) throw new Error('Ce panneau n’a plus de bouton valide : enregistre-le de nouveau.');
-  const channel = client.guilds.cache.get(guildId)?.channels.cache.get(panel.row.channelId);
+  const guild = client.guilds.cache.get(guildId);
+  const channel = guild ? await guildChannel(guild, panel.row.channelId) : null;
   if (!channel || !channel.isTextBased() || channel.isThread()) throw new Error('Le salon du panneau n’existe plus.');
 
   const payload = buildThreadPanelMessage(panel.row.id, panel.data);
@@ -159,13 +162,18 @@ export async function unpublishThreadPanel(client: Client, row: Pick<ThreadPanel
 
 type ForumLike = ForumChannel | MediaChannel;
 
-function isForumLike(channel: GuildBasedChannel | undefined): channel is ForumLike {
+function isForumLike(channel: GuildBasedChannel | null | undefined): channel is ForumLike {
   return channel?.type === ChannelType.GuildForum || channel?.type === ChannelType.GuildMedia;
 }
 
+/** Salon du serveur, relu sur Discord s'il manque au cache. */
+async function guildChannel(guild: Guild, channelId: string): Promise<GuildBasedChannel | null> {
+  return guild.channels.cache.get(channelId) ?? await guild.channels.fetch(channelId).catch(() => null);
+}
+
 /** Salon où le bouton ouvre ses fils. */
-export function threadPanelParent(guild: Guild, panel: LoadedThreadPanel, button: ThreadPanelButton): GuildBasedChannel | undefined {
-  return guild.channels.cache.get(button.targetChannelId ?? panel.row.channelId);
+export function threadPanelParent(guild: Guild, panel: LoadedThreadPanel, button: ThreadPanelButton): Promise<GuildBasedChannel | null> {
+  return guildChannel(guild, button.targetChannelId ?? panel.row.channelId);
 }
 
 export type ThreadPanelOpenRefusal =
@@ -228,10 +236,10 @@ export async function checkThreadPanelOpen(
 }
 
 /** Tags qu'un post peut porter au plus ; ceux posés d'office passent en premier. */
-const MAX_APPLIED_TAGS = 5;
+export const MAX_APPLIED_TAGS = 5;
 
 /** Tags proposés au choix, tels que le forum les connaît encore. */
-export function choosableForumTags(parent: GuildBasedChannel | undefined, button: ThreadPanelButton) {
+export function choosableForumTags(parent: GuildBasedChannel | null, button: ThreadPanelButton) {
   if (!isForumLike(parent) || button.forumChoiceTagIds.length === 0) return [];
   if (button.forumTagIds.length >= MAX_APPLIED_TAGS) return [];
   return parent.availableTags.filter((tag) => button.forumChoiceTagIds.includes(tag.id));
@@ -240,7 +248,7 @@ export function choosableForumTags(parent: GuildBasedChannel | undefined, button
 export function buildThreadPanelModal(
   panelId: string,
   button: ThreadPanelButton,
-  parent: GuildBasedChannel | undefined,
+  parent: GuildBasedChannel | null,
   locale: BotLocale,
 ): ModalBuilder {
   const modal = new ModalBuilder()
@@ -305,7 +313,7 @@ export async function createPanelThread(p: {
 }): Promise<{ ok: true; thread: AnyThreadChannel } | { ok: false; reason: ThreadPanelCreateFailure }> {
   const { member, panel, button, locale } = p;
   const guild = member.guild;
-  const parent = threadPanelParent(guild, panel, button);
+  const parent = await threadPanelParent(guild, panel, button);
   if (!parent) return { ok: false, reason: 'parent_missing' };
 
   const forum = button.target === 'forum';
@@ -340,7 +348,7 @@ export async function createPanelThread(p: {
   const reason = m.y6_tpanel_reason_open({ name: panel.data.name, tag: member.user.tag }, { locale });
   const autoArchiveDuration = button.archiveMinutes as ThreadAutoArchiveDuration;
 
-  let thread: AnyThreadChannel;
+  let thread: AnyThreadChannel | undefined;
   try {
     if (forum) {
       const chosen = p.chosenTagIds.filter((id) => button.forumChoiceTagIds.includes(id));
@@ -371,14 +379,16 @@ export async function createPanelThread(p: {
       const sent = await thread.send(message);
       await sent.pin().catch(() => null);
     }
+    await prisma.panelThread.create({
+      data: { threadId: thread.id, guildId: guild.id, panelId: panel.row.id, buttonId: button.id, parentId: parent.id, ownerId: member.id },
+    });
   } catch (err) {
     logger.error('ThreadPanel', `Création du fil impossible (panneau ${panel.row.id})`, err);
+    // Sans message de départ ou sans ligne en base, personne ne pourrait gérer ce fil.
+    const orphan = thread;
+    await orphan?.delete().catch(() => orphan.setArchived(true)).catch(() => null);
     return { ok: false, reason: 'failed' };
   }
-
-  await prisma.panelThread.create({
-    data: { threadId: thread.id, guildId: guild.id, panelId: panel.row.id, buttonId: button.id, parentId: parent.id, ownerId: member.id },
-  });
 
   if (button.target === 'private' && button.joinRequests && parent.isTextBased()) {
     const announce = await parent.send({
@@ -415,7 +425,7 @@ export async function logThreadPanel(
 ): Promise<void> {
   const channelId = panel?.data.logChannelId;
   if (!channelId) return;
-  const channel = guild.channels.cache.get(channelId);
+  const channel = await guildChannel(guild, channelId);
   if (!channel?.isTextBased()) return;
   await channel.send({
     embeds: [new EmbedBuilder()
@@ -539,7 +549,12 @@ export async function getThreadBans(guildId: string): Promise<Record<string, str
   const rows = await prisma.panelThread.findMany({
     where: { guildId, bannedIds: { isEmpty: false } },
     select: { threadId: true, bannedIds: true },
-  }).catch(() => []);
+  }).catch((err: unknown) => {
+    logger.error('ThreadPanel', `Bannis des fils de ${guildId} illisibles`, err);
+    return null;
+  });
+  // Une lecture ratée n'est pas mise en cache : elle ouvrirait les fils aux bannis tout ce temps.
+  if (!rows) return {};
   const bans = Object.fromEntries(rows.map((row) => [row.threadId, row.bannedIds]));
   await cache.set(bansKey(guildId), bans, BANS_TTL_SECONDS);
   return bans;
@@ -564,7 +579,18 @@ const SNOWFLAKE = /\d{17,20}/g;
 const MEMBER_ACTIONS = new Set<ThreadAction>(['add', 'remove', 'ban', 'unban', 'trust', 'untrust', 'transfer']);
 
 /** Applique une action du propriétaire. `values` : nom, délai, message, membres ou tags selon l'action. */
-export async function runThreadAction(ctx: ThreadActionContext, action: ThreadAction, values: string[] = []): Promise<ThreadActionResult> {
+export function runThreadAction(ctx: ThreadActionContext, action: ThreadAction, values: string[] = []): Promise<ThreadActionResult> {
+  // Les listes de membres sont réécrites en entier : une action à la fois par fil, sur une ligne fraîche.
+  return withLock(`tpanel-thread:${ctx.thread.id}`, async () => {
+    const record = await getPanelThread(ctx.thread.id) ?? ctx.record;
+    if (action === 'claim' && record.ownerId !== ctx.record.ownerId && record.ownerId !== ctx.member.id) {
+      return { ok: false, message: tr(ctx.locale, 'Un autre membre vient de réclamer ce fil.', 'Another member just claimed this thread.') };
+    }
+    return applyThreadAction({ ...ctx, record }, action, values);
+  });
+}
+
+async function applyThreadAction(ctx: ThreadActionContext, action: ThreadAction, values: string[]): Promise<ThreadActionResult> {
   const { thread, member, record, locale } = ctx;
   const t = (fr: string, en: string) => tr(locale, fr, en);
   const fail = (fr: string, en: string): ThreadActionResult => ({ ok: false, message: t(fr, en) });
@@ -591,6 +617,16 @@ export async function runThreadAction(ctx: ThreadActionContext, action: ThreadAc
     return !target || target.user.bot || target.permissionsIn(thread).has(PermissionFlagsBits.ManageThreads);
   };
   const mentions = (ids: string[]) => ids.map((id) => `<@${id}>`).join(', ');
+  const nobody = t('personne', 'nobody');
+  /** Fait l'appel pour chaque membre et sépare ceux que Discord a acceptés. */
+  const forEachTarget = async (ids: string[], call: (id: string) => Promise<unknown>) => {
+    const accepted: string[] = [];
+    for (const id of ids) if (await call(id).then(() => true, () => false)) accepted.push(id);
+    return { accepted, refused: ids.filter((id) => !accepted.includes(id)) };
+  };
+  const refusedNote = (ids: string[]) => (ids.length ? t(` Refusé par Discord : ${mentions(ids)}.`, ` Refused by Discord: ${mentions(ids)}.`) : '');
+  /** Membres vraiment touchés, pour le journal. */
+  let affected: string[] = [];
 
   let result: ThreadActionResult;
   try {
@@ -603,14 +639,14 @@ export async function runThreadAction(ctx: ThreadActionContext, action: ThreadAc
         break;
       }
       case 'close': {
-        await update({ closedAt: new Date() });
         await thread.setArchived(true, reason);
+        await markClosed(thread.id, true);
         result = done('Fil fermé. Un message ou « Rouvrir » le relance.', 'Thread closed. A message or “Reopen” brings it back.');
         break;
       }
       case 'reopen': {
         await thread.setArchived(false, reason);
-        await update({ closedAt: null });
+        await markClosed(thread.id, false);
         result = done('Fil rouvert.', 'Thread reopened.');
         break;
       }
@@ -642,15 +678,21 @@ export async function runThreadAction(ctx: ThreadActionContext, action: ThreadAc
         if (action === 'tags') {
           const chosen = values.filter((id) => button.forumChoiceTagIds.includes(id));
           const kept = thread.appliedTags.filter((id) => !button.forumChoiceTagIds.includes(id));
-          await thread.setAppliedTags([...new Set([...kept, ...chosen])].slice(0, MAX_APPLIED_TAGS), reason);
+          if (kept.length + chosen.length > MAX_APPLIED_TAGS) {
+            return fail(
+              `Un post porte ${MAX_APPLIED_TAGS} tags au plus, dont ${kept.length} déjà posé(s) d’office.`,
+              `A post holds ${MAX_APPLIED_TAGS} tags at most, ${kept.length} of them set automatically.`,
+            );
+          }
+          await thread.setAppliedTags([...kept, ...chosen], reason);
           result = done('Tags mis à jour.', 'Tags updated.');
         } else {
           if (button.resolvedTagId && !thread.appliedTags.includes(button.resolvedTagId)) {
             // Le tag « résolu » passe devant : s'il n'y a plus de place, c'est le dernier tag qui saute.
             await thread.setAppliedTags([button.resolvedTagId, ...thread.appliedTags].slice(0, MAX_APPLIED_TAGS), reason);
           }
-          await update({ closedAt: new Date() });
           await thread.setArchived(true, reason);
+          await markClosed(thread.id, true);
           result = done('Post marqué résolu et fermé.', 'Post marked resolved and closed.');
         }
         break;
@@ -658,11 +700,12 @@ export async function runThreadAction(ctx: ThreadActionContext, action: ThreadAc
       case 'add': {
         const banned = targetIds.filter((id) => record.bannedIds.includes(id));
         const allowed = targetIds.filter((id) => !record.bannedIds.includes(id));
-        for (const id of allowed) await thread.members.add(id);
-        result = done(
-          `Ajouté${allowed.length > 1 ? 's' : ''} : ${mentions(allowed) || 'personne'}.${banned.length ? ` Bannis ignorés : ${mentions(banned)}.` : ''}`,
-          `Added: ${mentions(allowed) || 'nobody'}.${banned.length ? ` Banned members skipped: ${mentions(banned)}.` : ''}`,
-        );
+        const { accepted, refused } = await forEachTarget(allowed, (id) => thread.members.add(id));
+        affected = accepted;
+        const text = t(`Ajouté${accepted.length > 1 ? 's' : ''} : ${mentions(accepted) || nobody}.`, `Added: ${mentions(accepted) || nobody}.`)
+          + (banned.length ? t(` Bannis ignorés : ${mentions(banned)}.`, ` Banned members skipped: ${mentions(banned)}.`) : '')
+          + refusedNote(refused);
+        result = { ok: accepted.length > 0, message: text };
         break;
       }
       case 'remove':
@@ -670,8 +713,9 @@ export async function runThreadAction(ctx: ThreadActionContext, action: ThreadAc
         const targets: string[] = [];
         for (const id of targetIds) if (!(await protectedTarget(id))) targets.push(id);
         if (targets.length === 0) return fail('Personne à retirer : le propriétaire, les modérateurs et les bots sont protégés.', 'Nobody to remove: the owner, moderators and bots are protected.');
-        for (const id of targets) await thread.members.remove(id).catch(() => null);
+        const { accepted, refused } = await forEachTarget(targets, (id) => thread.members.remove(id));
         if (action === 'ban') {
+          affected = targets;
           await update({
             bannedIds: [...new Set([...record.bannedIds, ...targets])],
             trustedIds: record.trustedIds.filter((id) => !targets.includes(id)),
@@ -679,14 +723,19 @@ export async function runThreadAction(ctx: ThreadActionContext, action: ThreadAc
           await invalidateThreadBans(record.guildId);
           result = done(`Banni${targets.length > 1 ? 's' : ''} du fil : ${mentions(targets)}.`, `Banned from the thread: ${mentions(targets)}.`);
         } else {
-          result = done(`Retiré${targets.length > 1 ? 's' : ''} du fil : ${mentions(targets)}.`, `Removed from the thread: ${mentions(targets)}.`);
+          affected = accepted;
+          result = {
+            ok: accepted.length > 0,
+            message: t(`Retiré${accepted.length > 1 ? 's' : ''} du fil : ${mentions(accepted) || nobody}.`, `Removed from the thread: ${mentions(accepted) || nobody}.`) + refusedNote(refused),
+          };
         }
         break;
       }
       case 'unban': {
+        affected = targetIds.filter((id) => record.bannedIds.includes(id));
         await update({ bannedIds: record.bannedIds.filter((id) => !targetIds.includes(id)) });
         await invalidateThreadBans(record.guildId);
-        result = done(`Débanni${targetIds.length > 1 ? 's' : ''} : ${mentions(targetIds)}.`, `Unbanned: ${mentions(targetIds)}.`);
+        result = done(`Débanni${affected.length > 1 ? 's' : ''} : ${mentions(affected) || nobody}.`, `Unbanned: ${mentions(affected) || nobody}.`);
         break;
       }
       case 'trust': {
@@ -694,6 +743,7 @@ export async function runThreadAction(ctx: ThreadActionContext, action: ThreadAc
         for (const id of targetIds) if (!(await protectedTarget(id))) targets.push(id);
         if (targets.length === 0) return fail('Choisis des membres du serveur, hors bots et modérateurs.', 'Pick server members, not bots or moderators.');
         for (const id of targets) await thread.members.add(id).catch(() => null);
+        affected = targets;
         await update({
           trustedIds: [...new Set([...record.trustedIds, ...targets])],
           bannedIds: record.bannedIds.filter((id) => !targets.includes(id)),
@@ -704,7 +754,8 @@ export async function runThreadAction(ctx: ThreadActionContext, action: ThreadAc
       }
       case 'untrust': {
         await update({ trustedIds: record.trustedIds.filter((id) => !targetIds.includes(id)) });
-        result = done(`Confiance retirée : ${mentions(targetIds)}.`, `Trust removed: ${mentions(targetIds)}.`);
+        affected = targetIds.filter((id) => record.trustedIds.includes(id));
+        result = done(`Confiance retirée : ${mentions(affected) || nobody}.`, `Trust removed: ${mentions(affected) || nobody}.`);
         break;
       }
       case 'transfer': {
@@ -714,6 +765,7 @@ export async function runThreadAction(ctx: ThreadActionContext, action: ThreadAc
         if (record.bannedIds.includes(target.id)) return fail('Ce membre est banni du fil.', 'This member is banned from the thread.');
         await thread.members.add(target.id).catch(() => null);
         await update({ ownerId: target.id, trustedIds: record.trustedIds.filter((t) => t !== target.id) });
+        affected = [target.id];
         result = done(`Le fil appartient maintenant à ${target}.`, `The thread now belongs to ${target}.`);
         break;
       }
@@ -730,14 +782,16 @@ export async function runThreadAction(ctx: ThreadActionContext, action: ThreadAc
     }
   } catch (err) {
     logger.error('ThreadPanel', `Action ${action} impossible sur le fil ${thread.id}`, err);
+    if (!(err instanceof DiscordAPIError)) return fail('Une erreur est survenue, réessaie dans un instant.', 'Something went wrong, try again in a moment.');
     return fail('Discord a refusé l’action : vérifie que le bot a « Gérer les fils » dans ce salon.', 'Discord refused the action: check the bot has “Manage Threads” in this channel.');
   }
 
-  const logLocale = await resolveGuildLocale(thread.guild.id);
+  if (!result.ok) return result;
+  const logLocale = await resolveGuildLocale(thread.guild.id, thread.guild.preferredLocale);
   await logThreadPanel(thread.guild, panel, tr(logLocale, THREAD_ACTION_LABELS[action][0], THREAD_ACTION_LABELS[action][1]), [
     { name: tr(logLocale, 'Fil', 'Thread'), value: `<#${thread.id}>`, inline: true },
     { name: tr(logLocale, 'Par', 'By'), value: `<@${member.id}>`, inline: true },
-    ...(targetIds.length ? [{ name: tr(logLocale, 'Membres', 'Members'), value: mentions(targetIds), inline: false }] : []),
+    ...(affected.length ? [{ name: tr(logLocale, 'Membres', 'Members'), value: mentions(affected), inline: false }] : []),
   ]);
   return result;
 }

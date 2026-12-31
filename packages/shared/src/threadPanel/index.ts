@@ -324,12 +324,18 @@ export interface ThreadPanelVars {
 }
 
 function fill(template: string, vars: ThreadPanelVars, locale: 'fr' | 'en'): string {
-  return template
-    .replaceAll('{title}', vars.title)
-    .replaceAll('{user}', vars.displayName)
-    .replaceAll('{username}', vars.username)
-    .replaceAll('{count}', String(vars.count))
-    .replaceAll('{date}', vars.date.toLocaleDateString(locale === 'fr' ? 'fr-FR' : 'en-US', { timeZone: 'UTC' }));
+  return fillVariables(template, {
+    title: vars.title,
+    user: vars.displayName,
+    username: vars.username,
+    count: String(vars.count),
+    date: vars.date.toLocaleDateString(locale === 'fr' ? 'fr-FR' : 'en-US', { timeZone: 'UTC' }),
+  });
+}
+
+/** Un seul passage, et une fonction : un `$&` ou un `{user}` écrit par le membre reste tel quel. */
+function fillVariables(template: string, values: Record<string, string>): string {
+  return template.replace(/\{(\w+)\}/g, (match, name: string) => (Object.hasOwn(values, name) ? values[name] : match));
 }
 
 /** Nom du fil : modèle rempli, ramené sur une ligne et à 100 caractères. */
@@ -365,12 +371,7 @@ export function buildThreadPanelStarter(
 ): string {
   const answers = formatThreadPanelAnswers(input.answers);
   const template = button.starterMessage || (answers ? '{user}\n\n{answers}' : '{user}');
-  return template
-    .replaceAll('{user}', input.userMention)
-    .replaceAll('{title}', input.title)
-    .replaceAll('{answers}', answers)
-    .replaceAll('{count}', String(input.count))
-    .slice(0, 2000);
+  return fillVariables(template, { user: input.userMention, title: input.title, answers, count: String(input.count) }).slice(0, 2000);
 }
 
 /**
