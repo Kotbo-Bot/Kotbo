@@ -296,12 +296,14 @@ export type ClanTowerResults = {
  * plus rien conquérir.
  */
 export async function closeClanTowerEvent(event: RpgClanTowerEvent): Promise<ClanTowerResults | null> {
+  // En réseau, `guildId` désigne le principal : barème, saison et flux sont ceux du serveur qui a ouvert la semaine.
+  const serverId = event.originGuildId ?? event.guildId;
   // Tout se lit avant de clore : une lecture en échec après coup laissait la semaine close et impayée.
   const [settings, standings, clans, guild] = await Promise.all([
-    getClanTowerConfig(event.guildId),
+    getClanTowerConfig(serverId),
     getClanTowerStandings(event.id),
     prisma.clan.findMany({ where: { guildId: event.guildId }, select: { id: true, name: true } }),
-    prisma.guild.findUnique({ where: { id: event.guildId }, select: { clansEnabled: true, currentClanSeason: true } }),
+    prisma.guild.findUnique({ where: { id: serverId }, select: { clansEnabled: true, currentClanSeason: true } }),
   ]);
   const names = new Map(clans.map((clan) => [clan.id, clan.name]));
   // Un clan supprimé pendant la semaine ne reçoit rien : ses points n'auraient plus de ligne.
@@ -315,7 +317,7 @@ export async function closeClanTowerEvent(event: RpgClanTowerEvent): Promise<Cla
   if (taken.count === 0) return null;
 
   if (guild?.clansEnabled) {
-    for (const award of awards) await payAward(event.guildId, guild.currentClanSeason, award);
+    for (const award of awards) await payAward(serverId, guild.currentClanSeason, award);
   }
 
   const results: ClanTowerResults = { awards };
@@ -323,10 +325,10 @@ export async function closeClanTowerEvent(event: RpgClanTowerEvent): Promise<Cla
     where: { id: event.id },
     data: { results: JSON.parse(JSON.stringify(results)) as Prisma.InputJsonValue },
   });
-  logger.info('RpgClanTower', `Tour de clan close sur ${event.guildId} : ${awards.length} clan(s) classé(s).`);
+  logger.info('RpgClanTower', `Tour de clan close sur ${serverId} : ${awards.length} clan(s) classé(s).`);
 
-  await postResults(event.guildId, settings, awards).catch((err) => {
-    logger.warn('RpgClanTower', `Bilan non publié sur ${event.guildId} :`, err);
+  await postResults(serverId, settings, awards).catch((err) => {
+    logger.warn('RpgClanTower', `Bilan non publié sur ${serverId} :`, err);
   });
   return results;
 }

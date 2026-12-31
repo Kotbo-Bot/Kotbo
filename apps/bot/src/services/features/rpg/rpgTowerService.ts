@@ -253,6 +253,11 @@ function readFloors(guildId: string, updatedAt: Date): Promise<TowerLayout[]> {
 
 
 
+/** Serveur où la partie a commencé : en réseau, `guildId` désigne le principal, dont les réglages diffèrent. */
+export function towerRunServer(run: Pick<RpgTowerRun, 'guildId' | 'originGuildId'>): string {
+  return run.originGuildId ?? run.guildId;
+}
+
 /**
  * Réglages d'une partie selon son mode. Une ascension de la Tour de clan joue les étages de
  * celle-ci, sans éclats ni source commune : rien de ce qu'elle rapporte ne sort de la semaine.
@@ -460,7 +465,7 @@ export async function getActiveTowerRun(
   });
   if (!run) return { active: null, expired: null };
 
-  const settings = await getTowerPlayConfig(guildId, run.mode);
+  const settings = await getTowerPlayConfig(towerRunServer(run), run.mode);
   const state = parseState(run.state);
   if (!isExpired(run, settings.idleTimeoutMinutes)) return { active: { run, state }, expired: null };
 
@@ -635,7 +640,7 @@ export async function actTowerRun(
   if (loaded.kind === 'expired') return { active: null, settlement: loaded.settlement };
   const { run, state } = loaded.active;
 
-  const [settings, foes] = await Promise.all([getTowerPlayConfig(guildId, run.mode), loadFoes(guildId)]);
+  const [settings, foes] = await Promise.all([getTowerPlayConfig(towerRunServer(run), run.mode), loadFoes(guildId)]);
   const clanRun = run.mode === 'CLAN';
   // La semaine est finie : l'ascension de clan se termine là, sans plus rien conquérir.
   if (clanRun && await clanEventOver(run.clanEventId)) {
@@ -781,7 +786,7 @@ export async function abandonTowerRun(client: Client | null, guildId: string, us
   if (loaded.kind === 'expired') return loaded.settlement;
   const { run, state } = loaded.active;
   if (state.phase === 'COMBAT') throw new TowerRefused({ kind: 'in_combat' });
-  return settleRun(client, run, state, 'LEFT', await getTowerPlayConfig(guildId, run.mode), false);
+  return settleRun(client, run, state, 'LEFT', await getTowerPlayConfig(towerRunServer(run), run.mode), false);
 }
 
 export type ClanTowerStatus = {
@@ -1053,13 +1058,13 @@ async function settleRun(
   }
 
   if (result.serverRecord && client && settings.announceChannelId) {
-    await announceRecord(client, run.guildId, settings, run.userId, state.floorsCleared).catch((err) => {
+    await announceRecord(client, towerRunServer(run), settings, run.userId, state.floorsCleared).catch((err) => {
       logger.warn('RpgTower', `Annonce du record non envoyée sur ${run.guildId} :`, err);
     });
   }
 
   for (const reward of result.milestones) {
-    await grantRewardToPlayer(client, run.guildId, run.userId, reward, `Tour : palier ${reward.floor}`).catch((err) => {
+    await grantRewardToPlayer(client, towerRunServer(run), run.userId, reward, `Tour : palier ${reward.floor}`).catch((err) => {
       logger.error('RpgTower', `Palier ${reward.id} non versé à ${run.userId} :`, err);
     });
   }
@@ -1169,8 +1174,9 @@ export async function expireIdleTowerRuns(client: Client): Promise<number> {
   const candidates = await prisma.rpgTowerRun.findMany({
     where: {
       status: 'ACTIVE',
+      // shortcut: une partie dont le serveur d'origine a retiré le bot attend la prochaine visite du joueur ; à reprendre si ces parties s'accumulent.
       OR: [...byDelay].map(([minutes, guildIds]) => ({
-        guildId: { in: guildIds },
+        OR: [{ originGuildId: { in: guildIds } }, { originGuildId: null, guildId: { in: guildIds } }],
         lastActionAt: { lt: new Date(now - minutes * 60 * 1000) },
       })),
     },
@@ -1181,10 +1187,11 @@ export async function expireIdleTowerRuns(client: Client): Promise<number> {
   const configs = new Map<string, TowerConfigView>();
   let closed = 0;
   for (const run of candidates) {
-    const configKey = `${run.guildId}:${run.mode === 'CLAN' ? 'CLAN' : 'TOWER'}`;
+    const serverId = towerRunServer(run);
+    const configKey = `${serverId}:${run.mode === 'CLAN' ? 'CLAN' : 'TOWER'}`;
     let settings = configs.get(configKey);
     if (!settings) {
-      settings = await getTowerPlayConfig(run.guildId, run.mode);
+      settings = await getTowerPlayConfig(serverId, run.mode);
       configs.set(configKey, settings);
     }
     if (!isExpired(run, settings.idleTimeoutMinutes, now)) continue;

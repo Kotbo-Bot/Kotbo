@@ -862,10 +862,16 @@ async function rewardTeam(
   // Part égale lue au versement, comme le reste du réglage de l'économie : elle ne change que
   // la répartition entre les membres, pas ce que l'équipe touche en tout.
   const equalShare = (await getRpgRules(raid.guildId)).raidEqualSharePct / 100;
+  // Un clan est un rôle Discord, donc d'un seul serveur : celui des assauts de l'équipe. En
+  // réseau, `raid.guildId` désigne le principal, où ses membres n'ont pas ce rôle.
+  const origin = raid.teamMode === 'CLAN'
+    ? await prisma.rpgRaidAssault.findFirst({ where: { raidTeamId: teamId, originGuildId: { not: null } }, select: { originGuildId: true } })
+    : null;
+  const clanServerId = origin?.originGuildId ?? raid.guildId;
   // Le pont RPG vers les clans se coupe sans toucher aux primes réglées : un serveur qui l'a
   // fermé ne reçoit plus rien du RPG, raid compris, et le bilan ne doit pas en annoncer.
   const paysPoints = raid.teamMode !== 'CLAN' || shouldAwardClanPoints(await prisma.guild.findUnique({
-    where: { id: raid.guildId },
+    where: { id: clanServerId },
     select: { clansEnabled: true, clanPointsFromRpg: true },
   }), 1);
 
@@ -936,13 +942,13 @@ async function rewardTeam(
       const awards = [...pointShares.entries()].map(([userId, amount]) => ({ userId, amount }));
       const { awardClanPointsToMembers } = await import('../../community/clanService.js');
       await awardClanPointsToMembers({
-        guildId: raid.guildId,
+        guildId: clanServerId,
         client,
         source: 'RPG_RAID',
         awards,
         reason: 'Raid hebdomadaire',
       }).catch((error: unknown) => {
-        logger.error('RpgRaid', `Points de clan non versés sur ${raid.guildId}:`, error);
+        logger.error('RpgRaid', `Points de clan non versés sur ${clanServerId}:`, error);
       });
     } else {
       // En mode guilde RPG, l'équipe est la guilde du jeu : c'est elle qui encaisse, en XP

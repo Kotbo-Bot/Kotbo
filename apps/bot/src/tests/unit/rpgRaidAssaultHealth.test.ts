@@ -41,7 +41,7 @@ const mockDb = {
     ? [{ status: raidStatus }]
     : [{ remainingHealth: teamRow.remainingHealth, rewardedAt: null }]),
   rpgRaid: { findFirst: mock(async () => raidRow) },
-  rpgRaidAssault: { count: mock(async () => 0), create: mock(async () => ({})) },
+  rpgRaidAssault: { count: mock(async () => 0), create: mock(async () => ({})), findFirst: mock(async () => null) },
   rpgRaidBonus: { findUnique: mock(async () => null) },
   rpgRaidTeam: {
     findUnique: mock(async () => teamRow),
