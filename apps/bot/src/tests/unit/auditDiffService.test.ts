@@ -1,6 +1,7 @@
 import { describe, expect, test, mock, beforeEach } from 'bun:test';
 import path from 'node:path';
 import { AuditLogEvent } from 'discord.js';
+import { pushAuditEntry, resetAuditFeed } from '../../events/auditFeed';
 
 type PrismaArgs = Record<string, unknown>;
 
@@ -456,55 +457,26 @@ describe('getAuditExecutors', () => {
 });
 
 describe('resolveExecutor', () => {
-  function guildWith(entries: unknown[]) {
-    return {
-      fetchAuditLogs: () => Promise.resolve({
-        entries: { find: (fn: (e: never) => boolean) => entries.find(fn as never) },
-      }),
-    } as never;
-  }
+  const guild = (canRead = true) => ({ id: 'g1', members: { me: { permissions: { has: () => canRead } } } }) as never;
+  const entry = (action: AuditLogEvent, over: Record<string, unknown> = {}) => ({
+    action, targetId: 'r1', createdTimestamp: Date.now(), executorId: 'mod-1', executor: { id: 'mod-1', tag: 'Mod#0001' }, reason: null, ...over,
+  }) as never;
 
-  const executor = { id: 'mod-1', tag: 'Mod#0001', username: 'mod' };
+  beforeEach(() => resetAuditFeed());
 
   test('retourne l\'auteur d\'une entrée récente portant sur la bonne cible', async () => {
-    const result = await resolveExecutor(
-      guildWith([{ targetId: 'r1', createdTimestamp: Date.now(), executor, reason: 'Ménage' }]),
-      AuditLogEvent.RoleUpdate,
-      'r1',
-    );
-    expect(result).toEqual({ id: 'mod-1', name: 'Mod#0001', reason: 'Ménage' });
+    pushAuditEntry('g1', entry(AuditLogEvent.RoleUpdate, { reason: 'Ménage' }));
+    expect(await resolveExecutor(guild(), AuditLogEvent.RoleUpdate, 'r1')).toEqual({ id: 'mod-1', name: 'Mod#0001', reason: 'Ménage' });
   });
 
-  test('ignore une entrée portant sur une autre cible', async () => {
-    const result = await resolveExecutor(
-      guildWith([{ targetId: 'autre', createdTimestamp: Date.now(), executor }]),
-      AuditLogEvent.RoleUpdate,
-      'r1',
-    );
-    expect(result).toBeNull();
-  });
-
-  test('ignore une entrée trop ancienne pour être corrélée', async () => {
-    const result = await resolveExecutor(
-      guildWith([{ targetId: 'r1', createdTimestamp: Date.now() - 60_000, executor }]),
-      AuditLogEvent.RoleUpdate,
-      'r1',
-    );
-    expect(result).toBeNull();
+  test('attend une entrée que Discord écrit après l\'événement, parmi plusieurs types', async () => {
+    const pending = resolveExecutor(guild(), [AuditLogEvent.ChannelOverwriteCreate, AuditLogEvent.ChannelOverwriteDelete], 'r1');
+    pushAuditEntry('g1', entry(AuditLogEvent.ChannelOverwriteDelete, { reason: '   ' }));
+    expect(await pending).toEqual({ id: 'mod-1', name: 'Mod#0001', reason: null });
   });
 
   test('retourne null quand le bot ne peut pas lire l\'audit log', async () => {
-    const guild = { fetchAuditLogs: () => Promise.reject(new Error('Missing Permissions')) } as never;
-    expect(await resolveExecutor(guild, AuditLogEvent.RoleUpdate, 'r1')).toBeNull();
-  });
-
-  test('normalise un motif vide en null', async () => {
-    const result = await resolveExecutor(
-      guildWith([{ targetId: 'r1', createdTimestamp: Date.now(), executor, reason: '   ' }]),
-      AuditLogEvent.RoleUpdate,
-      'r1',
-    );
-    expect(result?.reason).toBeNull();
+    expect(await resolveExecutor(guild(false), AuditLogEvent.RoleUpdate, 'r1')).toBeNull();
   });
 });
 

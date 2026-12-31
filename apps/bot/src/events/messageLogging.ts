@@ -10,6 +10,7 @@ import type { Prisma } from '@prisma/client';
 import prisma from '../utils/db.js';
 import { logger } from '../utils/logger.js';
 import { getCachedGuild } from '../utils/cache.js';
+import { writeSkippingGoneGuilds } from '../utils/writeSkippingGoneGuilds.js';
 
 const LOGGABLE_CHANNEL_TYPES = new Set<number>([
   ChannelType.GuildText,
@@ -52,13 +53,12 @@ export async function flushPendingMessageLogs(): Promise<void> {
   messageLogFlushPromise = (async () => {
     while (pendingMessageLogs.length > 0) {
       const batch = pendingMessageLogs.splice(0, MESSAGE_LOG_BATCH_SIZE);
-      try {
-        await prisma.messageLog.createMany({ data: batch, skipDuplicates: true });
-      } catch (err) {
+      const { failed, error } = await writeSkippingGoneGuilds(batch, (data) => prisma.messageLog.createMany({ data, skipDuplicates: true }));
+      if (failed.length > 0) {
         // Conserver un lot pour une nouvelle tentative, avec une borne mémoire
         // explicite si PostgreSQL reste indisponible.
-        pendingMessageLogs = [...batch, ...pendingMessageLogs].slice(-MESSAGE_LOG_MAX_PENDING);
-        logger.error('MessageLogging', `Impossible d'enregistrer un lot de ${batch.length} message(s):`, err);
+        pendingMessageLogs = [...failed, ...pendingMessageLogs].slice(-MESSAGE_LOG_MAX_PENDING);
+        logger.error('MessageLogging', `Impossible d'enregistrer un lot de ${failed.length} message(s):`, error);
         break;
       }
     }
@@ -149,6 +149,17 @@ async function logMessage(message: Message): Promise<void> {
   }
 }
 
+const archiveReads = new Map<string, Promise<unknown>>();
+
+/** Fait passer une lecture de l'ancien texte archivé avant sa mise à jour. À appeler sans `await` préalable. */
+export function readBeforeArchiveUpdate<T>(messageId: string, read: Promise<T>): Promise<T> {
+  const settled: Promise<void> = read.then(() => undefined, () => undefined).finally(() => {
+    if (archiveReads.get(messageId) === settled) archiveReads.delete(messageId);
+  });
+  archiveReads.set(messageId, settled);
+  return read;
+}
+
 async function updateLoggedMessage(newMessage: Message | PartialMessage): Promise<void> {
   const guildId = newMessage.guild?.id;
   const channel = newMessage.channel;
@@ -168,6 +179,7 @@ async function updateLoggedMessage(newMessage: Message | PartialMessage): Promis
     // Garantit qu'une édition arrivée juste après MessageCreate trouve bien sa
     // ligne, même si celle-ci attendait encore dans le lot.
     await flushPendingMessageLogs();
+    await archiveReads.get(full.id);
     await prisma.messageLog.updateMany({
       where: { messageId: full.id },
       data: {

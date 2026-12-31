@@ -13,6 +13,8 @@ import {
 } from 'discord.js';
 import prisma from '../utils/db.js';
 import { logger } from '../utils/logger.js';
+import { activeTimeout } from './memberUpdateReading.js';
+import { readBeforeArchiveUpdate } from './messageLogging.js';
 import {
   diffChannels,
   diffMembers,
@@ -54,7 +56,7 @@ function snapshotMember(member: GuildMember | PartialGuildMember): MemberSnapsho
   return {
     nickname: member.nickname ?? null,
     avatarUrl: member.avatarURL() ?? null,
-    timeoutUntil: member.communicationDisabledUntil?.toISOString() ?? null,
+    timeoutUntil: activeTimeout(member.communicationDisabledUntilTimestamp) ? member.communicationDisabledUntil?.toISOString() ?? null : null,
     pending: member.pending ?? false,
     roles: [...member.roles.cache.values()].map((role) => ({ id: role.id, name: role.name })),
   };
@@ -167,20 +169,25 @@ export function registerAuditEventsListener(client: Client): void {
     try {
       const guildId = newMessage.guildId;
       if (!guildId || newMessage.author?.bot) return;
-      if (!(await shouldCapture(guildId, 'captureMessages', {
+      const capture = shouldCapture(guildId, 'captureMessages', {
         channelId: newMessage.channelId,
         userId: newMessage.author?.id,
-      }))) return;
-
-      const before = snapshotMessage(oldMessage);
-      const after = snapshotMessage(newMessage);
-
+      });
       // Message non caché : Discord renvoie un état partiel vide, on tente le
-      // dernier contenu connu avant de renoncer.
-      if (oldMessage.partial && !before.content) {
-        const recovered = await recoverPreviousContent(guildId, newMessage.id);
-        if (recovered === null) return;
-        before.content = recovered;
+      // dernier contenu archivé. Lecture annoncée avant tout `await`, sinon
+      // l'archive peut déjà contenir le nouveau texte.
+      const recovery = oldMessage.partial
+        ? readBeforeArchiveUpdate(newMessage.id, capture.then((ok) => (ok ? recoverPreviousContent(guildId, newMessage.id) : null)))
+        : null;
+      if (!(await capture)) return;
+
+      const after = snapshotMessage(newMessage);
+      let before = snapshotMessage(oldMessage);
+      if (recovery) {
+        const content = await recovery;
+        if (content === null) return;
+        // L'archive ne connaît que le texte : le reste est réputé inchangé.
+        before = { ...after, content };
       }
 
       const changes = diffMessages(before, after);
@@ -290,7 +297,9 @@ export function registerAuditEventsListener(client: Client): void {
       const permissionsOnly = changes.every((change) => change.field.startsWith('overwrite:'));
       const executor = await resolveExecutor(
         newChannel.guild,
-        permissionsOnly ? AuditLogEvent.ChannelOverwriteUpdate : AuditLogEvent.ChannelUpdate,
+        permissionsOnly
+          ? [AuditLogEvent.ChannelOverwriteCreate, AuditLogEvent.ChannelOverwriteUpdate, AuditLogEvent.ChannelOverwriteDelete]
+          : AuditLogEvent.ChannelUpdate,
         newChannel.id,
       );
 

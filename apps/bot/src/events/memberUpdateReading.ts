@@ -20,3 +20,8 @@ export function newTimeoutUntil(oldUntil: number | null, newUntil: number | null
 export function stoppedBoosting(oldPremiumSince: Date | null, newPremiumSince: Date | null): boolean {
   return oldPremiumSince !== null && newPremiumSince === null;
 }
+
+/** Fin d'une exclusion encore en cours, `null` si elle est absente ou terminée. */
+export function activeTimeout(until: number | null, now = Date.now()): number | null {
+  return until && until > now ? until : null;
+}

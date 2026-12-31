@@ -28,7 +28,7 @@ const MAX_PER_GUILD = 100;
 const MATCH_WINDOW_MS = 15_000;
 export const AUDIT_WAIT_MS = 2_500;
 
-type Waiter = { action: AuditLogEvent; match: (entry: AuditEntry) => boolean; resolve: (entry: AuditEntry | null) => void };
+type Waiter = { action: AuditLogEvent | AuditLogEvent[]; match: (entry: AuditEntry) => boolean; resolve: (entry: AuditEntry | null) => void };
 
 const entriesByGuild = new Map<string, AuditEntry[]>();
 const waitersByGuild = new Map<string, Set<Waiter>>();
@@ -43,7 +43,7 @@ export function pushAuditEntry(guildId: string, entry: AuditEntry, now = Date.no
   const waiters = waitersByGuild.get(guildId);
   if (!waiters) return;
   for (const waiter of waiters) {
-    if (waiter.action === entry.action && waiter.match(entry)) {
+    if ([waiter.action].flat().includes(entry.action) && waiter.match(entry)) {
       waiters.delete(waiter);
       waiter.resolve(entry);
     }
@@ -51,9 +51,9 @@ export function pushAuditEntry(guildId: string, entry: AuditEntry, now = Date.no
 }
 
 /** Entrées de ce type gardées en mémoire, les plus récentes d'abord. */
-export function recentAuditEntries(guildId: string, action: AuditLogEvent, now = Date.now(), windowMs = KEEP_MS): AuditEntry[] {
+export function recentAuditEntries(guildId: string, action: AuditLogEvent | AuditLogEvent[], now = Date.now(), windowMs = KEEP_MS): AuditEntry[] {
   return (entriesByGuild.get(guildId) ?? [])
-    .filter((entry) => entry.action === action && now - entry.createdTimestamp <= windowMs)
+    .filter((entry) => [action].flat().includes(entry.action) && now - entry.createdTimestamp <= windowMs)
     .reverse();
 }
 
@@ -75,7 +75,7 @@ export interface AuditMatch {
  * jusqu'à `timeoutMs`. `null` si rien n'arrive, ou si Kotbo ne peut pas lire
  * le journal d'audit (aucune attente inutile dans ce cas).
  */
-export function awaitAuditEntry(guild: Guild, action: AuditLogEvent, match: AuditMatch = {}): Promise<AuditEntry | null> {
+export function awaitAuditEntry(guild: Guild, action: AuditLogEvent | AuditLogEvent[], match: AuditMatch = {}): Promise<AuditEntry | null> {
   const test = (entry: AuditEntry) =>
     Date.now() - entry.createdTimestamp <= MATCH_WINDOW_MS
     && (!match.targetId || entry.targetId === match.targetId)

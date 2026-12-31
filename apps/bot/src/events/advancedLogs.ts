@@ -20,7 +20,8 @@ import prisma from '../utils/db.js';
 import { upsertRetryingRace } from '../utils/upsertRetry.js';
 import { logger } from '../utils/logger.js';
 import { getLogSettings, isLogEventEnabled, isLogIgnoredChannel, sendLogEmbed } from '../utils/logDispatch.js';
-import { auditExecutor, awaitAuditEntry, recentAuditEntries, type AuditEntry } from './auditFeed.js';
+import { activeTimeout } from './memberUpdateReading.js';
+import { auditExecutor, awaitAuditEntry, pushAuditEntry, recentAuditEntries, type AuditEntry } from './auditFeed.js';
 import { changedLinesBlock, fitsWhole, textAttachment } from '../utils/logDiff.js';
 import { buildLogEntityRow, logRows } from '../services/moderation/logEntityCards.js';
 import { queueAuditLog } from '../utils/auditLogger.js';
@@ -490,16 +491,18 @@ function rememberMessage(messageId: string, snapshot: MessageSnapshot): void {
   }
 }
 
-/** Message gardé en mémoire, si la durée choisie par le serveur ne l'a pas fait oublier. */
-async function recallMessage(messageId: string, guildId: string): Promise<MessageSnapshot | null> {
-  const snapshot = messageSnapshotStore.get(messageId);
-  if (!snapshot) return null;
+/**
+ * Message gardé en mémoire, sinon dans le cache de discord.js. `null` passé la
+ * durée choisie par le serveur, quel que soit celui des deux qui l'a encore.
+ */
+async function recallMessage(message: Message | PartialMessage, guildId: string): Promise<MessageSnapshot | null> {
+  const snapshot = messageSnapshotStore.get(message.id);
   const { messageCacheHours } = await getLogSettings(guildId);
-  if (Date.now() - snapshot.createdAt > messageCacheHours * 3_600_000) {
-    messageSnapshotStore.delete(messageId);
+  if (Date.now() - (snapshot?.createdAt ?? message.createdTimestamp) > messageCacheHours * 3_600_000) {
+    messageSnapshotStore.delete(message.id);
     return null;
   }
-  return snapshot;
+  return snapshot ?? snapshotFromMessage(message);
 }
 
 async function recordMessageAudit(message: Message | PartialMessage): Promise<void> {
@@ -602,6 +605,14 @@ function snapshotStickers(message: Message | PartialMessage): StickerSnapshot[] 
   }));
 }
 
+function snapshotAttachments(message: Message | PartialMessage): Pick<MessageSnapshot, 'attachments' | 'files'> {
+  const all = [...message.attachments.values()];
+  return {
+    attachments: all.map((attachment) => attachment.url),
+    files: all.map((attachment) => ({ name: attachment.name, url: attachment.proxyURL || attachment.url, size: attachment.size })),
+  };
+}
+
 function snapshotFromMessage(message: Message | PartialMessage): MessageSnapshot | null {
   if (!message.guildId || !message.channelId || !message.author) return null;
 
@@ -611,8 +622,7 @@ function snapshotFromMessage(message: Message | PartialMessage): MessageSnapshot
     authorId: message.author.id,
     authorTag: message.author.tag,
     content: message.content ?? '',
-    attachments: [...message.attachments.values()].map((attachment) => attachment.url),
-    files: [...message.attachments.values()].map((attachment) => ({ name: attachment.name, url: attachment.proxyURL || attachment.url, size: attachment.size })),
+    ...snapshotAttachments(message),
     stickers: snapshotStickers(message),
     createdAt: Date.now(),
   };
@@ -1091,7 +1101,7 @@ export function registerAdvancedLogsListener(client: Client): void {
     if (shouldIgnoreMessage(message)) return;
     if (!message.guild) return;
 
-    const snapshot = (await recallMessage(message.id, message.guild.id)) ?? snapshotFromMessage(message);
+    const snapshot = await recallMessage(message, message.guild.id);
     if (!snapshot) return;
 
     messageSnapshotStore.delete(message.id);
@@ -1117,7 +1127,7 @@ export function registerAdvancedLogsListener(client: Client): void {
     if (shouldIgnoreMessage(newMessage)) return;
     if (!newMessage.guild) return;
 
-    const snapshot = (await recallMessage(newMessage.id, newMessage.guild.id)) ?? snapshotFromMessage(oldMessage);
+    const snapshot = await recallMessage(oldMessage, newMessage.guild.id);
     if (!snapshot) return;
 
     const newContent = newMessage.content ?? '';
@@ -1139,7 +1149,7 @@ export function registerAdvancedLogsListener(client: Client): void {
     rememberMessage(newMessage.id, {
       ...snapshot,
       content: newContent,
-      attachments: [...newMessage.attachments.values()].map((attachment) => attachment.url),
+      ...snapshotAttachments(newMessage),
       // Une edition ne touche pas aux autocollants, mais le snapshot est
       // reecrit ici : sans cette ligne, editer puis supprimer un message les
       // ferait disparaitre du log.
@@ -1165,7 +1175,7 @@ export function registerAdvancedLogsListener(client: Client): void {
     const authorCount = new Map<string, number>();
 
     for (const message of messages.values()) {
-      const snapshot = (await recallMessage(message.id, guild.id)) ?? snapshotFromMessage(message);
+      const snapshot = await recallMessage(message, guild.id);
       if (!snapshot) continue;
 
       const key = `${snapshot.authorTag} (${snapshot.authorId})`;
@@ -1740,16 +1750,17 @@ export function registerAdvancedLogsListener(client: Client): void {
       await sendLogEmbed(newMember.guild, embed, 'member_roles_update', [buildMemberCaseActionRow(newMember.id, o.locale)], roleAudit);
     }
 
-    const oldTimeout = oldMember.communicationDisabledUntilTimestamp ?? null;
-    const newTimeout = newMember.communicationDisabledUntilTimestamp ?? null;
+    // Discord n'efface une exclusion terminée qu'au changement suivant du membre : elle ne compte plus.
+    const oldTimeout = activeTimeout(oldMember.communicationDisabledUntilTimestamp);
+    const newTimeout = activeTimeout(newMember.communicationDisabledUntilTimestamp);
     if (oldTimeout !== newTimeout) {
       const memberTag = safeTag(newMember, newMember.id, o.locale);
-      const title = newTimeout && newTimeout > Date.now()
+      const title = newTimeout
         ? (oldTimeout ? m.y5_advancedLogs_timeout_changed({}, o) : m.y5_advancedLogs_timeout_applied({}, o))
         : m.y5_advancedLogs_timeout_removed({}, o);
 
       const embed = new EmbedBuilder()
-        .setColor(newTimeout && newTimeout > Date.now() ? 0xe9c46a : 0x2a9d8f)
+        .setColor(newTimeout ? 0xe9c46a : 0x2a9d8f)
         .setTitle(title)
         .addFields(
           { name: m.y5_advancedLogs_member({}, o), value: formatUser(newMember.id, memberTag), inline: false },
@@ -1764,6 +1775,8 @@ export function registerAdvancedLogsListener(client: Client): void {
   });
 
   client.on(Events.GuildAuditLogEntryCreate, async (entry, guild) => {
+    // Avant tout filtre et tout `await` : les autres logs attendent cette entrée pour nommer leur auteur.
+    pushAuditEntry(guild.id, entry);
     const executorId = entry.executorId;
     const targetId = typeof entry.targetId === 'string' ? entry.targetId : null;
     if (!executorId || !targetId) return;

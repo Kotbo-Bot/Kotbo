@@ -1,10 +1,10 @@
 import {
-  AuditLogEvent,
   PermissionsBitField,
+  type AuditLogEvent,
   type Guild,
-  type GuildAuditLogsEntry,
 } from 'discord.js';
 import prisma from '../../utils/db.js';
+import { auditExecutor, awaitAuditEntry } from '../../events/auditFeed.js';
 import { logger } from '../../utils/logger.js';
 
 /**
@@ -450,39 +450,22 @@ export function __resetAuditConfigCache(): void {
 // ATTRIBUTION DE L'AUTEUR
 // ============================================================================
 
-/** Fenêtre au-delà de laquelle une entrée d'audit log n'est plus corrélée. */
-const AUDIT_LOG_MATCH_WINDOW_MS = 10_000;
-
 /**
  * Retrouve l'auteur d'une modification via l'audit log Discord.
  *
- * Discord ne fournit pas l'auteur dans les événements de mise à jour : il faut
- * corréler avec une entrée récente portant sur la même cible. Retourne `null`
- * quand le bot n'a pas la permission de lire l'audit log ou qu'aucune entrée ne
- * correspond - l'événement reste alors enregistré, simplement sans auteur.
+ * Discord ne fournit pas l'auteur dans les événements de mise à jour, et
+ * n'écrit l'entrée d'audit qu'un peu après : elle est attendue dans le flux de
+ * la passerelle. Retourne `null` quand le bot n'a pas la permission de lire
+ * l'audit log ou qu'aucune entrée ne correspond - l'événement reste alors
+ * enregistré, simplement sans auteur.
  */
 export async function resolveExecutor(
   guild: Guild,
-  type: AuditLogEvent,
+  type: AuditLogEvent | AuditLogEvent[],
   targetId: string,
 ): Promise<{ id: string; name: string; reason: string | null } | null> {
-  try {
-    const logs = await guild.fetchAuditLogs({ type, limit: 5 });
-    const entry = logs.entries.find((candidate: GuildAuditLogsEntry) =>
-      candidate.targetId === targetId
-      && Date.now() - candidate.createdTimestamp < AUDIT_LOG_MATCH_WINDOW_MS);
-
-    if (!entry?.executor) return null;
-    const { id, tag, username } = entry.executor;
-    return {
-      id,
-      name: tag || username || id,
-      reason: entry.reason?.trim() || null,
-    };
-  } catch {
-    // Permission ViewAuditLog absente : on continue sans attribution.
-    return null;
-  }
+  const executor = auditExecutor(await awaitAuditEntry(guild, type, { targetId }));
+  return executor && { id: executor.id, name: executor.tag, reason: executor.reason?.trim() || null };
 }
 
 // ============================================================================

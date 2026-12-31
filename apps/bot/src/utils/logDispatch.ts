@@ -33,6 +33,7 @@ import {
   type LogSettings,
 } from '@kotbo/shared';
 import { renderLogPayload } from './logFormat.js';
+import { sansConversionV2 } from './patchV2.js';
 import { queueAuditLog } from './auditLogger.js';
 import { cache, getCachedGuild } from './cache.js';
 import prisma from './db.js';
@@ -234,7 +235,9 @@ export async function sendLogEmbed(
   if (!channel || !channel.isTextBased()) return;
 
   const payload = renderLogPayload(embed, settings.format);
-  await channel.send({ ...payload, components, files, allowedMentions: { parse: [] } }).catch((error) => {
+  const message = { ...payload, components, files, allowedMentions: { parse: [] } };
+  // En Components V2, Discord n'affiche pas un fichier qu'aucun composant ne cite : ces logs gardent leur embed.
+  await channel.send(files?.length ? sansConversionV2(message) : message).catch((error) => {
     logger.warn('Logs', `Impossible d'envoyer un log dans ${guild.id}: ${String(error)}`);
   });
 }
