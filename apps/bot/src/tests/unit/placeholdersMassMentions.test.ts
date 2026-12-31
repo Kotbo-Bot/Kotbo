@@ -40,6 +40,9 @@ describe('réponses automatiques', () => {
 
     await handleAutoResponse(message);
 
-    expect(sent).toEqual([`@here vite @${ZWSP}here (@${ZWSP}everyone) a dit bonjour`]);
+    expect(sent).toEqual([{
+      content: `@here vite @${ZWSP}here (@${ZWSP}everyone) a dit bonjour`,
+      allowedMentions: { parse: ['everyone'], roles: [], users: [], repliedUser: true },
+    }]);
   });
 });

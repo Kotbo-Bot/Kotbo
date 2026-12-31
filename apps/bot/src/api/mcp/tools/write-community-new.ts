@@ -503,7 +503,7 @@ export function registerWriteCommunityNewTools(ctx: McpToolContext) {
               allowedRoleIds: allowed_roles || [],
               bannedRoleIds: banned_roles || [],
               reactions: reactions || [],
-              actions: parsedActions as Prisma.InputJsonValue,
+              actions: parsedActions ?? Prisma.DbNull,
               closeTicket: close_ticket,
               rejectForm: reject_form,
               formId: form_id || null,

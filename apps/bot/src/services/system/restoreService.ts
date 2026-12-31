@@ -3,6 +3,7 @@ import { type APIEmbed, Guild, Role, ButtonStyle, ActionRowBuilder, ButtonBuilde
 import { BackupData, RoleData, ChannelData, MemberData, EmojiData, StickerData , type MessageData } from './backupService.js';
 import { fetchExternal } from '../../utils/http.js';
 import { restoreKotboConfig } from './kotboConfigBackup.js';
+import { invalidateAutoResponseCacheAcrossShards } from '../features/autoResponseService.js';
 import { LocalizedError } from '../../utils/userFacingError.js';
 import { isHiddenChannel } from '../../utils/hiddenChannel.js';
 import { channelEdit, channelsInRestoreOrder, findExistingChannel, findExistingRole, restoredParentId, roleEdit } from './restorePlan.js';
@@ -111,6 +112,7 @@ async function runRestore(
   // En dernier : la config pointe vers des rôles et salons qui viennent peut-être d'être recréés.
   if (options.includeKotbo && backupData.kotbo) {
     const { restored, failed } = await restoreKotboConfig(guild.id, backupData.kotbo, new Map([...roleIdMap, ...channelIdMap]));
+    await invalidateAutoResponseCacheAcrossShards(guild.client, guild.id);
     console.log(`⚙️ Configuration Kotbo restaurée : ${restored} éléments, ${failed} échecs`);
   }
 

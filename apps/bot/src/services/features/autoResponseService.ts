@@ -1,8 +1,10 @@
 import * as m from '../../lib/paraglide/messages.js';
-import { Message, EmbedBuilder, Client, ChannelType, PermissionFlagsBits, type TextBasedChannel, type ColorResolvable, type GuildChannelTypes, type GuildMember, type User } from 'discord.js';
+import { Message, EmbedBuilder, Client, ChannelType, PermissionFlagsBits, type TextBasedChannel, type ColorResolvable, type Guild, type GuildChannelTypes, type GuildMember, type MessageMentionOptions, type User } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { neutralizeMassMentions } from '../../utils/mentions.js';
+import { fetchGuildChannel } from '../../utils/panelMessage.js';
+import { isProgressionBlocked } from '../progression/progressionBlacklist.js';
 import { firstKillRoleProblem } from './rpg/rpgFirstKillService.js';
 
 import { testSafeRegex } from '../../utils/safeRegex.js';
@@ -36,47 +38,62 @@ function pickWeightedResponse(responses: WeightedMessage[]): string {
 function resolveResponse(response: string | null): string | null {
   if (!response || !response.trim()) return null;
   const weighted = parseWeightedResponses(response);
-  if (weighted && weighted.length > 0) {
-    return pickWeightedResponse(weighted);
-  }
+  // Tous les poids à 0 : rien à envoyer, surtout pas le JSON de la liste.
+  if (weighted) return weighted.length > 0 ? pickWeightedResponse(weighted) : null;
   return response;
+}
+
+interface ResponseContext {
+  userId: string;
+  member?: GuildMember | null;
+  user?: User | null;
+  guildName?: string | null;
+  channel?: TextBasedChannel | null;
 }
 
 /**
  * Remplace les variables (`{user}`, `{username}`, `{server}`, `{channel}`) dans le texte
  * de réponse d'un déclencheur par leurs valeurs réelles pour le contexte donné.
  */
-function resolveResponsePlaceholders(
-  text: string,
-  ctx: { userId: string; member?: GuildMember | null; user?: User | null; guildName?: string | null; channel?: TextBasedChannel | null }
-): string {
+function resolveResponsePlaceholders(text: string, ctx: ResponseContext, escape = (value: string) => value): string {
   if (!text.includes('{')) return text;
 
   // Pseudo et tag viennent du membre : neutralisés pour qu'un « @everyone »
   // glissé dedans ne notifie pas tout le serveur.
-  const username = neutralizeMassMentions(ctx.member?.displayName || ctx.user?.username || 'Utilisateur');
-  const tag = neutralizeMassMentions(ctx.user?.username || ctx.member?.user.username || 'inconnu');
-  const channelMention = ctx.channel && 'toString' in ctx.channel ? ctx.channel.toString() : '';
+  const values: Record<string, string> = {
+    user: `<@${ctx.userId}>`,
+    username: neutralizeMassMentions(ctx.member?.displayName || ctx.user?.username || 'Utilisateur'),
+    tag: neutralizeMassMentions(ctx.user?.username || ctx.member?.user.username || 'inconnu'),
+    server: ctx.guildName || '',
+    channel: ctx.channel && 'toString' in ctx.channel ? ctx.channel.toString() : '',
+  };
 
-  return text
-    .replace(/{user}/g, `<@${ctx.userId}>`)
-    .replace(/{username}/g, username)
-    .replace(/{tag}/g, tag)
-    .replace(/{server}/g, ctx.guildName || '')
-    .replace(/{channel}/g, channelMention);
+  // Un seul passage : un pseudo « {server} » reste tel quel.
+  return text.replace(/{(user|username|tag|server|channel)}/g, (_match, name: string) => escape(values[name]));
 }
 
-function buildSendPayload(responseText: string): string | { embeds: EmbedBuilder[] } {
-  const isJson = responseText.startsWith('{') && responseText.endsWith('}');
-  if (isJson) {
+/** Mentions qui notifient : celles que le staff a écrites dans la réponse, jamais celles d'un pseudo. */
+function writtenMentions(template: string, userId: string): MessageMentionOptions {
+  const ids = (pattern: RegExp) => [...new Set([...template.matchAll(pattern)].map((match) => match[1]))].slice(0, 100);
+  return {
+    parse: /@(everyone|here)/.test(template) ? ['everyone'] : [],
+    roles: ids(/<@&(\d+)>/g),
+    users: [...new Set([...(template.includes('{user}') ? [userId] : []), ...ids(/<@!?(\d+)>/g)])].slice(0, 100),
+    repliedUser: true,
+  };
+}
+
+function buildSendPayload(template: string, ctx: ResponseContext) {
+  if (template.startsWith('{') && template.endsWith('}')) {
     try {
-      const embed = new EmbedBuilder(JSON.parse(responseText));
-      return { embeds: [embed] };
+      // Valeurs échappées : un guillemet dans un pseudo casserait l'embed ou y ajouterait des champs.
+      const json = resolveResponsePlaceholders(template, ctx, (value) => JSON.stringify(value).slice(1, -1));
+      return { embeds: [new EmbedBuilder(JSON.parse(json))] };
     } catch {
-      return responseText;
+      // Texte simple entre accolades.
     }
   }
-  return responseText;
+  return { content: resolveResponsePlaceholders(template, ctx), allowedMentions: writtenMentions(template, ctx.userId) };
 }
 
 /**
@@ -85,8 +102,7 @@ function buildSendPayload(responseText: string): string | { embeds: EmbedBuilder
 async function resolveStaffRelayChannel(client: Client, guildId: string): Promise<TextBasedChannel | null> {
   const staffLink = await prisma.staffServerLink.findFirst({ where: { mainGuildId: guildId, enabled: true } });
   if (!staffLink?.staffLogChannelId) return null;
-  const staffGuild = client.guilds.cache.get(staffLink.staffGuildId) || await client.guilds.fetch(staffLink.staffGuildId).catch(() => null);
-  const channel = staffGuild?.channels.cache.get(staffLink.staffLogChannelId);
+  const channel = await fetchGuildChannel(client, staffLink.staffGuildId, staffLink.staffLogChannelId);
   return channel?.isTextBased() ? (channel as TextBasedChannel) : null;
 }
 
@@ -102,14 +118,13 @@ async function dispatchTriggerResponse(
   targetUserId: string,
   options: { contextChannel?: TextBasedChannel | null; replyToMessage?: Message | null; member?: GuildMember | null; guildName?: string | null } = {}
 ) {
-  const resolvedText = resolveResponsePlaceholders(responseText, {
+  const payload = buildSendPayload(responseText, {
     userId: targetUserId,
     member: options.member,
     user: options.member?.user,
     guildName: options.guildName,
     channel: options.contextChannel,
   });
-  const payload = buildSendPayload(resolvedText);
   const destination = item.responseDestination || 'DM';
 
   if (destination === 'CHANNEL' && options.contextChannel?.isSendable()) {
@@ -120,8 +135,7 @@ async function dispatchTriggerResponse(
       await channel.send(payload).catch(() => null);
     }
   } else if (destination === 'SPECIFIC_CHANNEL' && item.responseChannelId) {
-    const guild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
-    const channel = guild?.channels.cache.get(item.responseChannelId);
+    const channel = await fetchGuildChannel(client, guildId, item.responseChannelId);
     if (channel?.isTextBased() && channel.isSendable()) {
       await channel.send(payload).catch(() => null);
     } else {
@@ -187,9 +201,6 @@ interface AutoResponse {
 const responsesCache = new Map<string, AutoResponse[]>();
 
 /**
- * Invalide le cache des auto-réponses pour une guilde donnée
- */
-/**
  * Donne le rôle d'une réponse automatique, après contrôle à l'exécution : une règle déjà en base
  * (ou écrite par l'agent MCP) ne doit jamais distribuer un rôle Administrateur, @everyone ou
  * géré. Le bot étant l'exécutant, le verrou d'administration ne verrait pas l'ajout.
@@ -236,18 +247,32 @@ function recordAutoResponseUse(id: string): void {
     .catch((err: unknown) => logger.warn('AutoResponseService', `Utilisation de ${id} non comptée :`, err));
 }
 
+/** Invalide le cache des auto-réponses pour une guilde donnée. */
 export function invalidateAutoResponseCache(guildId: string) {
   responsesCache.delete(guildId);
 }
 
-/** Invalide le cache dans chaque shard : l'API (dashboard, MCP) écrit depuis le shard 0, les messages arrivent sur celui du serveur. */
+/**
+ * Invalide le cache dans chaque shard : l'API (dashboard, MCP) écrit depuis le shard 0, les
+ * messages arrivent sur celui du serveur. Les règles étant partagées, tout le réseau est concerné.
+ */
 export async function invalidateAutoResponseCacheAcrossShards(client: Client, guildId: string): Promise<void> {
-  if (!client.shard) return invalidateAutoResponseCache(guildId);
+  let guildIds = [guildId];
+  try {
+    const network = await prisma.guildNetworkMember.findMany({
+      where: { network: { members: { some: { guildId } } } },
+      select: { guildId: true },
+    });
+    guildIds = [...new Set([guildId, ...network.map((member) => member.guildId)])];
+  } catch (err) {
+    logger.error('AutoResponseService', `Réseau de ${guildId} illisible, seul son cache est invalidé :`, err);
+  }
+  if (!client.shard) return guildIds.forEach(invalidateAutoResponseCache);
   // Le corps est sérialisé puis exécuté dans chaque shard : il recharge ce module par son URL.
   await client.shard.broadcastEval(async (_c, context) => {
     const { invalidateAutoResponseCache } = await import(context.servicePath);
-    invalidateAutoResponseCache(context.guildId);
-  }, { context: { servicePath: import.meta.url, guildId } }).catch((err: unknown) => {
+    for (const id of context.guildIds) invalidateAutoResponseCache(id);
+  }, { context: { servicePath: import.meta.url, guildIds } }).catch((err: unknown) => {
     logger.error('AutoResponseService', `Invalidation du cache de ${guildId} non propagée à tous les shards :`, err);
   });
 }
@@ -260,11 +285,166 @@ export async function getAutoResponsesForGuild(guildId: string): Promise<AutoRes
   if (!list) {
     const dbList = await prisma.autoResponse.findMany({
       where: { guildId, enabled: true },
+      // Deux règles correspondent : la plus ancienne répond.
+      orderBy: { createdAt: 'asc' },
     });
     list = dbList as unknown as AutoResponse[];
     responsesCache.set(guildId, list);
   }
   return list;
+}
+
+interface ActionContext {
+  client: Client;
+  guild: Guild;
+  user: User;
+  member?: GuildMember | null;
+  locale: Awaited<ReturnType<typeof resolveGuildLocale>>;
+  /** Absent pour un formulaire ou un ticket : pas de fil à ouvrir. */
+  message?: Message;
+}
+
+/** Actions avancées d'une règle, communes aux messages, formulaires et tickets. */
+async function runActions(item: AutoResponse, { client, guild, user, member, locale, message }: ActionContext): Promise<void> {
+  if (!item.actions) return;
+  try {
+    const actions: AutoResponseActions = typeof item.actions === 'string' ? JSON.parse(item.actions) : item.actions;
+
+    // Envoi de DM
+    if (actions.sendDm && typeof actions.sendDm === 'string') {
+      await user.send(actions.sendDm).catch((e) => {
+        logger.error('AutoResponseService', `Impossible d'envoyer le DM à ${user.id}:`, e);
+      });
+    }
+
+    // Timeout temporaire
+    if (actions.timeoutSeconds && typeof actions.timeoutSeconds === 'number' && member) {
+      await member.timeout(actions.timeoutSeconds * 1000, m.x4_autoresponse_audit_trigger({}, { locale })).catch((e) => {
+        logger.error('AutoResponseService', `Impossible d'exécuter le timeout sur ${member.id}:`, e);
+      });
+    }
+
+    // Alerte Staff
+    if (actions.staffAlertChannelId && typeof actions.staffAlertChannelId === 'string' && actions.staffAlertMessage) {
+      const alertChan = await fetchGuildChannel(client, guild.id, actions.staffAlertChannelId);
+      if (alertChan?.isSendable()) {
+        await alertChan.send(actions.staffAlertMessage).catch(() => null);
+      }
+    }
+
+    // Gain d'XP. `actions` vient d'un JSON libre : un montant négatif y
+    // est parfaitement saisissable et doit retirer de l'XP, sans quoi la
+    // règle ne ferait rien du tout.
+    if (typeof actions.addXp === 'number' && actions.addXp !== 0) {
+      const { addXp, removeXp } = await import('../../services/progression/levelingService.js');
+      const channel = message?.channel;
+      const parent = channel && 'parent' in channel ? channel.parent : null;
+      const blocked = actions.addXp > 0 && await isProgressionBlocked(guild.id, {
+        userId: user.id,
+        roleIds: member?.roles.cache.keys() ?? [],
+        channelIds: [message?.channelId, parent?.id, parent?.parentId],
+      });
+      if (!blocked) {
+        const applied = actions.addXp > 0
+          ? addXp(guild.id, user.id, actions.addXp, client, message?.channelId)
+          : removeXp(guild.id, user.id, -actions.addXp, client);
+        await applied.catch(() => null);
+      }
+    }
+
+    // CRUD Salons
+    if (actions.createChannel) {
+      const cc = actions.createChannel;
+      if (cc.name && typeof cc.name === 'string') {
+        const channelTypeMap: Record<string, GuildChannelTypes> = {
+          text: ChannelType.GuildText,
+          voice: ChannelType.GuildVoice,
+          category: ChannelType.GuildCategory,
+        };
+        await guild.channels.create({
+          name: cc.name,
+          type: channelTypeMap[cc.type] || ChannelType.GuildText,
+          parent: cc.categoryId || undefined,
+        }).catch(() => null);
+      }
+    }
+
+    if (actions.deleteChannelId && typeof actions.deleteChannelId === 'string') {
+      const ch = await guild.channels.fetch(actions.deleteChannelId).catch(() => null);
+      if (ch) {
+        await ch.delete(m.x4_autoresponse_audit_trigger({}, { locale })).catch(() => null);
+      }
+    }
+
+    // CRUD Rôles
+    if (actions.createRole) {
+      const cr = actions.createRole;
+      if (cr.name && typeof cr.name === 'string') {
+        await guild.roles.create({
+          name: cr.name,
+          color: cr.color || undefined,
+          reason: m.x4_autoresponse_audit_trigger({}, { locale }),
+        }).catch(() => null);
+      }
+    }
+
+    if (actions.deleteRoleId && typeof actions.deleteRoleId === 'string') {
+      const r = await guild.roles.fetch(actions.deleteRoleId).catch(() => null);
+      if (r) {
+        await r.delete(m.x4_autoresponse_audit_trigger({}, { locale })).catch(() => null);
+      }
+    }
+
+    // Création de Thread (reprendre le truc d'autothread)
+    if (message && actions.createThread && !item.deleteTrigger) {
+      const channel = message.channel;
+      if (!channel.isThread() && ('guild' in channel)) {
+        const botMember = guild.members.me ?? await guild.members.fetchMe();
+        const permissions = botMember?.permissionsIn(channel);
+        if (permissions?.has(PermissionFlagsBits.CreatePublicThreads) &&
+            permissions?.has(PermissionFlagsBits.SendMessagesInThreads)) {
+
+          let rawName = message.content ? message.content.replace(/[\n\r]+/g, ' ').trim() : '';
+          let authorName = message.member?.displayName || message.author.displayName || message.author.username;
+
+          if (!rawName && message.embeds.length > 0) {
+            const embed = message.embeds[0];
+            rawName = (embed.description || embed.title || '').replace(/[\n\r]+/g, ' ').trim();
+            if (embed.author?.name) authorName = embed.author.name;
+          }
+
+          const cleanContent = rawName.substring(0, 40);
+          let threadName = '';
+
+          if (typeof actions.createThread === 'string') {
+            threadName = actions.createThread
+              .replace(/{user}/g, authorName)
+              .replace(/{content}/g, cleanContent);
+          } else {
+            threadName = cleanContent
+              ? m.x4_autoresponse_thread_name_content({ author: authorName, content: cleanContent }, { locale })
+              : m.x4_autoresponse_thread_name({ author: authorName }, { locale });
+          }
+
+          await message.startThread({
+            name: threadName.substring(0, 100),
+            autoArchiveDuration: 1440,
+            reason: m.x4_autoresponse_audit_thread({}, { locale }),
+          }).catch((e: unknown) => {
+            logger.error('AutoResponseService', `Erreur lors de la création du fil pour le message ${message.id}:`, e);
+          });
+        }
+      }
+    }
+  } catch (e) {
+    logger.error('AutoResponseService', `Erreur lors de l'exécution des actions pour ${item.id}:`, e);
+  }
+}
+
+/** Rôles exigés ou interdits par la règle. */
+function passesRoleFilters(item: AutoResponse, member: GuildMember | null | undefined): boolean {
+  if (item.bannedRoleIds?.length && member?.roles.cache.some((r) => item.bannedRoleIds.includes(r.id))) return false;
+  return !item.allowedRoleIds?.length || !!member?.roles.cache.some((r) => item.allowedRoleIds.includes(r.id));
 }
 
 /**
@@ -307,8 +487,7 @@ export async function handleAutoResponse(message: Message) {
 
         // ── Filtres rôle ───────────────────────────────────────────────
         const member = message.member || await message.guild?.members.fetch(message.author.id).catch(() => null);
-        if (item.bannedRoleIds?.length && member?.roles.cache.some((r) => item.bannedRoleIds.includes(r.id))) continue;
-        if (item.allowedRoleIds?.length && !member?.roles.cache.some((r) => item.allowedRoleIds.includes(r.id))) continue;
+        if (!passesRoleFilters(item, member)) continue;
 
         // Délai en cours : la règle est ignorée, les suivantes gardent leur chance.
         if (!claimAutoResponseCooldown(item, { channelId, userId: message.author.id })) continue;
@@ -345,130 +524,8 @@ export async function handleAutoResponse(message: Message) {
         }
 
         // 2.6. Actions complexes (CRUD, DMs, timeouts, etc.)
-        if (item.actions) {
-          try {
-            const actions: AutoResponseActions = typeof item.actions === 'string' ? JSON.parse(item.actions) : item.actions;
-
-            // Envoi de DM
-            if (actions.sendDm && typeof actions.sendDm === 'string') {
-              await message.author.send(actions.sendDm).catch((e) => {
-                logger.error('AutoResponseService', `Impossible d'envoyer le DM à ${message.author.id}:`, e);
-              });
-            }
-
-            // Timeout temporaire
-            if (actions.timeoutSeconds && typeof actions.timeoutSeconds === 'number' && member) {
-              await member.timeout(actions.timeoutSeconds * 1000, m.x4_autoresponse_audit_trigger({}, { locale: arLocale })).catch((e) => {
-                logger.error('AutoResponseService', `Impossible d'exécuter le timeout sur ${member.id}:`, e);
-              });
-            }
-
-            // Alerte Staff
-            if (actions.staffAlertChannelId && typeof actions.staffAlertChannelId === 'string' && actions.staffAlertMessage) {
-              const alertChan = message.guild?.channels.cache.get(actions.staffAlertChannelId);
-              if (alertChan?.isTextBased()) {
-                await alertChan.send(actions.staffAlertMessage).catch(() => null);
-              }
-            }
-
-            // Gain d'XP. `actions` vient d'un JSON libre : un montant négatif y
-            // est parfaitement saisissable et doit retirer de l'XP, sans quoi la
-            // règle ne ferait rien du tout.
-            if (typeof actions.addXp === 'number' && actions.addXp !== 0) {
-              const { addXp, removeXp } = await import('../../services/progression/levelingService.js');
-              const applied = actions.addXp > 0
-                ? addXp(message.guildId, message.author.id, actions.addXp, message.client, message.channelId)
-                : removeXp(message.guildId, message.author.id, -actions.addXp, message.client);
-              await applied.catch(() => null);
-            }
-
-            // CRUD Salons
-            if (actions.createChannel) {
-              const cc = actions.createChannel;
-              if (cc.name && typeof cc.name === 'string') {
-                const channelTypeMap: Record<string, GuildChannelTypes> = {
-                  text: ChannelType.GuildText,
-                  voice: ChannelType.GuildVoice,
-                  category: ChannelType.GuildCategory,
-                };
-                await message.guild?.channels.create({
-                  name: cc.name,
-                  type: channelTypeMap[cc.type] || ChannelType.GuildText,
-                  parent: cc.categoryId || undefined,
-                }).catch(() => null);
-              }
-            }
-
-            if (actions.deleteChannelId && typeof actions.deleteChannelId === 'string') {
-              const ch = message.guild?.channels.cache.get(actions.deleteChannelId);
-              if (ch) {
-                await ch.delete(m.x4_autoresponse_audit_trigger({}, { locale: arLocale })).catch(() => null);
-              }
-            }
-
-            // CRUD Rôles
-            if (actions.createRole) {
-              const cr = actions.createRole;
-              if (cr.name && typeof cr.name === 'string') {
-                await message.guild?.roles.create({
-                  name: cr.name,
-                  color: cr.color || undefined,
-                  reason: m.x4_autoresponse_audit_trigger({}, { locale: arLocale }),
-                }).catch(() => null);
-              }
-            }
-
-            if (actions.deleteRoleId && typeof actions.deleteRoleId === 'string') {
-              const r = message.guild?.roles.cache.get(actions.deleteRoleId);
-              if (r) {
-                await r.delete(m.x4_autoresponse_audit_trigger({}, { locale: arLocale })).catch(() => null);
-              }
-            }
-
-            // Création de Thread (reprendre le truc d'autothread)
-            if (actions.createThread && !item.deleteTrigger) {
-              const channel = message.channel;
-              if (!channel.isThread() && ('guild' in channel)) {
-                const botMember = message.guild?.members.me ?? await message.guild?.members.fetchMe();
-                const permissions = botMember?.permissionsIn(channel);
-                if (permissions?.has(PermissionFlagsBits.CreatePublicThreads) &&
-                    permissions?.has(PermissionFlagsBits.SendMessagesInThreads)) {
-
-                  let rawName = message.content ? message.content.replace(/[\n\r]+/g, ' ').trim() : '';
-                  let authorName = message.member?.displayName || message.author.displayName || message.author.username;
-
-                  if (!rawName && message.embeds.length > 0) {
-                    const embed = message.embeds[0];
-                    rawName = (embed.description || embed.title || '').replace(/[\n\r]+/g, ' ').trim();
-                    if (embed.author?.name) authorName = embed.author.name;
-                  }
-
-                  const cleanContent = rawName.substring(0, 40);
-                  let threadName = '';
-
-                  if (typeof actions.createThread === 'string') {
-                    threadName = actions.createThread
-                      .replace(/{user}/g, authorName)
-                      .replace(/{content}/g, cleanContent);
-                  } else {
-                    threadName = cleanContent
-                      ? m.x4_autoresponse_thread_name_content({ author: authorName, content: cleanContent }, { locale: arLocale })
-                      : m.x4_autoresponse_thread_name({ author: authorName }, { locale: arLocale });
-                  }
-
-                  await message.startThread({
-                    name: threadName.substring(0, 100),
-                    autoArchiveDuration: 1440,
-                    reason: m.x4_autoresponse_audit_thread({}, { locale: arLocale }),
-                  }).catch((e: unknown) => {
-                    logger.error('AutoResponseService', `Erreur lors de la création du fil pour le message ${message.id}:`, e);
-                  });
-                }
-              }
-            }
-          } catch (e) {
-            logger.error('AutoResponseService', `Erreur lors de l'exécution des actions pour ${item.id}:`, e);
-          }
+        if (message.guild) {
+          await runActions(item, { client: message.client, guild: message.guild, user: message.author, member, locale: arLocale, message });
         }
 
         // 3. Envoi de la réponse si elle existe
@@ -488,7 +545,7 @@ export async function handleAutoResponse(message: Message) {
           const ticket = await prisma.ticket.findFirst({
             where: {
               guildId: message.guildId,
-              status: 'OPEN',
+              status: { in: ['OPEN', 'CLAIMED'] },
               OR: [
                 { channelId: message.channelId },
                 { threadId: message.channelId }
@@ -564,6 +621,9 @@ export async function handleFormTrigger(
       }
 
       if (isMatch) {
+        if (!passesRoleFilters(item, member)) continue;
+        // Pas de salon ici : le délai suit toujours le membre, une personne n'en bloque pas une autre.
+        if (!claimAutoResponseCooldown(item, { channelId: userId, userId })) continue;
         recordAutoResponseUse(item.id);
         // Exécuter les actions
         if (member) {
@@ -578,6 +638,9 @@ export async function handleFormTrigger(
             });
           }
         }
+
+        const user = member?.user ?? await client.users.fetch(userId).catch(() => null);
+        if (user) await runActions(item, { client, guild, user, member, locale: await resolveGuildLocale(guildId, guild.preferredLocale) });
 
         // Nouvelle action : Rejeter le formulaire / la candidature
         if (item.rejectForm) {
@@ -672,6 +735,9 @@ export async function handleTicketTrigger(
       }
 
       if (isMatch) {
+        if (!passesRoleFilters(item, member)) continue;
+        // Pas de salon ici : le délai suit toujours le membre, une personne n'en bloque pas une autre.
+        if (!claimAutoResponseCooldown(item, { channelId: userId, userId })) continue;
         recordAutoResponseUse(item.id);
         // Exécuter les actions
         if (member) {
@@ -686,6 +752,9 @@ export async function handleTicketTrigger(
             });
           }
         }
+
+        const user = member?.user ?? await client.users.fetch(userId).catch(() => null);
+        if (user) await runActions(item, { client, guild, user, member, locale: await resolveGuildLocale(guildId, guild.preferredLocale) });
 
         const resolvedTicketResponse = resolveResponse(item.response);
         if (resolvedTicketResponse && resolvedTicketResponse.trim()) {
