@@ -36,7 +36,8 @@ export async function loadSpamWeights(guildId: string): Promise<Record<string, n
 
   const weights: Record<string, number> = {};
   for (const row of rows) if (row.guildId === null) weights[row.signalType] = row.weight;
-  for (const row of rows) if (row.guildId === guildId) weights[row.signalType] = row.weight;
+  // Sur un serveur rattaché, les lignes lues portent l'identifiant du principal.
+  for (const row of rows) if (row.guildId !== null) weights[row.signalType] = row.weight;
 
   weightsCache.set(guildId, { weights, expiresAt: Date.now() + WEIGHTS_TTL_MS });
   return weights;

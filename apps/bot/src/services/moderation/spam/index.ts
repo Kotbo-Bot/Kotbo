@@ -15,6 +15,7 @@ import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
 import { COLORS, truncate } from '../../../utils/embeds.js';
 import { getCachedGuild } from '../../../utils/cache.js';
+import { setBounded } from '../../../utils/boundedMap.js';
 import { getAutomodWarnWeight, registerTimeoutSanction, registerBanSanction, registerWarnSanction } from '../sanctionService.js';
 import { mirrorModlogToStaffServer } from '../../staff/staffServerService.js';
 import { getSpamConfig, thresholdsFromConfig, tuningFromConfig } from './config.js';
@@ -52,6 +53,7 @@ export {
 
 /** Le nombre de messages d'un membre ne change pas assez vite pour valoir une requête par message. */
 const TRUST_CACHE_TTL_MS = 5 * 60 * 1000;
+const MAX_TRUST_ENTRIES = 20_000;
 const trustCache = new Map<string, { trust: TrustContext; expiresAt: number }>();
 
 async function buildTrustContext(message: Message): Promise<TrustContext> {
@@ -95,10 +97,12 @@ async function buildTrustContext(message: Message): Promise<TrustContext> {
     isTrustedRole = trustedRoleIds.some((roleId) => member?.roles.cache.has(roleId) ?? false);
   } catch (err) {
     logger.debug('SpamEngine', `Contexte de confiance indisponible pour ${userId}: ${String(err)}`);
+    // Un ancien membre ne redevient pas un inconnu : dernier compte connu s'il y en a un, et rien n'est retenu.
+    return { messageCount, isTrustedRole, ...cached?.trust, accountAgeMs, membershipMs, hasRole };
   }
 
   const trust: TrustContext = { accountAgeMs, membershipMs, messageCount, hasRole, isTrustedRole };
-  trustCache.set(key, { trust, expiresAt: Date.now() + TRUST_CACHE_TTL_MS });
+  setBounded(trustCache, key, { trust, expiresAt: Date.now() + TRUST_CACHE_TTL_MS }, MAX_TRUST_ENTRIES);
   return trust;
 }
 
@@ -180,6 +184,7 @@ async function applySpamAction(message: Message, verdict: SpamVerdict, action: S
 
   try {
     if (action === 'BAN') {
+      await message.guild!.members.ban(message.author.id, { deleteMessageSeconds: 3600, reason: reason.slice(0, 400) });
       await registerBanSanction({ guildId, target, moderator, reason, client: message.client });
     } else if (action === 'TIMEOUT' && message.member) {
       await registerTimeoutSanction({

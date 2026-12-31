@@ -107,6 +107,7 @@ export function recordTyping(guildId: string, userId: string, at = Date.now()): 
     return;
   }
   activity.set(k, { messages: [], lastTypingAt: at, typingSessionStartAt: at, updatedAt: at });
+  prune(at);
 }
 
 /** Enregistre un message dans le tampon du membre, après évaluation. */
