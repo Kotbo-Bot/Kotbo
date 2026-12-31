@@ -7015,7 +7015,7 @@
   "x3_clan_dual_account_reason": "Alt account aligned with {tag} (auto sync)",
   "x3_clan_autojoin_reason": "Automatic assignment on join (least populated clan)",
   "x3_clan_season_leader_reset_reason": "End of Season {season} - Leaders reset",
-  "x3_clan_season_leader_reason": "Leader of clan {clan} (tie) - End of Season {season}",
+  "x3_clan_season_leader_reason": "Leader of clan {clan} - End of Season {season}",
   "x3_clan_season_end_title_tie": "🤝 End of Clan Season {season} (Tie)!",
   "x3_clan_season_end_title": "🏁 End of Clan Season {season}!",
   "x3_clan_and": " and ",

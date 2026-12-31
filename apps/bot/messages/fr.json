@@ -7015,7 +7015,7 @@
   "x3_clan_dual_account_reason": "Double compte aligné sur {tag} (synchro auto)",
   "x3_clan_autojoin_reason": "Attribution automatique à la jointure (clan le moins peuplé)",
   "x3_clan_season_leader_reset_reason": "Clôture de la Saison {season} - Réinitialisation des chefs",
-  "x3_clan_season_leader_reason": "Chef du clan {clan} (ex æquo) - Fin de la Saison {season}",
+  "x3_clan_season_leader_reason": "Chef du clan {clan} - Fin de la Saison {season}",
   "x3_clan_season_end_title_tie": "🤝 Fin de la Saison de Clans {season} (Égalité Ex Æquo) !",
   "x3_clan_season_end_title": "🏁 Fin de la Saison de Clans {season} !",
   "x3_clan_and": " et ",

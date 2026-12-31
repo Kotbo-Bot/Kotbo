@@ -7,6 +7,8 @@ import { upsertRetryingRace } from '../../../utils/upsertRetry.js';
 import { logger } from '../../../utils/logger.js';
 import { getGuildName, pushAudit, broadcastDashboardStateChange } from '../../shared.js';
 import { busyTaskError, clanTasks, runDistribution, runClear, runClanArtifactCleanup, handleEndSeason, settleRaidBeforeSeasonEnd } from '../../../services/community/clanService.js';
+import { readSeasonContributions, replaceLeaderRoles } from '../../../services/community/clanSeasonLeaders.js';
+import { clanSeasonResults } from '../../../services/community/clanSeasonPolicy.js';
 import { previewRebalance, runRebalance, RebalanceInputError } from '../../../services/community/clanRebalanceService.js';
 import { REBALANCE_MODES } from '../../../services/community/clanRebalancePolicy.js';
 import { memberProfileIdentity } from '../../../services/moderation/memberIdentityService.js';
@@ -886,30 +888,17 @@ export function createClansRouter(client: Client) {
         logger.error('ClansAPI', `Retour arrière des paris et dettes de ${guildId} impossible :`, betErr);
       }
 
-      // 1. Trouver le vainqueur de la saison restoredSeason (si >= 1)
-      let restoredWinningClanId: string | null = null;
-      if (restoredSeason >= 1) {
-        const clans = await prisma.clan.findMany({ where: { guildId } });
-        let maxXp = 0;
-        for (const clan of clans) {
-          const aggregate = await prisma.clanMemberContribution.aggregate({
-            where: { guildId, clanId: clan.id, season: restoredSeason },
-            _sum: { xp: true }
-          });
-          const xp = aggregate._sum.xp ?? 0;
-          if (xp > maxXp) {
-            maxXp = xp;
-            restoredWinningClanId = clan.id;
-          }
-        }
-      }
+      // 1. Rétablir les résultats de la saison précédente, selon la règle de la clôture.
+      // Avant la saison 1, il n'y a ni ligne à lire ni vainqueur.
+      const clans = await prisma.clan.findMany({ where: { guildId } });
+      const restored = clanSeasonResults(clans, await readSeasonContributions(guildId, restoredSeason));
 
       // 2. Mettre à jour la guilde et supprimer les contributions de la saison annulée en BDD
       await prisma.guild.update({
         where: { id: guildId },
         data: {
           currentClanSeason: targetSeason,
-          lastWinningClanId: restoredWinningClanId,
+          lastWinningClanId: restored.winners.map((clan) => clan.id).join(',') || null,
           clanSeasonStartsAt: null,
           clanSeasonEndsAt: null,
         }
@@ -922,52 +911,23 @@ export function createClansRouter(client: Client) {
         where: { guildId, season: currentSeason }
       });
 
-      // 3. Rétablir les rôles de chefs et renommer les QG Discord en arrière-plan
-      (async () => {
-        const clans = await prisma.clan.findMany({ where: { guildId } });
-        const discordGuild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
-        if (!discordGuild) return;
-
-        // Retirer les chefs actuels
-        for (const clan of clans) {
-          if (clan.leaderRoleId) {
-            const role = discordGuild.roles.cache.get(clan.leaderRoleId) || await discordGuild.roles.fetch(clan.leaderRoleId).catch(() => null);
-            if (role) {
-              const members = Array.from(role.members.values());
-              await Promise.all(members.map(m => m.roles.remove(clan.leaderRoleId!, "Annulation clôture saison").catch(() => null)));
-            }
-          }
-        }
-
-        // Rétablir les chefs de restoredSeason
-        if (guild.clanRewardLeaderRole && restoredSeason >= 1) {
-          for (const clan of clans) {
-            if (clan.leaderRoleId) {
-              // Même règle qu'à la clôture : un clan dont le score a été ramené
-              // à zéro ne sacre personne. Les lignes des membres survivent au
-              // retrait manuel, donc le seul total fait foi.
-              const totalXp = (await prisma.clanMemberContribution.aggregate({
-                where: { guildId, clanId: clan.id, season: restoredSeason },
-                _sum: { xp: true },
-              }))._sum.xp ?? 0;
-              if (totalXp <= 0) continue;
-
-              const top = await prisma.clanMemberContribution.findFirst({
-                where: { guildId, clanId: clan.id, season: restoredSeason, userId: { not: CLAN_WIDE_USER_ID } },
-                orderBy: { xp: 'desc' }
-              });
-              if (top && top.xp > 0) {
-                const member = discordGuild.members.cache.get(top.userId) || await discordGuild.members.fetch(top.userId).catch(() => null);
-                if (member) {
-                  await member.roles.add(clan.leaderRoleId, `Rétablissement chef saison ${restoredSeason}`).catch(() => null);
-                }
-              }
-            }
-          }
-        }
-      })().catch((err) => {
-        logger.error('ClansAPI', 'Error updating Discord elements during rollback:', err);
-      });
+      // 3. Rétablir les rôles de chefs en arrière-plan. Récompense éteinte, la clôture n'y a
+      // pas touché : son annulation n'a rien à défaire.
+      if (guild.clanRewardLeaderRole) {
+        void (async () => {
+          const discordGuild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
+          if (!discordGuild) return;
+          await replaceLeaderRoles({
+            guild: discordGuild,
+            clans,
+            leaders: restored.leaders,
+            removeReason: 'Annulation clôture saison',
+            addReason: () => `Rétablissement chef saison ${restoredSeason}`,
+          });
+        })().catch((err) => {
+          logger.error('ClansAPI', 'Error updating Discord elements during rollback:', err);
+        });
+      }
 
       // 4. Audit
       await pushAudit(guildId, {

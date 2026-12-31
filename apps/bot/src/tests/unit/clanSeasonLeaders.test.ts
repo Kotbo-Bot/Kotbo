@@ -1,7 +1,7 @@
 // Fin de saison : le QG des clans battus apprend lui aussi qui devient chef de clan.
 import { describe, expect, mock, test } from 'bun:test';
 import type { EmbedBuilder, Guild } from 'discord.js';
-import { announceClanLeaders } from '../../services/community/clanSeasonLeaders.js';
+import { announceClanLeaders, replaceLeaderRoles } from '../../services/community/clanSeasonLeaders.js';
 
 const clan = (id: string, generalChannelId: string | null = `qg-${id}`) => ({ id, name: `Clan ${id}`, generalChannelId });
 const leaders = new Map([
@@ -55,5 +55,40 @@ describe('annonce des chefs de clan dans les QG', () => {
     const { guild, sent } = fakeGuild(['qg-a']);
     await announce(guild, [clan('a'), clan('b')]);
     expect([...sent.keys()]).toEqual(['qg-b']);
+  });
+});
+
+describe('rôles de chef de clan', () => {
+  function guildWithRoles(holders: Record<string, string[]>) {
+    const held = new Map(Object.entries(holders).map(([role, users]) => [role, new Set(users)]));
+    const member = (id: string) => ({
+      user: { tag: id },
+      roles: {
+        add: (role: string) => Promise.resolve(held.get(role)?.add(id)),
+        remove: (role: string) => Promise.resolve(held.get(role)?.delete(id)),
+      },
+    });
+    const guild = {
+      roles: {
+        cache: { get: (role: string) => held.has(role) ? { members: new Map([...held.get(role)!].map((id) => [id, member(id)])) } : undefined },
+        fetch: () => Promise.resolve(null),
+      },
+      members: { cache: { get: member } },
+    } as unknown as Guild;
+    return { guild, held };
+  }
+  const replace = (guild: Guild, clans: Array<{ id: string; name: string; leaderRoleId: string | null }>) =>
+    replaceLeaderRoles({ guild, clans, leaders, removeReason: 'fin', addReason: (name) => name });
+
+  test('les anciens chefs laissent la place à tous les ex æquo', async () => {
+    const { guild, held } = guildWithRoles({ chef: ['ancien'] });
+    await replace(guild, [{ id: 'c', name: 'C', leaderRoleId: 'chef' }, { id: 'a', name: 'A', leaderRoleId: null }]);
+    expect([...held.get('chef')!]).toEqual(['3', '4']);
+  });
+
+  test('un rôle de chef commun à deux clans garde les chefs des deux', async () => {
+    const { guild, held } = guildWithRoles({ chef: ['ancien'] });
+    await replace(guild, [{ id: 'a', name: 'A', leaderRoleId: 'chef' }, { id: 'b', name: 'B', leaderRoleId: 'chef' }]);
+    expect([...held.get('chef')!]).toEqual(['1', '2']);
   });
 });
