@@ -4,6 +4,7 @@ import type { Client } from 'discord.js';
 
 const now = new Date('2026-12-11T12:00:00Z');
 let rappel: { id: string; guildId: string; userId: string; channelId: string | null; message: string; targetTime: Date; fired: boolean; repeat: string | null; repeatFrom: Date | null };
+let tache: { title: string; description: string } | null = null;
 
 let appelPris = false;
 const appel = { id: 'c1', guildId: 'g1', title: 'Point hebdo', discordChannelId: null, creator: { userId: 'u1' }, invitees: [{ staffMember: { userId: 'u2' } }] };
@@ -20,7 +21,7 @@ const mockDb = {
   },
   staffReminder: {
     findMany: mock(async ({ where }: { where: { targetTime: { lte: Date } } }) =>
-      (rappel.fired || rappel.targetTime > where.targetTime.lte ? [] : [{ ...rappel, task: null, call: null, meeting: null }])),
+      (rappel.fired || rappel.targetTime > where.targetTime.lte ? [] : [{ ...rappel, task: tache, call: null, meeting: null }])),
     updateMany: mock(async ({ where, data }: { where: { fired?: boolean; targetTime?: Date }; data: Partial<typeof rappel> }) => {
       if (where.fired !== undefined && where.fired !== rappel.fired) return { count: 0 };
       if (where.targetTime && where.targetTime.getTime() !== rappel.targetTime.getTime()) return { count: 0 };
@@ -49,6 +50,7 @@ const refuse = async () => { throw new Error('permission'); };
 
 beforeEach(() => {
   rappel = { id: 'r1', guildId: 'g1', userId: 'u1', channelId: 'c1', message: 'Sortir le gâteau', targetTime: now, fired: false, repeat: null, repeatFrom: null };
+  tache = null;
   mp = { dm: 'sent', notification: null };
   notify.mockClear();
   mockDb.staffReminder.upsert.mockClear();
@@ -68,6 +70,13 @@ describe('processDueReminders', () => {
     await processDueReminders(serveur(refuse), now);
     expect(notify).toHaveBeenCalledTimes(1);
     expect(rappel.fired).toBe(true);
+  });
+
+  test('une longue description de tâche est coupée, le rappel part quand même', async () => {
+    tache = { title: 'Affiche', description: 'x'.repeat(3000) };
+    const send = mock(async () => {});
+    await processDueReminders(serveur(send), now);
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   test('message privé refusé aussi : réessayé, puis abandonné après dix minutes', async () => {

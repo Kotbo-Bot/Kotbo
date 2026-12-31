@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { deliverOnce } from '../../utils/deliverOnce.js';
-import { COLORS } from '../../utils/embeds.js';
+import { COLORS, EMBED_FIELD_VALUE_MAX, truncate } from '../../utils/embeds.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { getEffectiveLocale, resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import { resolveGuildTimezone } from '../../utils/timezone.js';
@@ -78,15 +78,19 @@ async function sendReminder(client: Client, reminder: DueReminder): Promise<void
   const embed = new EmbedBuilder()
     .setColor(COLORS?.warning || 0xF5A623)
     .setTitle(m.x9_reminder_title({}, { locale }))
-    .setDescription(reminder.message)
+    .setDescription(truncate(reminder.message, 4000))
     .setTimestamp(reminder.targetTime);
 
+  // Trop long, Discord refuserait le message entier et le rappel serait perdu.
+  const linkedText = (item: { title: string; description: string | null }) =>
+    truncate(`**${item.title}**\n${item.description || noDescription}`, EMBED_FIELD_VALUE_MAX);
+
   if (reminder.task) {
-    embed.addFields({ name: m.x9_reminder_linked_task({}, { locale }), value: `**${reminder.task.title}**\n${reminder.task.description || noDescription}` });
+    embed.addFields({ name: m.x9_reminder_linked_task({}, { locale }), value: linkedText(reminder.task) });
   } else if (reminder.call) {
-    embed.addFields({ name: m.x9_reminder_linked_call({}, { locale }), value: `**${reminder.call.title}**\n${reminder.call.description || noDescription}` });
+    embed.addFields({ name: m.x9_reminder_linked_call({}, { locale }), value: linkedText(reminder.call) });
   } else if (reminder.meeting) {
-    embed.addFields({ name: m.x9_reminder_linked_meeting({}, { locale }), value: `**${reminder.meeting.title}**\n${reminder.meeting.description || noDescription}` });
+    embed.addFields({ name: m.x9_reminder_linked_meeting({}, { locale }), value: linkedText(reminder.meeting) });
   }
 
   const buttons = snoozeButtons(reminder.id, locale);
@@ -239,13 +243,12 @@ export async function createReminder(data: {
 }
 
 export async function deleteReminder(id: string, userId: string, guildId?: string) {
-  const reminder = await prisma.staffReminder.findUnique({
-    where: { id }
+  // Le serveur se filtre dans la requête : sur un serveur rattaché, la ligne porte l'identifiant du principal.
+  const reminder = await prisma.staffReminder.findFirst({
+    where: { id, userId, ...(guildId ? { guildId } : {}) },
+    select: { id: true },
   });
-
-  if (!reminder || reminder.userId !== userId || (guildId && reminder.guildId !== guildId)) {
-    throw new Error('Rappel introuvable ou accès non autorisé');
-  }
+  if (!reminder) throw new LocalizedError((locale) => m.x9_reminder_err_not_found({}, { locale }));
 
   return prisma.staffReminder.delete({
     where: { id }

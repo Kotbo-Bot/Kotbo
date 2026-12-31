@@ -17,13 +17,14 @@ import {
   DEFAULT_TIMEZONE,
   isValidTimezone,
   normalizeTimezone,
+  isDayFirstDate,
   parseDateTimeInTimezone,
   toWallClockUtcMs,
   zonedTimeToInstant,
 } from '@kotbo/contracts';
 import type { BotLocale } from './i18n.js';
 
-export { DEFAULT_TIMEZONE, parseDateTimeInTimezone, toWallClockUtcMs, zonedTimeToInstant };
+export { DEFAULT_TIMEZONE, isDayFirstDate, parseDateTimeInTimezone, toWallClockUtcMs, zonedTimeToInstant };
 
 const BCP47: Record<BotLocale, string> = { fr: 'fr-FR', en: 'en-US' };
 

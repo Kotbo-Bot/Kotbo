@@ -8,7 +8,7 @@ import {
   ChannelType
 } from 'discord.js';
 import prisma from '../../utils/db.js';
-import { successEmbed, errorEmbed, COLORS } from '../../utils/embeds.js';
+import { successEmbed, errorEmbed, joinFieldEntries, truncate, COLORS } from '../../utils/embeds.js';
 import { parseDateTimeOrDuration } from '../moderation/transcript.js';
 import { createReminder, deleteReminder } from '../../services/staff/reminderService.js';
 import { REMINDER_REPEATS, parseReminderRepeat, reminderRepeatLabel } from '../../services/staff/reminderRepeat.js';
@@ -16,7 +16,7 @@ import { getEffectiveLocale, getCommandMetadata } from '../../utils/i18n.js';
 import { formatInTimezone, resolveGuildTimezone } from '../../utils/timezone.js';
 import * as m from '../../lib/paraglide/messages.js';
 
-import { publicErrorMessage } from '../../utils/publicError.js';
+import { localizedErrorMessage } from '../../utils/publicError.js';
 import { resolveDashboardAccess } from '../../api/shared/core.js';
 const meta = getCommandMetadata('c6_rappel');
 const createMeta = getCommandMetadata('c6_rappel_create');
@@ -201,13 +201,13 @@ async function execute(interaction: ChatInputCommandInteraction) {
         embeds: [
           successEmbed(
             m.c6_rappel_created_title({}, { locale }),
-            m.c6_rappel_created_desc({ message, timeString, targetDest }, { locale })
+            m.c6_rappel_created_desc({ message: truncate(message, 3000), timeString, targetDest }, { locale })
           )
         ]
       });
     } catch (error) {
       await interaction.editReply({
-        embeds: [errorEmbed(m.c6_rappel_error_title({}, { locale }), m.c6_rappel_create_error({}, { locale }))]
+        embeds: [errorEmbed(m.c6_rappel_error_title({}, { locale }), localizedErrorMessage(error, locale, m.c6_rappel_create_error({}, { locale }), 'Rappel'))]
       });
     }
   }
@@ -253,15 +253,18 @@ async function execute(interaction: ChatInputCommandInteraction) {
         else if (r.meeting) detail = ` (${m.c6_rappel_linked_meeting({ title: r.meeting.title }, { locale })})`;
 
         const dest = r.channelId ? `<#${r.channelId}>` : m.c6_rappel_dm_short({}, { locale });
-        return `• \`${r.id.slice(-6)}\` · **${r.message}** · ${timeString} · ${m.c6_rappel_channel_label({}, { locale })}: ${dest}${detail}`;
+        return `• \`${r.id}\` · **${truncate(r.message, 200)}** · ${timeString} · ${m.c6_rappel_channel_label({}, { locale })}: ${dest}${detail}`;
       });
 
-      embed.setDescription(lines.join('\n'));
+      embed.setDescription(joinFieldEntries(lines, {
+        max: 4096,
+        more: (count) => m.c6_rappel_list_more({ count }, { locale }),
+      }));
 
       await interaction.editReply({ embeds: [embed] });
     } catch (error) {
       await interaction.editReply({
-        embeds: [errorEmbed(m.c6_rappel_error_title({}, { locale }), m.c6_rappel_list_error({}, { locale }))]
+        embeds: [errorEmbed(m.c6_rappel_error_title({}, { locale }), localizedErrorMessage(error, locale, m.c6_rappel_list_error({}, { locale }), 'Rappel'))]
       });
     }
   }
@@ -277,7 +280,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
       });
     } catch (error) {
       await interaction.editReply({
-        embeds: [errorEmbed(m.c6_rappel_error_title({}, { locale }), publicErrorMessage(error, m.c6_rappel_delete_error({}, { locale })))]
+        embeds: [errorEmbed(m.c6_rappel_error_title({}, { locale }), localizedErrorMessage(error, locale, m.c6_rappel_delete_error({}, { locale }), 'Rappel'))]
       });
     }
   }

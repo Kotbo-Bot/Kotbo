@@ -90,6 +90,14 @@ describe('parseDateTimeOrDuration avec options', () => {
       .toBe(Date.parse('2026-08-20T21:00:00.000Z'));
   });
 
+  test('un jour et un mois sans zéro se lisent jour puis mois, jamais à l’américaine', () => {
+    const cinqJanvier = Date.parse('2027-01-05T08:00:00.000Z');
+    expect(parseDateTimeOrDuration('5/1/2027 09:00', { timezone: 'Europe/Paris' })).toBe(cinqJanvier);
+    expect(parseDateTimeOrDuration('5/1/2027 9:00', { timezone: 'Europe/Paris' })).toBe(cinqJanvier);
+    expect(parseDateTimeOrDuration('5/1/27 09:00', { timezone: 'Europe/Paris' })).toBeNull();
+    expect(parseDateTimeOrDuration('5/1/27 09:00')).toBeNull();
+  });
+
   test('le repli de parsing suit lui aussi le fuseau demande', () => {
     expect(parseDateTimeOrDuration('2026-08-20 21:00', { timezone: 'Europe/Paris' }))
       .toBe(Date.parse('2026-08-20T19:00:00.000Z'));

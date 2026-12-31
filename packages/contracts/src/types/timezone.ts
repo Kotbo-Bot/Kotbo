@@ -180,6 +180,11 @@ export function toWallClockUtcMs(
   return matches ? ms : null;
 }
 
+/** `5/1/2027`, `05-01-2027`, `5.1.27` : le jour vient en premier, alors que `Date` y lirait le mois. */
+export function isDayFirstDate(input: string): boolean {
+  return /^\s*\d{1,2}[/.-]\d{1,2}[/.-]\d/.test(input);
+}
+
 /**
  * Lit une date saisie par un humain dans le fuseau donne.
  *
@@ -207,6 +212,7 @@ export function parseDateTimeInTimezone(input: string, timezone: string): Date |
     return zonedTimeToInstant(wallClock, timezone);
   }
 
+  if (isDayFirstDate(trimmed)) return null;
   const parsed = new Date(trimmed);
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }

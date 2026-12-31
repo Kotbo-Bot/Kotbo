@@ -113,6 +113,7 @@ export {
   isValidTimezone,
   listSupportedTimezones,
   normalizeTimezone,
+  isDayFirstDate,
   parseDateTimeInTimezone,
   toWallClockUtcMs,
   zonedTimeToInstant,

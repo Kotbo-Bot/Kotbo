@@ -15,7 +15,7 @@ import { generateTranscriptFromMessages } from '../../services/features/transcri
 import { logger } from '../../utils/logger.js';
 import { getEffectiveLocale, getCommandMetadata } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
-import { parseDateTimeInTimezone, toWallClockUtcMs, zonedTimeToInstant } from '../../utils/timezone.js';
+import { isDayFirstDate, parseDateTimeInTimezone, toWallClockUtcMs, zonedTimeToInstant } from '../../utils/timezone.js';
 
 const meta = getCommandMetadata('b4_transcript');
 const genererMeta = getCommandMetadata('b4_transcript_generer');
@@ -182,7 +182,7 @@ export function parseDateTimeOrDuration(
   }
 
   // 3. Check French date format DD/MM/YYYY-HH:MM or DD/MM/YYYY HH:MM or DD/MM/YYYY
-  const dateRegex = /^(\d{2})[/-](\d{2})[/-](\d{4})(?:[ -](\d{2}):(\d{2})(?::(\d{2}))?)?$/;
+  const dateRegex = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:[ -](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/;
   const match = trimmed.match(dateRegex);
   if (match) {
     const day = parseInt(match[1], 10);
@@ -213,7 +213,7 @@ export function parseDateTimeOrDuration(
     return parseDateTimeInTimezone(trimmed, timezone)?.getTime() ?? null;
   }
 
-  const parsed = Date.parse(trimmed);
+  const parsed = isDayFirstDate(trimmed) ? NaN : Date.parse(trimmed);
   if (!isNaN(parsed)) {
     return parsed;
   }

@@ -11135,5 +11135,7 @@
   "revert_failed": "Discord a refusé",
   "revert_blocked_hierarchy": "Rôle au-dessus du tien",
   "revert_blocked_permissions": "Permissions que tu n'as pas",
-  "revert_blocked_admin_lock": "Bloqué par Admin Lock"
+  "revert_blocked_admin_lock": "Bloqué par Admin Lock",
+  "x9_reminder_err_not_found": "Rappel introuvable ou accès non autorisé.",
+  "c6_rappel_list_more": "… et {count} de plus."
 }
