@@ -70,7 +70,7 @@
   }
 </script>
 
-<aside class={['flex min-w-0 flex-col gap-3', inSheet ? 'lgj-sheet pb-4' : 'lgj-side rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto']} aria-label={m.lgj_detail_label()}>
+<aside class={['flex min-w-0 flex-col gap-3', inSheet ? 'lgj-sheet pb-4' : 'lgj-side rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 lg:sticky lg:top-[calc(var(--app-navbar-height)+1rem)] lg:max-h-[calc(100dvh-var(--app-navbar-height)-2rem)] lg:overflow-y-auto']} aria-label={m.lgj_detail_label()}>
   <div class="flex items-center gap-2.5">
     <button
       type="button"

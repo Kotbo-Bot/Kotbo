@@ -453,6 +453,9 @@
     void loadAll();
     void dashboardStore.refresh();
   }
+  // Sous 34rem de liste + 22rem de volet + l'écart, le volet passerait sous la liste : il s'ouvre en fenêtre.
+  let rowWidth = $state(0);
+  const stacked = $derived(rowWidth > 0 && rowWidth < 912);
   const filterCount = $derived(filters.who.length + filters.mod.length + filters.chan.length + (filters.preset !== 'all' ? 1 : 0));
   const copyViewLink = (v: LogSavedView) =>
     copy(v.shareToken ? `${baseUrl()}?view=${encodeURIComponent(v.shareToken)}` : viewLink({ source: v.source, period: v.period, filters: v.filters }), m.lgj_view_link_copied({ name: v.name }));
@@ -661,7 +664,7 @@
 
   <LogActivityStrip {period} {activity} selected={filters.bucket} unitSource={source} loading={loading === 'period'} onperiod={changePeriod} onselect={(key) => setFilter({ bucket: key })} extra={$isPhone ? modeToggle : undefined} />
 
-  <div class="flex flex-wrap items-start gap-4">
+  <div class="flex flex-wrap items-start gap-4" bind:clientWidth={rowWidth}>
     <div class="flex min-w-0 flex-[999_1_34rem] flex-col gap-2.5">
       {#if liveCount > 0 && mode === 'time'}
         <button type="button" class="lgj-arrive inline-flex h-10 items-center gap-2 self-center rounded-full bg-primary px-4 text-sm font-semibold text-on-primary" onclick={() => { lastKey = ''; void loadAll(); }}>
@@ -726,8 +729,8 @@
       </LogPullMore>
     </div>
 
-    {#if selected && !$isPhone}
-      <div class="min-w-0 flex-[1_1_22rem] lg:max-w-[26rem]">{@render detail(selected, false)}</div>
+    {#if selected && !$isPhone && !stacked}
+      <div class="min-w-0 flex-[1_1_22rem] self-stretch lg:max-w-[26rem]">{@render detail(selected, false)}</div>
     {/if}
   </div>
 </div>
@@ -755,6 +758,12 @@
   <BottomSheet open={!!selected} title={m.lgj_detail_label()} onclose={() => (selectedId = null)}>
     {#if selected}{@render detail(selected, true)}{/if}
   </BottomSheet>
+{/if}
+
+{#if stacked && !$isPhone}
+  <Modal open={!!selected} title={m.lgj_detail_label()} onClose={() => (selectedId = null)}>
+    {#if selected}{@render detail(selected, true)}{/if}
+  </Modal>
 {/if}
 
 <Modal bind:open={hurryOpen} title={m.lgj_hurry_title()} size="sm">
