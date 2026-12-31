@@ -175,7 +175,7 @@ describe('catalogue anglais des erreurs de l\'API', () => {
     'Webhook Discord : statut 42', 'Échange du code refusé \\(42\\)',
     'Invalid JSON', 'Discord guilds API: 42', 'Discord token exchange failed: 42', 'Discord user fetch failed', 'git log: code 42',
     'DISCORD_TOKEN ou DISCORD_CLIENT_ID manquant', 'Discord API 42', 'publicError.ts : …', 'rpgBestiaryTransferService.ts : 42 : 42$',
-    'actionMenu.ts : 42 boutons visibles',
+    'actionMenu.ts : 42 boutons visibles', 'panelRerenderService.ts : 42/42$',
   ].join('|'));
 
   test('tout texte d\'erreur des routes a une traduction', () => {

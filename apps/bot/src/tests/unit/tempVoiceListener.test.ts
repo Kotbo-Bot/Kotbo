@@ -1247,14 +1247,14 @@ describe('transferts simultanés', () => {
       listeners.get(Events.InteractionCreate)?.(b.interaction),
     ]);
 
-    // Sans mise en file, les deux transferts lisent OWNER comme sortant : ils ne
-    // revoquent que lui, et le premier beneficiaire garde « Rendre muet » sur un
-    // salon dont il n'est plus propriétaire.
+    // Le premier transfert passe. Le second, venu à son tour dans la file, est
+    // refusé : OWNER n'est plus propriétaire et ne peut plus donner le salon.
     // On lit ce que Discord porte, pas le cache : celui-ci ne reflete nos
     // propres ecritures qu'une fois la passerelle passee.
-    expect(tempChannels.get(CHANNEL)?.creatorId).toBe(THIRD);
-    expect(written.get(OTHER)?.allow.has(PermissionFlagsBits.ManageChannels)).toBe(false);
-    expect(written.get(THIRD)?.allow.has(PermissionFlagsBits.ManageChannels)).toBe(true);
+    expect(tempChannels.get(CHANNEL)?.creatorId).toBe(OTHER);
+    expect(written.get(OTHER)?.allow.has(PermissionFlagsBits.ManageChannels)).toBe(true);
+    expect(written.has(THIRD)).toBe(false);
+    expect(written.get(OWNER)?.allow.has(PermissionFlagsBits.ManageChannels)).toBe(false);
   });
 });
 
@@ -1424,6 +1424,7 @@ describe('réservation par rôle', () => {
     const guild = fakeGuild(new Map(), new Map<string, unknown>([[ROLE, { id: ROLE }]]));
     guild.members.fetch = mock(async (id: string) => (id === OWNER ? fakeTarget(OWNER, false) : null));
 
+    channel.guild = guild;
     const { client, listeners } = fakeClient();
     registerTempVoiceListener(client);
     tempChannels.set(CHANNEL, { creatorId: OWNER });
@@ -1453,6 +1454,7 @@ describe('réservation par rôle', () => {
       new Map<string, unknown>([[OWNER, owner]]),
       new Map<string, unknown>([[ROLE, { id: ROLE }]]),
     );
+    channel.guild = guild;
     const { client, listeners } = fakeClient();
     registerTempVoiceListener(client);
     tempChannels.set(CHANNEL, { creatorId: OWNER });
@@ -1481,6 +1483,7 @@ describe('réservation par rôle', () => {
     channel.parent = { permissionsFor: () => ({ bitfield: 0n }) };
 
     const guild = fakeGuild(new Map(), new Map<string, unknown>([[ROLE, { id: ROLE }]]));
+    channel.guild = guild;
     const { client, listeners } = fakeClient();
     registerTempVoiceListener(client);
     tempChannels.set(CHANNEL, { creatorId: OWNER });
