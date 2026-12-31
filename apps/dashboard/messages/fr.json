@@ -20431,7 +20431,7 @@
   "a11y_remove_case": "Retirer le cas {number}",
   "a11y_remove_rule": "Retirer la règle {number}",
   "a11y_single_keys": "Raccourcis à une seule touche",
-  "a11y_single_keys_desc": "« / », « G » puis une lettre, « J » et « K »... À couper si vous dictez au clavier ou utilisez un lecteur d’écran.",
+  "a11y_single_keys_desc": "« / » : recherche. « G » puis « D », « M », « C » ou « L » : accueil, membres, centre de gestion, activité. « J » et « K » : parcourir les tickets, candidatures et dossiers bien-être. À couper si vous dictez au clavier ou utilisez un lecteur d’écran.",
   "a11y_single_keys_off": "Les raccourcis à une seule touche sont coupés dans vos paramètres.",
   "a11y_tbl_standings": "Classement du tournoi",
   "a11y_tbl_import_preview": "Aperçu des sanctions à importer",

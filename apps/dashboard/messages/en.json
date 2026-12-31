@@ -20431,7 +20431,7 @@
   "a11y_remove_case": "Remove case {number}",
   "a11y_remove_rule": "Remove rule {number}",
   "a11y_single_keys": "Single-key shortcuts",
-  "a11y_single_keys_desc": "“/”, “G” then a letter, “J” and “K”... Turn off if you use speech input or a screen reader.",
+  "a11y_single_keys_desc": "“/”: search. “G” then “D”, “M”, “C” or “L”: home, members, management center, activity. “J” and “K”: move through tickets, applications and wellbeing cases. Turn off if you use speech input or a screen reader.",
   "a11y_single_keys_off": "Single-key shortcuts are turned off in your settings.",
   "a11y_tbl_standings": "Tournament standings",
   "a11y_tbl_import_preview": "Preview of sanctions to import",
