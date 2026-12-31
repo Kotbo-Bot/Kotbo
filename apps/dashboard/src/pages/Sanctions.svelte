@@ -18,6 +18,9 @@
   import ModulePage from '../lib/components/ModulePage.svelte';
   import SanctionOverview from '../lib/components/sanctions/SanctionOverview.svelte';
   import Menu, { type MenuItem } from '../lib/components/ui/Menu.svelte';
+  import SanctionActionBadge from '../lib/components/sanctions/SanctionActionBadge.svelte';
+  import UserDisplay from '../lib/components/UserDisplay.svelte';
+  import { formatRelative } from '../lib/components/staff/format';
   import { dayKey, sanctionKind, type SanctionKind } from '../lib/sanctions/overview';
   import ActionButton from '../lib/components/ActionButton.svelte';
   import OriginBadge from '../lib/components/ui/OriginBadge.svelte';
@@ -475,6 +478,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
   let searchQuery = $state('');
   let overviewKind = $state<SanctionKind | null>(null);
   let overviewDay = $state<string | null>(null);
+  let onlyReportsToWrite = $state(false);
 
   // Filter and sort state
   let filters = $state<SanctionFilters>({
@@ -673,6 +677,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
     sortOptions = [{ field: 'date', direction: 'desc' }];
     overviewKind = null;
     overviewDay = null;
+    onlyReportsToWrite = false;
   }
 
   const regulationRules = $derived(dashboardStore.state.regulationRules || []);
@@ -715,6 +720,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
     searchQuery.trim().length > 0 ||
     overviewKind !== null ||
     overviewDay !== null ||
+    onlyReportsToWrite ||
     filters.statuses.length > 0 ||
       filters.types.length > 0 ||
       filters.moderators.length > 0 ||
@@ -761,8 +767,11 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
 
   // Apply filters and sorting
   // Une sanction de groupe (comptes liés) tient sur une seule ligne ; les actions valent pour tout le groupe.
+  const reportedIds = $derived(new Set(sanctionReports.map((report) => report.sanctionId)));
+  const reportsToWrite = $derived(sanctions.filter((entry) => entry.moderatorUserId === authStore.user?.id && !reportedIds.has(entry.id)));
+
   const filteredAndSortedSanctions = $derived(collapseSanctionGroups(filterAndSortSanctions(
-    searchedSanctions.filter((entry) => (!overviewKind || sanctionKind(entry.type) === overviewKind) && (!overviewDay || dayKey(entry.createdAt) === overviewDay)),
+    searchedSanctions.filter((entry) => (!onlyReportsToWrite || reportsToWrite.some((todo) => todo.id === entry.id)) && (!overviewKind || sanctionKind(entry.type) === overviewKind) && (!overviewDay || dayKey(entry.createdAt) === overviewDay)),
     filters,
     sortOptions,
   )));
@@ -1143,6 +1152,14 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
       deletingSanctionId = null;
     }
   }
+  const fullDate = (value: string) => new Date(value).toLocaleString(dateLocale(), { dateStyle: 'long', timeStyle: 'medium' });
+
+  /** La ligne entière ouvre le dossier, sauf sur ses propres boutons et cases. */
+  function openFromRow(event: MouseEvent, entry: Parameters<typeof openReportModal>[0]) {
+    if (!(event.target as HTMLElement).closest('button, input, a, label')) openReportModal(entry);
+  }
+
+  const openMember = $derived(memberCase.canOpen);
 </script>
 
 {#snippet dossierActions()}
@@ -1189,38 +1206,33 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
       {#if !showSanctionsSkeleton}
         <SanctionOverview {sanctions} bind:kind={overviewKind} bind:day={overviewDay} onOpen={openReportModal} />
       {/if}
+      <div class="flex flex-wrap items-center gap-3">
+        <label class="relative block min-w-56 flex-1">
+          <Papicon icon="search" size={18} class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant" />
+          <FormInput
+            type="search"
+            ariaLabel={m.sc_search_ph()}
+            bind:value={searchQuery}
+            placeholder={m.sc_search_ph()}
+            className="w-full rounded-full border border-field-border bg-surface-container-low pl-10 pr-4 py-2 text-sm text-on-surface outline-none transition focus:border-primary/40 focus:ring-2 focus:ring-primary/10"
+          />
+        </label>
+        <button type="button" class="btn btn-tonal btn-sm" aria-pressed={onlyReportsToWrite} onclick={() => (onlyReportsToWrite = !onlyReportsToWrite)}>
+          {m.so_reports_todo()}
+          <span class="rounded-full bg-on-surface/8 px-1.5 {reportsToWrite.length ? 'text-warning' : ''}">{reportsToWrite.length}</span>
+        </button>
+        <span class="text-xs font-semibold text-on-surface-variant">{m.sc_entries_count({ a: filteredAndSortedSanctions.length, b: sanctions.length })}</span>
+        {#if hasActiveFiltersOrSort}
+          <button type="button" onclick={resetFiltersAndSort} class="text-xs font-bold text-primary hover:text-primary/80 transition">{m.sc_reset_filters()}</button>
+        {/if}
+      </div>
+
       <section class="section-card-flush font-inter" data-tour="sanctions-list">
-        <div class="px-6 py-5 border-b border-outline-variant flex items-center justify-between">
-          <h3 class="text-lg font-semibold">{m.sc_sanctions_list()}</h3>
-          <div class="flex items-center gap-3">
-            <span class="text-xs font-bold text-on-surface-variant">{m.sc_entries_count({ a: filteredAndSortedSanctions.length, b: sanctions.length })}</span>
-            {#if hasActiveFiltersOrSort}
-              <button
-                onclick={resetFiltersAndSort}
-                class="text-xs font-bold text-primary hover:text-primary/80 transition"
-              >
-                {m.sc_reset_filters()}
-              </button>
-            {/if}
-          </div>
-        </div>
-        <div class="px-6 pb-4">
-          <label class="relative block w-full top-1.5 md:max-w-xl">
-            <Papicon icon="search" size={18} class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant" />
-            <FormInput
-              type="search"
-              ariaLabel={m.sc_search_ph()}
-              bind:value={searchQuery}
-              placeholder={m.sc_search_ph()}
-              className="w-full rounded-xl border border-field-border bg-surface-container-low pl-10 pr-4 py-2.5 text-sm text-on-surface outline-none transition focus:border-primary/40 focus:ring-2 focus:ring-primary/10"
-            />
-          </label>
-        </div>
         {#if deletionMessage}
           <div class="px-6 pt-4 text-sm font-semibold {deletionMessageIsError ? 'text-error' : 'text-success'}">{deletionMessage}</div>
         {/if}
         {#if selectedCount > 0}
-          <div class="px-6 pb-4 flex flex-wrap items-center gap-2">
+          <div class="px-6 py-3 flex flex-wrap items-center gap-2">
             <span class="text-xs font-bold text-on-surface-variant mr-1">{m.sc_bulk_selected({ count: selectedCount })}</span>
             <ActionButton onClick={() => runBulkAction('archive')} disabled={bulkBusy} icon="inbox" label={m.sc_bulk_archive()} title={m.sc_bulk_archive_desc()} />
             <ActionButton onClick={() => runBulkAction('unarchive')} disabled={bulkBusy} icon="undo" label={m.sc_bulk_unarchive()} title={m.sc_bulk_unarchive_desc()} />
@@ -1235,23 +1247,15 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
           </div>
         {/if}
         <div class="overflow-x-auto">
-          <table class="w-full text-left border-collapse">
+          <table class="w-full min-w-225 text-left border-collapse">
             <caption class="sr-only">{m.sc_tab_history()}</caption>
             <thead>
         <tr class="bg-surface-container-low dark:bg-white/5">
-          <th scope="col" class="px-4 py-4 w-10">
+          <th scope="col" class="px-4 py-3 w-10">
             <input type="checkbox" checked={allVisibleSelected} onchange={toggleSelectAllVisible}
               aria-label={m.sc_bulk_select_all()} class="accent-primary w-4 h-4" />
           </th>
-          <th scope="col" class="px-4 py-4">
-            <ColumnSortFilter
-              label={m.sc_col_date()}
-              sortField="date"
-              sortDirection={sortDirectionFor('date')}
-              onToggleSort={() => toggleSort('date')}
-            />
-          </th>
-          <th scope="col" class="px-4 py-4">
+          <th scope="col" class="px-4 py-3">
             <ColumnSortFilter
               label={m.sc_col_type()}
               sortField="type"
@@ -1262,7 +1266,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
               onToggleValue={(value) => toggleFilter('types', value)}
             />
           </th>
-          <th scope="col" class="px-4 py-4">
+          <th scope="col" class="px-4 py-3">
             <ColumnSortFilter
               label={m.sc_col_target()}
               sortField="target"
@@ -1274,7 +1278,8 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
               searchable={true}
             />
           </th>
-          <th scope="col" class="px-4 py-4">
+          <th scope="col" class="px-4 py-3 text-body-sm font-bold text-on-surface-variant">{m.sc_import_row_reason()}</th>
+          <th scope="col" class="px-4 py-3">
             <ColumnSortFilter
               label={m.sc_col_staff()}
               sortField="moderator"
@@ -1286,15 +1291,15 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
               searchable={true}
             />
           </th>
-          <th scope="col" class="px-4 py-4">
+          <th scope="col" class="px-4 py-3">
             <ColumnSortFilter
-              label={m.sc_col_duration()}
-              sortField="duration"
-              sortDirection={sortDirectionFor('duration')}
-              onToggleSort={() => toggleSort('duration')}
+              label={m.sc_col_date()}
+              sortField="date"
+              sortDirection={sortDirectionFor('date')}
+              onToggleSort={() => toggleSort('date')}
             />
           </th>
-          <th scope="col" class="px-4 py-4">
+          <th scope="col" class="px-4 py-3">
             <ColumnSortFilter
               label={m.sc_col_status()}
               sortField="status"
@@ -1305,53 +1310,41 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
               onToggleValue={(value) => toggleFilter('statuses', value)}
             />
           </th>
-          <th scope="col" class="px-4 py-4 text-body-sm font-bold text-on-surface-variant">{m.sc_col_report()}</th>
+          <th scope="col" class="px-4 py-3 text-body-sm font-bold text-on-surface-variant">{m.sc_col_report()}</th>
         </tr>
       </thead>
-      <tbody class="divide-y divide-slate-50 dark:divide-slate-800">
+      <tbody class="divide-y divide-outline-variant">
         {#if showSanctionsSkeleton}
           {#each Array(6) as _, index (index)}
             <tr class="animate-pulse">
-              <td class="px-4 py-4"><div class="h-3.5 w-4 rounded bg-surface-container-high"></div></td>
-              <td class="px-4 py-4"><div class="h-3.5 w-32 rounded-full bg-surface-container-high"></div></td>
-              <td class="px-4 py-4"><div class="h-3.5 w-28 rounded-full bg-surface-container-high"></div></td>
-              <td class="px-4 py-4"><div class="h-3.5 w-24 rounded-full bg-surface-container-high"></div></td>
-              <td class="px-4 py-4"><div class="h-3.5 w-24 rounded-full bg-surface-container-high"></div></td>
-              <td class="px-4 py-4"><div class="h-3.5 w-16 rounded-full bg-surface-container-high"></div></td>
-              <td class="px-4 py-4"><div class="h-5 w-20 rounded-full bg-surface-container-high"></div></td>
-              <td class="px-4 py-4"><div class="h-8 w-36 rounded-full bg-surface-container-high"></div></td>
+              {#each Array(8) as _cell, column (column)}
+                <td class="px-4 py-4"><div class="h-3.5 w-20 rounded-full bg-surface-container-high"></div></td>
+              {/each}
             </tr>
           {/each}
         {:else}
-          {#each filteredAndSortedSanctions as entry}
+          {#each filteredAndSortedSanctions as entry (entry.id)}
             {@const linkedReport = sanctionReports.find((report) => report.sanctionId === entry.id)}
             {@const reportAction = getReportActionState(entry, linkedReport)}
-            <tr class="hover:bg-surface-container-low dark:hover:bg-white/5 transition-colors {entry.archivedAt ? 'opacity-80' : ''}">
-              <td class="px-4 py-4">
+            <tr class="cursor-pointer hover:bg-on-surface/4 transition-colors {entry.archivedAt ? 'opacity-70' : ''}" onclick={(event) => openFromRow(event, entry)}>
+              <td class="px-4 py-3">
                 <input type="checkbox" checked={selectedIds.includes(entry.id)} onchange={() => toggleSelection(entry.id)}
                   aria-label={m.sc_bulk_select_row()} class="accent-primary w-4 h-4" />
               </td>
-              <td class="px-4 py-4 text-xs font-medium">{new Date(entry.createdAt).toLocaleString(dateLocale())}</td>
-              <td class="px-4 py-4 text-xs font-bold text-primary">
-                {typeLabel(entry.type, entry.weight)}
+              <td class="px-4 py-3">
+                <button type="button" class="text-left" onclick={() => openReportModal(entry)}>
+                  <SanctionActionBadge type={entry.type} weight={entry.weight} seconds={entry.durationSeconds} />
+                </button>
                 {#if entry.archivedAt}
-                  <span class="ml-1 inline-flex items-center rounded-full bg-success/10 px-2 py-0.5 text-2xs font-bold text-on-success-container"
-                    title={entry.archiveReason || ''}>{m.sc_badge_archived()}</span>
+                  <span class="mt-1 block text-2xs font-bold text-on-success-container" title={entry.archiveReason || ''}>{m.sc_badge_archived()}</span>
                 {/if}
                 {#if entry.appealable === false}
-                  <span class="ml-1 inline-flex items-center rounded-full bg-error/10 px-2 py-0.5 text-2xs font-bold text-on-error-container"
-                    title={entry.appealLockReason || ''}>{m.sc_badge_locked()}</span>
+                  <span class="mt-1 block text-2xs font-bold text-on-error-container" title={entry.appealLockReason || ''}>{m.sc_badge_locked()}</span>
                 {/if}
               </td>
-              <td class="px-4 py-4 text-xs">
-                <button 
-                  use:explainDisabled={(!memberCase.canOpen) ? m.common_reason_no_permission() : ''}
-                  onclick={() => openCaseModal(entry.targetUserId, entry.targetTag)}
-                  class="hover:text-primary transition-colors font-bold text-left"
-                >
-                  @{entry.targetTag}
-                </button>
-                <div class="mt-1"><OriginBadge guildId={entry.originGuildId} /></div>
+              <td class="px-4 py-3 text-xs">
+                <UserDisplay userId={entry.targetUserId} name={entry.targetTag} size="sm" onClick={openMember ? () => openCaseModal(entry.targetUserId, entry.targetTag) : null} />
+                <OriginBadge guildId={entry.originGuildId} />
                 {#if entry.groupId}
                   <span class="mt-1 block text-2xs font-semibold text-on-surface-variant"
                     title={entry.groupTargets.map((t) => `@${t.tag ?? t.userId}`).join(', ')}>
@@ -1359,45 +1352,24 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
                   </span>
                 {/if}
               </td>
-              <td class="px-4 py-4 text-xs">
-                <button 
-                  use:explainDisabled={(!memberCase.canOpen) ? m.common_reason_no_permission() : ''}
-                  onclick={() => openCaseModal(entry.moderatorUserId, entry.moderatorTag)}
-                  class="hover:text-primary transition-colors font-bold text-left"
-                >
-                  @{entry.moderatorTag}
-                </button>
+              <td class="px-4 py-3 text-xs"><span class="line-clamp-2 max-w-72" title={entry.reason}>{entry.reason}</span></td>
+              <td class="px-4 py-3 text-xs">
+                <UserDisplay userId={entry.moderatorUserId} name={entry.moderatorTag} size="xs" boost={false} onClick={openMember ? () => openCaseModal(entry.moderatorUserId, entry.moderatorTag) : null} />
               </td>
-              <td class="px-4 py-4 text-xs">{durationLabel(entry.durationSeconds)}</td>
-              <td class="px-4 py-4 text-xs">
-                <span class="inline-flex items-center rounded-full px-3 py-1 text-2xs font-bold {entry.status === 'ACTIVE' ? 'bg-warning/10 text-warning' : entry.status === 'RESOLVED' ? 'bg-success/10 text-success' : 'bg-error/10 text-error'}">
+              <td class="px-4 py-3 text-xs">
+                <span class="whitespace-nowrap rounded-md bg-on-surface/6 px-2 py-1" title={fullDate(entry.createdAt)}>{formatRelative(entry.createdAt)}</span>
+              </td>
+              <td class="px-4 py-3 text-xs">
+                <span class="inline-flex items-center gap-2 whitespace-nowrap">
+                  <span class="h-2.5 w-2.5 rounded-full border-2 {entry.status === 'ACTIVE' ? 'border-success' : entry.status === 'RESOLVED' ? 'border-outline' : 'border-error'}" aria-hidden="true"></span>
                   {statusLabel(entry.status)}
                 </span>
               </td>
-              <td class="px-4 py-4 text-xs">
-                <div class="flex flex-wrap items-center gap-2">
-                  <ActionButton
-                    onClick={() => openReportModal(entry)}
-                    disabled={reportAction.disabled}
-                    title={reportAction.hint}
-                    variant={reportAction.variant}
-                    icon={reportAction.icon}
-                    label={reportAction.label}
-                    className="min-w-42.5"
-                  />
-                  {#if canDeleteSanctions}
-                    <ActionButton
-                      onClick={() => openDeleteModal(entry)}
-                      disabled={deletingSanctionId === entry.id}
-                      title={m.sc_delete_infraction_title()}
-                      variant="danger"
-                      icon="trash"
-                      label={deletingSanctionId === entry.id ? m.sc_deleting() : m.common_delete()}
-                      className="min-w-42.5"
-                    />
-                  {/if}
-                </div>
-                <p class="mt-2 text-2xs font-semibold text-on-surface-variant">{reportAction.hint}</p>
+              <td class="px-4 py-3 text-xs">
+                <button type="button" title={reportAction.hint} onclick={() => openReportModal(entry)}
+                  class="whitespace-nowrap font-semibold {reportAction.variant === 'success' ? 'text-on-surface-variant' : reportAction.variant === 'muted' ? 'text-on-surface-variant/70' : 'text-warning'}">
+                  {reportAction.label}
+                </button>
               </td>
             </tr>
           {/each}

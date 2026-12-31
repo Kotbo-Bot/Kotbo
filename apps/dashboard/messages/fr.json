@@ -25642,5 +25642,6 @@
   "so_next_day": "Jour suivant",
   "so_less": "Moins",
   "so_more": "Plus",
-  "so_empty_day": "Aucune sanction ce jour-là."
+  "so_empty_day": "Aucune sanction ce jour-là.",
+  "so_reports_todo": "Rapports à rédiger"
 }
