@@ -16,7 +16,7 @@
 import { createCanvas, loadImage, type Canvas, type Image, type SKRSContext2D } from '@napi-rs/canvas';
 import { fileURLToPath } from 'node:url';
 import { encodeCanvas } from '../../utils/canvasEncode.js';
-import { canvasFont, ensureCanvasFonts } from '../../utils/canvasFonts.js';
+import { canvasFont, ensureCanvasFonts, fitCanvasText } from '../../utils/canvasFonts.js';
 import { logger } from '../../utils/logger.js';
 
 export interface ValeurEtat {
@@ -184,17 +184,6 @@ interface Cellule {
   wValeur: number;
 }
 
-/** Coupe au caractère près, avec une ellipse, pour ne jamais déborder d'une colonne. */
-function tronquer(ctx: SKRSContext2D, texte: string, largeurMax: number): string {
-  if (ctx.measureText(texte).width <= largeurMax) return texte;
-
-  let coupe = texte;
-  while (coupe.length > 1 && ctx.measureText(`${coupe}…`).width > largeurMax) {
-    coupe = coupe.slice(0, -1);
-  }
-  return `${coupe}…`;
-}
-
 function ecrire(ctx: SKRSContext2D, texte: string, x: number, y: number, couleur: string): void {
   ctx.fillStyle = couleur;
   ctx.fillText(texte, x, y);
@@ -352,7 +341,7 @@ export async function rendreEtatPng(
       ctx.textAlign = 'left';
 
       ctx.font = canvasFont(T_LIBELLE, 'bold');
-      ecrire(ctx, tronquer(ctx, cellule.libelle, colLibelle), x + plan.padX, centreY, jetons.libelle);
+      ecrire(ctx, fitCanvasText(ctx, cellule.libelle, colLibelle), x + plan.padX, centreY, jetons.libelle);
 
       let curseur = x + plan.padX + colLibelle + P24;
       if (cellule.image) {
@@ -360,13 +349,13 @@ export async function rendreEtatPng(
         curseur += ICONE + P8;
       }
       ctx.font = canvasFont(T_VALEUR, 'bold');
-      ecrire(ctx, tronquer(ctx, cellule.valeur, x + largeurCellule - plan.padX - curseur), curseur, centreY, jetons.valeur);
+      ecrire(ctx, fitCanvasText(ctx, cellule.valeur, x + largeurCellule - plan.padX - curseur), curseur, centreY, jetons.valeur);
     } else {
       ctx.textAlign = 'left';
 
       ctx.textBaseline = 'top';
       ctx.font = canvasFont(T_LIBELLE, 'bold');
-      ecrire(ctx, tronquer(ctx, cellule.libelle, disponible), x + plan.padX, y + plan.padY, jetons.libelle);
+      ecrire(ctx, fitCanvasText(ctx, cellule.libelle, disponible), x + plan.padX, y + plan.padY, jetons.libelle);
 
       const centreY = y + plan.padY + H_LIBELLE + P8 + Math.max(H_VALEUR, ICONE) / 2;
       let curseur = x + plan.padX;
@@ -376,7 +365,7 @@ export async function rendreEtatPng(
       }
       ctx.textBaseline = 'middle';
       ctx.font = canvasFont(T_VALEUR, 'bold');
-      ecrire(ctx, tronquer(ctx, cellule.valeur, x + largeurCellule - plan.padX - curseur), curseur, centreY, jetons.valeur);
+      ecrire(ctx, fitCanvasText(ctx, cellule.valeur, x + largeurCellule - plan.padX - curseur), curseur, centreY, jetons.valeur);
     }
 
     if (plan.traitsVerticaux && colonne > 0) {

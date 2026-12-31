@@ -10,7 +10,7 @@
  */
 
 import prisma from '../../../utils/db.js';
-import { listGuildMonsters, type ResolvedMonster } from './rpgBestiaryService.js';
+import { listGuildMonsters, loadMonsterAliases, type ResolvedMonster } from './rpgBestiaryService.js';
 
 /** Bilan d'un joueur face à une créature. */
 export type MonsterRecord = {
@@ -64,24 +64,27 @@ export type BestiaryOverview = {
  * d'UN joueur sur UN serveur, ce qui tient largement.
  */
 export async function loadMonsterRecords(guildId: string, userId: string): Promise<Map<string, MonsterRecord>> {
-  const battles = await prisma.rpgBattle.findMany({
-    where: { guildId, userId },
-    select: {
-      monsterId: true,
-      won: true,
-      damageDealt: true,
-      damageTaken: true,
-      xpEarned: true,
-      coinsEarned: true,
-      createdAt: true,
-    },
-  });
+  const [battles, aliases] = await Promise.all([
+    prisma.rpgBattle.findMany({
+      where: { guildId, userId },
+      select: {
+        monsterId: true,
+        won: true,
+        damageDealt: true,
+        damageTaken: true,
+        xpEarned: true,
+        coinsEarned: true,
+        createdAt: true,
+      },
+    }),
+    loadMonsterAliases(guildId),
+  ]);
 
   const records = new Map<string, MonsterRecord>();
 
   for (const battle of battles) {
-    const record = records.get(battle.monsterId)
-      ?? { ...EMPTY_RECORD, monsterId: battle.monsterId };
+    const monsterId = aliases.get(battle.monsterId) ?? battle.monsterId;
+    const record = records.get(monsterId) ?? { ...EMPTY_RECORD, monsterId };
 
     if (battle.won) record.kills += 1;
     else record.defeats += 1;
@@ -96,7 +99,7 @@ export async function loadMonsterRecords(guildId: string, userId: string): Promi
       record.lastFoughtAt = battle.createdAt;
     }
 
-    records.set(battle.monsterId, record);
+    records.set(monsterId, record);
   }
 
   return records;

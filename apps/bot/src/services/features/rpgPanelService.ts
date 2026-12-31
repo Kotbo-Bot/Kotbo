@@ -115,7 +115,7 @@ import {
 import { formatEnchant, type EnchantStack } from './rpg/rpgEnchantments.js';
 import { listItemInstances, type ItemProgression } from './rpg/rpgItemInstanceService.js';
 import { getSkillNode } from './rpg/rpgSkillTree.js';
-import { discountedPrice, type GuildPerks } from './rpg/rpgGuildBuildings.js';
+import { buildingName, buildingTierEffect, discountedPrice, type GuildPerks } from './rpg/rpgGuildBuildings.js';
 import {
   ArenaError,
   fightArenaDuel,
@@ -170,7 +170,7 @@ import {
   simulateBattle,
 } from './combatService.js';
 import type { RpgSkill } from './rpg/rpgClasses.js';
-import { findGuildMonsterById } from './rpg/rpgBestiaryService.js';
+import { findGuildMonsterById, loadMonsterAliases } from './rpg/rpgBestiaryService.js';
 import { huntXpRatio } from './rpg/rpgBestiaryPolicy.js';
 import {
   getBestiaryEntry,
@@ -3096,7 +3096,7 @@ async function handleArenaFight(interaction: StringSelectMenuInteraction, guildI
 /** Fiche d'un bâtiment : ce qu'il donne aujourd'hui, et ce que coûte le palier suivant. */
 function buildingLine(view: BuildingView, locale: Locale): string {
   const active = view.active
-    ? `✅ ${view.active.effect}`
+    ? `✅ ${buildingTierEffect(view.building, view.level, locale)}`
     : `*${m.rpg_village_not_built({}, { locale })}*`;
 
   if (!view.next) {
@@ -3105,7 +3105,7 @@ function buildingLine(view: BuildingView, locale: Locale): string {
 
   const upgrade = m.rpg_village_next_tier({
     level: view.level + 1,
-    effect: view.next.effect,
+    effect: buildingTierEffect(view.building, view.level + 1, locale),
     cost: view.next.cost,
   }, { locale });
 
@@ -3161,7 +3161,7 @@ async function buildVillageView(guildId: string, ownerId: string, locale: Locale
   // d'œil, là où cinq blocs pleine largeur demandaient de faire défiler l'écran.
   for (const view of state.buildings) {
     embed.addFields({
-      name: `${view.building.emoji} ${view.building.name} (${view.level}/${view.maxLevel})`,
+      name: `${view.building.emoji} ${buildingName(view.building, locale)} (${view.level}/${view.maxLevel})`,
       value: truncate(buildingLine(view, locale), 1024),
       inline: true,
     });
@@ -3178,8 +3178,8 @@ async function buildVillageView(guildId: string, ownerId: string, locale: Locale
         .setCustomId(`rpg:villagebuild:${ownerId}`)
         .setPlaceholder(m.rpg_village_select_placeholder({}, { locale }))
         .addOptions(buildable.map((view) => ({
-          label: truncate(`${view.building.name} → ${view.level + 1}`, 100),
-          description: truncate(`${view.next!.cost} ${config.currencyEmoji} — ${view.next!.effect}`, 100),
+          label: truncate(`${buildingName(view.building, locale)} → ${view.level + 1}`, 100),
+          description: truncate(`${view.next!.cost} ${config.currencyEmoji} — ${buildingTierEffect(view.building, view.level + 1, locale)}`, 100),
           value: view.building.id,
           emoji: optionEmoji(view.building.emoji),
         })));
@@ -3214,9 +3214,9 @@ async function handleVillageBuild(interaction: StringSelectMenuInteraction, guil
   view.embeds[0]?.setFooter({
     text: m.rpg_village_built({
       emoji: result.building.emoji,
-      name: result.building.name,
+      name: buildingName(result.building, locale),
       level: result.newLevel,
-      effect: result.tier.effect,
+      effect: buildingTierEffect(result.building, result.newLevel, locale),
       treasury: result.remainingTreasury,
     }, { locale }),
   });
@@ -3244,7 +3244,10 @@ function guildDirectoryLine(entry: GuildDirectoryEntry, locale: Locale): string 
 }
 
 async function buildGuildDirectoryView(guildId: string, ownerId: string, locale: Locale): Promise<PanelView> {
-  const guilds = await listRpgGuilds(guildId, ownerId);
+  const [guilds, total] = await Promise.all([
+    listRpgGuilds(guildId, ownerId),
+    prisma.rpgGuild.count({ where: { guildId } }),
+  ]);
 
   const embed = new EmbedBuilder()
     .setTitle(`${icon('rpgGuild')} ${m.rpg_guilds_title({}, { locale })}`)
@@ -3255,7 +3258,7 @@ async function buildGuildDirectoryView(guildId: string, ownerId: string, locale:
     return { embeds: [embed], components: [backRow(ownerId, locale)] };
   }
 
-  embed.setDescription(m.rpg_guilds_desc({ count: guilds.length }, { locale }));
+  embed.setDescription(m.rpg_guilds_desc({ count: total }, { locale }));
 
   // Une guilde par colonne : trois tiennent de front, et l'annuaire se parcourt sans
   // dérouler une liste qui ferait plusieurs écrans de haut.
@@ -3543,8 +3546,7 @@ async function buildClanWarView(
     // chose à jouer : un rang seul ne dit pas si le retard est d'une soirée ou
     // d'une saison.
     const leader = war.standings[0];
-    const own = war.standings.find((team) => team.key === war.viewer.teamKey);
-    const gap = leader && own && leader.key !== own.key ? leader.points - own.points : 0;
+    const gap = leader && leader.key !== war.viewer.teamKey ? leader.points - war.viewer.teamPoints : 0;
 
     embed.addFields({
       name: m.rpg_war_field_you({}, { locale }),
@@ -5623,21 +5625,31 @@ async function buildBossSelectView(guildId: string, ownerId: string, locale: Loc
     return { embeds: [embed], components: [backRow(ownerId, locale)] };
   }
 
+  const aliases = await loadMonsterAliases(guildId);
   const [profile, wins] = await Promise.all([
     getOrCreateRpgProfile(guildId, ownerId),
     prisma.rpgBattle.groupBy({
       by: ['monsterId'],
-      where: { guildId, userId: ownerId, won: true, monsterId: { in: bosses.map((boss) => boss.id) } },
+      where: { guildId, userId: ownerId, won: true, monsterId: { in: [...bosses.map((boss) => boss.id), ...aliases.keys()] } },
       _count: { _all: true },
       _max: { createdAt: true },
     }),
   ]);
-  const winsByBoss = new Map(wins.map((row) => [row.monsterId, row]));
+  const winsByBoss = new Map<string, { kills: number; lastWin: Date | null }>();
+  for (const row of wins) {
+    const bossKey = aliases.get(row.monsterId) ?? row.monsterId;
+    const known = winsByBoss.get(bossKey) ?? { kills: 0, lastWin: null };
+    const last = row._max.createdAt;
+    winsByBoss.set(bossKey, {
+      kills: known.kills + row._count._all,
+      lastWin: last && (!known.lastWin || last > known.lastWin) ? last : known.lastWin,
+    });
+  }
 
   const now = Date.now();
   const rows: BossRow[] = bosses.map((boss) => {
     const record = winsByBoss.get(boss.id);
-    const lastWin = record?._max.createdAt;
+    const lastWin = record?.lastWin;
     let readiness: BossReadiness = { kind: 'ready' };
     if (profile.level < boss.level) {
       readiness = { kind: 'locked', level: boss.level };
@@ -5645,7 +5657,7 @@ async function buildBossSelectView(guildId: string, ownerId: string, locale: Loc
       const until = lastWin.getTime() + boss.bossRespawnHours * 60 * 60 * 1000;
       if (until > now) readiness = { kind: 'resting', until: new Date(until) };
     }
-    return { boss, readiness, kills: record?._count._all ?? 0 };
+    return { boss, readiness, kills: record?.kills ?? 0 };
   });
   rows.sort((a, b) =>
     bossReadinessRank(a.readiness) - bossReadinessRank(b.readiness)
@@ -5785,8 +5797,9 @@ async function runBossFight(
   // pouvait être farmé en boucle. Le respawn est par joueur, calculé sur sa dernière victoire.
   if (boss.bossRespawnHours && boss.bossRespawnHours > 0) {
     const respawnMs = boss.bossRespawnHours * 60 * 60 * 1000;
+    const replaced = [...await loadMonsterAliases(guildId)].filter(([, copyId]) => copyId === boss.id).map(([id]) => id);
     const lastWin = await prisma.rpgBattle.findFirst({
-      where: { guildId, userId: ownerId, monsterId: boss.id, won: true },
+      where: { guildId, userId: ownerId, monsterId: { in: [boss.id, ...replaced] }, won: true },
       orderBy: { createdAt: 'desc' },
       select: { createdAt: true },
     });

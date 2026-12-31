@@ -1,5 +1,6 @@
 import { describe, expect, test, mock, beforeEach } from 'bun:test';
 import path from 'node:path';
+import { completeModuleMock } from '../helpers/moduleMock.js';
 
 /**
  * Front RPG de la guerre des équipes.
@@ -45,6 +46,12 @@ const economyJsPath = path.resolve(import.meta.dir, '../../services/features/eco
 const economyStub = () => ({ getOrCreateEconomyConfig: () => Promise.resolve(economyRow) });
 mock.module(economyPath, economyStub);
 mock.module(economyJsPath, economyStub);
+
+let linkedIds: string[] | null = null;
+const altPath = path.resolve(import.meta.dir, '../../services/moderation/altAccountService.ts');
+const altStub = () => completeModuleMock(altPath, { getAllLinkedUserIds: async (_guildId: string, id: string) => linkedIds ?? [id] });
+mock.module(altPath, altStub);
+mock.module(altPath.replace(/\.ts$/, '.js'), altStub);
 
 const { asClanWarScope, getClanWarState, RPG_CLAN_WAR_SOURCES } =
   await import('../../services/features/rpg/rpgClanWarService');
@@ -117,6 +124,28 @@ describe('getClanWarState - mode clan', () => {
     expect(state.viewer.points).toBe(45);
     // Les meilleurs pourvoyeurs sont triés, pas rendus dans l'ordre de la base.
     expect(state.topContributors.map((entry) => entry.userId)).toEqual(['autre', 'joueur']);
+  });
+
+  test('lit les points d\'un second compte sur le compte principal, sans compter ceux du clan entier', async () => {
+    linkedIds = ['second', 'autre'];
+    contributorTotals.push({ userId: 'system_manual_points', _sum: { amount: 900 } });
+
+    const state = await getClanWarState({ guildId: 'g1', userId: 'second', member: fakeMember('second', ['role-a']) });
+    linkedIds = null;
+
+    expect(state.viewer.points).toBe(75);
+    expect(state.topContributors.map((entry) => entry.userId)).toEqual(['autre', 'joueur']);
+  });
+
+  test('donne son vrai rang à une équipe au-delà de la dixième', async () => {
+    clanRows = Array.from({ length: 12 }, (_, i) => ({ id: `c${i}`, name: `Clan ${i}`, roleId: `r${i}` }));
+    eventTotals = clanRows.map((clan, i) => ({ clanId: clan.id, _sum: { amount: 100 - i } }));
+
+    const state = await getClanWarState({ guildId: 'g1', userId: 'joueur', member: fakeMember('joueur', ['r11']) });
+
+    expect(state.standings).toHaveLength(10);
+    expect(state.viewer.rank).toBe(12);
+    expect(state.viewer.teamPoints).toBe(89);
   });
 
   test('garde un clan sans prise au tableau plutôt que de le faire disparaître', async () => {

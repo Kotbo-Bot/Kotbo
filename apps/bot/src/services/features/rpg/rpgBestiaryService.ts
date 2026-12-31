@@ -68,6 +68,27 @@ export async function listGuildMonsters(guildId: string, options: ListOptions = 
 }
 
 /**
+ * Monstres globaux masqués par une copie du serveur : identifiant global vers celui de la copie.
+ *
+ * Les combats sont journalisés par identifiant : ceux livrés avant la personnalisation
+ * restaient attachés à l'original, et le bilan du joueur repartait de zéro.
+ */
+export async function loadMonsterAliases(guildId: string): Promise<Map<string, string>> {
+  const rows = await prisma.rpgMonster.findMany({
+    where: { OR: [{ guildId: null }, { guildId }] },
+    select: { id: true, name: true, guildId: true },
+  });
+  const copies = new Map(rows.filter((row) => row.guildId !== null).map((row) => [row.name, row.id]));
+
+  const aliases = new Map<string, string>();
+  for (const row of rows) {
+    const copy = row.guildId === null ? copies.get(row.name) : undefined;
+    if (copy) aliases.set(row.id, copy);
+  }
+  return aliases;
+}
+
+/**
  * Retrouve un monstre jouable par son identifiant.
  *
  * Renvoie `null` si la ligne appartient à un autre serveur, si elle est désactivée, ou si
@@ -75,9 +96,9 @@ export async function listGuildMonsters(guildId: string, options: ListOptions = 
  * `customId` Discord peut survivre à la personnalisation.
  */
 export async function findGuildMonsterById(guildId: string, monsterId: string): Promise<ResolvedMonster | null> {
-  const monster = await prisma.rpgMonster.findUnique({ where: { id: monsterId } });
-  if (!monster || (monster.guildId !== null && monster.guildId !== guildId)) return null;
-  if (!monster.enabled) return null;
+  // Filtré en base : un serveur relié à un réseau lit les monstres du serveur principal.
+  const monster = await prisma.rpgMonster.findFirst({ where: { id: monsterId, OR: [{ guildId: null }, { guildId }] } });
+  if (!monster?.enabled) return null;
 
   if (monster.guildId === null) {
     const override = await prisma.rpgMonster.findUnique({

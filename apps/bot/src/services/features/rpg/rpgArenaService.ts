@@ -20,7 +20,7 @@ import { computeAttack } from './rpgCombatMath.js';
 import type { EffectiveStats } from './rpgStats.js';
 import type { RpgSkill } from './rpgClasses.js';
 import type { RpgRules } from '@kotbo/shared';
-import { checkLevelUp, getRpgRules } from '../economyService.js';
+import { checkLevelUp, getOrCreateRpgProfile, getRpgRules } from '../economyService.js';
 import {
   ARENA_MAX_TURNS,
   ARENA_START_RATING,
@@ -203,11 +203,8 @@ export type ArenaState = {
 
 export async function getArenaState(guildId: string, userId: string): Promise<ArenaState> {
   const rules = await openArenaRules(guildId);
-  const profile = await prisma.rpgProfile.findUnique({
-    where: { guildId_userId: { guildId, userId } },
-    select: { level: true, energy: true },
-  });
-  if (!profile) throw new ArenaError((locale) => m.rpg_err_profile_missing({}, { locale }));
+  // Passe par la récupération : lue brute, l'énergie affichée datait de la dernière action.
+  const profile = await getOrCreateRpgProfile(guildId, userId);
 
   const record = await getOrCreateArenaRecord(guildId, userId);
 
@@ -284,6 +281,9 @@ export async function fightArenaDuel(guildId: string, userId: string, opponentId
   const rules = await openArenaRules(guildId);
   const { arenaMinLevel, arenaEnergyCost } = rules;
 
+  // Écrit l'énergie récupérée depuis la dernière action, avant qu'elle soit relue et débitée.
+  await getOrCreateRpgProfile(guildId, userId);
+
   const [challengerProfile, opponentProfile] = await Promise.all([
     prisma.rpgProfile.findUnique({ where: { guildId_userId: { guildId, userId } }, select: PROFILE_FOR_DUEL }),
     prisma.rpgProfile.findUnique({ where: { guildId_userId: { guildId, userId: opponentId } }, select: PROFILE_FOR_DUEL }),
@@ -306,6 +306,12 @@ export async function fightArenaDuel(guildId: string, userId: string, opponentId
     if (entry.reason === 'energy') throw new ArenaError((locale) => m.rpg_err_arena_energy({ cost: arenaEnergyCost }, { locale }));
     throw new ArenaError((locale) => m.rpg_err_arena_cooldown({ seconds: Math.ceil((entry.retryInMs ?? 0) / 1000) }, { locale }));
   }
+
+  // Lus avant le débit : un équipement illisible refuse le duel sans rien coûter.
+  const [challenger, opponent] = await Promise.all([
+    loadFighter(challengerProfile),
+    loadFighter(opponentProfile),
+  ]);
 
   // Débit d'énergie ET verrou de cooldown en une seule écriture conditionnelle.
   const lockedAt = new Date();
@@ -336,11 +342,6 @@ export async function fightArenaDuel(guildId: string, userId: string, opponentId
     }).catch(() => null);
     throw new ArenaError((locale) => m.rpg_err_arena_busy({}, { locale }));
   }
-
-  const [challenger, opponent] = await Promise.all([
-    loadFighter(challengerProfile),
-    loadFighter(opponentProfile),
-  ]);
 
   const { turns, winnerId } = runDuel(challenger, opponent);
   const won = winnerId === userId;
@@ -405,6 +406,16 @@ export async function fightArenaDuel(guildId: string, userId: string, opponentId
     });
 
     return { ratingChange, newRating, opponentNewRating, streak, reward };
+  }).catch(async (error: unknown) => {
+    // Rien n'a été enregistré : l'énergie et l'attente sont rendues.
+    await Promise.all([
+      prisma.rpgProfile.update({ where: { id: challengerProfile.id }, data: { energy: { increment: arenaEnergyCost } } }),
+      prisma.rpgArenaRecord.updateMany({
+        where: { id: challengerRecord.id, lastMatchAt: lockedAt },
+        data: { lastMatchAt: challengerRecord.lastMatchAt },
+      }),
+    ]).catch((refundError: unknown) => logger.error('RpgArena', `Énergie non rendue à ${userId} sur ${guildId} :`, refundError));
+    throw error;
   });
 
   await checkLevelUp(guildId, userId);

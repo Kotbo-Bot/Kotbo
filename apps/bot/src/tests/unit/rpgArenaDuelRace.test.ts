@@ -1,5 +1,6 @@
 import { describe, expect, mock, test } from 'bun:test';
 import path from 'node:path';
+import { rpgRules } from '@kotbo/shared';
 import { completeModuleMock } from '../helpers/moduleMock.js';
 
 const GUILD_ID = '987654321098765432';
@@ -123,6 +124,11 @@ mockerModule('../../services/features/combatService', {
   },
   loadAvailableSkills: async () => [],
 });
+mockerModule('../../services/features/economyService', {
+  getRpgRules: async () => rpgRules({} as never),
+  getOrCreateRpgProfile: async () => ({ level: 10, energy: 100 }),
+  checkLevelUp: async () => undefined,
+});
 
 const { fightArenaDuel } = await import('../../services/features/rpg/rpgArenaService.js');
 
@@ -140,5 +146,13 @@ describe('duels d\'arène simultanés', () => {
     const defenseur = records.get(DEFENSEUR)!;
     expect(defenseur.wins).toBe(2);
     expect(defenseur.rating).toBe(1000 + matches.reduce((total, match) => total + match.ratingChange, 0));
+  });
+
+  test('un duel qui échoue à l\'enregistrement rend l\'énergie', async () => {
+    tables.rpgProfile.update.mockClear();
+    prismaMock.$transaction.mockImplementationOnce(async () => { throw new Error('base coupée'); });
+
+    await expect(fightArenaDuel(GUILD_ID, 'challenger-a', DEFENSEUR)).rejects.toThrow('base coupée');
+    expect(tables.rpgProfile.update).toHaveBeenCalledTimes(1);
   });
 });

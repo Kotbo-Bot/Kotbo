@@ -15,6 +15,7 @@
 import type { GuildMember } from 'discord.js';
 import prisma from '../../../utils/db.js';
 import { getOrCreateEconomyConfig } from '../economyService.js';
+import { CLAN_WIDE_USER_ID } from '../../community/clanPointsFeedPolicy.js';
 import { asRpgTeamMode, resolveRpgTeam, type RpgTeamMode } from './rpgTeamResolver.js';
 
 /**
@@ -60,8 +61,10 @@ export interface ClanWarState {
   viewer: {
     teamKey: string | null;
     teamName: string | null;
-    /** Rang dans `standings`, 1-indexé. Nul si le joueur n'a pas d'équipe. */
+    /** Rang parmi toutes les équipes, 1-indexé, même au-delà de celles de `standings`. */
     rank: number | null;
+    /** Score de l'équipe du joueur, qui peut ne pas figurer dans `standings`. */
+    teamPoints: number;
     /** Ce que le joueur a lui-même rapporté sur la fenêtre observée. */
     points: number;
   };
@@ -86,7 +89,7 @@ type WarBoard = Omit<ClanWarState, 'mode' | 'scope' | 'season' | 'closure'>;
 
 const EMPTY_BOARD: WarBoard = {
   standings: [],
-  viewer: { teamKey: null, teamName: null, rank: null, points: 0 },
+  viewer: { teamKey: null, teamName: null, rank: null, teamPoints: 0, points: 0 },
   topContributors: [],
 };
 
@@ -120,15 +123,15 @@ async function buildClanStandings(
 
   // Un clan sans prise de guerre reste au tableau à zéro : le faire disparaître
   // laisserait croire qu'il n'existe pas, alors qu'il est seulement en retard.
-  const standings: ClanWarTeam[] = clans
+  const scored: ClanWarTeam[] = clans
     .map((clan) => ({
       key: clan.id,
       name: clan.name,
       points: pointsByClan.get(clan.id) ?? 0,
       members: member?.guild.roles.cache.get(clan.roleId)?.members.size ?? 0,
     }))
-    .sort((a, b) => b.points - a.points || a.name.localeCompare(b.name))
-    .slice(0, STANDINGS_LIMIT);
+    .sort((a, b) => b.points - a.points || a.name.localeCompare(b.name));
+  const standings = scored.slice(0, STANDINGS_LIMIT);
 
   if (!viewerClan || !member) {
     return { ...EMPTY_BOARD, standings };
@@ -142,10 +145,16 @@ async function buildClanStandings(
 
   const ranked = contributors
     .map((row) => ({ userId: row.userId, points: row._sum.amount ?? 0 }))
-    .filter((row) => row.points > 0)
+    // Les points donnés au clan entier comptent dans son total, mais ne sont ceux de personne.
+    .filter((row) => row.points > 0 && row.userId !== CLAN_WIDE_USER_ID)
     .sort((a, b) => b.points - a.points);
 
-  const rankIndex = standings.findIndex((team) => team.key === viewerClan.id);
+  const rankIndex = scored.findIndex((team) => team.key === viewerClan.id);
+
+  // Les points d'un compte lié sont crédités au compte principal (voir clanService).
+  const { getAllLinkedUserIds } = await import('../../moderation/altAccountService.js');
+  const linkedIds = await getAllLinkedUserIds(guildId, member.id).catch(() => [member.id]);
+  const creditedId = linkedIds.sort()[0] ?? member.id;
 
   return {
     standings,
@@ -153,7 +162,8 @@ async function buildClanStandings(
       teamKey: viewerClan.id,
       teamName: viewerClan.name,
       rank: rankIndex >= 0 ? rankIndex + 1 : null,
-      points: ranked.find((row) => row.userId === member.id)?.points ?? 0,
+      teamPoints: scored[rankIndex]?.points ?? 0,
+      points: ranked.find((row) => row.userId === creditedId)?.points ?? 0,
     },
     topContributors: ranked.slice(0, TOP_CONTRIBUTORS),
   };
@@ -205,7 +215,7 @@ async function buildRpgGuildStandings(guildId: string, userId: string): Promise<
     take: TOP_CONTRIBUTORS,
   });
 
-  const rankIndex = standings.findIndex((team) => team.key === viewerGuild.key);
+  const rankIndex = scored.findIndex((team) => team.key === viewerGuild.key);
 
   return {
     standings,
@@ -213,6 +223,7 @@ async function buildRpgGuildStandings(guildId: string, userId: string): Promise<
       teamKey: viewerGuild.key,
       teamName: viewerGuild.name,
       rank: rankIndex >= 0 ? rankIndex + 1 : null,
+      teamPoints: viewerGuild.points,
       points: profile?.level ?? 0,
     },
     topContributors: members.map((entry) => ({ userId: entry.userId, points: entry.level })),

@@ -12,7 +12,7 @@
 
 import { createCanvas, type SKRSContext2D } from '@napi-rs/canvas';
 import { logger } from '../../../utils/logger.js';
-import { canvasFont, ensureCanvasFonts } from '../../../utils/canvasFonts.js';
+import { canvasFont, ensureCanvasFonts, fitCanvasText } from '../../../utils/canvasFonts.js';
 import {
   hasTowerPower,
   isEntryRoom,
@@ -1631,9 +1631,7 @@ function drawLadder(ctx: SKRSContext2D, x: number, y: number, w: number, h: numb
 
     const color = current ? C.text : entry.status === 'done' ? C.textDim : 'rgba(237, 233, 247, 0.6)';
     ctx.font = canvasFont(current ? 17 : 15, 'bold');
-    let label = entry.label;
-    const maxWidth = w - (entry.record ? 78 : 52);
-    while (ctx.measureText(label).width > maxWidth && label.length > 4) label = `${label.slice(0, -2)}…`;
+    const label = fitCanvasText(ctx, entry.label, w - (entry.record ? 78 : 52));
     text(ctx, label, x + 44, mid, current ? 17 : 15, color);
     if (entry.record) drawRecordFlag(ctx, x + w - 30, mid, 11);
   });
@@ -1642,8 +1640,7 @@ function drawLadder(ctx: SKRSContext2D, x: number, y: number, w: number, h: numb
     const below = startY + pitch * ladder.length + 6;
     drawRecordFlag(ctx, x + 12, below, 9);
     ctx.font = canvasFont(14, 'bold');
-    let label = recordLabel;
-    while (ctx.measureText(label).width > w - 30 && label.length > 4) label = `${label.slice(0, -2)}…`;
+    const label = fitCanvasText(ctx, recordLabel, w - 30);
     text(ctx, label, x + 28, below, 14, C.gold);
   }
 }
@@ -1809,9 +1806,7 @@ function drawPanel(ctx: SKRSContext2D, x: number, y: number, w: number, h: numbe
   ctx.stroke();
   const fit = (value: string, size: number, maxWidth: number) => {
     ctx.font = canvasFont(size, 'bold');
-    let label = value;
-    while (ctx.measureText(label).width > maxWidth && label.length > 4) label = `${label.slice(0, -2)}…`;
-    return label;
+    return fitCanvasText(ctx, value, maxWidth);
   };
   text(ctx, fit(panel.title, 20, w - 36), x + 18, y + 30, 20, C.gold);
   panel.lines.slice(0, 9).forEach((line, index) => {
@@ -1914,8 +1909,7 @@ async function renderLegend(input: TowerLegendImage): Promise<Buffer> {
 
     ctx.font = canvasFont(17, 'bold');
     const maxWidth = LEGEND_COLUMN_W - LEGEND_TILE - 30;
-    let label = entry.label;
-    while (ctx.measureText(label).width > maxWidth && label.length > 4) label = `${label.slice(0, -2)}…`;
+    const label = fitCanvasText(ctx, entry.label, maxWidth);
     const locked = 'room' in entry && entry.locked === true;
     text(ctx, label, x + LEGEND_TILE + 14, y + LEGEND_TILE / 2, 17, locked ? C.textDim : C.text);
   });

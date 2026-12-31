@@ -15,7 +15,7 @@
 
 import { createCanvas, loadImage, type SKRSContext2D } from '@napi-rs/canvas';
 import { logger } from '../../../utils/logger.js';
-import { canvasFont, ensureCanvasFonts } from '../../../utils/canvasFonts.js';
+import { canvasFont, canvasInitial, ensureCanvasFonts, fitCanvasText } from '../../../utils/canvasFonts.js';
 import { gaugeNumber } from './rpgIcons.js';
 import { FALLBACK_LOCALE, type BotLocale } from '../../../utils/i18n.js';
 import * as m from '../../../lib/paraglide/messages.js';
@@ -145,17 +145,6 @@ function roundRect(
   }
 }
 
-/** Coupe un texte trop long en le terminant par une ellipse, à la largeur disponible. */
-function fitText(ctx: SKRSContext2D, text: string, maxWidth: number): string {
-  if (ctx.measureText(text).width <= maxWidth) return text;
-
-  let cut = text;
-  while (cut.length > 1 && ctx.measureText(`${cut}…`).width > maxWidth) {
-    cut = cut.slice(0, -1);
-  }
-  return `${cut}…`;
-}
-
 function drawBackground(ctx: SKRSContext2D): void {
   const base = ctx.createLinearGradient(0, 0, W, H);
   base.addColorStop(0, CARD.bg1);
@@ -266,7 +255,7 @@ async function drawPortrait(ctx: SKRSContext2D, url: string | null, cx: number, 
     ctx.font = canvasFont(radius, 'bold');
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText((name.trim()[0] ?? '?').toUpperCase(), cx, cy);
+    ctx.fillText(canvasInitial(name), cx, cy);
   }
 
   ctx.restore();
@@ -307,7 +296,7 @@ function drawSlotRow(ctx: SKRSContext2D, x: number, y: number, w: number, slot: 
 
   ctx.font = canvasFont(12, 'bold');
   ctx.fillStyle = locked ? CARD.textFaint : CARD.textDim;
-  ctx.fillText(fitText(ctx, slot.label, 110), x + 12, y + h / 2);
+  ctx.fillText(fitCanvasText(ctx, slot.label, 110), x + 12, y + h / 2);
 
   const valueX = x + 132;
   const valueWidth = w - 144;
@@ -315,7 +304,7 @@ function drawSlotRow(ctx: SKRSContext2D, x: number, y: number, w: number, slot: 
   if (locked) {
     ctx.font = canvasFont(13);
     ctx.fillStyle = CARD.textFaint;
-    ctx.fillText(fitText(ctx, m.y1_card_slot_locked({ level: slot.lockedAtLevel ?? 0 }, { locale }), valueWidth), valueX, y + h / 2);
+    ctx.fillText(fitCanvasText(ctx, m.y1_card_slot_locked({ level: slot.lockedAtLevel ?? 0 }, { locale }), valueWidth), valueX, y + h / 2);
     return;
   }
 
@@ -329,7 +318,7 @@ function drawSlotRow(ctx: SKRSContext2D, x: number, y: number, w: number, slot: 
   const name = slot.upgrade > 0 ? `${slot.itemName} +${slot.upgrade}` : slot.itemName;
   ctx.font = canvasFont(14, 'bold');
   ctx.fillStyle = RARITY_COLOR[slot.rarity ?? 'COMMON'] ?? CARD.text;
-  ctx.fillText(fitText(ctx, name, valueWidth), valueX, y + h / 2);
+  ctx.fillText(fitCanvasText(ctx, name, valueWidth), valueX, y + h / 2);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -354,27 +343,27 @@ function draw(ctx: SKRSContext2D, input: CharacterCardInput, locale: BotLocale):
 
   ctx.font = canvasFont(24, 'bold');
   ctx.fillStyle = CARD.text;
-  ctx.fillText(fitText(ctx, input.displayName, leftW - 40), 20 + leftW / 2, 280);
+  ctx.fillText(fitCanvasText(ctx, input.displayName, leftW - 40), 20 + leftW / 2, 280);
 
   ctx.font = canvasFont(14);
   ctx.fillStyle = CARD.textDim;
   const subtitle = input.className
     ? m.y1_card_class_level({ className: input.className, level: input.level }, { locale })
     : m.y1_card_level({ level: input.level }, { locale });
-  ctx.fillText(fitText(ctx, subtitle, leftW - 40), 20 + leftW / 2, 304);
+  ctx.fillText(fitCanvasText(ctx, subtitle, leftW - 40), 20 + leftW / 2, 304);
 
   // Le titre occupe la bande libre entre le haut du panneau et le portrait, qui démarre
   // à y = 64 : plus bas, il mordrait le cadre de l'avatar.
   if (input.title) {
     ctx.font = canvasFont(15, 'bold');
     ctx.fillStyle = input.title.color;
-    ctx.fillText(fitText(ctx, input.title.name, leftW - 40), 20 + leftW / 2, 50);
+    ctx.fillText(fitCanvasText(ctx, input.title.name, leftW - 40), 20 + leftW / 2, 50);
   }
 
   if (input.guildName) {
     ctx.font = canvasFont(12);
     ctx.fillStyle = CARD.textFaint;
-    ctx.fillText(fitText(ctx, input.guildName, leftW - 40), 20 + leftW / 2, 326);
+    ctx.fillText(fitCanvasText(ctx, input.guildName, leftW - 40), 20 + leftW / 2, 326);
   }
 
   // Trois statistiques de combat, plus le critique.

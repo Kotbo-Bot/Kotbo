@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { GlobalFonts } from '@napi-rs/canvas';
+import { GlobalFonts, type SKRSContext2D } from '@napi-rs/canvas';
 
 const FONT_FAMILY = 'Kotbo Canvas';
 
@@ -36,4 +36,18 @@ export function ensureCanvasFonts(): void {
 export function canvasFont(size: number, weight: 'normal' | 'bold' = 'normal'): string {
   const prefix = weight === 'bold' ? 'bold ' : '';
   return `${prefix}${size}px "${FONT_FAMILY}", "DejaVu Sans", Arial, sans-serif`;
+}
+
+/** Coupe un texte à la largeur disponible, sans jamais casser un emoji en deux. */
+export function fitCanvasText(ctx: SKRSContext2D, value: string, maxWidth: number): string {
+  if (ctx.measureText(value).width <= maxWidth) return value;
+
+  const cut = Array.from(value);
+  while (cut.length > 1 && ctx.measureText(`${cut.join('')}…`).width > maxWidth) cut.pop();
+  return `${cut.join('')}…`;
+}
+
+/** Initiale d'un nom, dessinée quand l'image manque. Un emoji est rendu entier. */
+export function canvasInitial(name: string): string {
+  return (Array.from(name.trim())[0] ?? '?').toUpperCase();
 }

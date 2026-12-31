@@ -6,7 +6,7 @@
  * lit pas la base, il dessine ce qu'on lui donne.
  */
 import { createCanvas, loadImage, type Image, type SKRSContext2D } from '@napi-rs/canvas';
-import { canvasFont, ensureCanvasFonts } from '../../utils/canvasFonts.js';
+import { canvasFont, canvasInitial, ensureCanvasFonts } from '../../utils/canvasFonts.js';
 import { monthGrid, weekStartFor, type GridCell } from './birthdayCalendarGrid.js';
 import type { CalendarDate } from './birthdayCalendar.js';
 import { encodeCanvas } from '../../utils/canvasEncode.js';
@@ -85,7 +85,7 @@ function drawAvatar(ctx: SKRSContext2D, image: Image | null, name: string, x: nu
     ctx.font = canvasFont(24, 'bold');
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText((name.trim().charAt(0) || '?').toUpperCase(), x + radius, y + radius + 1);
+    ctx.fillText(canvasInitial(name), x + radius, y + radius + 1);
   }
   ctx.restore();
 }

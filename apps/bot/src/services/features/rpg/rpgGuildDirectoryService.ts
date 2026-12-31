@@ -109,19 +109,19 @@ export async function getGuildProfile(
       where: { guildId_userId: { guildId, userId: viewerId } },
       select: { rpgGuildId: true },
     }),
-    prisma.rpgGuild.findUnique({
-      where: { id: rpgGuildId },
+    // Une guilde d'un autre serveur Discord n'existe pas pour ce lecteur. Filtré en base :
+    // un serveur relié à un réseau lit les guildes du serveur principal.
+    prisma.rpgGuild.findFirst({
+      where: { id: rpgGuildId, guildId },
       include: {
-        members: { select: { userId: true, level: true }, orderBy: { level: 'desc' }, take: 30 },
+        members: { select: { userId: true, level: true }, orderBy: { level: 'desc' } },
         buildings: { select: { buildingId: true, level: true } },
         _count: { select: { members: true } },
       },
     }),
   ]);
 
-  // Une guilde d'un autre serveur Discord n'existe pas pour ce lecteur : on répond
-  // « introuvable » plutôt que d'en révéler l'existence.
-  if (!rpgGuild || rpgGuild.guildId !== guildId) return null;
+  if (!rpgGuild) return null;
 
   const village = await getVillageSettings(guildId);
   const capacity = guildMemberCapacity(rpgGuild.level);

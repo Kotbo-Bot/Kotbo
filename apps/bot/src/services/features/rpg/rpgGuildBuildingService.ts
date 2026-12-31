@@ -12,6 +12,7 @@ import {
   NO_GUILD_PERKS,
   RPG_GUILD_BUILDINGS,
   aggregateGuildPerks,
+  buildingName,
   currentTier,
   getGuildBuilding,
   guildPerkCapsOf,
@@ -192,10 +193,10 @@ export async function buildGuildBuilding(
     const level = rpgGuild.buildings[0]?.level ?? 0;
     const tier = nextTier(building, level);
     if (!tier) {
-      throw new LocalizedError((locale) => m.rpg_err_building_max({ building: building.name, max: maxBuildingLevel(building) }, { locale }));
+      throw new LocalizedError((locale) => m.rpg_err_building_max({ building: buildingName(building, locale), max: maxBuildingLevel(building) }, { locale }));
     }
     if (rpgGuild.level < tier.guildLevel) {
-      throw new LocalizedError((locale) => m.rpg_err_building_guild_level({ building: building.name, level: level + 1, required: tier.guildLevel, current: rpgGuild.level }, { locale }));
+      throw new LocalizedError((locale) => m.rpg_err_building_guild_level({ building: buildingName(building, locale), level: level + 1, required: tier.guildLevel, current: rpgGuild.level }, { locale }));
     }
 
     // Garde atomique sur le trésor : deux constructions simultanées ne peuvent pas être
@@ -205,7 +206,7 @@ export async function buildGuildBuilding(
       data: { treasury: { decrement: tier.cost } },
     });
     if (paid.count === 0) {
-      throw new LocalizedError((locale) => m.rpg_err_building_cost({ building: building.name, level: level + 1, cost: tier.cost, treasury: rpgGuild.treasury }, { locale }));
+      throw new LocalizedError((locale) => m.rpg_err_building_cost({ building: buildingName(building, locale), level: level + 1, cost: tier.cost, treasury: rpgGuild.treasury }, { locale }));
     }
 
     // Le débit ci-dessus verrouille la guilde : un second clic arrive ici après le premier et
@@ -215,7 +216,7 @@ export async function buildGuildBuilding(
       ? await tx.rpgGuildBuilding.createMany({ data: [{ rpgGuildId: rpgGuild.id, buildingId, level: newLevel }], skipDuplicates: true })
       : await tx.rpgGuildBuilding.updateMany({ where: { rpgGuildId: rpgGuild.id, buildingId, level }, data: { level: newLevel } });
     if (raised.count === 0) {
-      throw new LocalizedError((locale) => m.rpg_err_building_stale({ building: building.name }, { locale }));
+      throw new LocalizedError((locale) => m.rpg_err_building_stale({ building: buildingName(building, locale) }, { locale }));
     }
 
     return {

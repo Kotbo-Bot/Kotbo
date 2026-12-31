@@ -10,6 +10,7 @@
  */
 import { setImmediate as nextTick } from 'node:timers/promises';
 import { createCanvas, type Canvas, type Image, type SKRSContext2D } from '@napi-rs/canvas';
+import { canvasInitial } from '../../utils/canvasFonts.js';
 import { GIFEncoder, applyPalette, quantize, type GifPalette } from 'gifenc';
 import {
   lotteryWheelEase,
@@ -74,7 +75,7 @@ function circleImage(ctx: SKRSContext2D, img: Image | null, label: string, x: nu
     ctx.font = font(Math.round(size * 0.45), 'semibold');
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText((label.trim()[0] ?? '?').toUpperCase(), x, y);
+    ctx.fillText(canvasInitial(label), x, y);
   }
   ctx.restore();
   ctx.beginPath();

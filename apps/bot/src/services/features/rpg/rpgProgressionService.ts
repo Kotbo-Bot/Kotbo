@@ -16,7 +16,7 @@ import { MAX_UPGRADE_LEVEL, upgradeCost, upgradeSuccessChance } from './rpgStats
 import { getWornInstance, getWornInstances, writeWornProgression } from './rpgItemInstanceService.js';
 import { addInventoryQuantity, freePlainCopies, lockRpgProfile, takeInventoryQuantity, takeItemInstance } from './rpgInventoryWrites.js';
 import { parseRecipeIngredients, preferGuildRecipes, salvageYield } from './rpgRecipePolicy.js';
-import { listGuildMonsters } from './rpgBestiaryService.js';
+import { listGuildMonsters, loadMonsterAliases } from './rpgBestiaryService.js';
 import { parseMonsterDrops } from './rpgBestiaryPolicy.js';
 import { resetSkillTreeForClassChange } from './rpgSkillTreeService.js';
 import { loadGuildPerks } from './rpgGuildBuildingService.js';
@@ -330,11 +330,12 @@ export async function listMaterialSources(
   if (materialNames.length === 0) return sources;
 
   const wanted = new Set(materialNames);
-  const [monsters, fought] = await Promise.all([
+  const [monsters, fought, aliases] = await Promise.all([
     listGuildMonsters(guildId),
     prisma.rpgBattle.findMany({ where: { guildId, userId }, distinct: ['monsterId'], select: { monsterId: true } }),
+    loadMonsterAliases(guildId),
   ]);
-  const foughtIds = new Set(fought.map((battle) => battle.monsterId));
+  const foughtIds = new Set(fought.map((battle) => aliases.get(battle.monsterId) ?? battle.monsterId));
 
   for (const monster of monsters) {
     for (const drop of parseMonsterDrops(monster.drops)) {
