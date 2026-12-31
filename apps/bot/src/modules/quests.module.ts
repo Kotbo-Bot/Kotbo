@@ -32,23 +32,41 @@ function channelContext(client: Client, guildId: string, channelId: string): Que
 async function trackDailyPresence(client: Client, guildId: string, userId: string, now: number): Promise<void> {
   const flag = `quests:presence:${guildId}:${userId}:${dayKey(now)}`;
   if (await cache.get(flag)) return;
+  // Posé avant la lecture : deux messages au même instant ne comptent qu'une fois.
   await cache.set(flag, 1, 26 * 3600);
+  try {
+    await countDailyPresence(client, guildId, userId, now);
+  } catch (err) {
+    await cache.delete(flag);
+    throw err;
+  }
+}
 
+/** Jours lus d'abord ; la fenêtre s'élargit tant que la série la remplit. */
+const STREAK_WINDOW_DAYS = 60;
+
+async function countDailyPresence(client: Client, guildId: string, userId: string, now: number): Promise<void> {
   const [streakWanted, daysWanted] = await Promise.all([
     guildHasQuestObjective(guildId, 'ACTIVE_STREAK'),
     guildHasQuestObjective(guildId, 'ACTIVE_DAYS'),
   ]);
   if (!streakWanted && !daysWanted) return;
 
-  const rows = await prisma.memberDailyStat.findMany({
-    where: { guildId, userId, dateKey: { gte: dayKey(now - 60 * DAY_MS) } },
-    select: { dateKey: true },
-  });
-  // Aujourd'hui compte d'office : la statistique du jour n'est peut-être pas encore écrite.
-  const active = new Set(rows.map((row) => row.dateKey)).add(dayKey(now));
-
-  let streak = 0;
-  while (active.has(dayKey(now - streak * DAY_MS))) streak += 1;
+  let active: Set<string>;
+  let streak: number;
+  let span = STREAK_WINDOW_DAYS;
+  for (;;) {
+    const rows = await prisma.memberDailyStat.findMany({
+      where: { guildId, userId, dateKey: { gte: dayKey(now - span * DAY_MS) } },
+      select: { dateKey: true },
+    });
+    // Aujourd'hui compte d'office : la statistique du jour n'est peut-être pas encore écrite.
+    active = new Set(rows.map((row) => row.dateKey)).add(dayKey(now));
+    streak = 0;
+    while (active.has(dayKey(now - streak * DAY_MS))) streak += 1;
+    if (streak <= span) break;
+    span *= 4;
+  }
   let weekDays = 0;
   for (let i = 0; i < 7; i += 1) if (active.has(dayKey(now - i * DAY_MS))) weekDays += 1;
 
@@ -73,11 +91,16 @@ export function registerQuestsBusSubscribers(client: Client): void {
     await trackDailyPresence(client, payload.guildId, payload.authorId, payload.timestamp ?? Date.now());
   }, MODULE_NAME);
 
-  subscribeForModule(MODULE_NAME, 'voice:leave', async (payload) => {
-    const minutes = Math.floor((payload.durationMs ?? 0) / 60_000);
+  const trackVoice = async (guildId: string, userId: string, channelId: string, durationMs: number) => {
+    const minutes = Math.floor(durationMs / 60_000);
     if (minutes <= 0) return;
-    await trackRpgQuest(client, payload.guildId, payload.userId, 'VOICE_MINUTES', minutes, channelContext(client, payload.guildId, payload.channelId));
-  }, MODULE_NAME);
+    await trackRpgQuest(client, guildId, userId, 'VOICE_MINUTES', minutes, channelContext(client, guildId, channelId));
+  };
+  subscribeForModule(MODULE_NAME, 'voice:leave', (payload) =>
+    trackVoice(payload.guildId, payload.userId, payload.channelId, payload.durationMs ?? 0), MODULE_NAME);
+  // Le départ ne porte que sur le dernier salon : le temps du salon quitté se compte au changement.
+  subscribeForModule(MODULE_NAME, 'voice:move', (payload) =>
+    trackVoice(payload.guildId, payload.userId, payload.fromChannelId, payload.joinTimestamp ? payload.timestamp - payload.joinTimestamp : 0), MODULE_NAME);
 
   subscribeForModule(MODULE_NAME, 'reaction:add', async (payload) => {
     await trackRpgQuest(client, payload.guildId, payload.userId, 'REACT_MESSAGES', 1, channelContext(client, payload.guildId, payload.channelId));
