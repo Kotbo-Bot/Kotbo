@@ -21,6 +21,7 @@ import {
   startConversationStatsFlusher,
 } from '../services/analytics/conversationStatsService.js';
 import { massPingTracker, startMassPingFlusher } from '../services/analytics/massPingStatsService.js';
+import { restoreOpenStats } from '../services/analytics/openStatsState.js';
 
 async function handleMessage(message: Message): Promise<void> {
   const guild = message.guild;
@@ -55,6 +56,7 @@ async function handleMessage(message: Message): Promise<void> {
 export function registerConversationTracker(client: Client): void {
   startConversationStatsFlusher();
   startMassPingFlusher();
+  void restoreOpenStats(client).catch((err) => logger.error('ConversationStats', 'Reprise des mesures en cours impossible :', err));
   client.on(Events.GuildMemberRemove, (member) => {
     if (member.user.bot) return;
     void isAnalyticsCollectionEnabled(member.guild.id)

@@ -891,7 +891,7 @@ function publishActivityCounted(
 const lastProfileTouch = new Map<string, number>();
 const profileMessageCountBuffer = new Map<string, number>();
 
-async function flushProfileMessageCounts(): Promise<void> {
+export async function flushProfileMessageCounts(): Promise<void> {
   const entries = [...profileMessageCountBuffer.entries()];
   if (entries.length === 0) return;
 

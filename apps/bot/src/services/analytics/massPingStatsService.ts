@@ -52,10 +52,11 @@ interface PendingPing {
   authors: Set<string>;
 }
 
+type SavedPing = Omit<PendingPing, 'authors'> & { authors: string[] };
+
 /**
- * shortcut: les mentions en cours de mesure vivent en mémoire, un redémarrage
- * les perd (une heure au plus). À écrire en base si les déploiements en mangent
- * trop.
+ * shortcut: les mentions en cours de mesure survivent à un arrêt propre
+ * (`openStatsState.ts`), pas à un plantage. À écrire en base si ça arrive trop.
  */
 export class MassPingTracker {
   private minutes = new Map<string, Map<number, Minute>>();
@@ -134,6 +135,15 @@ export class MassPingTracker {
       if (guild.size === 0) this.minutes.delete(guildId);
     }
     return done;
+  }
+
+  /** Mentions en cours de mesure, à garder pendant un redémarrage. */
+  snapshot(): SavedPing[] {
+    return this.pending.map((p) => ({ ...p, authors: [...p.authors] }));
+  }
+
+  restore(pings: SavedPing[]): void {
+    this.pending.push(...pings.map((p) => ({ ...p, authors: new Set(p.authors) })));
   }
 
   forget(guildId: string): void {

@@ -25,6 +25,17 @@ describe('MassPingTracker', () => {
     expect(tracker.sweep(183 * MIN)).toEqual([]);
   });
 
+  test('une mention en cours de mesure survit à un redémarrage', () => {
+    const before = new MassPingTracker(0);
+    before.onPing(ping(10 * MIN));
+    before.onMessage('g', 'u1', 11 * MIN);
+    const after = new MassPingTracker(12 * MIN);
+    after.restore(JSON.parse(JSON.stringify(before.snapshot())));
+    after.onMessage('g', 'u1', 13 * MIN);
+    after.onMessage('g', 'u2', 14 * MIN);
+    expect(after.sweep(71 * MIN)[0]).toMatchObject({ messagesAfter: 3, activeAfter: 2 });
+  });
+
   test("sans heure d'observation avant, pas de comparaison", () => {
     const tracker = new MassPingTracker(0);
     tracker.onPing(ping(10 * MIN));

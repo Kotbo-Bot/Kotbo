@@ -1207,13 +1207,27 @@ function flushAndStop(exitCode = 0): Promise<void> {
       // file rend ses jobs en cours à Redis plutôt que de les laisser bloqués.
       // Rôles-boutons : les clics de la dernière minute comptent dans Analytics.
       // Ponts : le trafic de la dernière minute.
-      const [{ flushAegisStats }, { stopAegisQueue }, { flushReactionRoleStats }, { flushChannelLinkStats }] = await Promise.all([
-        import('./services/moderation/aegis/aegisStats.js'),
-        import('./services/moderation/aegis/aegisQueue.js'),
-        import('./services/analytics/reactionRoleStatsService.js'),
-        import('./services/features/channelLinkStatsService.js'),
+      // Le reste : toutes les stats et journaux tenus en mémoire. `process.exit`
+      // n'émet pas `beforeExit`, donc rien ne part si ce n'est pas cité ici.
+      await Promise.allSettled([
+        import('./services/moderation/aegis/aegisStats.js').then((s) => s.flushAegisStats()),
+        import('./services/moderation/aegis/aegisQueue.js').then((s) => s.stopAegisQueue()),
+        import('./services/analytics/reactionRoleStatsService.js').then((s) => s.flushReactionRoleStats()),
+        import('./services/features/channelLinkStatsService.js').then((s) => s.flushChannelLinkStats()),
+        import('./services/analytics/analyticsService.js').then((s) => s.flushAllAnalyticsStats()),
+        import('./services/analytics/ghostActivityTracker.js').then((s) => s.flushGhostSignals()),
+        import('./services/analytics/contentStatsService.js').then((s) => s.flushContentStats()),
+        import('./services/analytics/wordStatsService.js').then((s) => s.flushWordStats()),
+        import('./services/analytics/conversationStatsService.js').then((s) => s.flushConversationStats()),
+        import('./services/analytics/openStatsState.js').then((s) => s.saveOpenStats(client)),
+        import('./services/analytics/commandStatsService.js').then((s) => s.flushCommandStats()),
+        import('./services/analytics/moduleUsageBuffer.js').then((s) => s.flushModuleUsage()),
+        import('./services/analytics/dashboardTelemetryService.js').then((s) => s.flushDashboardTelemetry()),
+        import('./services/site/siteAnalyticsService.js').then((s) => s.flushSiteAnalytics()),
+        import('./services/moderation/memberCaseService.js').then((s) => s.flushProfileMessageCounts()),
+        import('./events/messageLogging.js').then((s) => s.flushPendingMessageLogs()),
+        import('./utils/auditLogger.js').then((s) => s.flushAuditLogs()),
       ]);
-      await Promise.allSettled([flushAegisStats(), stopAegisQueue(), flushReactionRoleStats(), flushChannelLinkStats()]);
     } finally {
       process.exit(exitCode);
     }

@@ -85,6 +85,16 @@ export class ResponseTracker {
   get size(): number {
     return this.pending.size;
   }
+
+  /** Tours ouverts, à garder pendant un redémarrage. */
+  snapshot(): Array<[string, PendingTurn]> {
+    return [...this.pending];
+  }
+
+  /** Un tour ouvert depuis le démarrage l'emporte sur celui d'avant l'arrêt. */
+  restore(turns: Array<[string, PendingTurn]>): void {
+    for (const [channelId, turn] of turns) if (!this.pending.has(channelId)) this.pending.set(channelId, turn);
+  }
 }
 
 // ── Tampons ────────────────────────────────────────────────────────────────
