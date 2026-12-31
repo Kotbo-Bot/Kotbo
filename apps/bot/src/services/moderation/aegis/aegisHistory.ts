@@ -18,7 +18,7 @@ import { getAegisClient } from './aegisClient.js';
 import { getAegisConfig } from './aegisConfig.js';
 import { aegisQueueDepth, enqueueAegisJob } from './aegisQueue.js';
 import { prepareText } from './aegisText.js';
-import { collectTargets, compareSnowflakes } from './aegisTrainingSync.js';
+import { collectTargets, compareSnowflakes, ownRow } from './aegisTrainingSync.js';
 
 const TICK_MS = 60_000;
 /** En dessous, ce n'est pas un trou (tick en retard, redéploiement rapide). */
@@ -140,8 +140,8 @@ async function tick(client: Client): Promise<void> {
     const state = readHistory(row.historySync);
     if (range) state.ranges.push(range);
     if (state.ranges.length > 0) pending.push(row.guildId);
-    await prisma.aegisConfig.update({
-      where: { guildId: row.guildId },
+    await prisma.aegisConfig.updateMany({
+      where: ownRow(row.guildId),
       // `historySync` n'est réécrit qu'avec une plage neuve : sinon on écraserait les curseurs en cours.
       data: { analyzedUntil: new Date(now), ...(range ? { historySync: state as unknown as Prisma.InputJsonValue } : {}) },
     });
@@ -155,7 +155,7 @@ async function drain(client: Client, guildIds: string[]): Promise<void> {
     for (const guildId of guildIds) {
       const guild = client.guilds.cache.get(guildId);
       if (!guild) continue;
-      const load = async () => readHistory((await prisma.aegisConfig.findUnique({ where: { guildId }, select: { historySync: true } }))?.historySync);
+      const load = async () => readHistory((await prisma.aegisConfig.findFirst({ where: ownRow(guildId), select: { historySync: true } }))?.historySync);
       const state = await load();
       const range = state.ranges[0];
       if (!range) continue;
@@ -163,13 +163,13 @@ async function drain(client: Client, guildIds: string[]): Promise<void> {
       const save = async () => {
         const latest = await load();
         state.ranges = [state.ranges[0]!, ...latest.ranges.slice(1)];
-        await prisma.aegisConfig.update({ where: { guildId }, data: { historySync: state as unknown as Prisma.InputJsonValue } });
+        await prisma.aegisConfig.updateMany({ where: ownRow(guildId), data: { historySync: state as unknown as Prisma.InputJsonValue } });
       };
       logger.info('AegisHistory', `${guild.name} : rattrapage depuis le ${new Date(range[0]).toISOString()}.`);
       if (!(await runRange(guild, state, save))) continue;
       const latest = await load();
       const next: HistoryState = { ...emptyState(), ranges: latest.ranges.slice(1) };
-      await prisma.aegisConfig.update({ where: { guildId }, data: { historySync: next as unknown as Prisma.InputJsonValue } });
+      await prisma.aegisConfig.updateMany({ where: ownRow(guildId), data: { historySync: next as unknown as Prisma.InputJsonValue } });
       logger.success('AegisHistory', `${guild.name} : rattrapage terminé.`);
     }
   } catch (error) {

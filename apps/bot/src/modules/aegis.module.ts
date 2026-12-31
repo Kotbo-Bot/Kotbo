@@ -42,11 +42,12 @@ const RESTORE_SWEEP_MS = 60_000;
  * `analyzeExempt` coupé, son message est noté comme les autres, mais le bot ne
  * le sanctionne jamais seul : au-dessus du seuil, il part en revue.
  */
-async function isExempt(member: GuildMember | null, channel: ScopedChannel | null, config: AegisRuntimeConfig): Promise<boolean> {
-  if (!member) return false;
-  if (member.permissions.has(PermissionFlagsBits.Administrator)) return true;
-  const automod = await getOrCreateAutoModConfig(member.guild.id);
+async function isExempt(guildId: string, member: GuildMember | null, channel: ScopedChannel | null, config: AegisRuntimeConfig): Promise<boolean> {
+  if (member?.permissions.has(PermissionFlagsBits.Administrator)) return true;
+  const automod = await getOrCreateAutoModConfig(guildId);
+  // Le salon compte même quand l'auteur est parti ou absent du cache.
   if (isChannelExempt(channel, [...automod.bypassChannels, ...config.exemptChannelIds])) return true;
+  if (!member) return false;
   const roles = [...automod.bypassRoles, ...config.exemptRoleIds];
   return member.roles.cache.some((role) => roles.includes(role.id));
 }
@@ -87,7 +88,7 @@ export async function buildMessageJob(message: Message, config: AegisRuntimeConf
   if (!text || !(await inScope(message, config))) return null;
 
   const parentId = parentOf(message);
-  const exempt = await isExempt(message.member, message.channel, config);
+  const exempt = await isExempt(message.guild!.id, message.member, message.channel, config);
   if (exempt && !config.analyzeExempt) return null;
   return {
     source: 'MESSAGE',
@@ -125,7 +126,7 @@ async function onMessageUpdate(oldMessage: Message | PartialMessage, newMessage:
   if (!text) return;
   if (!(await inScope(message, config))) return;
   const parentId = parentOf(message);
-  const exempt = await isExempt(message.member, message.channel, config);
+  const exempt = await isExempt(message.guild!.id, message.member, message.channel, config);
   if (exempt && !config.analyzeExempt) return;
 
   await enqueueAegisJob({
@@ -151,7 +152,7 @@ async function checkNickname(member: GuildMember): Promise<void> {
   const name = member.nickname ?? member.user.globalName ?? member.user.username;
   const text = prepareText(name);
   if (!text) return;
-  const exempt = await isExempt(member, null, config);
+  const exempt = await isExempt(member.guild.id, member, null, config);
   if (exempt && !config.analyzeExempt) return;
 
   await enqueueAegisJob({

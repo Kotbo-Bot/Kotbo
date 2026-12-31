@@ -49,6 +49,9 @@ const ENQUEUE_RETRIES = 30;
 /** Un renvoi dont l'état n'a pas bougé depuis ce délai est tenu pour interrompu. */
 export const HEARTBEAT_STALE_MS = 2 * 60_000;
 
+/** La ligne du serveur lui-même : un `guildId` simple viserait celle du principal de son réseau. */
+export const ownRow = (guildId: string) => ({ guildId: { in: [guildId] } });
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export type TrainingSyncStatus = 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
@@ -171,7 +174,7 @@ async function runGuild(client: Client, guildId: string, initial: TrainingSyncSt
     lastSave = Date.now();
     state.heartbeatAt = new Date().toISOString();
     await prisma.aegisConfig
-      .update({ where: { guildId }, data: { trainingSync: state as unknown as Prisma.InputJsonValue } })
+      .updateMany({ where: ownRow(guildId), data: { trainingSync: state as unknown as Prisma.InputJsonValue } })
       .catch((error) => logger.warn('AegisTraining', `État non enregistré (${guildId}) :`, error));
   };
 
@@ -229,6 +232,8 @@ async function runGuild(client: Client, guildId: string, initial: TrainingSyncSt
           for (const message of page.values()) {
             state.scanned += 1;
             if (!isHumanGuildMessage(message) || !prepareText(message.content)) continue;
+            // Exemptés jamais envoyés : il faut leurs rôles, absents de l'historique.
+            if (!config!.analyzeExempt && !message.member) await guild.members.fetch(message.author.id).catch(() => null);
             const job = await buildMessageJob(message, config!);
             if (!job) continue;
             job.trainingOnly = true;
@@ -294,7 +299,7 @@ export async function startAegisTrainingSync(client: Client, guildId?: string): 
   if ((await getAegisQueueStats()).backend === 'stopped') throw new UserFacingError('La file AegisAI est arrêtée.');
 
   const rows = await prisma.aegisConfig.findMany({
-    where: { trainingConsent: true, ...(guildId ? { guildId } : {}) },
+    where: { trainingConsent: true, ...(guildId ? ownRow(guildId) : {}) },
     select: { guildId: true, trainingSync: true },
   });
   const outcome: StartOutcome = { started: [], alreadyRunning: [] };
@@ -310,7 +315,7 @@ export async function startAegisTrainingSync(client: Client, guildId?: string): 
       continue;
     }
     const state = nextState(previous);
-    await prisma.aegisConfig.update({ where: { guildId: row.guildId }, data: { trainingSync: state as unknown as Prisma.InputJsonValue } });
+    await prisma.aegisConfig.updateMany({ where: ownRow(row.guildId), data: { trainingSync: state as unknown as Prisma.InputJsonValue } });
     // Réservé dès maintenant : un second clic pendant l'attente de son tour ne le double pas.
     running.add(row.guildId);
     queue.push({ guildId: row.guildId, state });
@@ -325,7 +330,7 @@ export async function startAegisTrainingSync(client: Client, guildId?: string): 
       for (const item of waiting) {
         item.state.heartbeatAt = new Date().toISOString();
         void prisma.aegisConfig
-          .update({ where: { guildId: item.guildId }, data: { trainingSync: item.state as unknown as Prisma.InputJsonValue } })
+          .updateMany({ where: ownRow(item.guildId), data: { trainingSync: item.state as unknown as Prisma.InputJsonValue } })
           .catch(() => undefined);
       }
     }, HEARTBEAT_STALE_MS / 4);

@@ -147,7 +147,7 @@ export type ToxicContext = {
 };
 
 /** Retire et sanctionne, ou demande l'avis du staff. Rend la détection créée. */
-export async function handleToxic(ctx: ToxicContext): Promise<AegisDetection> {
+export async function handleToxic(ctx: ToxicContext): Promise<AegisDetection | null> {
   const { client, guild, job, config } = ctx;
   // Avant tout retrait : une fois le message supprimé, il n'y a plus rien à
   // transcrire. Prise aussi pour une revue, l'auteur pouvant effacer son
@@ -226,8 +226,12 @@ export async function handleToxic(ctx: ToxicContext): Promise<AegisDetection> {
     sanctionId = outcome.sanctionId;
   }
 
-  const detection = await prisma.aegisDetection.create({ data: { ...base, action, status: 'AUTO', sanctionId } });
-  publishAegisAlert(detection);
+  // La sanction est posée : une erreur ici relancerait le job, et la sanction avec.
+  const detection = await prisma.aegisDetection.create({ data: { ...base, action, status: 'AUTO', sanctionId } }).catch((err) => {
+    logger.error('AegisAI', `Détection non enregistrée pour ${job.authorId} sur ${guild.id} :`, err);
+    return null;
+  });
+  if (detection) publishAegisAlert(detection);
 
   kotboEventBus.publish('automod:triggered', {
     guildId: guild.id,
@@ -241,7 +245,10 @@ export async function handleToxic(ctx: ToxicContext): Promise<AegisDetection> {
     timestamp: Date.now(),
   });
 
-  await postAlert(guild, config.reviewChannelId, detection.id, toxicCard(detection, note, locale), alertRows(detection, {}, locale));
+  if (detection) {
+    await postAlert(guild, config.reviewChannelId, detection.id, toxicCard(detection, note, locale), alertRows(detection, {}, locale))
+      .catch((err) => logger.warn('AegisAI', `Carte ${detection.id} non envoyée :`, err));
+  }
   return detection;
 }
 

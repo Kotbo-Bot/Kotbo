@@ -48,13 +48,14 @@ async function restoreSlowmode(client: Client, guildId: string, detectionId: str
  */
 export async function restoreDueSlowmodes(client: Client): Promise<void> {
   const due = await prisma.aegisDetection.findMany({
-    where: { kind: 'CONFLICT', restoredAt: null, restoreAt: { lte: new Date() } },
+    // Serveurs présents seulement : les lignes de serveurs quittés rempliraient le lot.
+    where: { kind: 'CONFLICT', restoredAt: null, restoreAt: { lte: new Date() }, guildId: { in: [...client.guilds.cache.keys()] } },
+    orderBy: { restoreAt: 'asc' },
     select: { id: true, guildId: true },
     take: 100,
   });
   for (const row of due) {
     if (pendingRestores.has(row.id)) continue;
-    if (!client.guilds.cache.has(row.guildId)) continue;
     await restoreSlowmode(client, row.guildId, row.id).catch((err) => logger.warn('AegisAI', 'Mode lent non levé :', err));
   }
 }

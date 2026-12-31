@@ -279,5 +279,8 @@ export async function processAegisJob(job: AegisJob): Promise<void> {
     }
   }
 
-  if (job.source === 'MESSAGE') await runModules(job, config, toxicity, emotion);
+  // Même raison que dans handleToxic : un échec ici ne doit pas rejouer la sanction.
+  if (job.source === 'MESSAGE') {
+    await runModules(job, config, toxicity, emotion).catch((error) => logger.warn('AegisAI', `Modules dérivés en échec (${job.guildId}) :`, error));
+  }
 }
