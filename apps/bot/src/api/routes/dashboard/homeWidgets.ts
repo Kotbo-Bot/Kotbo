@@ -382,15 +382,25 @@ async function buildClimate(guildId: string) {
 /** Réservé aux administrateurs : hors du cache partagé. Aucun e-mail n'en sort. */
 async function buildHelloAsso(client: Client, guildId: string) {
   const since = new Date(Date.now() - HELLOASSO_DAYS * 24 * 60 * 60 * 1000);
-  const [connection, total, recent, latest, unlinked, campaigns] = await Promise.all([
+  const [connection, total, recent, latest, unlinked, unlinkedRows, campaigns] = await Promise.all([
     prisma.helloAssoConnection.findUnique({ where: { guildId }, select: { features: true } }),
     prisma.helloAssoPayment.aggregate({ where: { guildId }, _sum: { amountCents: true }, _count: { _all: true } }),
     prisma.helloAssoPayment.findMany({ where: { guildId, createdAt: { gte: since } }, select: { amountCents: true, createdAt: true } }),
     prisma.helloAssoPayment.findMany({ where: { guildId }, orderBy: { createdAt: 'desc' }, take: MAX_LIST_ITEMS }),
     prisma.helloAssoPayment.count({ where: { guildId, userId: null } }),
+    prisma.helloAssoPayment.findMany({ where: { guildId, userId: null }, orderBy: { createdAt: 'desc' }, take: 3 }),
     prisma.helloAssoPayment.groupBy({ by: ['formSlug'], where: { guildId }, _sum: { amountCents: true } }),
   ]);
   const identities = await getMemberIdentities(client, guildId, latest.flatMap((row) => row.userId ?? []));
+
+  const toRow = (row: (typeof latest)[number]) => ({
+    id: row.id,
+    amount: row.amountCents / 100,
+    campaign: row.formName ?? row.formSlug,
+    name: (row.userId ? identities.get(row.userId)?.displayName : null) ?? row.payerName,
+    linked: Boolean(row.userId),
+    createdAt: row.createdAt.toISOString(),
+  });
 
   const history = new Array<number>(HELLOASSO_DAYS).fill(0);
   for (const row of recent) {
@@ -410,13 +420,8 @@ async function buildHelloAsso(client: Client, guildId: string) {
       collected: (campaigns.find((entry) => entry.formSlug === rule.formSlug)?._sum.amountCents ?? 0) / 100,
       target: rule.target,
     })),
-    latest: latest.map((row) => ({
-      id: row.id,
-      amount: row.amountCents / 100,
-      campaign: row.formName ?? row.formSlug,
-      name: (row.userId ? identities.get(row.userId)?.displayName : null) ?? row.payerName,
-      createdAt: row.createdAt.toISOString(),
-    })),
+    latest: latest.map(toRow),
+    unlinkedLatest: unlinkedRows.map(toRow),
   };
 }
 

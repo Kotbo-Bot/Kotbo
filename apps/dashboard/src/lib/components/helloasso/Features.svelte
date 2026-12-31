@@ -2,11 +2,11 @@
   /** Les six fonctionnalités : la liste à gauche, les règles de celle choisie à droite. */
   import { Button, Field, ToggleSwitch } from '../ui';
   import ChannelSelect from '../ChannelSelect.svelte';
-  import DiscordMarkdownEditor from '../DiscordMarkdownEditor.svelte';
+  import MessageEditor from './MessageEditor.svelte';
   import { dashboardStore } from '../../stores/dashboard.svelte';
   import { authStore } from '../../stores/auth.svelte';
   import { toast } from '../../stores/toast.svelte';
-  import { m } from '../../i18n';
+  import { m, dateLocale } from '../../i18n';
   import { saveHelloAssoFeatures, type HelloAssoFeatures, type HelloAssoPayment, type HelloAssoState } from '../../api';
   import { money } from './format';
 
@@ -26,11 +26,13 @@
     messageId: string | null;
   }
 
-  const {
+  let {
+    current = $bindable(),
     features,
     payments,
     onsaved,
   }: {
+    current: keyof HelloAssoFeatures;
     features: HelloAssoFeatures;
     payments: HelloAssoPayment[];
     onsaved: (next: HelloAssoState) => void;
@@ -44,16 +46,24 @@
   const roleName = (id: string) => `@${roles.find((role) => role.id === id)?.name ?? id}`;
   const channelName = (id: string) => `#${(channels as { id: string; name: string }[]).find((channel) => channel.id === id)?.name ?? id}`;
 
-  const SECTIONS: Array<{ key: Key; title: () => string; add: () => string; variables: string[]; message: () => string }> = [
-    { key: 'member', title: () => m.ha_member_role(), add: () => m.ha_member_add(), variables: [], message: () => '' },
-    { key: 'donor', title: () => m.ha_tiers(), add: () => m.ha_tier_add(), variables: [], message: () => '' },
-    { key: 'announce', title: () => m.ha_announce(), add: () => m.ha_announce_add(), variables: ['membre', 'montant', 'campagne'], message: () => m.ha_announce_message() },
-    { key: 'goals', title: () => m.ha_goals(), add: () => m.ha_goal_add(), variables: ['campagne', 'collecte', 'objectif'], message: () => m.ha_goal_message() },
-    { key: 'tickets', title: () => m.ha_tickets(), add: () => m.ha_ticket_add(), variables: [], message: () => '' },
-    { key: 'reminders', title: () => m.ha_reminders(), add: () => m.ha_reminder_add(), variables: ['membre', 'date', 'campagne', 'montant'], message: () => m.ha_reminder_message() },
+  const SECTIONS: Array<{ key: Key; title: () => string; desc: () => string; add: () => string; variables: string[]; message: () => string }> = [
+    { key: 'member', title: () => m.ha_member_role(), desc: () => m.ha_member_desc(), add: () => m.ha_member_add(), variables: [], message: () => '' },
+    { key: 'donor', title: () => m.ha_tiers(), desc: () => m.ha_tiers_desc(), add: () => m.ha_tier_add(), variables: [], message: () => '' },
+    { key: 'announce', title: () => m.ha_announce(), desc: () => m.ha_announce_desc(), add: () => m.ha_announce_add(), variables: ['membre', 'montant', 'campagne'], message: () => m.ha_announce_message() },
+    { key: 'goals', title: () => m.ha_goals(), desc: () => m.ha_goals_desc(), add: () => m.ha_goal_add(), variables: ['campagne', 'collecte', 'objectif'], message: () => m.ha_goal_message() },
+    { key: 'tickets', title: () => m.ha_tickets(), desc: () => m.ha_tickets_desc(), add: () => m.ha_ticket_add(), variables: [], message: () => '' },
+    { key: 'reminders', title: () => m.ha_reminders(), desc: () => m.ha_reminders_desc(), add: () => m.ha_reminder_add(), variables: ['membre', 'date', 'campagne', 'montant'], message: () => m.ha_reminder_message() },
   ];
 
-  let current = $state<Key>('member');
+  const VARIABLES: Record<string, { label: () => string; sample: () => string }> = {
+    membre: { label: () => m.ha_var_member(), sample: () => '@camille' },
+    montant: { label: () => m.ha_var_amount(), sample: () => money(15) },
+    date: { label: () => m.ha_var_date(), sample: () => new Date(Date.now() + 30 * 86_400_000).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'long' }) },
+    campagne: { label: () => m.ha_campaign(), sample: () => payments[0]?.campaign ?? m.ha_campaign() },
+    collecte: { label: () => m.ha_collected(), sample: () => money(340) },
+    objectif: { label: () => m.ha_var_target(), sample: () => money(draft?.target || 1000) },
+  };
+
   let editing = $state<number | null>(null);
   let draft = $state<Draft | null>(null);
   let saving = $state(false);
@@ -113,8 +123,8 @@
   }
 
   function select(key: Key) {
+    if (key !== current) close();
     current = key;
-    close();
   }
 
   /** La forme attendue par le serveur pour la fonctionnalité affichée. */
@@ -172,49 +182,70 @@
   }
 </script>
 
-<div class="grid items-start gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
+<div class="grid items-start gap-4 lg:grid-cols-[300px_minmax(0,1fr)]">
   <ul class="section-card-flush divide-y divide-outline-variant">
     {#each SECTIONS as entry (entry.key)}
-      <li class="flex items-center gap-3 pr-3 {entry.key === current ? 'bg-surface-container-high' : ''}">
-        <button
-          type="button"
-          class="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 px-4 py-3 text-left text-body-sm text-on-surface"
-          aria-current={entry.key === current ? 'true' : undefined}
-          onclick={() => select(entry.key)}
-        >
-          <span class="truncate">{entry.title()}</span>
-          <span class="text-2xs tabular-nums text-on-surface-variant">{rulesOf(entry.key).length || ''}</span>
+      {@const count = rulesOf(entry.key).length}
+      <li class="flex items-center gap-3 pr-3.5 {entry.key === current ? 'bg-surface-selection' : 'hover:bg-surface-container'}">
+        <button type="button" class="min-w-0 flex-1 cursor-pointer px-4 py-3 text-left" aria-current={entry.key === current ? 'true' : undefined} onclick={() => select(entry.key)}>
+          <span class="block truncate text-sm font-medium text-on-surface">{entry.title()}</span>
+          <span class="block text-2xs text-on-surface-variant">
+            {!features[entry.key].on ? m.ha_feature_off() : count ? m.ha_rules_count({ count }) : m.ha_feature_todo()}
+          </span>
         </button>
         <ToggleSwitch
           size="sm"
           checked={features[entry.key].on}
           disabled={saving}
           ariaLabel={entry.title()}
-          onToggle={(on) => persist(entry.key, on, rulesOf(entry.key))}
+          onToggle={(on) => {
+            select(entry.key);
+            persist(entry.key, on, rulesOf(entry.key));
+            if (on && !rulesOf(entry.key).length) open(null);
+          }}
         />
       </li>
     {/each}
   </ul>
 
-  <section class="section-card space-y-3 p-4" aria-label={section.title()}>
-    <h2 class="text-body-md font-semibold text-on-surface">{section.title()}</h2>
-
-    {#each rules as rule, i (i)}
-      {@const [name, detail] = summary(rule)}
-      <div class="flex items-center gap-3 rounded-lg border border-outline-variant px-3 py-2">
-        <div class="min-w-0 flex-1">
-          <p class="truncate text-body-sm text-on-surface">{name}</p>
-          <p class="truncate text-2xs text-on-surface-variant">{detail}</p>
-        </div>
-        <Button size="sm" variant="ghost" onclick={() => open(i)}>{m.ha_edit()}</Button>
-        <Button size="sm" variant="ghost" disabled={saving} onclick={() => { close(); persist(current, features[current].on, rules.filter((_, j) => j !== i)); }}>
-          {m.ha_tier_remove()}
-        </Button>
+  <section class="section-card space-y-3.5 p-4" aria-label={section.title()}>
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h2 class="text-body-md font-semibold text-on-surface">{section.title()}</h2>
+        <p class="text-body-sm text-on-surface-variant">{section.desc()}</p>
       </div>
-    {/each}
+      {#if !draft && rules.length < MAX_RULES}
+        <Button size="sm" variant="primary" onclick={() => open(null)}>{section.add()}</Button>
+      {/if}
+    </div>
 
-    {#if draft}
-      <form class="space-y-3 rounded-lg border border-outline-variant p-3" onsubmit={submit}>
+    {#if !features[current].on && rules.length}
+      <p class="text-body-sm text-warning">{m.ha_feature_off_note()}</p>
+    {/if}
+
+    <div class="divide-y divide-outline-variant rounded-xl bg-surface-container-low">
+      {#each rules as rule, i (i)}
+        {#if editing !== i}
+          {@const [name, detail] = summary(rule)}
+          <div class="flex min-h-12 items-center gap-3 px-3.5 py-2">
+            <div class="min-w-0 flex-1">
+              <p class="truncate text-sm font-medium text-on-surface">{name}</p>
+              <p class="truncate text-2xs text-on-surface-variant">{detail}</p>
+            </div>
+            <Button size="sm" variant="ghost" onclick={() => open(i)}>{m.ha_edit()}</Button>
+            <Button size="sm" variant="ghost" disabled={saving} onclick={() => { close(); persist(current, features[current].on, rules.filter((_, j) => j !== i)); }}>
+              {m.ha_tier_remove()}
+            </Button>
+          </div>
+        {/if}
+      {:else}
+        {#if !draft}
+          <p class="p-3.5 text-body-sm text-on-surface-variant">{m.ha_no_rule()}</p>
+        {/if}
+      {/each}
+
+      {#if draft}
+      <form class="space-y-3 p-3.5" onsubmit={submit}>
         {#if current === 'member' || current === 'goals' || current === 'tickets'}
           <Field label={m.ha_campaign_slug()} hint={current === 'member' ? m.ha_campaign_all_hint() : ''} required={current !== 'member'}>
             {#snippet children(id, describedBy)}
@@ -276,19 +307,19 @@
 
         {#if current === 'announce' || current === 'goals'}
           <div class="space-y-1">
-            <span class="text-body-sm font-medium text-on-surface">{m.ha_channel()}</span>
+            <span class="block text-body-sm font-medium text-on-surface">{m.ha_channel()}</span>
             <ChannelSelect {channels} bind:value={draft.channelId} label={m.ha_channel()} />
           </div>
         {/if}
 
         {#if section.variables.length}
-          <div class="space-y-2">
-            <div class="flex flex-wrap gap-1">
-              {#each section.variables as variable (variable)}
-                <Button size="sm" variant="ghost" onclick={() => (draft!.message += `{${variable}}`)}>{`{${variable}}`}</Button>
-              {/each}
-            </div>
-            <DiscordMarkdownEditor bind:value={draft.message} rows={4} label={m.ha_message()} id="ha-message" />
+          <div class="space-y-1">
+            <span class="text-body-sm font-medium text-on-surface">{m.ha_message()}</span>
+            <MessageEditor
+              bind:value={draft.message}
+              label={m.ha_message()}
+              variables={section.variables.map((name) => ({ name, label: VARIABLES[name]!.label(), sample: VARIABLES[name]!.sample() }))}
+            />
           </div>
         {/if}
 
@@ -297,8 +328,7 @@
           <Button size="sm" variant="ghost" onclick={close}>{m.ha_cancel()}</Button>
         </div>
       </form>
-    {:else if rules.length < MAX_RULES}
-      <Button size="sm" icon="plus" onclick={() => open(null)}>{section.add()}</Button>
-    {/if}
+      {/if}
+    </div>
   </section>
 </div>

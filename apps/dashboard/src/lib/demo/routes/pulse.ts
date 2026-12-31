@@ -4,6 +4,7 @@
  * Formes reprises de `routes/dashboard/pulse.ts` et `predictions.ts` côté bot,
  * réduites aux champs que Pulse.svelte lit.
  */
+import { helloAssoWidgetData } from './helloasso';
 import { route } from '../backend';
 
 const DAY_MS = 86_400_000;
@@ -201,6 +202,7 @@ export function registerPulseRoutes(): void {
 
   // Widgets de l'accueil (Pulse, Bouclier, Mes tâches, Climat, Boosts)
   route('GET', '/api/dashboard/guilds/:guildId/home-widgets', () => ({
+    helloasso: helloAssoWidgetData(),
     pulse: {
       hasData: true,
       score: CURRENT_SCORE,

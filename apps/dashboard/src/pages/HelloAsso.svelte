@@ -4,38 +4,112 @@
   import { router } from 'tinro';
   import ModulePage from '../lib/components/ModulePage.svelte';
   import Skeleton from '../lib/components/Skeleton.svelte';
-  import { Button, Callout, Field, SectionCard, Tabs, ToggleSwitch } from '../lib/components/ui';
+  import Papicon from '../lib/components/Papicon.svelte';
+  import { Button, Menu } from '../lib/components/ui';
   import Overview from '../lib/components/helloasso/Overview.svelte';
   import Journal from '../lib/components/helloasso/Journal.svelte';
   import PaymentDrawer from '../lib/components/helloasso/PaymentDrawer.svelte';
   import Features from '../lib/components/helloasso/Features.svelte';
   import Triggers from '../lib/components/helloasso/Triggers.svelte';
+  import Setup from '../lib/components/helloasso/Setup.svelte';
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
-  import { confirmDialog } from '../lib/stores/confirmDialog.svelte';
   import { toast } from '../lib/stores/toast.svelte';
   import { m, dateLocale } from '../lib/i18n';
-  import { deleteHelloAsso, fetchHelloAsso, fetchHelloAssoPayments, saveHelloAsso, type HelloAssoPayment, type HelloAssoState } from '../lib/api';
+  import { fetchHelloAsso, fetchHelloAssoPayments, type HelloAssoFeatures, type HelloAssoPayment, type HelloAssoState } from '../lib/api';
+
+  type Tab = 'overview' | 'payments' | 'features' | 'triggers' | 'settings';
 
   let view = $state<HelloAssoState | null>(null);
   let loading = $state(true);
-  let saving = $state(false);
-  let form = $state({ organizationSlug: '', clientId: '', clientSecret: '', formSlug: '', minAmount: null as number | null, acceptMemberships: true });
-
-  const connection = $derived(view?.connection ?? null);
-
-  let tab = $state('overview');
+  let tab = $state<Tab>('overview');
+  let feature = $state<keyof HelloAssoFeatures>('member');
+  let filter = $state<'all' | 'membership' | 'donation' | 'ticket' | 'unlinked'>('all');
   let payments = $state<HelloAssoPayment[]>([]);
   let selectedId = $state<string | null>(null);
   let shownIds: string[] = [];
-  const selected = $derived(payments.find((p) => p.id === selectedId) ?? null);
-  const activeTab = $derived(connection ? tab : 'settings');
-  /** Assistant de première connexion : clés, URL à coller, puis choix des fonctionnalités. */
-  let setup = $state(0);
-  const steps = $derived([m.ha_step_keys(), m.ha_step_url(), m.ha_step_features()]);
-  const currentStep = $derived(connection ? setup : 1);
-  const anyFeature = $derived(Object.values(connection?.features ?? {}).some((feature) => feature.on));
-  const roleName = (roleId: string) =>
-    `@${((dashboardStore.state.discordRoles || []) as { id: string; name: string }[]).find((role) => role.id === roleId)?.name ?? roleId}`;
+  /** Assistant de première connexion : reste ouvert jusqu'au choix des fonctionnalités. */
+  let installing = $state(false);
+
+  const connection = $derived(view?.connection ?? null);
+  const wizard = $derived(!connection || installing);
+  const selected = $derived(tab === 'payments' ? (payments.find((p) => p.id === selectedId) ?? null) : null);
+  const unlinked = $derived(payments.filter((p) => !p.member).length);
+
+  const rolesOf = (payment: HelloAssoPayment) =>
+    payment.roleIds
+      .map((roleId) => `@${((dashboardStore.state.discordRoles || []) as { id: string; name: string }[]).find((role) => role.id === roleId)?.name ?? roleId}`)
+      .join(', ');
+
+  const FEATURE_NAMES: Record<keyof HelloAssoFeatures, () => string> = {
+    member: () => m.ha_member_role(),
+    donor: () => m.ha_tiers(),
+    announce: () => m.ha_announce(),
+    goals: () => m.ha_goals(),
+    tickets: () => m.ha_tickets(),
+    reminders: () => m.ha_reminders(),
+  };
+
+  const FEATURE_DESCRIPTIONS: Record<keyof HelloAssoFeatures, () => string> = {
+    member: () => m.ha_member_desc(),
+    donor: () => m.ha_tiers_desc(),
+    announce: () => m.ha_announce_desc(),
+    goals: () => m.ha_goals_desc(),
+    tickets: () => m.ha_tickets_desc(),
+    reminders: () => m.ha_reminders_desc(),
+  };
+
+  const todos = $derived.by(() => {
+    if (!connection) return [];
+    const list: Array<{ label: string; detail: string; action: string; run: () => void }> = [];
+    if (unlinked) {
+      list.push({
+        label: m.ha_todo_unlinked({ count: unlinked }),
+        detail: m.ha_todo_unlinked_desc(),
+        action: m.ha_link_action(),
+        run: () => goTo('payments', () => (filter = 'unlinked')),
+      });
+    }
+    const keys = Object.keys(FEATURE_NAMES) as Array<keyof HelloAssoFeatures>;
+    const rules = (key: keyof HelloAssoFeatures) => (key === 'donor' ? connection.features.donor.tiers : connection.features[key].rules);
+    const empty = keys.filter((key) => connection.features[key].on && !rules(key).length);
+    if (empty.length) {
+      list.push({
+        label: empty.length > 1 ? m.ha_todo_setup_many({ count: empty.length }) : m.ha_todo_setup({ name: FEATURE_NAMES[empty[0]!]() }),
+        detail: empty.length > 1 ? empty.map((key) => FEATURE_NAMES[key]()).join(', ') : FEATURE_DESCRIPTIONS[empty[0]!](),
+        action: m.ha_todo_setup_action(),
+        run: () => goTo('features', () => (feature = empty[0]!)),
+      });
+    } else if (!view?.workflowReady && !keys.some((key) => connection.features[key].on)) {
+      list.push({ label: m.ha_todo_activate(), detail: m.ha_todo_activate_desc(), action: m.ha_todo_choose(), run: () => goTo('features') });
+    }
+    if (!connection.lastNotificationAt) {
+      list.push({ label: m.ha_todo_check(), detail: m.ha_no_notification(), action: m.ha_todo_see(), run: () => goTo('settings') });
+    }
+    return list;
+  });
+
+  const tabs = $derived<Array<{ id: Tab; label: string; badge?: number }>>([
+    { id: 'overview', label: m.ha_tab_overview() },
+    { id: 'payments', label: m.ha_tab_payments(), badge: unlinked },
+    { id: 'features', label: m.ha_tab_features() },
+    { id: 'triggers', label: m.ha_tab_triggers() },
+    { id: 'settings', label: m.ha_tab_connection() },
+  ]);
+
+  function goTo(next: Tab, also?: () => void) {
+    also?.();
+    selectedId = null;
+    tab = next;
+  }
+
+  function tabKeys(event: KeyboardEvent) {
+    const by = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    if (!by) return;
+    event.preventDefault();
+    const at = tabs.findIndex((entry) => entry.id === tab);
+    goTo(tabs[(at + by + tabs.length) % tabs.length]!.id);
+    document.getElementById(`ha-tab-${tab}`)?.focus();
+  }
 
   async function loadPayments() {
     try {
@@ -46,6 +120,7 @@
   }
 
   function openPayment(id: string) {
+    filter = 'all';
     tab = 'payments';
     selectedId = id;
   }
@@ -55,22 +130,21 @@
     selectedId = shownIds[Math.max(0, Math.min(shownIds.length - 1, at + by))] ?? selectedId;
   }
 
-  function apply(next: HelloAssoState | null) {
-    view = next;
-    const saved = next?.connection;
-    form = {
-      organizationSlug: saved?.organizationSlug ?? '',
-      clientId: saved?.clientId ?? '',
-      clientSecret: '',
-      formSlug: saved?.formSlug ?? '',
-      minAmount: saved?.minAmount ?? null,
-      acceptMemberships: saved?.acceptMemberships ?? true,
-    };
+  /** `/` pour chercher, flèches pour passer d'un paiement à l'autre. */
+  function shortcuts(event: KeyboardEvent) {
+    if (tab !== 'payments' || wizard || (event.target as HTMLElement).closest('input, select, textarea, [contenteditable="true"]')) return;
+    if (event.key === '/') {
+      event.preventDefault();
+      document.getElementById('ha-search')?.focus();
+    } else if (selectedId && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+      event.preventDefault();
+      step(event.key === 'ArrowDown' ? 1 : -1);
+    }
   }
 
   onMount(async () => {
     try {
-      apply(await fetchHelloAsso());
+      view = await fetchHelloAsso();
       if (view?.connection) await loadPayments();
     } catch {
       toast.error(m.ha_load_error());
@@ -78,159 +152,98 @@
       loading = false;
     }
   });
-
-  async function save(event: SubmitEvent) {
-    event.preventDefault();
-    saving = true;
-    try {
-      const first = !connection;
-      apply(await saveHelloAsso(form));
-      if (first) setup = 2;
-      toast.success(m.ha_saved());
-    } catch (err) {
-      const code = (err as { code?: string }).code;
-      toast.error(code === 'bad-keys' ? m.ha_bad_keys() : code === 'bad-fields' ? m.ha_bad_fields() : m.ha_save_error());
-    } finally {
-      saving = false;
-    }
-  }
-
-  async function disconnect() {
-    if (!(await confirmDialog.danger(m.ha_disconnect(), m.ha_disconnect_confirm()))) return;
-    try {
-      apply(await deleteHelloAsso());
-      setup = 0;
-      tab = 'overview';
-      payments = [];
-      toast.success(m.ha_disconnected());
-    } catch {
-      toast.error(m.ha_save_error());
-    }
-  }
-
-  async function copyUrl(url: string) {
-    await navigator.clipboard.writeText(url);
-    toast.success(m.ha_copied());
-  }
 </script>
 
-{#snippet webhook(current: NonNullable<HelloAssoState['connection']>)}
-  <SectionCard title={m.ha_url_title()} description={m.ha_url_help()} icon="arrow-up-right">
-    <div class="px-5 pb-5 pt-3 space-y-2">
-      <p class="font-mono text-body-sm text-on-surface break-all">{current.webhookUrl}</p>
-      <Button size="sm" onclick={() => copyUrl(current.webhookUrl)}>{m.ha_copy()}</Button>
-      <p class="text-2xs text-on-surface-variant">
-        {current.lastNotificationAt
-          ? m.ha_last_notification({ date: new Date(current.lastNotificationAt).toLocaleString(dateLocale()) })
-          : m.ha_no_notification()}
-      </p>
-    </div>
-  </SectionCard>
-{/snippet}
+<svelte:window onkeydown={shortcuts} />
 
-<ModulePage title={m.ha_title()} description={m.ha_subtitle()} icon="coins" featureKey="helloasso">
-  {#if loading}
-    <Skeleton height="h-64" />
-  {:else if view}
-    <div class="space-y-4">
-      {#if currentStep}
-        <ol class="flex flex-wrap gap-4 text-body-sm">
-          {#each steps as label, i (label)}
-            <li class={i + 1 === currentStep ? 'font-semibold text-on-surface' : 'text-on-surface-variant'} aria-current={i + 1 === currentStep ? 'step' : undefined}>{i + 1}. {label}</li>
-          {/each}
-        </ol>
-      {:else if connection}
-        <Tabs
-          label={m.ha_title()}
-          tabs={[
-            { id: 'overview', label: m.ha_tab_overview() },
-            { id: 'payments', label: m.ha_tab_payments() },
-            { id: 'features', label: m.ha_tab_features() },
-            { id: 'triggers', label: m.ha_tab_triggers() },
-            { id: 'settings', label: m.ha_tab_connection() },
-          ]}
-          active={activeTab}
-          onchange={(id) => {
-            tab = id;
-            selectedId = null;
-          }}
-        />
-      {/if}
+<ModulePage title={m.ha_title()} featureKey="helloasso" headless>
+  {#snippet children({ pageMenu, menuLabel })}
+    <div class="motion-safe:transition-[padding] motion-safe:duration-300 {selected ? 'min-[1101px]:pr-[396px]' : ''}">
+      <button type="button" class="mb-3 inline-flex items-center gap-1 text-body-sm text-on-surface-variant hover:text-on-surface" onclick={() => router.goto('/extensions')}>
+        <Papicon icon="chevron-left" size={14} />{m.ha_extensions()}
+      </button>
 
-      {#if connection && setup === 2}
-        {@render webhook(connection)}
-        <Button variant="primary" onclick={() => { setup = 0; tab = 'features'; }}>{m.ha_step_next()}</Button>
-      {:else if activeTab === 'overview'}
-        <Overview {payments} onopen={openPayment} />
-      {:else if activeTab === 'payments'}
-        <Journal {payments} selected={selectedId} onopen={openPayment} onshown={(ids) => (shownIds = ids)} />
-        {#if selected}
-          <PaymentDrawer payment={selected} {roleName} onclose={() => (selectedId = null)} onstep={step} onchanged={loadPayments} />
-        {/if}
-      {:else if activeTab === 'features' && connection}
-        <Features features={connection.features} {payments} onsaved={apply} />
-      {:else if activeTab === 'triggers'}
-        <Triggers />
-      {:else}
-      {#if connection && !view.workflowReady && !anyFeature}
-        <Callout variant="warning" title={m.ha_workflow_missing()}>
-          {#snippet actions()}
-            <Button size="sm" onclick={() => router.goto('/workflows')}>{m.ha_workflow_open()}</Button>
-          {/snippet}
-        </Callout>
-      {/if}
-
-      <SectionCard title={m.ha_keys_title()} description={m.ha_keys_help()} icon="key">
-        {#snippet actions()}
-          <Button size="sm" variant="ghost" iconRight="external-link" href={m.ha_keys_doc_url()} target="_blank">{m.ha_keys_doc()}</Button>
-        {/snippet}
-        <form class="px-5 pb-5 pt-3 grid gap-3 md:grid-cols-2" onsubmit={save}>
-          <Field label={m.ha_slug()} required>
-            {#snippet children(id, describedBy)}
-              <input {id} aria-describedby={describedBy} class="input w-full" maxlength="100" required bind:value={form.organizationSlug} />
-            {/snippet}
-          </Field>
-          <Field label={m.ha_client_id()} required>
-            {#snippet children(id, describedBy)}
-              <input {id} aria-describedby={describedBy} class="input w-full font-mono" maxlength="200" required autocomplete="off" bind:value={form.clientId} />
-            {/snippet}
-          </Field>
-          <Field label={m.ha_client_secret()} hint={connection ? m.ha_secret_kept() : ''} required={!connection}>
-            {#snippet children(id, describedBy)}
-              <input {id} aria-describedby={describedBy} class="input w-full font-mono" type="password" maxlength="200" required={!connection} autocomplete="new-password" bind:value={form.clientSecret} />
-            {/snippet}
-          </Field>
-          <Field label={m.ha_min_amount()} hint={m.ha_min_amount_hint()}>
-            {#snippet children(id, describedBy)}
-              <input {id} aria-describedby={describedBy} class="input w-full" type="number" min="0" max="100000" step="0.01" bind:value={form.minAmount} />
-            {/snippet}
-          </Field>
-          <Field label={m.ha_form_slug()}>
-            {#snippet children(id, describedBy)}
-              <input {id} aria-describedby={describedBy} class="input w-full" maxlength="100" bind:value={form.formSlug} />
-            {/snippet}
-          </Field>
-          <label class="flex items-center gap-2 text-body-sm text-on-surface md:col-span-2">
-            <ToggleSwitch size="sm" checked={form.acceptMemberships} ariaLabel={m.ha_memberships()} onToggle={(value) => (form.acceptMemberships = value)} />
-            {m.ha_memberships()}
-          </label>
-          <div class="flex flex-wrap items-end gap-2 md:col-span-2">
-            <Button type="submit" variant="primary" loading={saving}>{m.ha_save()}</Button>
-            {#if connection}
-              <Button variant="danger" onclick={disconnect}>{m.ha_disconnect()}</Button>
+      <div class="mb-3.5 flex flex-wrap items-start justify-between gap-3">
+        <div class="min-w-0">
+          <p class="flex items-center gap-2.5 text-2xl font-semibold tracking-tight text-on-surface">
+            <span aria-hidden="true">{m.ha_title()}</span>
+            {#if connection && !wizard}
+              <span class="rounded-full bg-success/15 px-2.5 py-0.5 text-2xs font-semibold text-success">{m.ha_active()}</span>
             {/if}
+          </p>
+          <p class="mt-1 text-sm text-on-surface-variant">
+            {#if !connection || wizard}
+              {m.ha_subtitle()}
+            {:else}
+              {connection.organizationSlug} ·
+              {connection.lastNotificationAt ? m.ha_last_notification({ date: new Date(connection.lastNotificationAt).toLocaleString(dateLocale()) }) : m.ha_waiting()}
+            {/if}
+          </p>
+        </div>
+        <div class="flex items-center gap-2">
+          <Button href={m.ha_doc_url()} target="_blank">{m.ha_doc()}</Button>
+          {#if pageMenu.length}<Menu items={pageMenu} label={menuLabel} />{/if}
+        </div>
+      </div>
+
+      {#if loading}
+        <Skeleton height="h-64" />
+      {:else if view}
+        {#if !wizard}
+          <div class="segmented mb-4 max-w-full overflow-x-auto" role="tablist" aria-label={m.ha_title()} tabindex="-1" onkeydown={tabKeys}>
+            {#each tabs as entry (entry.id)}
+              <button
+                type="button"
+                role="tab"
+                id="ha-tab-{entry.id}"
+                aria-selected={tab === entry.id}
+                tabindex={tab === entry.id ? 0 : -1}
+                class="segmented__option aria-selected:bg-surface-container-highest aria-selected:text-on-surface"
+                onclick={() => goTo(entry.id)}
+              >
+                {entry.label}
+                {#if entry.badge}
+                  <span class="min-w-4 rounded-full bg-warning px-1 text-[11px] font-semibold leading-4 text-black">{entry.badge}</span>
+                {/if}
+              </button>
+            {/each}
           </div>
-        </form>
-      </SectionCard>
+        {/if}
 
-      {#if connection}
-        {@render webhook(connection)}
-
-        <SectionCard title={m.ha_member_title()} icon="users">
-          <p class="px-5 pb-5 pt-3 text-body-sm text-on-surface-variant">{m.ha_member_help()}</p>
-        </SectionCard>
-      {/if}
+        {#if wizard || tab === 'settings'}
+          {#key wizard}
+            <Setup
+              {view}
+              {wizard}
+              onsaved={(next, first) => {
+                if (first) installing = true;
+                view = next;
+              }}
+              onfinish={(picked) => {
+                installing = false;
+                void loadPayments();
+                goTo(picked.length ? 'features' : 'overview', () => (feature = picked[0] ?? 'member'));
+              }}
+              ondisconnected={(next) => {
+                view = next;
+                payments = [];
+                goTo('overview');
+              }}
+            />
+          {/key}
+        {:else if tab === 'overview'}
+          <Overview {payments} {todos} {rolesOf} onopen={openPayment} />
+        {:else if tab === 'payments'}
+          <Journal {payments} selected={selectedId} bind:filter {rolesOf} onopen={(id) => (selectedId = selectedId === id ? null : id)} onshown={(ids) => (shownIds = ids)} />
+          {#if selected}
+            <PaymentDrawer payment={selected} roles={rolesOf(selected)} onclose={() => (selectedId = null)} onstep={step} onchanged={loadPayments} />
+          {/if}
+        {:else if tab === 'features' && connection}
+          <Features bind:current={feature} features={connection.features} {payments} onsaved={(next) => (view = next)} />
+        {:else if tab === 'triggers'}
+          <Triggers />
+        {/if}
       {/if}
     </div>
-  {/if}
+  {/snippet}
 </ModulePage>
