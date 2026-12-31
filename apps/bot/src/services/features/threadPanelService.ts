@@ -385,8 +385,11 @@ export async function createPanelThread(p: {
   } catch (err) {
     logger.error('ThreadPanel', `Création du fil impossible (panneau ${panel.row.id})`, err);
     // Sans message de départ ou sans ligne en base, personne ne pourrait gérer ce fil.
-    const orphan = thread;
-    await orphan?.delete().catch(() => orphan.setArchived(true)).catch(() => null);
+    try {
+      await thread?.delete();
+    } catch {
+      await thread?.setArchived(true).catch(() => null);
+    }
     return { ok: false, reason: 'failed' };
   }
 
