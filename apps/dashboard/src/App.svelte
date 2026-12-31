@@ -1199,7 +1199,7 @@
               load={() => import("./pages/Pulse.svelte")}
             />
             <LazyRoute
-              path="/reputation"
+              path="/reputation/*"
               load={() => import("./pages/Reputation.svelte")}
             />
             <LazyRoute
@@ -1207,18 +1207,18 @@
               load={() => import("./pages/Archipelago.svelte")}
             />
             <LazyRoute
-              path="/birthdays"
+              path="/birthdays/*"
               load={() => import("./pages/Birthdays.svelte")}
             />
             <LazyRoute
-              path="/confessions"
+              path="/confessions/*"
               load={() => import("./pages/Confessions.svelte")}
             />
             <Route path="/satisfaction">
               <div use:redirectTo={"/tickets"}></div>
             </Route>
             <LazyRoute
-              path="/seasons"
+              path="/seasons/*"
               load={() => import("./pages/Seasons.svelte")}
             />
             <LazyRoute
@@ -1266,7 +1266,7 @@
               load={() => import("./pages/Members.svelte")}
             />
             <LazyRoute
-              path="/recruitment"
+              path="/recruitment/*"
               load={() => import("./pages/Recruitment.svelte")}
             />
             <LazyRoute
@@ -1296,7 +1296,7 @@
               <div use:redirectTo={"/tickets/transcripts"}></div>
             </Route>
             <LazyRoute
-              path="/message-search"
+              path="/message-search/*"
               load={() => import("./pages/MessageSearch.svelte")}
             />
             <!-- Fondue dans l'onglet Reunions du Planning, qui fait la meme chose
@@ -1328,7 +1328,7 @@
               load={() => import("./pages/Tutoring.svelte")}
             />
             <LazyRoute
-              path="/wellbeing"
+              path="/wellbeing/*"
               load={() => import("./pages/Wellbeing.svelte")}
             />
             <LazyRoute
@@ -1391,11 +1391,11 @@
               load={() => import("./pages/DailyQuestions.svelte")}
             />
             <LazyRoute
-              path="/suggestions"
+              path="/suggestions/*"
               load={() => import("./pages/Suggestions.svelte")}
             />
             <LazyRoute
-              path="/starboard"
+              path="/starboard/*"
               load={() => import("./pages/Starboard.svelte")}
             />
             <LazyRoute
@@ -1427,19 +1427,19 @@
               load={() => import("./pages/EmbedBuilder.svelte")}
             />
             <LazyRoute
-              path="/fun"
+              path="/fun/*"
               load={() => import("./pages/FunSettings.svelte")}
             />
             <LazyRoute
-              path="/clans"
+              path="/clans/*"
               load={() => import("./pages/Clans.svelte")}
             />
             <LazyRoute
-              path="/drops"
+              path="/drops/*"
               load={() => import("./pages/Drops.svelte")}
             />
             <LazyRoute
-              path="/lotteries"
+              path="/lotteries/*"
               load={() => import("./pages/Lottery.svelte")}
             />
             <LazyRoute

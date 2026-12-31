@@ -1,6 +1,6 @@
 // La garde laisse la page Niveaux écrire `PATCH /clans` (voir guildGateFeatureWrite) :
 // la route ne lui ouvre que le bonus d'XP du clan vainqueur.
-import { describe, expect, mock, test } from 'bun:test';
+import { afterEach, describe, expect, mock, test } from 'bun:test';
 import path from 'node:path';
 import type { Client } from 'discord.js';
 import { DASHBOARD_ACCESS_MODERATOR, type FeatureAccess, type FeatureAccessMap } from '../../api/shared.js';
@@ -24,6 +24,7 @@ for (const ext of ['ts', 'js']) {
 
 mockDashboardGate(DASHBOARD_ACCESS_MODERATOR, { userId: '200000000000000001', username: 'Niveaux' });
 const { createClansRouter } = await import('../../api/routes/dashboard/clans.js');
+const { clanTasks } = await import('../../services/community/clanService.js');
 const router = createClansRouter({ guilds: { cache: new Map() } } as unknown as Client);
 const patch = (body: object) => dashboardCall(router, 'PATCH', `/api/dashboard/guilds/${GUILD}/clans`, body);
 
@@ -37,5 +38,19 @@ describe('réglages des clans depuis la page Niveaux', () => {
   test('le droit Clans règle tout', async () => {
     featureRights = { clans: FULL };
     expect((await patch({ clanXpPerBoost: 50 })).status).not.toBe(403);
+  });
+});
+
+describe('suppressions pendant une opération de masse', () => {
+  afterEach(() => clanTasks.delete(GUILD));
+  const url = `/api/dashboard/guilds/${GUILD}/clans`;
+
+  test('la réinitialisation totale et la suppression d\'un clan attendent la fin de la tâche', async () => {
+    clanTasks.set(GUILD, { type: 'distribute', processed: 3, total: 10 });
+    for (const [method, path] of [['POST', `${url}/reset-all`], ['DELETE', `${url}/clan-1`]]) {
+      const { status, body } = await dashboardCall(router, method, path);
+      expect(status).toBe(409);
+      expect(body.error).toContain('la distribution des clans (3/10)');
+    }
   });
 });

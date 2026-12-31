@@ -16,6 +16,7 @@
  * Aucune dépendance au module testé : le fichier de test monte ses mocks puis
  * importe le code de production.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
@@ -288,10 +289,16 @@ export class FauxDiscord {
     return client;
   }
 
+  /**
+   * Un événement arrive par la passerelle, jamais depuis l'appel du bot qui l'a causé :
+   * il n'hérite pas du contexte asynchrone de cet appel (la file d'un salon, par exemple).
+   */
+  private readonly horsAppel = AsyncLocalStorage.snapshot();
+
   /** Rejoue un événement de passerelle, de façon asynchrone comme le vrai. */
   private differer(fn: () => void): void {
     this.passerelle.push(new Promise<void>((r) => setImmediate(() => {
-      try { fn(); } catch (e) { this.erreursBanc.push(`passerelle : ${(e as Error).message}`); } finally { r(); }
+      try { this.horsAppel(fn); } catch (e) { this.erreursBanc.push(`passerelle : ${(e as Error).message}`); } finally { r(); }
     })));
   }
 
@@ -300,7 +307,7 @@ export class FauxDiscord {
     if (channelId) this.etatsVocaux.set(userId, channelId);
     else this.etatsVocaux.delete(userId);
     const actions = (this.client as unknown as { actions: Actions }).actions;
-    actions.VoiceStateUpdate.handle(this.etatVocalBrut(userId, channelId));
+    this.horsAppel(() => actions.VoiceStateUpdate.handle(this.etatVocalBrut(userId, channelId)));
   }
 
   /** Une catégorie (type 4) et ses surcharges ; annoncée par CHANNEL_CREATE si le client existe. */

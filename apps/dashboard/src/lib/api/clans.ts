@@ -1,5 +1,6 @@
 /** Clans. */
 import { authStore } from '../stores/auth.svelte';
+import type { BotRoleAccess } from '@kotbo/contracts';
 import type { BetStakeMode } from '@kotbo/shared';
 import { API_BASE_URL, dashboardMutation, dashboardRequest } from './client';
 
@@ -62,6 +63,8 @@ export interface ClansDataResult {
   betRewardTop2: number;
   betRewardTop3: number;
   clans: ClanEntry[];
+  /** Ce que le bot peut attribuer ; absent si le serveur Discord est injoignable. */
+  botRoleAccess?: BotRoleAccess | null;
   taskInProgress: { type: 'distribute' | 'clear' | 'dedupe' | 'rebalance'; processed: number; total: number } | null;
 }
 
@@ -336,6 +339,50 @@ export async function adjustClanPoints(
   });
 }
 
+export interface ClanSeasonRank {
+  id: string;
+  name: string;
+  total: number;
+  /** Plusieurs clans en cas d'égalité. */
+  won: boolean;
+  /** Meilleurs contributeurs : plusieurs en cas d'ex æquo, `null` si personne n'a marqué. */
+  best: { xp: number; members: Array<{ userId: string; displayName: string | null }> } | null;
+}
+
+/** Résultats d'une saison terminée. */
+export async function fetchClanSeason(
+  season: number,
+  guildId = authStore.selectedGuildId,
+): Promise<{ season: number; ranking: ClanSeasonRank[] } | null> {
+  return dashboardRequest(`/clans/seasons/${season}`, {
+    method: 'GET',
+    guildId,
+    errorContext: 'API Error (Fetch Clan Season):',
+    silent: true,
+  });
+}
+
+/** Résultat de la saison en cours si elle était close maintenant. */
+export interface ClanSeasonPreview {
+  season: number;
+  winners: string[];
+  bestTotal: number;
+  leaders: Array<{ clan: string; members: string[] }>;
+  openBets: number;
+  /** Raid de clans en cours : ses points tombent juste avant la clôture. */
+  raidOpen: boolean;
+  rewards: { giveaway: boolean; xpBoostPercent: number | null; leaderRole: boolean };
+}
+
+export async function fetchClanSeasonPreview(guildId = authStore.selectedGuildId): Promise<ClanSeasonPreview | null> {
+  return dashboardRequest('/clans/season-preview', {
+    method: 'GET',
+    guildId,
+    errorContext: 'API Error (Clan Season Preview):',
+    silent: true,
+  });
+}
+
 export interface ClanBetMember {
   userId: string;
   displayName: string | null;
@@ -350,6 +397,8 @@ export interface ClanBetMember {
 
 export interface ClanBetSideEntry {
   id: string;
+  /** Rang du camp dans l'annonce : c'est lui qui désigne le gagnant. */
+  position: number;
   label: string;
   /** `null` pour un camp qui se remplit sans limite. */
   capacity: number | null;
@@ -404,6 +453,27 @@ export async function fetchClanBets(
     guildId,
     errorContext: 'API Error (Fetch Clan Bets):',
     silent: true,
+  });
+}
+
+/** Désigne le camp gagnant et verse le pot, comme depuis Discord. */
+export async function resolveClanBet(betId: string, side: number, guildId = authStore.selectedGuildId): Promise<boolean> {
+  return dashboardMutation(`/clans/bets/${betId}/resolve`, {
+    method: 'POST',
+    payload: { side },
+    successMessage: m.api_ok_resolve_clan_bet(),
+    guildId,
+    errorContext: 'API Error (Resolve Clan Bet):',
+  });
+}
+
+/** Annule un pari ouvert et rend chaque mise. */
+export async function voidClanBet(betId: string, guildId = authStore.selectedGuildId): Promise<boolean> {
+  return dashboardMutation(`/clans/bets/${betId}/void`, {
+    method: 'POST',
+    successMessage: m.api_ok_void_clan_bet(),
+    guildId,
+    errorContext: 'API Error (Void Clan Bet):',
   });
 }
 

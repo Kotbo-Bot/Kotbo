@@ -9,6 +9,8 @@ import {
 } from 'discord.js';
 import type { SlashCommandDefinition } from '../../commands.js';
 import prisma from '../../utils/db.js';
+import { contributorName, readSeasonContributions } from '../../services/community/clanSeasonLeaders.js';
+import { clanSeasonResults } from '../../services/community/clanSeasonPolicy.js';
 import { runDistribution, runClear, runDeduplicate } from '../../services/community/clanService.js';
 import { rankEmoji } from '../../utils/emojis.js';
 import { COLORS_RAW } from '../../utils/embeds.js';
@@ -418,39 +420,18 @@ export async function renderSeasonHistoryEmbed(guildId: string, season: number, 
   // 1. Récupérer les clans
   const clans = await prisma.clan.findMany({ where: { guildId } });
 
-  // 2. Calculer l'XP totale par clan pour cette saison
-  const clansWithXp = await Promise.all(
-    clans.map(async (clan) => {
-      const aggregate = await prisma.clanMemberContribution.aggregate({
-        where: { guildId, clanId: clan.id, season },
-        _sum: { xp: true },
-      });
-      const totalXp = aggregate._sum.xp ?? 0;
-      return { clan, totalXp };
-    })
-  );
+  // 2. Mêmes vainqueurs qu'à la clôture ; les meilleurs contributeurs restent nommés même partis
+  const results = clanSeasonResults(clans, await readSeasonContributions(guildId, season));
+  const formatXp = (xp: number) => xp.toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-US');
 
-  // Trier les clans par XP décroissante
-  clansWithXp.sort((a, b) => b.totalXp - a.totalXp);
-
-  // Trouver le vainqueur (XP > 0)
-  let winningClan = null;
-  if (clansWithXp.length > 0 && clansWithXp[0].totalXp > 0) {
-    winningClan = clansWithXp[0].clan;
-  }
-
-  // 3. Trouver le meilleur contributeur pour chaque clan
+  // 3. Nommer le ou les meilleurs contributeurs de chaque clan
   const leaders: { clanName: string; userName: string; xp: number }[] = [];
   for (const clan of clans) {
-    const top = await prisma.clanMemberContribution.findFirst({
-      where: { guildId, clanId: clan.id, season, userId: { not: 'system_manual_points' } },
-      orderBy: { xp: 'desc' },
-    });
-    if (top) {
-      const member = await discordGuild.members.fetch(top.userId).catch(() => null);
-      const name = member ? member.displayName : m.c4_clan_unknown_user({ id: top.userId }, { locale });
-      leaders.push({ clanName: clan.name, userName: name, xp: top.xp });
-    }
+    const best = results.leaders.get(clan.id);
+    if (!best) continue;
+    const names = await Promise.all(best.userIds.map(async (id) =>
+      await contributorName(discordGuild, id) ?? m.c4_clan_unknown_user({ id }, { locale })));
+    leaders.push({ clanName: clan.name, userName: names.join(', '), xp: best.xp });
   }
 
   const embed = new EmbedBuilder()
@@ -459,19 +440,18 @@ export async function renderSeasonHistoryEmbed(guildId: string, season: number, 
     .setTimestamp();
 
   let desc = '';
-  if (winningClan) {
-    desc += m.c4_clan_history_winner({ name: winningClan.name, xp: clansWithXp[0].totalXp.toLocaleString('fr-FR') }, { locale }) + '\n\n';
+  if (results.winners.length > 0) {
+    desc += m.c4_clan_history_winner({ name: results.winners.map((clan) => clan.name).join(', '), xp: formatXp(results.bestTotal) }, { locale }) + '\n\n';
   } else {
     desc += m.c4_clan_history_no_winner({}, { locale }) + '\n\n';
   }
 
   // Classement des clans
   desc += m.c4_clan_history_ranking_title({}, { locale }) + '\n';
-  if (clansWithXp.length > 0 && clansWithXp.some(c => c.totalXp > 0)) {
-    for (let i = 0; i < clansWithXp.length; i++) {
-      const c = clansWithXp[i];
-      desc += `${rankEmoji(i + 1)} **${c.clan.name}** : \`${c.totalXp.toLocaleString('fr-FR')} XP\`\n`;
-    }
+  if (results.winners.length > 0) {
+    results.ranking.forEach(({ clan, total }, i) => {
+      desc += `${rankEmoji(i + 1)} **${clan.name}** : \`${formatXp(total)} XP\`\n`;
+    });
   } else {
     desc += m.c4_clan_history_no_points({}, { locale }) + '\n';
   }
@@ -479,7 +459,7 @@ export async function renderSeasonHistoryEmbed(guildId: string, season: number, 
   desc += '\n' + m.c4_clan_history_top_contributors_title({}, { locale }) + '\n';
   if (leaders.length > 0) {
     for (const leader of leaders) {
-      desc += m.c4_clan_history_contributor_line({ clan: leader.clanName, user: leader.userName, xp: leader.xp.toLocaleString('fr-FR') }, { locale }) + '\n';
+      desc += m.c4_clan_history_contributor_line({ clan: leader.clanName, user: leader.userName, xp: formatXp(leader.xp) }, { locale }) + '\n';
     }
   } else {
     desc += m.c4_clan_history_no_contributors({}, { locale });

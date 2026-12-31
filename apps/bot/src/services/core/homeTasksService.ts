@@ -14,10 +14,9 @@
  * Le filtrage par droit vient ensuite : un module eteint ne produit rien, et un
  * lecteur ne voit que les sujets des sections qu'il peut ouvrir.
  */
-import { PermissionFlagsBits, type Client, type Guild as DiscordGuild } from 'discord.js';
+import { PermissionFlagsBits, type Client } from 'discord.js';
 import {
   HOME_TASK_ACCESS,
-  MODULE_REGISTRY,
   compareHomeTasks,
   type HomeSetupGap,
   type HomeTask,
@@ -30,6 +29,7 @@ import { cache } from '../../utils/cache.js';
 import { logger } from '../../utils/logger.js';
 import { getModuleStates, type ModuleStates } from './moduleGate.js';
 import { computeSetupJourney } from './setupJourney.js';
+import { collectBrokenReferences, type BrokenReference } from './settingReferences.js';
 
 const GUILD_TTL_SECONDS = 30;
 const VIEWER_TTL_SECONDS = 30;
@@ -78,118 +78,6 @@ const REQUIRED_BOT_PERMISSIONS: Array<[bigint, string]> = [
 export function missingBotPermissions(bits: bigint): string[] {
   if ((bits & PermissionFlagsBits.Administrator) === PermissionFlagsBits.Administrator) return [];
   return REQUIRED_BOT_PERMISSIONS.filter(([flag]) => (bits & flag) !== flag).map(([, label]) => label);
-}
-
-// ─────────────────────── Salons et roles supprimes ───────────────────────
-
-type ReferenceKind = 'channel' | 'role';
-
-/**
- * Colonnes de `Guild` qui designent un salon ou un role Discord. Liste tenue a
- * la main : `youtubeChannelId` porte une chaine YouTube, pas un salon, et
- * d'autres colonnes ne servent plus.
- */
-const GUILD_REFERENCES = [
-  { field: 'logChannelId', kind: 'channel', label: 'Salon de logs', href: '/logs/config' },
-  { field: 'sanctionAlertChannelId', kind: 'channel', label: 'Salon des alertes de sanction', href: '/security/sanctions/settings' },
-  { field: 'moderatorRoleId', kind: 'role', label: 'Rôle modérateur', href: '/security/sanctions/settings' },
-  { field: 'baseStaffRoleId', kind: 'role', label: 'Rôle staff de base', href: '/management/salons' },
-  { field: 'chiefStaffRoleId', kind: 'role', label: 'Rôle chef du staff', href: '/management/salons' },
-  { field: 'regulationChannelId', kind: 'channel', label: 'Salon du règlement', href: '/regulation' },
-  { field: 'regulationRoleId', kind: 'role', label: 'Rôle du règlement', href: '/regulation' },
-  { field: 'publicChannelId', kind: 'channel', label: "Salon d'accueil", href: '/announcement/welcome' },
-  { field: 'configChannelId', kind: 'channel', label: 'Salon de configuration', href: '/management/salons' },
-  { field: 'staffAnnouncementChannelId', kind: 'channel', label: 'Salon des annonces staff', href: '/management/salons' },
-  { field: 'meetingAnnouncementChannelId', kind: 'channel', label: 'Salon des annonces de réunion', href: '/planning/meeting' },
-  { field: 'meetingVoiceChannelId', kind: 'channel', label: 'Salon vocal des réunions', href: '/planning/meeting' },
-  { field: 'eventAnnouncementChannelId', kind: 'channel', label: 'Salon des annonces d’événements', href: '/events' },
-  { field: 'newsChannelId', kind: 'channel', label: 'Salon des actualités', href: '/news/configs' },
-  { field: 'digestChannelId', kind: 'channel', label: 'Salon du résumé', href: '/management/salons' },
-  { field: 'ticketCategoryId', kind: 'channel', label: 'Catégorie des tickets', href: '/tickets/config' },
-  { field: 'ticketChannelId', kind: 'channel', label: 'Salon du panneau de tickets', href: '/tickets/config' },
-  { field: 'ticketStaffRoleId', kind: 'role', label: 'Rôle staff des tickets', href: '/tickets/config' },
-  { field: 'ticketLogChannelId', kind: 'channel', label: 'Salon de logs des tickets', href: '/tickets/config' },
-  { field: 'ticketApprovalChannelId', kind: 'channel', label: 'Salon de validation des tickets', href: '/tickets/config' },
-  { field: 'ticketArchiveCategoryId', kind: 'channel', label: "Catégorie d'archive des tickets", href: '/tickets/config' },
-  { field: 'recruitmentCategoryId', kind: 'channel', label: 'Catégorie du recrutement', href: '/recruitment' },
-  { field: 'recruitmentLogChannelId', kind: 'channel', label: 'Salon de logs du recrutement', href: '/recruitment' },
-  { field: 'verificationChannelId', kind: 'channel', label: 'Salon de vérification', href: '/security/accounts/verification' },
-  { field: 'verificationRoleId', kind: 'role', label: 'Rôle vérifié', href: '/security/accounts/verification' },
-  { field: 'verificationLogChannelId', kind: 'channel', label: 'Salon de logs de vérification', href: '/security/accounts/verification' },
-  { field: 'tempVoiceChannelId', kind: 'channel', label: 'Salon des vocaux temporaires', href: '/channels-management' },
-  { field: 'tempVoiceCategoryId', kind: 'channel', label: 'Catégorie des vocaux temporaires', href: '/channels-management' },
-  { field: 'economyChannelId', kind: 'channel', label: "Salon de l'économie", href: '/economy/config' },
-  { field: 'dropChannelId', kind: 'channel', label: 'Salon des drops', href: '/drops' },
-] as const satisfies ReadonlyArray<{ field: string; kind: ReferenceKind; label: string; href: string }>;
-
-type GuildReferenceField = (typeof GUILD_REFERENCES)[number]['field'];
-
-export type BrokenReference = { id: string; label: string; href: string };
-
-type ReferenceCandidate = { key: string; kind: ReferenceKind; value: string | null | undefined; label: string; href: string };
-
-/** References dont la cible n'existe plus sur le serveur. */
-export function findBrokenReferences(
-  candidates: ReferenceCandidate[],
-  exists: (kind: ReferenceKind, id: string) => boolean,
-): BrokenReference[] {
-  return candidates
-    .filter((candidate) => typeof candidate.value === 'string' && candidate.value.length > 0)
-    .filter((candidate) => !exists(candidate.kind, candidate.value as string))
-    .map((candidate) => ({ id: candidate.key, label: candidate.label, href: candidate.href }));
-}
-
-const GUILD_REFERENCE_SELECT = Object.fromEntries(
-  GUILD_REFERENCES.map((reference) => [reference.field, true]),
-) as Record<GuildReferenceField, true>;
-
-async function collectBrokenReferences(guildId: string, discordGuild: DiscordGuild, modules: ModuleStates) {
-  const [guildRow, featureConfigs] = await Promise.all([
-    prisma.guild.findUnique({ where: { id: guildId }, select: GUILD_REFERENCE_SELECT }),
-    prisma.dashboardFeatureConfig.findMany({
-      where: { guildId, enabled: true },
-      select: {
-        featureKey: true,
-        channelId: true,
-        secondaryChannelId: true,
-        requiredRoleId: true,
-        notificationRoleId: true,
-      },
-    }),
-  ]);
-
-  const candidates: ReferenceCandidate[] = [];
-  if (guildRow) {
-    for (const reference of GUILD_REFERENCES) {
-      candidates.push({
-        key: reference.field,
-        kind: reference.kind,
-        value: guildRow[reference.field],
-        label: reference.label,
-        href: reference.href,
-      });
-    }
-  }
-
-  // Les modules eteints gardent leur ligne : un salon supprime depuis ne gene
-  // personne tant que le module ne tourne pas.
-  const moduleNames = new Map(MODULE_REGISTRY.map((mod) => [mod.key, mod]));
-  for (const config of featureConfigs) {
-    if (modules[config.featureKey] === false) continue;
-    const mod = moduleNames.get(config.featureKey);
-    const name = mod?.name ?? config.featureKey;
-    const href = `/management/salons`;
-    candidates.push(
-      { key: `${config.featureKey}:channel`, kind: 'channel', value: config.channelId, label: `${name} · salon`, href },
-      { key: `${config.featureKey}:secondary`, kind: 'channel', value: config.secondaryChannelId, label: `${name} · salon secondaire`, href },
-      { key: `${config.featureKey}:role`, kind: 'role', value: config.requiredRoleId, label: `${name} · rôle requis`, href },
-      { key: `${config.featureKey}:notify`, kind: 'role', value: config.notificationRoleId, label: `${name} · rôle prévenu`, href },
-    );
-  }
-
-  return findBrokenReferences(candidates, (kind, id) =>
-    kind === 'channel' ? discordGuild.channels.cache.has(id) : discordGuild.roles.cache.has(id),
-  );
 }
 
 // ─────────────────────────────── Files ───────────────────────────────
@@ -567,7 +455,7 @@ async function buildGuildSnapshot(client: Client, guildId: string, modules: Modu
       severity: 'critical',
       count: broken.length,
       href: broken[0].href,
-      preview: broken.map((reference) => ({ id: reference.id, label: reference.label })),
+      preview: broken,
     });
   }
 

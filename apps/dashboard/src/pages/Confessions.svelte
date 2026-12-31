@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { router } from 'tinro';
+  import { pageTabItems } from '../lib/config/pageTabs';
+  import { activePageTab, openPageTab } from '../lib/tabRouting';
   import { onDestroy, onMount, untrack } from 'svelte';
   import {
     fetchConfessionsData,
@@ -22,7 +25,7 @@
   import Button from '../lib/components/ui/Button.svelte';
   import Callout from '../lib/components/ui/Callout.svelte';
   import Field from '../lib/components/ui/Field.svelte';
-  import Tabs, { type TabItem } from '../lib/components/ui/Tabs.svelte';
+  import Tabs from '../lib/components/ui/Tabs.svelte';
 
   type Tab = 'messages' | 'reveals' | 'settings';
 
@@ -33,7 +36,6 @@
   let data = $state<ConfessionsData | null>(null);
   let saved = $state<ConfessionSettings>({ ...EMPTY });
   let form = $state<ConfessionSettings>({ ...EMPTY });
-  let activeTab = $state<Tab>('messages');
 
   const canManageSettings = $derived(!!dashboardStore.state.access?.canManageSettings);
   const dirty = $derived(JSON.stringify(form) !== JSON.stringify(saved));
@@ -41,11 +43,11 @@
   const channelOptions = $derived(
     (dashboardStore.state.discordChannels || []).map((channel) => ({ id: channel.id, name: channelDisplayName(channel) }))
   );
-  const tabItems = $derived<TabItem[]>([
-    { id: 'messages', label: m.cfs_tab_messages(), icon: 'MessageCircle' },
-    { id: 'reveals', label: m.cfs_tab_reveals(), icon: 'Eye' },
-    { id: 'settings', label: m.cfs_tab_settings(), icon: 'Gears', badge: dirty ? m.cfs_tab_modified() : undefined },
-  ]);
+  const tabItems = $derived(pageTabItems('/confessions', undefined, {
+    settings: dirty ? m.cfs_tab_modified() : undefined,
+  }));
+  const activeTab = $derived(activePageTab('/confessions', tabItems, $router.path) as Tab);
+  const openTab = (id: Tab) => openPageTab('/confessions', tabItems, id);
 
   function applyConfig(config: ConfessionSettings) {
     saved = { ...config };
@@ -142,7 +144,7 @@
 {/snippet}
 
 <ModulePage title={m.cfs_title()} description={m.cfs_desc()} icon="message-circle" featureKey="confessions">
-  <Tabs label={m.cfs_tabs_label()} tabs={tabItems} active={activeTab} onchange={(id) => (activeTab = id as Tab)} class="mb-6" />
+  <Tabs label={m.cfs_tabs_label()} tabs={tabItems} active={activeTab} onchange={(id) => openTab(id as Tab)} class="mb-6" />
 
   {#if loading}
     <div class="space-y-6">
@@ -156,7 +158,7 @@
       <Callout variant="info" title={m.cfs_setup_title()} class="mb-4">
         <p>{m.cfs_setup_desc()}</p>
         {#snippet actions()}
-          <Button size="sm" icon="Gears" onclick={() => (activeTab = 'settings')}>{m.cfs_setup_action()}</Button>
+          <Button size="sm" icon="Gears" onclick={() => openTab('settings')}>{m.cfs_setup_action()}</Button>
         {/snippet}
       </Callout>
     {/if}

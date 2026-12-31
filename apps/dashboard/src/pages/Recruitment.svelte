@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { router } from 'tinro';
+  import { pageTabItems } from '../lib/config/pageTabs';
+  import { activePageTab, openPageTab } from '../lib/tabRouting';
   import AiAssist from '../lib/components/AiAssist.svelte';
   import { userPrefs } from '../lib/stores/userPreferences.svelte';
   import { modKey } from '../lib/platform';
@@ -462,7 +465,9 @@
   }
 
   // ── Google Forms ────────────────────────────────────────
-  let activeTab = $state<'candidatures' | 'google-forms'>('candidatures');
+  type Tab = 'candidatures' | 'google-forms';
+  const tabItems = $derived(pageTabItems('/recruitment'));
+  const activeTab = $derived(activePageTab('/recruitment', tabItems, $router.path) as Tab);
   let forms = $state<RecruitmentForm[]>([]);
   let formsLoading = $state(false);
   let formsError = $state('');
@@ -599,12 +604,9 @@
     <div class="flex flex-wrap items-center gap-2">
       <Tabs
         label={m.nav_recruitment()}
-        tabs={[
-          { id: 'candidatures', label: m.recruit_tab_applications(), icon: 'people' },
-          { id: 'google-forms', label: m.recruit_tab_google_forms(), icon: 'description' },
-        ]}
+        tabs={tabItems}
         active={activeTab}
-        onchange={(id) => (activeTab = id as typeof activeTab)}
+        onchange={(id) => openPageTab('/recruitment', tabItems, id)}
       />
       <ExportDropdown
         onExportCSV={() => exportCandidatures('csv')}

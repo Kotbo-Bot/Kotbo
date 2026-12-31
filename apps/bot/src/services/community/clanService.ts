@@ -7,6 +7,7 @@ import type { ClanMemberContribution } from '@prisma/client';
 import { MAX_CLAN_SEASON_POINTS } from '@kotbo/shared';
 import { isModuleEnabled } from '../core/moduleGate.js';
 import { queueClanPointsFeed, type ClanPointsFeedGroup } from './clanPointsFeedService.js';
+import { announceClanLeaders, presentSeasonResults, readSeasonContributions, replaceLeaderRoles, sendToClanHeadquarters } from './clanSeasonLeaders.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { resolveGuildLocale } from '../../utils/i18n.js';
 
@@ -1300,49 +1301,15 @@ export async function handleEndSeason(
     const clans = await prisma.clan.findMany({ where: { guildId } });
     if (clans.length === 0) return;
 
-    // 2. Calculer les totaux d'XP par clan pour la saison et trouver TOUS les clans gagnants (ex æquo)
-    const clansWithXp = await Promise.all(
-      clans.map(async (clan) => {
-        const aggregate = await prisma.clanMemberContribution.aggregate({
-          where: { guildId, clanId: clan.id, season: currentSeason },
-          _sum: { xp: true },
-        });
-        const totalXp = aggregate._sum.xp ?? 0;
-        return { clan, totalXp };
-      })
-    );
-
-    const maxClanXp = Math.max(...clansWithXp.map((item) => item.totalXp), 0);
-    const winningClans = maxClanXp > 0
-      ? clansWithXp.filter((item) => item.totalXp === maxClanXp).map((item) => item.clan)
-      : [];
-
     // Récupérer le serveur Discord
     const discordGuild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
     if (!discordGuild) return;
     const locale = await resolveGuildLocale(guildId, discordGuild.preferredLocale);
     const numberLocale = locale === 'fr' ? 'fr-FR' : 'en-US';
 
-    // Nettoyer les anciens rôles de chefs de clan de tous les clans
-    if (guildSettings.clanRewardLeaderRole) {
-      for (const clan of clans) {
-        if (!clan.leaderRoleId) continue;
-        try {
-          const role = discordGuild.roles.cache.get(clan.leaderRoleId)
-            || await discordGuild.roles.fetch(clan.leaderRoleId).catch(() => null);
-          if (role) {
-            const membersWithRole = Array.from(role.members.values());
-            await Promise.all(
-              membersWithRole.map((roleMember) =>
-                roleMember.roles.remove(clan.leaderRoleId!, m.x3_clan_season_leader_reset_reason({ season: currentSeason }, { locale })).catch(() => null)
-              )
-            );
-          }
-        } catch (err) {
-          logger.warn('ClanService', `Erreur lors du nettoyage du rôle de chef ${clan.leaderRoleId}:`, err);
-        }
-      }
-    }
+    // 2. Clans gagnants et chefs de chaque clan, ex æquo compris
+    const { winners: winningClans, bestTotal: maxClanXp, leaders: clanLeadersMap } =
+      await presentSeasonResults({ guild: discordGuild, clans, contributions: await readSeasonContributions(guildId, currentSeason) });
 
     // Podium des parieurs de la saison. Calculé après le règlement des paris
     // ouverts, plus haut : ceux-ci sont alors remboursés et absents du palmarès,
@@ -1354,9 +1321,6 @@ export async function handleEndSeason(
     } catch (err) {
       logger.error('ClanService', `Récompenses des parieurs de la saison ${currentSeason} impossibles sur ${guildId} :`, err);
     }
-
-    // Map pour stocker les chefs (éventuellement multiples par clan en cas d'ex æquo)
-    const clanLeadersMap = new Map<string, { userIds: string[]; xp: number }>();
 
     // 3. Traiter le(s) vainqueur(s)
     if (winningClans.length > 0) {
@@ -1372,45 +1336,15 @@ export async function handleEndSeason(
       });
     }
 
-    // 4. Attribuer les rôles de chefs pour TOUS les ex æquo de chaque clan
-    for (const { clan, totalXp } of clansWithXp) {
-      // Un clan dont le score a été ramené à zéro - retrait manuel décidé par
-      // un administrateur - ne sacre personne : les lignes des membres sont
-      // restées intactes, et sans ce garde-fou le clan sanctionné couronnait
-      // quand même son meilleur contributeur.
-      if (totalXp <= 0) continue;
-
-      const topContrib = await prisma.clanMemberContribution.findFirst({
-        where: { guildId, clanId: clan.id, season: currentSeason, userId: { not: 'system_manual_points' } },
-        orderBy: { xp: 'desc' },
+    // 4. Passer les rôles de chef des anciens aux nouveaux, ex æquo compris
+    if (guildSettings.clanRewardLeaderRole) {
+      await replaceLeaderRoles({
+        guild: discordGuild,
+        clans,
+        leaders: clanLeadersMap,
+        removeReason: m.x3_clan_season_leader_reset_reason({ season: currentSeason }, { locale }),
+        addReason: (clan) => m.x3_clan_season_leader_reason({ clan, season: currentSeason }, { locale }),
       });
-
-      if (topContrib && topContrib.xp > 0) {
-        const topContributors = await prisma.clanMemberContribution.findMany({
-          where: {
-            guildId,
-            clanId: clan.id,
-            season: currentSeason,
-            userId: { not: 'system_manual_points' },
-            xp: topContrib.xp,
-          },
-        });
-
-        const topUserIds = topContributors.map((c) => c.userId);
-        clanLeadersMap.set(clan.id, { userIds: topUserIds, xp: topContrib.xp });
-
-        if (guildSettings.clanRewardLeaderRole && clan.leaderRoleId) {
-          for (const userId of topUserIds) {
-            const member = discordGuild.members.cache.get(userId)
-              || await discordGuild.members.fetch(userId).catch(() => null);
-            if (member) {
-              await member.roles.add(clan.leaderRoleId, m.x3_clan_season_leader_reason({ clan: clan.name, season: currentSeason }, { locale })).catch((err) => {
-                logger.warn('ClanService', `Impossible d'attribuer le rôle de chef du clan ${clan.name} à ${member.user.tag}:`, err);
-              });
-            }
-          }
-        }
-      }
     }
 
     // 5. Envoyer l'annonce globale de fin de saison (avec gestion ex æquo)
@@ -1508,47 +1442,44 @@ export async function handleEndSeason(
 
     // 6. Envoyer l'annonce interne dans le QG de CHAQUE clan gagnant (ex æquo pris en compte)
     for (const winningClan of winningClans) {
-      if (!winningClan.generalChannelId) continue;
-      try {
-        const qgChannel = discordGuild.channels.cache.get(winningClan.generalChannelId)
-          || await discordGuild.channels.fetch(winningClan.generalChannelId).catch(() => null);
+      const isTie = winningClans.length > 1;
+      const otherWinners = winningClans.filter((c) => c.id !== winningClan.id).map((c) => `**${c.name}**`).join(m.x3_clan_and({}, { locale }));
 
-        if (qgChannel && qgChannel.isTextBased()) {
-          const isTie = winningClans.length > 1;
-          const otherWinners = winningClans.filter((c) => c.id !== winningClan.id).map((c) => `**${c.name}**`).join(m.x3_clan_and({}, { locale }));
+      const title = isTie
+        ? m.x3_clan_local_title_tie({ clan: winningClan.name }, { locale })
+        : m.x3_clan_local_title({ clan: winningClan.name }, { locale });
 
-          const title = isTie
-            ? m.x3_clan_local_title_tie({ clan: winningClan.name }, { locale })
-            : m.x3_clan_local_title({ clan: winningClan.name }, { locale });
+      const leaderData = clanLeadersMap.get(winningClan.id);
+      const leaderMentions = leaderData ? leaderData.userIds.map((u) => `<@${u}>`).join(', ') : '';
+      const leaderXpText = leaderData ? `${leaderData.xp.toLocaleString(numberLocale)} XP` : '';
 
-          const leaderData = clanLeadersMap.get(winningClan.id);
-          const leaderMentions = leaderData ? leaderData.userIds.map((u) => `<@${u}>`).join(', ') : '';
-          const leaderXpText = leaderData ? `${leaderData.xp.toLocaleString(numberLocale)} XP` : '';
+      let description: string = isTie
+        ? m.x3_clan_local_desc_tie({ season: currentSeason, others: otherWinners, xp: maxClanXp.toLocaleString(numberLocale) }, { locale })
+        : m.x3_clan_local_desc({ season: currentSeason }, { locale });
 
-          let description: string = isTie
-            ? m.x3_clan_local_desc_tie({ season: currentSeason, others: otherWinners, xp: maxClanXp.toLocaleString(numberLocale) }, { locale })
-            : m.x3_clan_local_desc({ season: currentSeason }, { locale });
-
-          description += m.x3_clan_local_rewards({ season: nextSeason }, { locale });
-          if (leaderMentions) {
-            const chefLabel = leaderData && leaderData.userIds.length > 1 ? m.x3_clan_local_chiefs_many({}, { locale }) : m.x3_clan_local_chiefs_one({}, { locale });
-            description += m.x3_clan_local_chief_greeting({ label: chefLabel, mentions: leaderMentions, xp: leaderXpText }, { locale });
-          }
-
-          const localEmbed = new EmbedBuilder()
-            .setTitle(title)
-            .setDescription(description)
-            .setColor(0x10B981) // Green
-            .setTimestamp();
-
-          await qgChannel.send({ embeds: [localEmbed] }).catch((err) => {
-            logger.warn('ClanService', `Impossible d'envoyer l'annonce locale de victoire dans le QG de ${winningClan.name}:`, err);
-          });
-        }
-      } catch (err) {
-        logger.error('ClanService', `Erreur lors de l'envoi de l'annonce locale QG pour le clan ${winningClan.name}:`, err);
+      description += m.x3_clan_local_rewards({ season: nextSeason }, { locale });
+      if (leaderMentions) {
+        const chefLabel = leaderData && leaderData.userIds.length > 1 ? m.x3_clan_local_chiefs_many({}, { locale }) : m.x3_clan_local_chiefs_one({}, { locale });
+        description += m.x3_clan_local_chief_greeting({ label: chefLabel, mentions: leaderMentions, xp: leaderXpText }, { locale });
       }
+
+      const localEmbed = new EmbedBuilder()
+        .setTitle(title)
+        .setDescription(description)
+        .setColor(0x10B981) // Green
+        .setTimestamp();
+
+      await sendToClanHeadquarters(discordGuild, winningClan, localEmbed, leaderData?.userIds);
     }
+
+    // 7. Les autres clans apprennent eux aussi qui devient chef ; les gagnants viennent de le lire.
+    await announceClanLeaders({
+      guild: discordGuild,
+      clans: clans.filter((clan) => !winningClans.includes(clan)),
+      leaders: clanLeadersMap,
+      season: currentSeason,
+      locale,
+    });
   } catch (err) {
     logger.error('ClanService', `Erreur critique lors de la fin de saison de clans pour le serveur ${guildId}:`, err);
   }
