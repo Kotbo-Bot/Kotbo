@@ -24,10 +24,11 @@ import {
 } from 'discord.js';
 import type { RaidProtectionConfig } from '@prisma/client';
 import { logger } from '../../utils/logger.js';
+import { withLock } from '../../utils/keyedLock.js';
 import { getRaidProtectionConfig } from './raidProtectionService.js';
 import { applyAutoSanction, autoSanctionLabel, normalizeAutoSanction } from './autoSanction.js';
 import { deleteFilteredMessage } from './discordAutoModMarks.js';
-import { getActiveJail, isJailConfigured, releaseJail } from './jailService.js';
+import { getActiveJail, isJailConfigured, jailSyncKey, releaseJail } from './jailService.js';
 import { registerJailSanction } from './sanctionService.js';
 import { resolveEventLogChannel } from '../../utils/logDispatch.js';
 import * as m from '../../lib/paraglide/messages.js';
@@ -222,6 +223,10 @@ function displayedTagGuild(member: GuildMember): { guildId: string; tag: string 
  */
 export async function syncServerTagQuarantine(member: GuildMember, config?: RaidProtectionConfig | null): Promise<void> {
   if (member.user.bot || isStaff(member)) return;
+  await withLock(jailSyncKey(member), () => syncServerTagQuarantineLocked(member, config));
+}
+
+async function syncServerTagQuarantineLocked(member: GuildMember, config?: RaidProtectionConfig | null): Promise<void> {
   const cfg = config ?? (await getRaidProtectionConfig(member.guild.id));
   if (!cfg) return;
 
@@ -237,7 +242,7 @@ export async function syncServerTagQuarantine(member: GuildMember, config?: Raid
     if (!member.manageable) return;
     const o = { locale: await resolveGuildLocale(member.guild.id, member.guild.preferredLocale) };
     const reason = m.x7_otherservers_tag_reason({ tag: tag.tag ? ` (${tag.tag})` : '' }, o);
-    await registerJailSanction({
+    const jailed = await registerJailSanction({
       guildId: member.guild.id,
       target: { id: member.id, tag: member.user.tag },
       moderator: { id: member.client.user.id, tag: member.client.user.tag },
@@ -246,7 +251,11 @@ export async function syncServerTagQuarantine(member: GuildMember, config?: Raid
       member,
       source: 'SERVER_TAG',
       client: member.client,
-    }).catch((err) => logger.warn('OtherServers', `Quarantaine de tag impossible (${member.id}): ${String(err)}`));
+    }).then(() => true, (err) => {
+      logger.warn('OtherServers', `Quarantaine de tag impossible (${member.id}): ${String(err)}`);
+      return false;
+    });
+    if (!jailed) return;
     await member
       .send(m.x7_otherservers_tag_dm({ guild: member.guild.name }, o))
       .catch(() => null);

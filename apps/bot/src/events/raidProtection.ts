@@ -1,4 +1,4 @@
-import { type Client, Events, type GuildBasedChannel, type GuildMember, type Invite, type Message, type PartialGuildMember, type PartialUser, type Typing, type User, type VoiceState } from 'discord.js';
+import { type Client, Events, type GuildBasedChannel, type GuildMember, type Invite, type Message, type PartialGuildMember, type PartialUser, PermissionFlagsBits, type Typing, type User, type VoiceState } from 'discord.js';
 import { logger } from '../utils/logger.js';
 import { getRaidProtectionConfig } from '../services/moderation/raidProtectionService.js';
 import { admitJoiningMember } from '../services/moderation/joinAdmissionService.js';
@@ -62,6 +62,8 @@ export function registerRaidProtectionListener(client: Client): void {
       if (!config?.jailRoleId) return;
       // Un salon qui hérite de sa catégorie en a déjà le refus.
       if ('permissionsLocked' in channel && channel.permissionsLocked && channel.parentId) return;
+      // Ouvert au rôle Jail dès sa création : c'est le salon de quarantaine, pas encore enregistré.
+      if ('permissionOverwrites' in channel && channel.permissionOverwrites.cache.get(config.jailRoleId)?.allow.has(PermissionFlagsBits.ViewChannel)) return;
       await applyJailOverwrite(channel, config.jailRoleId, config.jailChannelId);
     } catch (err) {
       logger.debug('RaidProtection', `Refus Jail non posé sur le salon ${channel.id}: ${String(err)}`);

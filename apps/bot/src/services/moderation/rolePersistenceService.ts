@@ -49,7 +49,8 @@ export async function snapshotDepartingMemberRoles(
 
   const guildId = member.guild.id;
   const currentRoleIds = member.roles.cache
-    .filter((role) => role.id !== guildId && !role.managed && matchesMode(config, role.id))
+    // Le rôle Jail suit la quarantaine (reposé au retour si elle dure encore), pas cette trace.
+    .filter((role) => role.id !== guildId && role.id !== config.jailRoleId && !role.managed && matchesMode(config, role.id))
     .map((role) => role.id);
 
   // Une trace encore présente signifie que les rôles n'ont pas été rendus pendant
@@ -109,7 +110,7 @@ export async function restorePersistedRoles(member: GuildMember, config: RaidPro
   const restorable = snapshot.roleIds.filter((roleId) => {
     const role = guild.roles.cache.get(roleId);
     if (!role || role.managed || role.id === guild.id) return false;
-    if (verificationRoleIds.has(role.id)) return false;
+    if (verificationRoleIds.has(role.id) || role.id === config.jailRoleId) return false;
     if (isPrivileged(role) && !restoreStaff) return false;
     if (role.position >= me.roles.highest.position) return false;
     if (member.roles.cache.has(role.id)) return false;
@@ -118,7 +119,8 @@ export async function restorePersistedRoles(member: GuildMember, config: RaidPro
 
   if (restorable.length > 0) {
     try {
-      await member.roles.add(restorable, 'Rôles rendus au retour du membre');
+      // Un par un : l'ajout groupé réécrit la liste entière et effacerait les rôles que l'accueil vient de donner.
+      for (const roleId of restorable) await member.roles.add(roleId, 'Rôles rendus au retour du membre');
     } catch (err) {
       logger.error('RolePersistence', `Restauration des rôles impossible pour ${member.id} sur ${guild.id}`, err);
       return;

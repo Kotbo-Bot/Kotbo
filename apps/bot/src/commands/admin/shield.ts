@@ -10,17 +10,23 @@ import type { SlashCommandDefinition } from '../../commands.js';
 import { errorEmbed, successEmbed } from '../../utils/embeds.js';
 import { getRaidProtectionConfig } from '../../services/moderation/raidProtectionService.js';
 import {
-  SHIELD_LEVELS,
   isShieldLevel,
   postShieldPanel,
   setShieldLevel,
+  shieldLevelMeta,
   type ShieldLevel,
 } from '../../services/moderation/shieldService.js';
 import * as m from '../../lib/paraglide/messages.js';
-import { getEffectiveLocale } from '../../utils/i18n.js';
+import { getEffectiveLocale, type BotLocale } from '../../utils/i18n.js';
+
+function levelLabel(level: ShieldLevel, locale: BotLocale): string {
+  const meta = shieldLevelMeta(level, locale);
+  return `${meta.emoji} ${level} - ${meta.name}`;
+}
 
 const LEVEL_CHOICES = ([5, 4, 3, 2, 1] as ShieldLevel[]).map((level) => ({
-  name: `${SHIELD_LEVELS[level].emoji} ${level} - ${SHIELD_LEVELS[level].name}`,
+  name: levelLabel(level, 'en'),
+  name_localizations: { fr: levelLabel(level, 'fr') },
   value: level,
 }));
 
@@ -75,7 +81,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     if (!isShieldLevel(level)) return;
     await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
     const result = await setShieldLevel(guild, level, interaction.user.id);
-    const meta = SHIELD_LEVELS[level];
+    const meta = shieldLevelMeta(level, locale);
     const embed = successEmbed(`${meta.emoji} ${m.x1_shield_title({level, name: meta.name}, { locale })}`, meta.summary);
     if (result.warnings.length) embed.addFields({ name: m.x1_shield_partial({}, { locale }), value: result.warnings.map((w) => `• ${w}`).join('\n').slice(0, 1024) });
     await interaction.editReply({ embeds: [embed] });
@@ -94,7 +100,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
 
   const config = await getRaidProtectionConfig(guild.id);
   const level = (isShieldLevel(config?.shieldLevel) ? config!.shieldLevel : 5) as ShieldLevel;
-  const meta = SHIELD_LEVELS[level];
+  const meta = shieldLevelMeta(level, locale);
   const embed = new EmbedBuilder()
     .setColor(meta.color)
     .setTitle(`${meta.emoji} ${m.x1_shield_title({level, name: meta.name}, { locale })}`)

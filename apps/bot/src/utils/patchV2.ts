@@ -350,6 +350,42 @@ export function messageEstV2(message: unknown): boolean {
   return isV2Message(message);
 }
 
+type RawNode = { type?: number; content?: string; accent_color?: number; components?: RawNode[] };
+
+/** Contenu d'un message V2 sans ses rangées de boutons et de menus, prêt à être renvoyé. */
+function contentWithoutRows(message: unknown): RawNode[] {
+  const strip = (nodes: RawNode[]): RawNode[] => nodes
+    .filter((node) => node.type !== discord.ComponentType.ActionRow)
+    .map((node) => (node.type === discord.ComponentType.Container ? { ...node, components: strip(node.components ?? []) } : node))
+    .filter((node) => node.type !== discord.ComponentType.Container || node.components!.length > 0);
+  const components = (message as { components?: { toJSON?: () => unknown }[] } | null)?.components ?? [];
+  return strip(components.map((component) => (component.toJSON?.() ?? component) as RawNode));
+}
+
+/**
+ * Fige un message après décision : garde son contenu, retire ses boutons et
+ * ajoute la ligne `note`. Un message V2 n'a plus d'embeds à relire.
+ */
+export async function freezeMessage(message: discord.Message, note: string, accentColor?: number): Promise<void> {
+  if (isV2Message(message)) {
+    const components = contentWithoutRows(message);
+    const container = components.find((node) => node.type === discord.ComponentType.Container);
+    const line: RawNode = { type: discord.ComponentType.TextDisplay, content: note };
+    if (container) {
+      container.components!.push(line);
+      if (accentColor !== undefined) container.accent_color = accentColor;
+    } else {
+      components.push(line);
+    }
+    const payload = { components, flags: discord.MessageFlags.IsComponentsV2, allowedMentions: { parse: [] } };
+    // Refus possible (message déjà à la taille maximale) : les boutons partent quand même.
+    if (await message.edit(payload as discord.MessageEditOptions).catch(() => null)) return;
+  } else if (await message.edit({ content: [message.content, note].filter(Boolean).join('\n'), components: [], allowedMentions: { parse: [] } }).catch(() => null)) {
+    return;
+  }
+  await message.edit({ components: [] }).catch(() => null);
+}
+
 // update()/edit() target an existing message: if that message is already
 // Components V2, Discord rejects legacy fields (content/embeds) even when
 // transformPayload left them alone (e.g. content-only payloads with no
@@ -388,6 +424,19 @@ export function transformUpdatePayload(options: unknown, targetMessage: unknown)
       delete payload.embeds;
     }
     payload.flags = patchFlags(payload.flags);
+  }
+
+  // « Retire les boutons » (`components: []`) viderait un message V2, dont tout
+  // le contenu est fait de composants : Discord refuse. On renvoie le contenu.
+  if (Array.isArray(payload.components) && payload.components.length === 0) {
+    const kept = contentWithoutRows(targetMessage);
+    if (kept.length > 0) {
+      payload.components = kept;
+      if (payload.content === null) delete payload.content;
+      if (Array.isArray(payload.embeds) && payload.embeds.length === 0) delete payload.embeds;
+      payload.allowedMentions ??= { parse: [] };
+      payload.flags = patchFlags(payload.flags);
+    }
   }
 
   return transformed;

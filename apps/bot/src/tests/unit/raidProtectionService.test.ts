@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from 'bun:test';
-import type { Client, Guild } from 'discord.js';
+import type { Client, Guild, GuildMember } from 'discord.js';
 import type { RaidProtectionConfig } from '@prisma/client';
 
 let row = {} as RaidProtectionConfig;
@@ -21,7 +21,7 @@ mock.module('../../utils/cache.js', () => ({
 }));
 mock.module('../../services/notifications/notifyService.js', () => ({ notifyJoinBlocked: async () => {} }));
 
-const { activateRaidMode, deactivateRaidMode, renewActiveLocks } = await import('../../services/moderation/raidProtectionService.js');
+const { activateRaidMode, deactivateRaidMode, renewActiveLocks, trackJoinAndDetectRaid } = await import('../../services/moderation/raidProtectionService.js');
 
 describe('renouvellement du DM lock', () => {
   test('Discord n’est rappelé qu’en fin de fenêtre de 24h', async () => {
@@ -37,6 +37,16 @@ describe('renouvellement du DM lock', () => {
     guild.incidentsData = inHours(1);
     await renewActiveLocks(client);
     expect(setIncidentActions).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('détection de raid', () => {
+  test('des arrivées simultanées au-delà du seuil n’activent le raid mode qu’une fois', async () => {
+    row = { guildId: 'vague', antiRaidEnabled: true, antiRaidAction: 'CAPTCHA', antiRaidJoinThreshold: 2, antiRaidJoinWindowSec: 60, raidModeActive: false, antiRaidAlertChannelId: null } as RaidProtectionConfig;
+    const stale = { ...row };
+    const member = { guild: { id: 'vague', name: 'V' } } as unknown as GuildMember;
+    const results = await Promise.all([1, 2, 3, 4].map(() => trackJoinAndDetectRaid(member, stale)));
+    expect(results.filter(Boolean)).toHaveLength(1);
   });
 });
 

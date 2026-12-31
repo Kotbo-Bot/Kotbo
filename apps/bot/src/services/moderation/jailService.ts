@@ -26,6 +26,7 @@ import type { RaidProtectionConfig } from '@prisma/client';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { getRaidProtectionConfig, upsertRaidProtectionConfig } from './raidProtectionService.js';
+import { withLock } from '../../utils/keyedLock.js';
 import { hasJailLock, lockedNickname } from './jailNickname.js';
 import { LocalizedError } from '../../utils/userFacingError.js';
 import * as m from '../../lib/paraglide/messages.js';
@@ -152,14 +153,21 @@ function strippableRoles(member: GuildMember, jailRoleId: string): string[] {
  * de registerJailSanction. Si le membre est déjà en jail, la ligne est mise à
  * jour sans lui retirer à nouveau des rôles qu'il n'a plus.
  */
-export async function imprison(params: {
+export function imprison(params: ImprisonParams): Promise<void> {
+  // Deux mises en quarantaine à la fois : la seconde lirait des rôles déjà retirés.
+  return withLock(`imprison:${params.member.guild.id}:${params.member.id}`, () => imprisonLocked(params));
+}
+
+type ImprisonParams = {
   member: GuildMember;
   source: JailSource;
   reason: string;
   releaseAt: Date | null;
   sanctionId?: string | null;
   auditReason: string;
-}): Promise<void> {
+};
+
+async function imprisonLocked(params: ImprisonParams): Promise<void> {
   const { member } = params;
   const role = await getJailRole(member.guild);
   if (!role) throw new JailNotConfiguredError();
@@ -381,6 +389,13 @@ export function isMemberDiscordQuarantined(member: GuildMember, locale: BotLocal
  */
 export async function syncDiscordQuarantine(member: GuildMember, config?: RaidProtectionConfig | null): Promise<void> {
   if (member.user.bot || member.permissions.has(PermissionFlagsBits.Administrator)) return;
+  await withLock(jailSyncKey(member), () => syncDiscordQuarantineLocked(member, config));
+}
+
+/** Clé commune aux synchronisations : deux changements de profil rapprochés n'ouvrent qu'une quarantaine. */
+export const jailSyncKey = (member: GuildMember) => `jail-sync:${member.guild.id}:${member.id}`;
+
+async function syncDiscordQuarantineLocked(member: GuildMember, config?: RaidProtectionConfig | null): Promise<void> {
   const cfg = config ?? (await getRaidProtectionConfig(member.guild.id));
   if (!cfg) return;
 
@@ -397,7 +412,7 @@ export async function syncDiscordQuarantine(member: GuildMember, config?: RaidPr
     if (!member.manageable) return;
     const reason = m.x7_jail_discord_quarantine_reason({ reasons: reasons.join(', ') }, o);
     const { registerJailSanction } = await import('./sanctionService.js');
-    await registerJailSanction({
+    const jailed = await registerJailSanction({
       guildId: member.guild.id,
       target: { id: member.id, tag: member.user.tag },
       moderator: { id: member.client.user.id, tag: member.client.user.tag },
@@ -406,7 +421,11 @@ export async function syncDiscordQuarantine(member: GuildMember, config?: RaidPr
       member,
       source: 'DISCORD_QUARANTINE',
       client: member.client,
-    }).catch((err) => logger.warn('Jail', `Quarantaine Discord non synchronisée (${member.id}): ${String(err)}`));
+    }).then(() => true, (err) => {
+      logger.warn('Jail', `Quarantaine Discord non synchronisée (${member.id}): ${String(err)}`);
+      return false;
+    });
+    if (!jailed) return;
     await member
       .send(m.x7_jail_discord_quarantine_dm({ guild: member.guild.name, reasons: reasons.join(', ') }, o))
       .catch(() => null);

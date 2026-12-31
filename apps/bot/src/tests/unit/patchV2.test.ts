@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { Message, MessageFlags, TextDisplayBuilder, VoiceChannel } from 'discord.js';
-import { embedToV2, messageEstV2, sansConversionV2, transformUpdatePayload } from '../../utils/patchV2';
+import { embedToV2, freezeMessage, messageEstV2, sansConversionV2, transformUpdatePayload } from '../../utils/patchV2';
 
 const v2Message = {
   flags: { has: (f: number) => f === MessageFlags.IsComponentsV2 },
@@ -62,6 +62,26 @@ describe('transformUpdatePayload', () => {
 
     expect(payload.embeds).toBeUndefined();
     expect(payload.components.length).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe('retrait des boutons d’un message V2', () => {
+  const node = (json: object) => ({ toJSON: () => json });
+  const text = { type: 10, content: 'Alerte' };
+  const row = { type: 1, components: [{ type: 2 }] };
+  const target = { ...v2Message, components: [node({ type: 17, components: [text, row] }), node(row)] };
+
+  test('`components: []` garde le contenu et retire les seules rangées', () => {
+    const payload = transformUpdatePayload({ components: [] }, target) as { components: unknown[]; flags: unknown };
+    expect(payload.components).toEqual([{ type: 17, components: [text] }]);
+    expect(payload.flags).toContain(MessageFlags.IsComponentsV2);
+  });
+
+  test('freezeMessage ajoute la décision dans le conteneur', async () => {
+    const edits: { components: unknown[] }[] = [];
+    await freezeMessage({ ...target, edit: async (p: { components: unknown[] }) => { edits.push(p); return p; } } as unknown as Message, 'Approuvée', 0x57f287);
+    expect(edits).toHaveLength(1);
+    expect(edits[0]!.components).toEqual([{ type: 17, accent_color: 0x57f287, components: [text, { type: 10, content: 'Approuvée' }] }]);
   });
 });
 

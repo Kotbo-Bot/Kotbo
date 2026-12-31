@@ -193,6 +193,15 @@ export async function disableInviteEmergency(guild: Guild): Promise<void> {
 
 // ── Validation staff (boutons) ────────────────────────────────────────────────
 
+/** Tranche la demande si elle attend encore : deux clics simultanés n'en font qu'un. */
+async function claimInviteRequest(guildId: string, id: string, status: 'APPROVED' | 'REJECTED', staffId: string): Promise<boolean> {
+  const { count } = await prisma.inviteApprovalRequest.updateMany({
+    where: { id, guildId, status: 'PENDING' },
+    data: { status, handledById: staffId, handledAt: new Date() },
+  });
+  return count > 0;
+}
+
 export async function approveInviteRequest(client: Client, guildId: string, requestId: string, staffId: string): Promise<InviteApprovalRequest | null> {
   const request = await prisma.inviteApprovalRequest.findFirst({ where: { id: requestId, guildId } });
   if (!request || request.status !== 'PENDING') return null;
@@ -200,6 +209,8 @@ export async function approveInviteRequest(client: Client, guildId: string, requ
   const guild = client.guilds.cache.get(request.guildId);
   if (!guild) return null;
   const o = { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) };
+
+  if (!(await claimInviteRequest(guildId, requestId, 'APPROVED', staffId))) return null;
 
   // Recrée l'invitation avec les paramètres d'origine
   let inviteUrl: string | null = null;
@@ -223,7 +234,7 @@ export async function approveInviteRequest(client: Client, guildId: string, requ
 
   const updated = await prisma.inviteApprovalRequest.update({
     where: { id: requestId },
-    data: { status: 'APPROVED', handledById: staffId, handledAt: new Date(), approvedInviteCode: approvedCode },
+    data: { approvedInviteCode: approvedCode },
   });
 
   await notifyCreator(request.guildId, request.creatorId,
@@ -236,16 +247,11 @@ export async function approveInviteRequest(client: Client, guildId: string, requ
 
 export async function rejectInviteRequest(client: Client, guildId: string, requestId: string, staffId: string): Promise<InviteApprovalRequest | null> {
   const request = await prisma.inviteApprovalRequest.findFirst({ where: { id: requestId, guildId } });
-  if (!request || request.status !== 'PENDING') return null;
+  if (!request || !(await claimInviteRequest(guildId, requestId, 'REJECTED', staffId))) return null;
 
   const rejectLocale = await resolveGuildLocale(guildId, client.guilds.cache.get(guildId)?.preferredLocale);
-  const updated = await prisma.inviteApprovalRequest.update({
-    where: { id: requestId },
-    data: { status: 'REJECTED', handledById: staffId, handledAt: new Date() },
-  });
-
   await notifyCreator(request.guildId, request.creatorId,
     m.x7_inviteguard_rejected_notify({}, { locale: rejectLocale }), rejectLocale);
 
-  return updated;
+  return { ...request, status: 'REJECTED', handledById: staffId };
 }

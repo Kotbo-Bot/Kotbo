@@ -35,6 +35,7 @@ import { showModeratorNoteModal } from '../commands/moderation/note.js';
 import { sendReportToAdmin } from '../commands/moderation/signal.js';
 import { parseDurationToMs, recordAppliedSanction, registerBanSanction, registerKickSanction, registerTimeoutSanction, registerWarnSanction, runGuildBan } from '../services/moderation/sanctionService.js';
 import { publicErrorMessage } from '../utils/publicError.js';
+import { freezeMessage } from '../utils/patchV2.js';
 import { runSanctionCleanup, type CleanupSanctionType } from '../services/moderation/sanctionCleanupService.js';
 import { APPROVAL_PREFIX, decideApproval } from '../api/mcp/staffApproval.js';
 import { FEEDBACK_BUTTON_PREFIX, GOODBYE_PREFIX, handleFeedbackButton, openGoodbyeForm, submitGoodbyeForm } from '../services/system/feedbackService.js';
@@ -1074,13 +1075,13 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
   // Pas de contrôle de permission : le panneau vit dans un salon réservé à
   // l'équipe, l'accès au salon fait office de droit.
   if (customId.startsWith('shield:set:') && interaction.inCachedGuild()) {
-    const { isShieldLevel, setShieldLevel, SHIELD_LEVELS } = await import('../services/moderation/shieldService.js');
+    const { isShieldLevel, setShieldLevel, shieldLevelMeta } = await import('../services/moderation/shieldService.js');
     const level = Number(customId.split(':')[2]);
     if (!isShieldLevel(level)) return;
     await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
     const shieldLocale = await getEffectiveLocale(interaction);
     const result = await setShieldLevel(interaction.guild, level, user.id);
-    const meta = SHIELD_LEVELS[level];
+    const meta = shieldLevelMeta(level, shieldLocale);
     await interaction.editReply({
       content: [
         `${meta.emoji} **Shield ${level} : ${meta.name}**. ${meta.summary}`,
@@ -1131,16 +1132,8 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
           ? gvwMessages.x2_ih_vision_confirmed({ sanction: decision.sanction ? gvwMessages.x2_ih_vision_sanctioned({ sanction: decision.sanction }, { locale }) : '' }, { locale })
           : gvwMessages.x2_ih_vision_dismissed({}, { locale }),
       });
-      const original = interaction.message.embeds[0];
-      if (original) {
-        const { EmbedBuilder } = await import('discord.js');
-        const updated = EmbedBuilder.from(original)
-          .setColor(confirm ? 0xed4245 : 0x57f287)
-          .addFields({ name: gvwMessages.x2_ih_decision_field({}, { locale }), value: confirm ? gvwMessages.x2_ih_vision_decision_confirmed({ userId: user.id }, { locale }) : gvwMessages.x2_ih_vision_decision_dismissed({ userId: user.id }, { locale }), inline: false });
-        await interaction.message.edit({ embeds: [updated], components: [] }).catch(() => null);
-      } else {
-        await interaction.message.edit({ components: [] }).catch(() => null);
-      }
+      const note = confirm ? gvwMessages.x2_ih_vision_decision_confirmed({ userId: user.id }, { locale }) : gvwMessages.x2_ih_vision_decision_dismissed({ userId: user.id }, { locale });
+      await freezeMessage(interaction.message, `**${gvwMessages.x2_ih_decision_field({}, { locale })}**\n${note}`, confirm ? 0xed4245 : 0x57f287);
       return;
     }
 
@@ -1160,16 +1153,8 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
           ? gvwMessages.x2_ih_invite_approved({ detail: request.approvedInviteCode ? gvwMessages.x2_ih_invite_new_link({ creatorId: request.creatorId, code: request.approvedInviteCode }, { locale }) : gvwMessages.x2_ih_invite_recreate_failed({}, { locale }) }, { locale })
           : gvwMessages.x2_ih_invite_rejected({}, { locale }),
       });
-      const original = interaction.message.embeds[0];
-      if (original) {
-        const { EmbedBuilder } = await import('discord.js');
-        const updated = EmbedBuilder.from(original)
-          .setColor(approved ? 0x57f287 : 0xed4245)
-          .addFields({ name: gvwMessages.x2_ih_decision_field({}, { locale }), value: approved ? gvwMessages.x2_ih_approval_approved_by({ userId: user.id }, { locale }) : gvwMessages.x2_ih_approval_rejected_by({ userId: user.id }, { locale }), inline: false });
-        await interaction.message.edit({ embeds: [updated], components: [] }).catch(() => null);
-      } else {
-        await interaction.message.edit({ components: [] }).catch(() => null);
-      }
+      const note = approved ? gvwMessages.x2_ih_approval_approved_by({ userId: user.id }, { locale }) : gvwMessages.x2_ih_approval_rejected_by({ userId: user.id }, { locale });
+      await freezeMessage(interaction.message, `**${gvwMessages.x2_ih_decision_field({}, { locale })}**\n${note}`, approved ? 0x57f287 : 0xed4245);
       return;
     }
 
@@ -1190,16 +1175,8 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
       }
       await interaction.editReply({ content: resolved ? gvwMessages.x2_ih_report_resolved({}, { locale }) : gvwMessages.x2_ih_report_dismissed({}, { locale }) });
       // Fige l'embed staff : plus de boutons + note de traitement
-      const original = interaction.message.embeds[0];
-      if (original) {
-        const { EmbedBuilder } = await import('discord.js');
-        const updated = EmbedBuilder.from(original)
-          .setColor(resolved ? 0x57f287 : 0x99aab5)
-          .addFields({ name: gvwMessages.x2_ih_report_treatment_field({}, { locale }), value: resolved ? gvwMessages.x2_ih_report_treated_by({ userId: user.id }, { locale }) : gvwMessages.x2_ih_report_rejected_by({ userId: user.id }, { locale }), inline: false });
-        await interaction.message.edit({ embeds: [updated], components: [] }).catch(() => null);
-      } else {
-        await interaction.message.edit({ components: [] }).catch(() => null);
-      }
+      const note = resolved ? gvwMessages.x2_ih_report_treated_by({ userId: user.id }, { locale }) : gvwMessages.x2_ih_report_rejected_by({ userId: user.id }, { locale });
+      await freezeMessage(interaction.message, `**${gvwMessages.x2_ih_report_treatment_field({}, { locale })}**\n${note}`, resolved ? 0x57f287 : 0x99aab5);
       return;
     }
     return;

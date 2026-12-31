@@ -3,6 +3,7 @@ import prisma from '../../utils/db.js';
 import { cache } from '../../utils/cache.js';
 import { notifyJoinBlocked } from '../notifications/notifyService.js';
 import { logger } from '../../utils/logger.js';
+import { withLock } from '../../utils/keyedLock.js';
 import { COLORS } from '../../utils/embeds.js';
 import type { Prisma, RaidProtectionConfig } from '@prisma/client';
 import { syncRaidLog } from './raidLogService.js';
@@ -64,8 +65,12 @@ export async function trackJoinAndDetectRaid(member: GuildMember, config: RaidPr
   if (config.raidModeActive) return false; // Déjà en raid mode
   if (pruned.length < config.antiRaidJoinThreshold) return false;
 
-  await activateRaidMode(member.guild, config, false);
-  return true;
+  // `config` date d'avant la vague : relue sous verrou, une seule arrivée déclenche l'alerte.
+  return withLock(`raidmode:${member.guild.id}`, async () => {
+    if ((await getRaidProtectionConfig(member.guild.id))?.raidModeActive) return false;
+    await activateRaidMode(member.guild, config, false);
+    return true;
+  });
 }
 
 export async function activateRaidMode(guild: Guild, config: RaidProtectionConfig, manual: boolean, activatedBy?: string): Promise<void> {
@@ -247,16 +252,17 @@ export async function renewActiveLocks(client: Client): Promise<void> {
     if (!guild) continue;
 
     try {
-      // Expiration programmée ?
+      // Expiration programmée ? Les deux verrous peuvent échoir au même passage.
+      let expired = false;
       if (config.joinLockEnabled && config.joinLockUntil && config.joinLockUntil.getTime() <= now) {
         await disableJoinLock(guild);
-        continue;
+        expired = true;
       }
       if (config.dmLockEnabled && config.dmLockUntil && config.dmLockUntil.getTime() <= now) {
         await disableDmLock(guild);
-        continue;
+        expired = true;
       }
-      if (needsRenewal(guild, config)) await syncIncidentActions(guild);
+      if (!expired && needsRenewal(guild, config)) await syncIncidentActions(guild);
     } catch (err) {
       logger.error('RaidProtection', `Renouvellement des locks échoué pour ${config.guildId}`, err);
     }

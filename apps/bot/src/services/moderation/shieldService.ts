@@ -58,15 +58,6 @@ export function shieldLevelMeta(level: ShieldLevel, locale: BotLocale): ShieldLe
   }
 }
 
-/** Version française, conservée pour les appelants qui n'ont pas encore de langue. */
-export const SHIELD_LEVELS: Record<ShieldLevel, ShieldLevelMeta> = {
-  5: shieldLevelMeta(5, 'fr'),
-  4: shieldLevelMeta(4, 'fr'),
-  3: shieldLevelMeta(3, 'fr'),
-  2: shieldLevelMeta(2, 'fr'),
-  1: shieldLevelMeta(1, 'fr'),
-};
-
 /** Permissions retirées à @everyone au niveau 1. */
 const LOCK_BITS = [
   PermissionFlagsBits.SendMessages,
