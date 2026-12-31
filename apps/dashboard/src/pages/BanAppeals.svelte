@@ -3,7 +3,8 @@
   import AiAssist from '../lib/components/AiAssist.svelte';
   import ChannelSelect from '../lib/components/ChannelSelect.svelte';
   import '../lib/styles/inbox.css';
-  import { Button, Callout, Menu, Segmented, Tabs, type MenuItem } from '../lib/components/ui';
+  import { Button, Callout, Menu, Segmented, type MenuItem } from '../lib/components/ui';
+  import { DrillNav } from '@kotbo/ui';
   import { formatRelative } from '../lib/components/staff/format';
   import { pageTabItems } from '../lib/config/pageTabs';
   import { gotoTab } from '../lib/tabRouting';
@@ -440,30 +441,31 @@
   <div class="space-y-4">
     <div class="flex flex-wrap items-center gap-x-5 gap-y-3">
       <p class="text-2xl font-semibold tracking-tight text-on-surface font-headline" aria-hidden="true">{m.sc_page_title()}</p>
-      <!-- Meme montage que les pseudos dans Filtres : la barre de Sanctions reste. -->
-      <Tabs
-        label={m.nav_security_sanctions()}
-        tabs={pageTabItems('/security/sanctions', (id) =>
-          id === 'settings' ? canManageSanctionSettings : id !== 'active' || activeTemporary((dashboardStore.state.sanctions ?? []) as Sanction[]).length > 0)}
-        active="appeals"
-        onchange={(id) => gotoTab('/security/sanctions', id, 'sanctions')}
-      />
+      <!-- La barre d’Analytics : la catégorie ouverte affiche ses vues à la place des autres, avec un retour. -->
+      <div class="min-w-0 flex-1 basis-64">
+        <DrillNav
+          categories={pageTabItems('/security/sanctions', (id) =>
+            id === 'settings' ? canManageSanctionSettings : id !== 'active' || activeTemporary((dashboardStore.state.sanctions ?? []) as Sanction[]).length > 0)
+            .map(({ id, label }) => ({ id, label, views: id === 'appeals' ? 3 : 1 }))}
+          active="appeals"
+          onselect={(id) => gotoTab('/security/sanctions', id, 'sanctions')}
+          views={[
+            { id: 'inbox', label: m.so_appeals_inbox() },
+            { id: 'config', label: m.ba_tab_config() },
+            { id: 'blacklist', label: m.ba_tab_blacklist({ count: blacklist.length }) },
+          ]}
+          view={tab}
+          onview={(id) => { tab = id as typeof tab; }}
+          label={m.nav_security_sanctions()}
+          moreLabel={m.anx_nav_more()}
+          backLabel={(section) => m.anx_nav_back({ section })}
+        />
+      </div>
       <div class="ml-auto flex flex-wrap items-center gap-2">
         <Button size="sm" icon="link" title={publicUrl} onclick={copyPublicUrl}>{m.ba_copy_public_link()}</Button>
         {#if pageMenu.length > 0}<Menu items={pageMenu} label={menuLabel} />{/if}
       </div>
     </div>
-
-  <Tabs
-    label={m.nav_ban_appeals()}
-    tabs={[
-      { id: 'inbox', label: m.so_appeals_inbox() },
-      { id: 'config', label: m.ba_tab_config() },
-      { id: 'blacklist', label: m.ba_tab_blacklist({ count: blacklist.length }) },
-    ]}
-    active={tab}
-    onchange={(id) => { tab = id as typeof tab; }}
-  />
 
   {#if loading}
     <div class="flex justify-center py-16">
