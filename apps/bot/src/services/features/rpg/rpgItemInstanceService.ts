@@ -47,8 +47,12 @@ export function isBlankProgression(progression: { upgrade: number; enchants: Enc
 }
 
 /** Progression de l'exemplaire porté, ou `null` quand l'objet porté est un exemplaire ordinaire. */
-export async function getWornInstance(rpgProfileId: string, itemId: string): Promise<ItemProgression | null> {
-  const instance = await prisma.rpgItemInstance.findFirst({
+export async function getWornInstance(
+  rpgProfileId: string,
+  itemId: string,
+  db: Prisma.TransactionClient = prisma,
+): Promise<ItemProgression | null> {
+  const instance = await db.rpgItemInstance.findFirst({
     where: { rpgProfileId, itemId, equipped: true },
   });
   return instance ? toProgression(instance) : null;

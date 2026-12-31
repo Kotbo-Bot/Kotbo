@@ -300,6 +300,20 @@ export async function listDiscoveredMonsters(guildId: string, userId: string) {
 // COMBAT SIMULATION
 // ============================================================================
 
+/**
+ * Reporte sur le profil les PV gagnés ou perdus pendant un combat.
+ *
+ * Par écart et non par réécriture : une potion bue entre-temps depuis une autre fenêtre
+ * était effacée par les PV mémorisés au début.
+ */
+export async function settleFightHealth(profileId: string, delta: number, maxHp: number): Promise<void> {
+  await prisma.$executeRaw`
+    UPDATE "rpg_profiles"
+    SET "health" = GREATEST(1, LEAST(GREATEST("health", ${maxHp}), "health" + ${delta}))
+    WHERE "id" = ${profileId}
+  `;
+}
+
 export async function simulateBattle(
   profile: ProfileForCombat,
   monster: MonsterForCombat
@@ -356,7 +370,6 @@ export async function simulateBattle(
   await prisma.rpgProfile.update({
     where: { guildId_userId: { guildId: profile.guildId, userId: profile.userId } },
     data: {
-      health: Math.max(1, playerHp),
       balance: { increment: coinsEarned },
       xp: { increment: xpEarned },
       totalMonstersKilled: won && !monster.isBoss ? { increment: 1 } : undefined,
@@ -364,6 +377,7 @@ export async function simulateBattle(
       ...(monster.isBoss ? { lastBossBattle: new Date() } : { lastBattle: new Date() })
     }
   });
+  await settleFightHealth(profile.id, playerHp - profile.health, stats.maxHealth);
 
   await prisma.rpgBattle.create({
     data: {

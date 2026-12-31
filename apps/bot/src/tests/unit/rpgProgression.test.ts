@@ -587,6 +587,19 @@ describe('forge', () => {
     expect(instances[0]).toMatchObject({ itemId: 'sword', upgrade: 2, equipped: true });
   });
 
+  test('un palier déjà gagné par un autre clic n est pas payé une seconde fois', async () => {
+    profile.weaponId = 'sword';
+    profile.balance = 1_000_000;
+    mockDb.$queryRaw.mockImplementationOnce(async () => {
+      instances.push({ id: 'inst-sword', rpgProfileId: 'profile-1', itemId: 'sword', upgrade: 1, enchants: [], equipped: true });
+      return [];
+    });
+
+    await expect(upgradeEquipment('guild-1', 'user-1', 'weapon')).rejects.toThrow(/échoué/);
+    expect(profile.balance).toBe(1_000_000);
+    expect(upgradeOf('sword')).toBe(1);
+  });
+
   test('refuse d améliorer un emplacement vide', () => {
     profile.balance = 1_000_000;
     expect(upgradeEquipment('guild-1', 'user-1', 'armor')).rejects.toThrow(/Aucun objet/);

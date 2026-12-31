@@ -31,6 +31,7 @@ import {
   type StringSelectMenuInteraction,
   type User,
   type UserSelectMenuInteraction,
+  type InteractionEditReplyOptions,
 } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
@@ -42,7 +43,7 @@ import { applyFirstWinBonus } from './rpg/rpgDailyBonusPolicy.js';
 import { isFirstWinToday } from './rpg/rpgDailyBonusService.js';
 import { findGuildItem } from './rpg/rpgItemLookup.js';
 import type { ArenaTierKey } from './rpg/rpgArenaPolicy.js';
-import { embedToV2 } from '../../utils/patchV2.js';
+import { contentWithoutRows, embedToV2 } from '../../utils/patchV2.js';
 import { combatHpBar, gaugeBar, gaugeNumber, icon, itemTypeIcon, rarityIcon, RPG_COLORS } from './rpg/rpgIcons.js';
 import {
   asClanWarScope,
@@ -165,6 +166,7 @@ import {
   loadAvailableSkills,
   loadEffectiveStats,
   loadEquipment,
+  settleFightHealth,
   simulateBattle,
 } from './combatService.js';
 import type { RpgSkill } from './rpg/rpgClasses.js';
@@ -2488,7 +2490,7 @@ async function buildBlackMarketView(guildId: string, ownerId: string, locale: Lo
   addOptionsWithinBudget(
     select,
     available.slice(0, 25).map((offer) => ({
-      label: truncate(`${offer.name} · ${offer.price} 🪙`, 100),
+      label: truncate(`${offer.name} · ${offer.price} ${config.currencyEmoji}`, 100),
       description: truncate(m.rpg_blackmarket_option_desc({
         price: offer.price,
         discount: offer.discount,
@@ -2714,7 +2716,7 @@ async function buildGuildView(
   // Le plafond de membres suit le niveau de la guilde : une grande guilde dépassait la
   // limite d'un champ d'embed, et Discord refusait l'écran entier, pas seulement la liste.
   const membersList = joinFieldEntries(
-    rpgGuild.members.map((mb) => `<@${mb.userId}> (Niveau ${mb.level})`),
+    rpgGuild.members.map((mb) => `<@${mb.userId}> (${m.rpg_item_level_required({ level: mb.level }, { locale })})`),
     { separator: ', ', more: (count) => m.rpg_guild_members_more({ count }, { locale }) },
   );
 
@@ -3171,12 +3173,13 @@ async function buildVillageView(guildId: string, ownerId: string, locale: Locale
   if (state.isLeader) {
     const buildable = state.buildings.filter((view) => view.buildable);
     if (buildable.length > 0) {
+      const config = await getOrCreateEconomyConfig(guildId);
       const select = new StringSelectMenuBuilder()
         .setCustomId(`rpg:villagebuild:${ownerId}`)
         .setPlaceholder(m.rpg_village_select_placeholder({}, { locale }))
         .addOptions(buildable.map((view) => ({
           label: truncate(`${view.building.name} → ${view.level + 1}`, 100),
-          description: truncate(`${view.next!.cost} 🪙 — ${view.next!.effect}`, 100),
+          description: truncate(`${view.next!.cost} ${config.currencyEmoji} — ${view.next!.effect}`, 100),
           value: view.building.id,
           emoji: optionEmoji(view.building.emoji),
         })));
@@ -3237,7 +3240,7 @@ function guildDirectoryLine(entry: GuildDirectoryEntry, locale: Locale): string 
     ? `\n*${truncate(entry.description, 90)}*`
     : '';
 
-  return `${entry.emoji} **${truncate(entry.name, 40)}**${badge}\n${icon('star')} Niv. ${entry.level} · ${icon('rpgClan')} ${occupancy}${description}`;
+  return `${entry.emoji} **${truncate(entry.name, 40)}**${badge}\n${icon('star')} ${m.rpg_item_level_required({ level: entry.level }, { locale })} · ${icon('rpgClan')} ${occupancy}${description}`;
 }
 
 async function buildGuildDirectoryView(guildId: string, ownerId: string, locale: Locale): Promise<PanelView> {
@@ -3821,6 +3824,7 @@ async function handleTravelDestinationChoice(interaction: ButtonInteraction, gui
 async function handleTravelEventChoice(interaction: ButtonInteraction, guildId: string, ownerId: string, locale: Locale, eventId: string, idxRaw: string): Promise<void> {
   const idx = Number.parseInt(idxRaw, 10);
   const event = await prisma.rpgAdventureEvent.findUnique({ where: { id: eventId } });
+  const config = await getOrCreateEconomyConfig(guildId);
   const resolution = await chooseAdventureOutcome(guildId, ownerId, eventId, idx);
   await trackQuest(interaction.client, guildId, ownerId, 'ADVENTURES_COMPLETED');
 
@@ -3828,8 +3832,8 @@ async function handleTravelEventChoice(interaction: ButtonInteraction, guildId: 
     .setTitle(m.rpg_travel_resolution_title({ emoji: event?.emoji ?? '🌲', title: event?.title ?? '' }, { locale }))
     .setDescription(m.rpg_travel_resolution_desc({ choice: resolution.choiceText ?? '', critical: criticalText(resolution.critical, locale) }, { locale }))
     .addFields(
-      { name: m.rpg_travel_field_hp_effect({}, { locale }), value: `${resolution.hpEffect >= 0 ? '+' : ''}${resolution.hpEffect} PV`, inline: true },
-      { name: m.rpg_travel_field_coin_effect({}, { locale }), value: `${resolution.coinEffect >= 0 ? '+' : ''}${resolution.coinEffect} 🪙`, inline: true },
+      { name: m.rpg_travel_field_hp_effect({}, { locale }), value: `${resolution.hpEffect >= 0 ? '+' : ''}${resolution.hpEffect} ${m.rpg_title_stat_hp({}, { locale })}`, inline: true },
+      { name: `${config.currencyEmoji} ${config.currencyName}`, value: `${resolution.coinEffect >= 0 ? '+' : ''}${resolution.coinEffect} ${config.currencyEmoji}`, inline: true },
       { name: m.rpg_travel_field_xp({}, { locale }), value: `+${resolution.xpEffect} XP`, inline: true },
     )
     .setColor(resolution.hpEffect < 0 ? COLORS.danger : COLORS.success);
@@ -4963,7 +4967,12 @@ async function handleSellLoot(
     summary = m.rpg_fight_sell_loot_none({}, { locale });
   }
 
-  await interaction.editReply({ components: [fightBackRow(ownerId, locale, fightKind === 'b')] }).catch(() => null);
+  // Le compte rendu du combat est lui-même fait de composants : il se renvoie avec le bouton.
+  await interaction.editReply({
+    components: [...contentWithoutRows(interaction.message), fightBackRow(ownerId, locale, fightKind === 'b')],
+    flags: MessageFlags.IsComponentsV2,
+    allowedMentions: { parse: [] },
+  } as InteractionEditReplyOptions).catch(() => null);
   await interaction.followUp({
     embeds: [sold
       ? successEmbed(m.rpg_fight_sell_loot_title({}, { locale }), summary)
@@ -5036,20 +5045,6 @@ async function awardMonsterTeamPoints(
     source: monster.isBoss ? 'RPG_BOSS' : 'RPG_MOB',
     reason: monster.name,
   });
-}
-
-/**
- * Reporte sur le profil les PV gagnés ou perdus pendant un combat.
- *
- * Par écart et non par réécriture : un combat dure plusieurs minutes, et une potion bue
- * entre-temps depuis une autre fenêtre était effacée par les PV mémorisés au début.
- */
-async function settleFightHealth(profileId: string, delta: number, maxHp: number): Promise<void> {
-  await prisma.$executeRaw`
-    UPDATE "rpg_profiles"
-    SET "health" = GREATEST(1, LEAST(GREATEST("health", ${maxHp}), "health" + ${delta}))
-    WHERE "id" = ${profileId}
-  `;
 }
 
 function firstWinField(locale: Locale, percent: number) {
@@ -5167,21 +5162,28 @@ async function startFightSession(
     data: { energy: { increment: energyCost }, lastBattle: profile.lastBattle },
   }).catch(() => null);
 
-  await interaction.deferUpdate();
-
-  const monster = target ?? await findRandomMonster(guildId, profile.level);
+  // Aucun tour n'a encore été joué : tout échec d'ici là rend l'énergie.
+  const { monster, stats, skills } = await (async () => {
+    await interaction.deferUpdate();
+    return {
+      monster: target ?? await findRandomMonster(guildId, profile.level),
+      // Statistiques dérivées : base du profil + équipement + forge + modificateurs de classe.
+      stats: await loadEffectiveStats(profile),
+      // `loadAvailableSkills` ajoute les compétences accordées par l'arbre : les omettre ici
+      // les rendrait achetables mais injouables, visibles seulement sur l'écran de l'arbre.
+      skills: await loadAvailableSkills(profile),
+    };
+  })().catch(async (err: unknown) => {
+    await refundFightCost();
+    throw err;
+  });
   if (!monster) {
     await refundFightCost();
     await interaction.editReply({ embeds: [errorEmbed(m.rpg_fight_no_monster_title({}, { locale }), m.rpg_fight_no_monster_desc({}, { locale }))], components: [backRow(ownerId, locale)] });
     return;
   }
 
-  // Statistiques dérivées : base du profil + équipement + forge + modificateurs de classe.
-  const stats = await loadEffectiveStats(profile);
   const playerMaxHp = stats.maxHealth;
-  // `loadAvailableSkills` ajoute les compétences accordées par l'arbre : les omettre ici
-  // les rendrait achetables mais injouables, visibles seulement sur l'écran de l'arbre.
-  const skills = await loadAvailableSkills(profile);
 
   let playerHp = Math.min(profile.health, playerMaxHp);
   const startHp = playerHp;
@@ -5286,9 +5288,13 @@ async function startFightSession(
       : m.rpg_fight_action_attack({ dmg: damage, crit, name: monster.name }, { locale });
   };
 
+  // Un jeton d'interaction expire au bout de 15 minutes : l'écran se redessine avec celui du dernier clic.
+  let screen: ButtonInteraction = interaction;
+
   collector.on('collect', async (btnInt) => {
     try {
       await btnInt.deferUpdate();
+      screen = btnInt;
       collector.resetTimer();
 
       // Les postures ne durent qu'un tour : elles se réinitialisent à chaque action.
@@ -5395,7 +5401,7 @@ async function startFightSession(
         }
       }
 
-      await interaction.editReply({ embeds: [getEmbed(turnsLog)], components: await getActionRows() });
+      await screen.editReply({ embeds: [getEmbed(turnsLog)], components: await getActionRows() });
     } catch (err) {
       console.error(err);
     }
@@ -5423,7 +5429,7 @@ async function startFightSession(
             .setDescription(m.rpg_fight_timeout_desc({}, { locale }))
             .setColor('#808080');
 
-        await interaction.editReply({ embeds: [embed], components: finalComponents });
+        await screen.editReply({ embeds: [embed], components: finalComponents });
         return;
       }
 
@@ -5496,7 +5502,7 @@ async function startFightSession(
             { name: m.rpg_fight_field_dmg_dealt({}, { locale }), value: `${totalDamageDealt}`, inline: true },
             { name: m.rpg_fight_field_dmg_taken({}, { locale }), value: `${totalDamageTaken}`, inline: true },
             { name: m.rpg_fight_field_xp_earned({}, { locale }), value: `+${xpEarned}`, inline: true },
-            { name: m.rpg_fight_field_coins_earned({ emoji: '🪙' }, { locale }), value: `+${coinsEarned}`, inline: true },
+            { name: m.rpg_fight_field_coins_earned({ emoji: config.currencyEmoji }, { locale }), value: `+${coinsEarned}`, inline: true },
           );
 
         const teamPoints = await awardMonsterTeamPoints(guildId, ownerId, monster, interaction.client);
@@ -5523,7 +5529,7 @@ async function startFightSession(
         const campaignNote = campaignAdvanceNote(campaign, locale);
         if (campaignNote) victoryEmbed.setFooter({ text: campaignNote });
 
-        await interaction.editReply({
+        await screen.editReply({
           embeds: [victoryEmbed],
           components: sellRow ? [...rows, sellRow, back] : finalComponents,
         });
@@ -5549,7 +5555,7 @@ async function startFightSession(
 
         if (levelUp) defeatEmbed.addFields(levelUpField(levelUp, locale));
 
-        await interaction.editReply({ embeds: [defeatEmbed], components: finalComponents });
+        await screen.editReply({ embeds: [defeatEmbed], components: finalComponents });
       }
     } catch (err) {
       console.error(err);
@@ -6637,15 +6643,16 @@ async function handleSellSubmit(interaction: ModalSubmitInteraction, guildId: st
 
   if (candidates.length > 1) {
     const names = candidates.slice(0, 10).map((e) => `« ${e.item.name} »`).join(', ');
-    await replyPanelError(interaction, new Error(`Plusieurs objets correspondent : ${names}. Tapez le nom complet.`), locale);
+    await replyPanelError(interaction, new Error(m.rpg_sell_ambiguous({ names }, { locale })), locale);
     return;
   }
 
   const entry = candidates[0];
 
   const sellResult = await sellShopItem(guildId, ownerId, entry.item.id);
+  const config = await getOrCreateEconomyConfig(guildId);
   const embed = successEmbed(m.rpg_sell_success_title({}, { locale }), m.rpg_sell_success_desc({ item: sellResult.itemName, price: sellResult.sellPrice }, { locale }))
-    .addFields({ name: m.rpg_sell_new_balance({}, { locale }), value: `**${sellResult.newBalance}** 🪙` });
+    .addFields({ name: m.rpg_sell_new_balance({}, { locale }), value: `**${sellResult.newBalance}** ${config.currencyEmoji}` });
 
   await respond(interaction, { embeds: [embed], components: [backRow(ownerId, locale)] });
 }
@@ -6685,9 +6692,23 @@ async function buildAdminView(ownerId: string, locale: Locale): Promise<PanelVie
   };
 }
 
+function adminStatLabel(stat: AdminStat, locale: Locale): string {
+  if (stat === 'level') return m.rpg_hub_admin_btn_level({}, { locale });
+  if (stat === 'xp') return m.rpg_hub_admin_btn_xp({}, { locale });
+  return m.rpg_hub_admin_btn_balance({}, { locale });
+}
+
+const ADMIN_RESET_LABELS = {
+  all: m.rpg_hub_admin_reset_all,
+  profiles: m.rpg_hub_admin_reset_profiles,
+  items: m.rpg_hub_admin_reset_items,
+  config: m.rpg_hub_admin_reset_config,
+  guilds: m.rpg_hub_admin_reset_guilds,
+};
+
 function buildAdminSetModal(ownerId: string, stat: AdminStat, locale: Locale): ModalBuilder {
-  const modal = new ModalBuilder().setCustomId(`rpg:adminsetsubmit:${ownerId}:${stat}`).setTitle(m.rpg_hub_admin_set_modal_title({ stat }, { locale }));
-  const memberInput = new TextInputBuilder().setCustomId('membre').setStyle(TextInputStyle.Short).setPlaceholder('@membre ou ID').setRequired(true);
+  const modal = new ModalBuilder().setCustomId(`rpg:adminsetsubmit:${ownerId}:${stat}`).setTitle(m.rpg_hub_admin_set_modal_title({ stat: adminStatLabel(stat, locale) }, { locale }));
+  const memberInput = new TextInputBuilder().setCustomId('membre').setStyle(TextInputStyle.Short).setPlaceholder(m.rpg_hub_admin_member_placeholder({}, { locale })).setRequired(true);
   const valueInput = new TextInputBuilder().setCustomId('valeur').setStyle(TextInputStyle.Short).setRequired(true);
   modal.addLabelComponents(
     new LabelBuilder().setLabel(m.rpg_hub_admin_field_member({}, { locale })).setTextInputComponent(memberInput),
@@ -6698,7 +6719,7 @@ function buildAdminSetModal(ownerId: string, stat: AdminStat, locale: Locale): M
 
 function buildAdminDropModal(ownerId: string, locale: Locale): ModalBuilder {
   const modal = new ModalBuilder().setCustomId(`rpg:admindropsubmit:${ownerId}`).setTitle(m.rpg_hub_admin_drop_modal_title({}, { locale }));
-  const typeInput = new TextInputBuilder().setCustomId('type').setStyle(TextInputStyle.Short).setPlaceholder('COINS ou XP').setRequired(true);
+  const typeInput = new TextInputBuilder().setCustomId('type').setStyle(TextInputStyle.Short).setPlaceholder('COINS').setRequired(true);
   const amountInput = new TextInputBuilder().setCustomId('montant').setStyle(TextInputStyle.Short).setRequired(true);
   modal.addLabelComponents(
     new LabelBuilder().setLabel(m.rpg_hub_admin_drop_field_type({}, { locale })).setTextInputComponent(typeInput),
@@ -6713,11 +6734,11 @@ async function handleAdminResetSelect(interaction: StringSelectMenuInteraction, 
     return;
   }
 
-  const component = interaction.values[0] as 'all' | 'profiles' | 'items' | 'config' | 'guilds';
+  const component = interaction.values[0] as keyof typeof ADMIN_RESET_LABELS;
 
   const embed = new EmbedBuilder()
     .setTitle(m.rpg_admin_reset_confirm_title({}, { locale }))
-    .setDescription(m.rpg_admin_reset_confirm_desc({ component }, { locale }))
+    .setDescription(m.rpg_admin_reset_confirm_desc({ component: ADMIN_RESET_LABELS[component]({}, { locale }) }, { locale }))
     .setColor(COLORS.warning);
 
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -6744,8 +6765,9 @@ async function handleAdminSetSubmit(interaction: ModalSubmitInteraction, guildId
   }
 
   // Mêmes bornes que le dashboard et les outils MCP : un refus remonte à replyPanelError.
-  await adminSetStats(guildId, targetId, checkPlayerStats({ [stat]: value }));
-  await interaction.reply({ embeds: [successEmbed(m.rpg_admin_stats_updated_title({}, { locale }), m.rpg_admin_balance_set_desc({ id: targetId, value }, { locale }))], flags: [MessageFlags.Ephemeral] });
+  await adminSetStats(guildId, targetId, checkPlayerStats({ [stat]: value }, locale));
+  const describe = stat === 'level' ? m.rpg_admin_level_set_desc : stat === 'xp' ? m.rpg_admin_xp_set_desc : m.rpg_admin_balance_set_desc;
+  await interaction.reply({ embeds: [successEmbed(m.rpg_admin_stats_updated_title({}, { locale }), describe({ id: targetId, value }, { locale }))], flags: [MessageFlags.Ephemeral] });
 }
 
 async function handleAdminDropSubmit(interaction: ModalSubmitInteraction, guildId: string, ownerId: string, locale: Locale): Promise<void> {
@@ -6763,6 +6785,13 @@ async function handleAdminDropSubmit(interaction: ModalSubmitInteraction, guildI
     return;
   }
 
+  const refuse = () => interaction.reply({ embeds: [errorEmbed(m.rpg_drop_error_title({}, { locale }), m.rpg_drop_error_desc({}, { locale }))], flags: [MessageFlags.Ephemeral] });
+  const channel = interaction.channel;
+  if (!channel?.isSendable()) {
+    await refuse();
+    return;
+  }
+
   const drop = await prisma.rpgDrop.create({ data: { guildId, amount, type } });
   const resourceName = type === 'COINS' ? m.rpg_drop_resource_coins({}, { locale }) : m.rpg_drop_resource_xp({}, { locale });
 
@@ -6775,8 +6804,13 @@ async function handleAdminDropSubmit(interaction: ModalSubmitInteraction, guildI
     new ButtonBuilder().setCustomId(`rpg_drop_claim:${drop.id}`).setLabel(m.rpg_drop_claim_button({}, { locale })).setStyle(ButtonStyle.Success),
   );
 
-  if (interaction.channel?.isSendable()) {
-    await interaction.channel.send({ embeds: [embed], components: [row] });
+  try {
+    await channel.send({ embeds: [embed], components: [row] });
+  } catch (err) {
+    logger.warn('RpgPanel', `Drop non posté sur ${guildId} :`, err);
+    await prisma.rpgDrop.deleteMany({ where: { id: drop.id } });
+    await refuse();
+    return;
   }
 
   await interaction.reply({ content: m.rpg_hub_admin_drop_posted({}, { locale }), flags: [MessageFlags.Ephemeral] });
@@ -7218,10 +7252,10 @@ async function handleClassSelect(interaction: StringSelectMenuInteraction, guild
 /** Plus de trois créatures ne tiennent pas sur une ligne d'embed sans la faire déborder. */
 const MATERIAL_SOURCES_SHOWN = 3;
 /**
- * Caractères réservés aux lignes « butin de » sur tout l'atelier. Discord refuse un embed
- * au-delà de 6000 caractères : dix recettes aux matériaux tous manquants y arriveraient.
+ * Caractères réservés aux lignes « butin de » sur tout l'atelier : sans plafond, elles
+ * chasseraient des recettes entières de l'écran.
  */
-const MATERIAL_SOURCES_BUDGET = 2500;
+const MATERIAL_SOURCES_BUDGET = 1200;
 
 function materialSourceLine(source: MaterialSource | undefined, locale: Locale): string {
   if (!source || (source.known.length === 0 && source.hidden === 0)) return m.rpg_craft_source_none({}, { locale });
@@ -7250,10 +7284,17 @@ async function buildCraftView(guildId: string, ownerId: string, locale: Locale):
   const sorted = [...recipes].sort((a, b) => Number(b.craftable) - Number(a.craftable) || a.levelRequired - b.levelRequired);
   const shown = sorted.slice(0, 10);
 
+  // Le menu compte dans la limite de texte du message : sa place est gardée avant les fiches.
+  const craftable = sorted.filter((recipe) => recipe.craftable).slice(0, 25);
+  const placeholder = m.rpg_craft_select_placeholder({}, { locale });
+  const textBudget = SHOP_TEXT_BUDGET - SHOP_TEXT_RESERVE - placeholder.length - m.rpg_hub_btn_back({}, { locale }).length;
+  const menuLabels = craftable.reduce((sum, recipe) => sum + Math.min(100, recipe.resultName.length), 0);
+
   const missingNames = [...new Set(shown.flatMap((recipe) =>
     recipe.ingredients.filter((ing) => ing.owned < ing.quantity).map((ing) => ing.itemName)))];
   const sources = await listMaterialSources(guildId, ownerId, missingNames);
   let sourcesBudget = MATERIAL_SOURCES_BUDGET;
+  let listed = 0;
 
   for (const recipe of shown) {
     const ingredients = recipe.ingredients
@@ -7267,34 +7308,40 @@ async function buildCraftView(guildId: string, ownerId: string, locale: Locale):
       })
       .join('\n');
 
-    embed.addFields({
+    const field = {
       name: `${recipe.resultEmoji} ${recipe.resultName} ${rarityIcon(recipe.resultRarity)}`,
       // Six matériaux manquants avec leurs créatures peuvent dépasser la limite de 1024
       // caractères d'un champ, qui ferait refuser l'embed entier par Discord.
       value: truncate(`${m.rpg_craft_requirements({ level: recipe.levelRequired, cost: recipe.coinCost }, { locale })}\n${ingredients}`, 1024),
       inline: false,
-    });
+    };
+    const used = embedTextLength(embed) + field.name.length + field.value.length;
+    if (listed > 0 && used + menuLabels > textBudget) break;
+    embed.addFields(field);
+    listed += 1;
   }
 
-  if (sorted.length > shown.length) {
-    embed.setFooter({ text: m.rpg_craft_more({ count: sorted.length - shown.length }, { locale }) });
+  const fieldsText = embedTextLength(embed);
+  if (sorted.length > listed) {
+    embed.setFooter({ text: m.rpg_craft_more({ count: sorted.length - listed }, { locale }) });
   }
 
-  const craftable = sorted.filter((recipe) => recipe.craftable).slice(0, 25);
   const components: ActionRowBuilder<ButtonBuilder | StringSelectMenuBuilder>[] = [];
 
   if (craftable.length > 0) {
     const select = new StringSelectMenuBuilder()
       .setCustomId(`rpg:craft:${ownerId}`)
-      .setPlaceholder(m.rpg_craft_select_placeholder({}, { locale }))
-      .addOptions(
-        craftable.map((recipe) => ({
-          label: recipe.resultName.slice(0, 100),
-          description: m.rpg_craft_option_desc({ cost: recipe.coinCost }, { locale }).slice(0, 100),
-          value: recipe.id,
-          emoji: recipe.resultEmoji,
-        })),
-      );
+      .setPlaceholder(placeholder);
+    addOptionsWithinBudget(
+      select,
+      craftable.map((recipe) => ({
+        label: truncate(recipe.resultName, 100),
+        description: truncate(m.rpg_craft_option_desc({ cost: recipe.coinCost }, { locale }), 100),
+        value: recipe.id,
+        emoji: optionEmoji(recipe.resultEmoji),
+      })),
+      textBudget - fieldsText,
+    );
     components.push(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select));
   }
 

@@ -264,11 +264,21 @@ export async function applyEnchantScroll(
     throw new LocalizedError((locale) => m.rpg_err_enchant_cost({ cost: coinCost, balance: profile.balance }, { locale }));
   }
 
-  // Paiement atomique : solde suffisant, parchemin encore en stock et objet toujours porté.
-  // Transaction interactive plutôt que séquence d'écritures : les deux gardes portent sur
-  // des lignes différentes, et seule une exception peut annuler le débit quand le parchemin
-  // vient de partir - ou rendre le parchemin quand le solde vient d'être dépensé ailleurs.
-  await prisma.$transaction(async (tx) => {
+  const successChance = enchantSuccessChance(tier);
+  /** Enchantements après la pose, ou `null` quand elle n'apporterait plus rien. */
+  const enchanted = (current: EnchantStack[]): EnchantStack[] | null => {
+    const held = current.find((stack) => stack.id === enchant.id);
+    if (held) return held.tier >= tier ? null : current.map((stack) => (stack === held ? { ...stack, tier } : stack));
+    return current.length >= capacity ? null : [...current, { id: enchant.id, tier }];
+  };
+
+  // Paiement, tirage et pose sous le même verrou : un double clic payait deux fois la même
+  // pose. Lever annule tout, le débit comme le parchemin.
+  const success = await prisma.$transaction(async (tx) => {
+    await lockRpgProfile(tx, profile.id);
+    const worn = await getWornInstance(profile.id, itemId, tx);
+    if (!enchanted(worn?.enchants ?? [])) throw new LocalizedError((locale) => m.rpg_err_enchant_failed({}, { locale }));
+
     const paid = await tx.rpgProfile.updateMany({
       where: { id: profile.id, balance: { gte: coinCost }, [SLOT_ITEM_FIELD[slot]]: itemId },
       data: { balance: { decrement: coinCost } },
@@ -280,32 +290,14 @@ export async function applyEnchantScroll(
       data: { quantity: { decrement: 1 } },
     });
     if (consumed.count === 0) throw new LocalizedError((locale) => m.rpg_err_enchant_failed({}, { locale }));
-
     await tx.rpgInventoryItem.deleteMany({ where: { id: scrollEntry.id, quantity: { lte: 0 } } });
-  });
 
-  const successChance = enchantSuccessChance(tier);
-  let success = Math.random() < successChance;
-
-  if (success) {
-    // Un renoncement sous verrou (même enchantement posé entre-temps depuis une autre
-    // fenêtre) ne doit pas s'annoncer comme une réussite.
-    success = await prisma.$transaction(async (tx) => {
-      await lockRpgProfile(tx, profile.id);
-      // Relu sous verrou : une forge réussie entre-temps ne doit pas être écrasée.
-      return writeWornProgression(tx, profile.id, itemId, (current) => {
-        const held = current.enchants.find((stack) => stack.id === enchant.id);
-        if (held && held.tier >= tier) return null;
-        if (!held && current.enchants.length >= capacity) return null;
-        return {
-          ...current,
-          enchants: held
-            ? current.enchants.map((stack) => (stack.id === enchant.id ? { ...stack, tier } : stack))
-            : [...current.enchants, { id: enchant.id, tier }],
-        };
-      });
+    if (Math.random() >= successChance) return false;
+    return writeWornProgression(tx, profile.id, itemId, (current) => {
+      const enchants = enchanted(current.enchants);
+      return enchants && { ...current, enchants };
     });
-  }
+  });
 
   return {
     success,
@@ -360,21 +352,22 @@ export async function removeEnchant(
     throw new LocalizedError((locale) => m.rpg_err_disenchant_cost({ cost: disenchantCost, balance: profile.balance }, { locale }));
   }
 
-  const paid = await prisma.rpgProfile.updateMany({
-    where: { id: profile.id, balance: { gte: disenchantCost } },
-    data: { balance: { decrement: disenchantCost } },
-  });
-
-  if (paid.count === 0) {
-    throw new LocalizedError((locale) => m.rpg_err_disenchant_failed({}, { locale }));
-  }
-
+  // Relu sous verrou avant de payer : un double clic payait deux fois le même retrait.
   // Un exemplaire qui perd son dernier enchantement sans être forgé redevient ordinaire.
   await prisma.$transaction(async (tx) => {
     await lockRpgProfile(tx, profile.id);
-    await writeWornProgression(tx, profile.id, itemId, (worn) => ({
-      ...worn,
-      enchants: worn.enchants.filter((stack) => stack.id !== enchantId),
+    const worn = await getWornInstance(profile.id, itemId, tx);
+    const paid = worn?.enchants.some((stack) => stack.id === enchantId)
+      ? await tx.rpgProfile.updateMany({
+        where: { id: profile.id, balance: { gte: disenchantCost } },
+        data: { balance: { decrement: disenchantCost } },
+      })
+      : { count: 0 };
+    if (paid.count === 0) throw new LocalizedError((locale) => m.rpg_err_disenchant_failed({}, { locale }));
+
+    await writeWornProgression(tx, profile.id, itemId, (current) => ({
+      ...current,
+      enchants: current.enchants.filter((stack) => stack.id !== enchantId),
     }));
   });
 

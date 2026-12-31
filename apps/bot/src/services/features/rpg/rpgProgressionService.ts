@@ -200,7 +200,7 @@ export async function listRecipesFor(guildId: string, userId: string): Promise<C
   }
 
   return recipes.map((recipe) => {
-    const ingredients = (recipe.ingredients as unknown as RecipeIngredient[]).map((ing) => ({
+    const ingredients = parseRecipeIngredients(recipe.ingredients).map((ing) => ({
       ...ing,
       owned: ownedByName.get(ing.itemName) ?? 0,
     }));
@@ -239,7 +239,8 @@ export async function craftRecipe(guildId: string, userId: string, recipeId: str
     where: { id: recipeId },
     include: { resultItem: true },
   });
-  if (!recipe || (recipe.guildId !== null && recipe.guildId !== guildId)) {
+  // Un ancien écran peut encore viser la recette livrée que le serveur a depuis remplacée.
+  if (!recipe || (await findRecipeForItem(guildId, recipe.resultItemId))?.guildId !== recipe.guildId) {
     throw new LocalizedError((locale) => m.rpg_err_recipe_missing({}, { locale }));
   }
   if (profile.level < recipe.levelRequired) {
@@ -249,7 +250,9 @@ export async function craftRecipe(guildId: string, userId: string, recipeId: str
     throw new LocalizedError((locale) => m.rpg_err_recipe_coins({ cost: recipe.coinCost }, { locale }));
   }
 
-  const ingredients = recipe.ingredients as unknown as RecipeIngredient[];
+  const ingredients = parseRecipeIngredients(recipe.ingredients);
+  // Des ingrédients illisibles ne doivent pas donner l'objet pour rien.
+  if (ingredients.length === 0) throw new LocalizedError((locale) => m.rpg_err_recipe_missing({}, { locale }));
 
   // Vérification complète AVANT toute écriture : on ne consomme jamais partiellement.
   // Un objet du serveur peut porter le nom d'un objet livré : leurs exemplaires comptent ensemble.
@@ -517,34 +520,25 @@ export async function upgradeEquipment(guildId: string, userId: string, slot: Eq
     throw new LocalizedError((locale) => m.rpg_err_upgrade_cost({ cost, balance: profile.balance }, { locale }));
   }
 
-  // Débit atomique conditionné au solde ET à l'objet toujours porté : deux tentatives
-  // simultanées ne peuvent pas être payées une seule fois.
-  const paid = await prisma.rpgProfile.updateMany({
-    where: {
-      id: profile.id,
-      balance: { gte: cost },
-      [SLOT_ITEM_FIELD[slot]]: itemId,
-    },
-    data: { balance: { decrement: cost } },
-  });
-
-  if (paid.count === 0) {
-    throw new LocalizedError((locale) => m.rpg_err_upgrade_failed({}, { locale }));
-  }
-
-  // Garde sur le niveau au moment de l'incrément : deux réussites simultanées ne peuvent
-  // pas faire gagner deux niveaux pour un seul paiement.
   const perks = profile.rpgGuildId ? await loadGuildPerks(profile.rpgGuildId) : NO_GUILD_PERKS;
   const chance = forgeChance(currentLevel, perks.forgeSuccess);
 
-  let success = Math.random() < chance;
-  if (success) {
-    success = await prisma.$transaction(async (tx) => {
-      await lockRpgProfile(tx, profile.id);
-      return writeWornProgression(tx, profile.id, itemId, (current) =>
-        (current.upgrade === currentLevel ? { ...current, upgrade: currentLevel + 1 } : null));
-    });
-  }
+  // Débit et tirage sous le même verrou : un double clic payait deux fois le même palier,
+  // la seconde réussite étant ensuite écartée sans remboursement.
+  const success = await prisma.$transaction(async (tx) => {
+    await lockRpgProfile(tx, profile.id);
+    const worn = await getWornInstance(profile.id, itemId, tx);
+    const paid = (worn?.upgrade ?? 0) === currentLevel
+      ? await tx.rpgProfile.updateMany({
+        where: { id: profile.id, balance: { gte: cost }, [SLOT_ITEM_FIELD[slot]]: itemId },
+        data: { balance: { decrement: cost } },
+      })
+      : { count: 0 };
+    if (paid.count === 0) throw new LocalizedError((locale) => m.rpg_err_upgrade_failed({}, { locale }));
+
+    if (Math.random() >= chance) return false;
+    return writeWornProgression(tx, profile.id, itemId, (current) => ({ ...current, upgrade: currentLevel + 1 }));
+  });
 
   return {
     success,

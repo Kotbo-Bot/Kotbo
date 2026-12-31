@@ -353,7 +353,7 @@ export function messageEstV2(message: unknown): boolean {
 type RawNode = { type?: number; content?: string; accent_color?: number; components?: RawNode[] };
 
 /** Contenu d'un message V2 sans ses rangées de boutons et de menus, prêt à être renvoyé. */
-function contentWithoutRows(message: unknown): RawNode[] {
+export function contentWithoutRows(message: unknown): RawNode[] {
   const strip = (nodes: RawNode[]): RawNode[] => nodes
     .filter((node) => node.type !== discord.ComponentType.ActionRow)
     .map((node) => (node.type === discord.ComponentType.Container ? { ...node, components: strip(node.components ?? []) } : node))

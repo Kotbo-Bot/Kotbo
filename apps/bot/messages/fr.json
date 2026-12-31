@@ -121,7 +121,6 @@
   "rpg_travel_resolution_title": "{emoji} Résolution: {title}",
   "rpg_travel_resolution_desc": "Vous avez choisi : **{choice}**\n\n{critical}",
   "rpg_travel_field_hp_effect": "❤️ Effet de Vie (PV)",
-  "rpg_travel_field_coin_effect": "🪙 KotboCoins",
   "rpg_travel_field_xp": "⭐ XP",
   "rpg_travel_field_levelup": "🎉 NIVEAU SUPÉRIEUR !",
   "rpg_travel_levelup_value": "Félicitations, vous passez **Niveau {level}** ! Vos PV ont été restaurés et vos statistiques augmentées.",
@@ -11166,5 +11165,7 @@
   "tkl_orphan_closed_by_locked": "Salon supprimé hors du bot — verrou contourné : {author}",
   "tkl_orphan_unknown": "auteur inconnu (journal d'audit illisible ou serveur indisponible)",
   "b3_items_equipped_accessory": " 🟢 *(Équipé en tant qu'accessoire)*",
-  "b3_items_more": "*… et {count} autres objets, à voir dans* `/rpg`"
+  "b3_items_more": "*… et {count} autres objets, à voir dans* `/rpg`",
+  "rpg_sell_ambiguous": "Plusieurs objets correspondent : {names}. Tapez le nom complet.",
+  "rpg_hub_admin_member_placeholder": "@membre ou ID"
 }

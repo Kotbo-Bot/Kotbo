@@ -28,7 +28,7 @@ describe('panneau admin /rpg : fixer une statistique', () => {
 
     await handleRpgModalSubmit({} as never, 'rpg:adminsetsubmit:1:balance', interaction);
 
-    expect(checkPlayerStats).toHaveBeenCalledWith({ balance: -500 });
+    expect(checkPlayerStats).toHaveBeenCalledWith({ balance: -500 }, 'fr');
     expect(adminSetStats).not.toHaveBeenCalled();
     expect(reply.mock.calls[0][0].embeds[0].data.description).toContain('entre 0 et');
   });

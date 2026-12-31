@@ -615,8 +615,8 @@ export async function chooseAdventureOutcome(guildId: string, userId: string, ev
   // l'équipement même quand l'événement soignait.
   const { loadEffectiveStats } = await import('./combatService.js');
   const { maxHealth } = await loadEffectiveStats(profile);
-  const newHp = Math.max(0, Math.min(maxHealth, profile.health + finalHpEffect));
-  // Pièces et XP bougent par incrément : réécrire « solde lu + effet » effaçait tout gain
+  const healthDelta = Math.max(0, Math.min(maxHealth, profile.health + finalHpEffect)) - profile.health;
+  // PV, pièces et XP bougent par incrément : réécrire « solde lu + effet » effaçait tout gain
   // ou dépense survenu depuis la lecture (une vente, un transfert). La perte reste bornée à
   // ce que le joueur possédait, comme avant.
   const coinDelta = Math.max(-profile.balance, finalCoinEffect);
@@ -627,7 +627,7 @@ export async function chooseAdventureOutcome(guildId: string, userId: string, ev
   const resolved = await prisma.rpgProfile.updateMany({
     where: { id: profile.id, isTraveling: true },
     data: {
-      health: newHp,
+      health: { increment: healthDelta },
       balance: { increment: coinDelta },
       xp: { increment: xpDelta },
       isTraveling: false, // End travel on resolution
@@ -648,7 +648,13 @@ export async function chooseAdventureOutcome(guildId: string, userId: string, ev
   await prisma.rpgProfile.updateMany({ where: { id: profile.id, balance: { lt: 0 } }, data: { balance: 0 } });
   // Même plancher pour l'XP : une montée de niveau réglée entre-temps a pu la consommer.
   await prisma.rpgProfile.updateMany({ where: { id: profile.id, xp: { lt: 0 } }, data: { xp: 0 } });
-  const after = await prisma.rpgProfile.findUnique({ where: { id: profile.id }, select: { balance: true, xp: true } });
+  await prisma.rpgProfile.updateMany({ where: { id: profile.id, health: { lt: 0 } }, data: { health: 0 } });
+  // Une potion bue pendant la résolution s'ajoute au soin de l'événement, sans dépasser le plafond.
+  if (healthDelta > 0) {
+    await prisma.rpgProfile.updateMany({ where: { id: profile.id, health: { gt: maxHealth } }, data: { health: maxHealth } });
+  }
+  const after = await prisma.rpgProfile.findUnique({ where: { id: profile.id }, select: { balance: true, xp: true, health: true } });
+  const newHp = after?.health ?? profile.health + healthDelta;
   const newBalance = after?.balance ?? Math.max(0, profile.balance + coinDelta);
   const newXp = after?.xp ?? Math.max(0, profile.xp + xpDelta);
 

@@ -121,7 +121,6 @@
   "rpg_travel_resolution_title": "{emoji} Outcome: {title}",
   "rpg_travel_resolution_desc": "You chose: **{choice}**\n\n{critical}",
   "rpg_travel_field_hp_effect": "❤️ Health Effect (HP)",
-  "rpg_travel_field_coin_effect": "🪙 KotboCoins",
   "rpg_travel_field_xp": "⭐ XP",
   "rpg_travel_field_levelup": "🎉 LEVEL UP!",
   "rpg_travel_levelup_value": "Congratulations, you reached **Level {level}**! Your HP was restored and your stats increased.",
@@ -11166,5 +11165,7 @@
   "tkl_orphan_closed_by_locked": "Channel deleted outside the bot, deletion lock bypassed: {author}",
   "tkl_orphan_unknown": "unknown author (audit log unreadable or server unavailable)",
   "b3_items_equipped_accessory": " 🟢 *(Equipped as accessory)*",
-  "b3_items_more": "*… and {count} more items, see* `/rpg`"
+  "b3_items_more": "*… and {count} more items, see* `/rpg`",
+  "rpg_sell_ambiguous": "Several items match: {names}. Type the full name.",
+  "rpg_hub_admin_member_placeholder": "@member or ID"
 }
