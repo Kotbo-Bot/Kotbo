@@ -542,12 +542,14 @@ export async function getChannelDetail(
   const loggingEnabled = !!guildConfig?.messageLoggingEnabled;
   const activity = await buildActivity(guildId, channelId, period);
 
-  const [people, health, moderation, content, auditTrail] = await Promise.all([
+  const [people, health, moderation, content, auditTrail, automodAlerts] = await Promise.all([
     buildPeople(guildId, channelId, period, loggingEnabled, viewTimezone),
     buildHealth(guildId, channelId, activity.totals, period),
     buildModeration(guildId, channelId, period, loggingEnabled),
     buildContent(client, guildId, channelId, period, loggingEnabled, discordChannel ?? null),
     buildAuditTrail(guildId, channelId),
+    // Independant de la journalisation des messages : hors de `moderation`.
+    prismaRead.discordAutoModEvent.count({ where: { guildId, channelId, createdAt: { gte: new Date(Date.now() - period * DAY_MS) } } }),
   ]);
 
   return {
@@ -565,5 +567,6 @@ export async function getChannelDetail(
     moderation,
     content,
     auditTrail,
+    automodAlerts,
   };
 }

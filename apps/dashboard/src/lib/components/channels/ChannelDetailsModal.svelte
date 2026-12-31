@@ -109,6 +109,7 @@
       threads: Array<{ name: string; archived: boolean; locked: boolean; messageCount: number | null; memberCount: number | null }>;
       links: Array<{ enabled: boolean; direction: string; otherGuildId: string; otherChannelId: string; otherGuildName: string | null; otherChannelName: string | null }>;
     };
+    automodAlerts: number;
     auditTrail: Array<{ eventType: string; createdAt: string; executorName: string | null; changedFields?: string[] | null }>;
   };
 
@@ -414,7 +415,7 @@
             </SectionCard>
 
             <section class="section-card p-5">
-              <dl class="sheet-kpis">
+              <dl class="sheet-kpis" style="--kpis: 5">
                 <div>
                   <dt><Papicon icon="pie-chart" size={13} />{m.chd_kpi_share()}</dt>
                   <dd>{details.activity.share.messagesPct} %</dd>
@@ -434,6 +435,11 @@
                   <dt><Papicon icon="mic" size={13} />{m.chd_kpi_voice()}</dt>
                   <dd>{fmtMinutes(details.activity.totals.voiceMinutes)}</dd>
                   <span>{details.activity.share.voicePct} %</span>
+                </div>
+                <div>
+                  <dt><Papicon icon="shield" size={13} />{m.chd_kpi_automod()}</dt>
+                  <dd>{fmtNumber(details.automodAlerts ?? 0)}</dd>
+                  <span>{m.chd_kpi_automod_hint({ days: details.period })}</span>
                 </div>
               </dl>
             </section>
