@@ -7,7 +7,7 @@ import { upsertRetryingRace } from '../../../utils/upsertRetry.js';
 import { logger } from '../../../utils/logger.js';
 import { getGuildName, pushAudit, broadcastDashboardStateChange } from '../../shared.js';
 import { busyTaskError, clanTasks, runDistribution, runClear, runClanArtifactCleanup, handleEndSeason, settleRaidBeforeSeasonEnd } from '../../../services/community/clanService.js';
-import { readSeasonContributions, replaceLeaderRoles } from '../../../services/community/clanSeasonLeaders.js';
+import { presentSeasonResults, readSeasonContributions, replaceLeaderRoles } from '../../../services/community/clanSeasonLeaders.js';
 import { clanSeasonResults } from '../../../services/community/clanSeasonPolicy.js';
 import type { BetSettlement, FullBet } from '../../../services/community/clanBetService.js';
 import { previewRebalance, runRebalance, RebalanceInputError } from '../../../services/community/clanRebalanceService.js';
@@ -917,7 +917,8 @@ export function createClansRouter(client: Client) {
       // 1. Rétablir les résultats de la saison précédente, selon la règle de la clôture.
       // Avant la saison 1, il n'y a ni ligne à lire ni vainqueur.
       const clans = await prisma.clan.findMany({ where: { guildId } });
-      const restored = clanSeasonResults(clans, await readSeasonContributions(guildId, restoredSeason));
+      const contributions = await readSeasonContributions(guildId, restoredSeason);
+      const restored = clanSeasonResults(clans, contributions);
 
       // 2. Mettre à jour la guilde et supprimer les contributions de la saison annulée en BDD
       await prisma.guild.update({
@@ -946,7 +947,7 @@ export function createClansRouter(client: Client) {
           await replaceLeaderRoles({
             guild: discordGuild,
             clans,
-            leaders: restored.leaders,
+            leaders: (await presentSeasonResults({ guild: discordGuild, clans, contributions })).leaders,
             removeReason: 'Annulation clôture saison',
             addReason: () => `Rétablissement chef saison ${restoredSeason}`,
           });

@@ -9,37 +9,43 @@ export interface ClanLeaders {
   xp: number;
 }
 
+export interface SeasonContribution {
+  clanId: string;
+  userId: string;
+  xp: number;
+}
+
 export interface ClanSeasonResults<T> {
   /** Clans au meilleur total : plusieurs en cas d'égalité, aucun si personne n'a marqué. */
   winners: T[];
   bestTotal: number;
-  /** Total de chaque clan, points donnés au clan entier compris. */
-  totals: Map<string, number>;
+  /** Clans du premier au dernier, avec leur total : points donnés au clan entier compris. */
+  ranking: Array<{ clan: T; total: number }>;
   leaders: Map<string, ClanLeaders>;
 }
 
 export function clanSeasonResults<T extends { id: string }>(
   clans: T[],
-  contributions: Array<{ clanId: string; userId: string; xp: number }>,
+  contributions: SeasonContribution[],
+  /** Qui peut être chef : les points des autres restent au clan, la place passe au suivant. */
+  mayLead: (clanId: string, userId: string) => boolean = () => true,
 ): ClanSeasonResults<T> {
-  const totals = new Map<string, number>();
   const leaders = new Map<string, ClanLeaders>();
 
-  for (const clan of clans) {
+  const ranking = clans.map((clan) => {
     const rows = contributions.filter((row) => row.clanId === clan.id);
     const total = rows.reduce((sum, row) => sum + row.xp, 0);
-    totals.set(clan.id, total);
     // Un clan dont le score a été ramené à zéro - retrait manuel décidé par un
     // administrateur - ne sacre personne : les lignes de ses membres sont intactes.
-    if (total <= 0) continue;
+    const members = total > 0 ? rows.filter((row) => row.userId !== CLAN_WIDE_USER_ID && row.xp > 0 && mayLead(clan.id, row.userId)) : [];
+    if (members.length > 0) {
+      const xp = members.reduce((best, row) => Math.max(best, row.xp), 0);
+      leaders.set(clan.id, { userIds: members.filter((row) => row.xp === xp).map((row) => row.userId), xp });
+    }
+    return { clan, total };
+  }).sort((a, b) => b.total - a.total);
 
-    const members = rows.filter((row) => row.userId !== CLAN_WIDE_USER_ID && row.xp > 0);
-    if (members.length === 0) continue;
-    const xp = members.reduce((best, row) => Math.max(best, row.xp), 0);
-    leaders.set(clan.id, { userIds: members.filter((row) => row.xp === xp).map((row) => row.userId), xp });
-  }
-
-  const bestTotal = Math.max(0, ...totals.values());
-  const winners = bestTotal > 0 ? clans.filter((clan) => totals.get(clan.id) === bestTotal) : [];
-  return { winners, bestTotal, totals, leaders };
+  const bestTotal = Math.max(0, ranking[0]?.total ?? 0);
+  const winners = bestTotal > 0 ? ranking.filter(({ total }) => total === bestTotal).map(({ clan }) => clan) : [];
+  return { winners, bestTotal, ranking, leaders };
 }

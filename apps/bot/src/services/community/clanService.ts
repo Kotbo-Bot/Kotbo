@@ -7,8 +7,7 @@ import type { ClanMemberContribution } from '@prisma/client';
 import { MAX_CLAN_SEASON_POINTS } from '@kotbo/shared';
 import { isModuleEnabled } from '../core/moduleGate.js';
 import { queueClanPointsFeed, type ClanPointsFeedGroup } from './clanPointsFeedService.js';
-import { announceClanLeaders, readSeasonContributions, replaceLeaderRoles, sendToClanHeadquarters } from './clanSeasonLeaders.js';
-import { clanSeasonResults } from './clanSeasonPolicy.js';
+import { announceClanLeaders, presentSeasonResults, readSeasonContributions, replaceLeaderRoles, sendToClanHeadquarters } from './clanSeasonLeaders.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { resolveGuildLocale } from '../../utils/i18n.js';
 
@@ -1302,15 +1301,15 @@ export async function handleEndSeason(
     const clans = await prisma.clan.findMany({ where: { guildId } });
     if (clans.length === 0) return;
 
-    // 2. Clans gagnants et chefs de chaque clan, ex æquo compris
-    const { winners: winningClans, bestTotal: maxClanXp, leaders: clanLeadersMap } =
-      clanSeasonResults(clans, await readSeasonContributions(guildId, currentSeason));
-
     // Récupérer le serveur Discord
     const discordGuild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
     if (!discordGuild) return;
     const locale = await resolveGuildLocale(guildId, discordGuild.preferredLocale);
     const numberLocale = locale === 'fr' ? 'fr-FR' : 'en-US';
+
+    // 2. Clans gagnants et chefs de chaque clan, ex æquo compris
+    const { winners: winningClans, bestTotal: maxClanXp, leaders: clanLeadersMap } =
+      await presentSeasonResults({ guild: discordGuild, clans, contributions: await readSeasonContributions(guildId, currentSeason) });
 
     // Podium des parieurs de la saison. Calculé après le règlement des paris
     // ouverts, plus haut : ceux-ci sont alors remboursés et absents du palmarès,
@@ -1470,7 +1469,7 @@ export async function handleEndSeason(
         .setColor(0x10B981) // Green
         .setTimestamp();
 
-      await sendToClanHeadquarters(discordGuild, winningClan, localEmbed);
+      await sendToClanHeadquarters(discordGuild, winningClan, localEmbed, leaderData?.userIds);
     }
 
     // 7. Les autres clans apprennent eux aussi qui devient chef ; les gagnants viennent de le lire.

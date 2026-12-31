@@ -1,7 +1,7 @@
 // Fin de saison : le QG des clans battus apprend lui aussi qui devient chef de clan.
 import { describe, expect, mock, test } from 'bun:test';
 import type { EmbedBuilder, Guild } from 'discord.js';
-import { announceClanLeaders, replaceLeaderRoles } from '../../services/community/clanSeasonLeaders.js';
+import { announceClanLeaders, presentSeasonResults, replaceLeaderRoles } from '../../services/community/clanSeasonLeaders.js';
 
 const clan = (id: string, generalChannelId: string | null = `qg-${id}`) => ({ id, name: `Clan ${id}`, generalChannelId });
 const leaders = new Map([
@@ -11,12 +11,12 @@ const leaders = new Map([
 ]);
 
 function fakeGuild(failing: string[] = []) {
-  const sent = new Map<string, { title?: string; description?: string }>();
+  const sent = new Map<string, { title?: string; description?: string; content?: string; pinged?: readonly string[] }>();
   const channel = (id: string) => ({
     isTextBased: () => true,
-    send: mock(({ embeds }: { embeds: EmbedBuilder[] }) => {
+    send: mock(({ embeds, content, allowedMentions }: { embeds: EmbedBuilder[]; content?: string; allowedMentions?: { users?: readonly string[] } }) => {
       if (failing.includes(id)) return Promise.reject(new Error('Missing Access'));
-      sent.set(id, embeds[0]!.data);
+      sent.set(id, { ...embeds[0]!.data, content, pinged: allowedMentions?.users });
       return Promise.resolve({});
     }),
   });
@@ -45,6 +45,13 @@ describe('annonce des chefs de clan dans les QG', () => {
     expect(sent.get('qg-c')?.description).toContain('<@3>, <@4>');
   });
 
+  test('seuls les chefs du clan sont notifiés', async () => {
+    const { guild, sent } = fakeGuild();
+    await announce(guild, [clan('c')]);
+    expect(sent.get('qg-c')?.content).toBe('<@3> <@4>');
+    expect(sent.get('qg-c')?.pinged).toEqual(['3', '4']);
+  });
+
   test('ni QG ni chef : aucun message', async () => {
     const { guild, sent } = fakeGuild();
     await announce(guild, [clan('a', null), clan('sans-chef')]);
@@ -55,6 +62,39 @@ describe('annonce des chefs de clan dans les QG', () => {
     const { guild, sent } = fakeGuild(['qg-a']);
     await announce(guild, [clan('a'), clan('b')]);
     expect([...sent.keys()]).toEqual(['qg-b']);
+  });
+});
+
+describe('chefs encore présents sur le serveur', () => {
+  const guildWhere = (answers: Record<string, 'present' | 'gone' | 'outage'>) => ({
+    members: {
+      cache: new Map(),
+      fetch: (id: string) => answers[id] === 'present'
+        ? Promise.resolve({ id })
+        : Promise.reject(Object.assign(new Error(answers[id]), { code: answers[id] === 'gone' ? 10007 : 500 })),
+    },
+  }) as unknown as Guild;
+  const contributions = [['1', 90], ['2', 60], ['3', 30]].map(([userId, xp]) => ({ clanId: 'a', userId: String(userId), xp: Number(xp) }));
+  const chiefs = async (answers: Record<string, 'present' | 'gone' | 'outage'>, linked: Record<string, string[]> = {}) =>
+    (await presentSeasonResults({
+      guild: guildWhere(answers),
+      clans: [{ id: 'a' }],
+      contributions,
+      accountsOf: async (id) => [id, ...(linked[id] ?? [])],
+    })).leaders.get('a')?.userIds;
+
+  test('la place passe au meilleur membre encore là', async () => {
+    expect(await chiefs({ 1: 'present' })).toEqual(['1']);
+    expect(await chiefs({ 1: 'gone', 2: 'gone', 3: 'present' })).toEqual(['3']);
+    expect(await chiefs({ 1: 'gone', 2: 'gone', 3: 'gone' })).toBeUndefined();
+  });
+
+  test('un compte lié encore là garde la place, et c\'est lui qui est sacré', async () => {
+    expect(await chiefs({ 1: 'gone', 9: 'present', 2: 'present' }, { 1: ['9'] })).toEqual(['9']);
+  });
+
+  test('une panne de Discord ne détrône personne', async () => {
+    expect(await chiefs({ 1: 'outage' })).toEqual(['1']);
   });
 });
 

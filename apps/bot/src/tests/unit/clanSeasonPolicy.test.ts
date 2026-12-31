@@ -10,7 +10,7 @@ describe('résultats d\'une saison de clans', () => {
     const results = clanSeasonResults(clans, [row('a', '1', 100), row('b', '2', 60), row('b', CLAN_WIDE_USER_ID, 50)]);
     expect(results.winners.map((clan) => clan.id)).toEqual(['b']);
     expect(results.bestTotal).toBe(110);
-    expect([...results.totals]).toEqual([['a', 100], ['b', 110], ['c', 0]]);
+    expect(results.ranking.map(({ clan, total }) => [clan.id, total])).toEqual([['b', 110], ['a', 100], ['c', 0]]);
   });
 
   test('des clans à égalité gagnent ensemble', () => {
@@ -26,6 +26,13 @@ describe('résultats d\'une saison de clans', () => {
     expect(leaders.get('a')).toEqual({ userIds: ['1', '2'], xp: 100 });
     expect(leaders.get('b')).toEqual({ userIds: ['4'], xp: 10 });
     expect(leaders.has('c')).toBe(false);
+  });
+
+  test('un membre parti laisse sa place de chef au suivant, sans retirer ses points au clan', () => {
+    const results = clanSeasonResults(clans, [row('a', '1', 100), row('a', '2', 40), row('b', '3', 120)], (_clanId, userId) => userId === '2');
+    expect(results.leaders.get('a')).toEqual({ userIds: ['2'], xp: 40 });
+    expect(results.leaders.has('b')).toBe(false);
+    expect(results.bestTotal).toBe(140);
   });
 
   test('un clan ramené à zéro par le staff ne sacre personne', () => {

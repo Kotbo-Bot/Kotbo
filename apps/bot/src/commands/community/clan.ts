@@ -9,7 +9,7 @@ import {
 } from 'discord.js';
 import type { SlashCommandDefinition } from '../../commands.js';
 import prisma from '../../utils/db.js';
-import { readSeasonContributions } from '../../services/community/clanSeasonLeaders.js';
+import { contributorName, readSeasonContributions } from '../../services/community/clanSeasonLeaders.js';
 import { clanSeasonResults } from '../../services/community/clanSeasonPolicy.js';
 import { runDistribution, runClear, runDeduplicate } from '../../services/community/clanService.js';
 import { rankEmoji } from '../../utils/emojis.js';
@@ -420,11 +420,8 @@ export async function renderSeasonHistoryEmbed(guildId: string, season: number, 
   // 1. Récupérer les clans
   const clans = await prisma.clan.findMany({ where: { guildId } });
 
-  // 2. Mêmes vainqueurs et mêmes chefs qu'à la clôture, ex æquo compris
+  // 2. Mêmes vainqueurs qu'à la clôture ; les meilleurs contributeurs restent nommés même partis
   const results = clanSeasonResults(clans, await readSeasonContributions(guildId, season));
-  const ranking = clans
-    .map((clan) => ({ clan, totalXp: results.totals.get(clan.id) ?? 0 }))
-    .sort((a, b) => b.totalXp - a.totalXp);
   const formatXp = (xp: number) => xp.toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-US');
 
   // 3. Nommer le ou les meilleurs contributeurs de chaque clan
@@ -432,10 +429,8 @@ export async function renderSeasonHistoryEmbed(guildId: string, season: number, 
   for (const clan of clans) {
     const best = results.leaders.get(clan.id);
     if (!best) continue;
-    const names = await Promise.all(best.userIds.map(async (id) => {
-      const member = await discordGuild.members.fetch(id).catch(() => null);
-      return member ? member.displayName : m.c4_clan_unknown_user({ id }, { locale });
-    }));
+    const names = await Promise.all(best.userIds.map(async (id) =>
+      await contributorName(discordGuild, id) ?? m.c4_clan_unknown_user({ id }, { locale })));
     leaders.push({ clanName: clan.name, userName: names.join(', '), xp: best.xp });
   }
 
@@ -454,10 +449,9 @@ export async function renderSeasonHistoryEmbed(guildId: string, season: number, 
   // Classement des clans
   desc += m.c4_clan_history_ranking_title({}, { locale }) + '\n';
   if (results.winners.length > 0) {
-    for (let i = 0; i < ranking.length; i++) {
-      const c = ranking[i];
-      desc += `${rankEmoji(i + 1)} **${c.clan.name}** : \`${formatXp(c.totalXp)} XP\`\n`;
-    }
+    results.ranking.forEach(({ clan, total }, i) => {
+      desc += `${rankEmoji(i + 1)} **${clan.name}** : \`${formatXp(total)} XP\`\n`;
+    });
   } else {
     desc += m.c4_clan_history_no_points({}, { locale }) + '\n';
   }

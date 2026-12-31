@@ -5,7 +5,8 @@ import { EmbedBuilder, type Guild } from 'discord.js';
 import { logger } from '../../utils/logger.js';
 import type { BotLocale } from '../../utils/i18n.js';
 import prisma from '../../utils/db.js';
-import type { ClanLeaders } from './clanSeasonPolicy.js';
+import { fetchOrGone } from '../../utils/fetchOrGone.js';
+import { clanSeasonResults, type ClanLeaders, type ClanSeasonResults, type SeasonContribution } from './clanSeasonPolicy.js';
 import * as m from '../../lib/paraglide/messages.js';
 
 interface ClanHeadquarters {
@@ -14,13 +15,22 @@ interface ClanHeadquarters {
   generalChannelId: string | null;
 }
 
-/** Publie dans le QG d'un clan, s'il en a un ; un refus de Discord n'arrête pas la clôture. */
-export async function sendToClanHeadquarters(guild: Guild, clan: ClanHeadquarters, embed: EmbedBuilder): Promise<void> {
+/** Au-delà, une égalité générale dépasserait la taille d'un message ; l'encart nomme tout le monde. */
+const MAX_PINGED_LEADERS = 50;
+
+/**
+ * Publie dans le QG d'un clan, s'il en a un, et notifie ses chefs ; un refus de Discord
+ * n'arrête pas la clôture. Une mention placée dans un encart ne notifie personne.
+ */
+export async function sendToClanHeadquarters(guild: Guild, clan: ClanHeadquarters, embed: EmbedBuilder, leaderIds: string[] = []): Promise<void> {
   if (!clan.generalChannelId) return;
   try {
     const channel = guild.channels.cache.get(clan.generalChannelId)
       || await guild.channels.fetch(clan.generalChannelId).catch(() => null);
-    if (channel?.isTextBased()) await channel.send({ embeds: [embed] });
+    const users = leaderIds.slice(0, MAX_PINGED_LEADERS);
+    if (channel?.isTextBased()) {
+      await channel.send({ content: users.map((id) => `<@${id}>`).join(' ') || undefined, embeds: [embed], allowedMentions: { users } });
+    }
   } catch (err) {
     logger.warn('ClanService', `Impossible d'envoyer l'annonce de fin de saison dans le QG de ${clan.name}:`, err);
   }
@@ -47,7 +57,7 @@ export async function announceClanLeaders({ guild, clans, leaders, season, local
       .setTitle(m.x3_clan_leader_title({ clan: clan.name, season }, { locale }))
       .setDescription(best.userIds.length > 1 ? m.x3_clan_leader_desc_many(params, { locale }) : m.x3_clan_leader_desc_one(params, { locale }))
       .setColor(0xF59E0B)
-      .setTimestamp());
+      .setTimestamp(), best.userIds);
   }
 }
 
@@ -57,6 +67,60 @@ export function readSeasonContributions(guildId: string, season: number) {
     where: { guildId, season },
     select: { clanId: true, userId: true, xp: true },
   });
+}
+
+/** Comptes d'une même personne : les points vont à un seul d'entre eux, parfois celui qui est parti. */
+async function linkedAccounts(guildId: string, userId: string): Promise<string[]> {
+  const { getAllLinkedUserIds } = await import('../moderation/altAccountService.js');
+  const linked = await getAllLinkedUserIds(guildId, userId).catch(() => []);
+  return [userId, ...linked.filter((id) => id !== userId)];
+}
+
+const findMember = async (guild: Guild, userId: string) => guild.members.cache.get(userId) ?? await fetchOrGone(guild.members.fetch(userId));
+
+/** Compte à sacrer pour ce contributeur, `null` s'il a quitté le serveur avec tous ses comptes. */
+async function leadingAccount(guild: Guild, userId: string, accountsOf: (userId: string) => Promise<string[]>): Promise<string | null> {
+  try {
+    for (const id of await accountsOf(userId)) {
+      if (await findMember(guild, id)) return id;
+    }
+    return null;
+  } catch {
+    // Une panne de Discord ne prouve pas un départ : dans le doute, la personne garde sa place.
+    return userId;
+  }
+}
+
+/** Résultats d'une saison dont les chefs sont encore sur le serveur. */
+export async function presentSeasonResults<T extends { id: string }>({ guild, clans, contributions, accountsOf = (userId) => linkedAccounts(guild.id, userId) }: {
+  guild: Guild;
+  clans: T[];
+  contributions: SeasonContribution[];
+  accountsOf?: (userId: string) => Promise<string[]>;
+}): Promise<ClanSeasonResults<T>> {
+  // Compte à sacrer par clan et contributeur ; `null` écarte la personne de la place de chef.
+  const accounts = new Map(clans.map((clan) => [clan.id, new Map<string, string | null>()]));
+  for (;;) {
+    const results = clanSeasonResults(clans, contributions, (clanId, userId) => accounts.get(clanId)?.get(userId) !== null);
+    const unchecked = [...results.leaders].flatMap(([clanId, best]) =>
+      best.userIds.filter((userId) => !accounts.get(clanId)?.has(userId)).map((userId) => ({ clanId, userId })));
+    if (unchecked.length === 0) {
+      for (const [clanId, best] of results.leaders) best.userIds = best.userIds.map((userId) => accounts.get(clanId)?.get(userId) ?? userId);
+      return results;
+    }
+    await Promise.all(unchecked.map(async ({ clanId, userId }) => {
+      accounts.get(clanId)?.set(userId, await leadingAccount(guild, userId, accountsOf));
+    }));
+  }
+}
+
+/** Nom d'un contributeur, lu sur celui de ses comptes encore présent ; `null` si aucun n'est joignable. */
+export async function contributorName(guild: Guild, userId: string): Promise<string | null> {
+  for (const id of await linkedAccounts(guild.id, userId)) {
+    const member = await findMember(guild, id).catch(() => null);
+    if (member) return member.displayName;
+  }
+  return null;
 }
 
 /** Retire le rôle de chef à ses porteurs, puis le donne aux chefs de la saison. */
