@@ -30,6 +30,8 @@ import {
 } from './voiceCaptchaService.js';
 import { resolveEventLogChannel } from '../../utils/logDispatch.js';
 import { encodeCanvas } from '../../utils/canvasEncode.js';
+import { fetchOrGone } from '../../utils/fetchOrGone.js';
+
 function captchaLocale(guild: Guild): Promise<BotLocale> {
   return resolveGuildLocale(guild.id, guild.preferredLocale);
 }
@@ -243,27 +245,53 @@ const FROZEN_SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 /**
  * Fin du gel (Shield redescendu à 3 ou plus) : chaque membre retenu reçoit
  * son défi, dans l'ordre d'arrivée. Ceux qui sont partis entre-temps sont
- * oubliés.
+ * oubliés ; un envoi raté est retenté par releaseLeftoverFrozenCaptchas.
  */
 export async function releaseFrozenCaptchas(guild: Guild): Promise<number> {
-  const config = await prisma.raidProtectionConfig.findUnique({ where: { guildId: guild.id } });
-  if (!config) return 0;
-  const frozen = await prisma.captchaSession.findMany({
-    where: { guildId: guild.id, status: 'FROZEN' },
-    orderBy: { createdAt: 'asc' },
-    take: 500,
-  });
-  let released = 0;
-  for (const session of frozen) {
-    const member = await guild.members.fetch(session.userId).catch(() => null);
-    if (!member) {
-      await prisma.captchaSession.update({ where: { id: session.id }, data: { status: 'EXPIRED' } });
-      continue;
+  if (releasing.has(guild.id)) return 0;
+  releasing.add(guild.id);
+  try {
+    const config = await prisma.raidProtectionConfig.findUnique({ where: { guildId: guild.id } });
+    if (!config) return 0;
+    const frozen = await prisma.captchaSession.findMany({
+      where: { guildId: guild.id, status: 'FROZEN' },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, userId: true },
+    });
+    let released = 0;
+    for (const session of frozen) {
+      try {
+        const member = await fetchOrGone(guild.members.fetch(session.userId));
+        if (!member) {
+          await prisma.captchaSession.update({ where: { id: session.id }, data: { status: 'EXPIRED' } });
+          continue;
+        }
+        await startCaptchaChallenge(member, config);
+        released++;
+      } catch (err) {
+        logger.warn('Captcha', `Dégel impossible pour ${session.userId} sur ${guild.id}`, err);
+      }
     }
-    await startCaptchaChallenge(member, config);
-    released++;
+    return released;
+  } finally {
+    releasing.delete(guild.id);
   }
-  return released;
+}
+
+const releasing = new Set<string>();
+
+/** Cron : dégels interrompus (panne de Discord, redémarrage) alors que Shield est déjà revenu à 3 ou plus. */
+export async function releaseLeftoverFrozenCaptchas(client: Client): Promise<void> {
+  const frozen = await prisma.captchaSession.findMany({
+    where: { status: 'FROZEN', guildId: { in: [...client.guilds.cache.keys()] } },
+    select: { guildId: true },
+    distinct: ['guildId'],
+  });
+  for (const { guildId } of frozen) {
+    const guild = client.guilds.cache.get(guildId);
+    const config = await getRaidProtectionConfig(guildId);
+    if (guild && config && config.shieldLevel > 2) await releaseFrozenCaptchas(guild);
+  }
 }
 
 /**
@@ -368,8 +396,12 @@ export async function startCaptchaChallenge(
   });
 
   // Après la création de la session : la liste est écrite avant d'être retirée.
+  // Discord remplace la liste entière : le rôle non vérifié en fait partie, la
+  // mémoire du bot ne l'a pas forcément encore.
   if (opts.reverify?.roleIds.length) {
-    await member.roles.remove(opts.reverify.roleIds, opts.reverify.reason);
+    const removed = new Set(opts.reverify.roleIds);
+    const kept = [...member.roles.cache.keys()].filter((id) => id !== member.guild.id && !removed.has(id));
+    await member.roles.set([...new Set([...kept, unverifiedRoleId])], opts.reverify.reason);
   }
 
   await sendChallenge(member, config, session);
@@ -507,7 +539,9 @@ export async function handleKeypadButton(interaction: ButtonInteraction): Promis
     await interaction.deferReply({ flags: [MessageFlags.Ephemeral] }).catch(() => null);
     const granted = await completeCaptcha(member, session, config);
     await interaction.editReply({
-      content: granted ? m.captcha_kp_success({}, { locale }) : m.captcha_kp_success_norole({}, { locale }),
+      content: granted === null
+        ? m.captcha_kp_stale({}, { locale })
+        : granted ? m.captcha_kp_success({}, { locale }) : m.captcha_kp_success_norole({}, { locale }),
     }).catch(() => null);
     return;
   }
@@ -598,14 +632,8 @@ async function sendVoiceChallenge(member: GuildMember, config: RaidProtectionCon
  * Bascule une session vocale en cours vers le captcha image, sans repartir de
  * zéro : le membre garde son code, ses tentatives et sa session.
  */
-export async function deliverImageCaptcha(member: GuildMember, config: RaidProtectionConfig, sessionId: string | null): Promise<void> {
-  const session = sessionId
-    ? await prisma.captchaSession.findUnique({ where: { id: sessionId } })
-    : await prisma.captchaSession.findFirst({
-        where: { guildId: member.guild.id, userId: member.id, status: 'PENDING' },
-        orderBy: { createdAt: 'desc' },
-      });
-
+export async function deliverImageCaptcha(member: GuildMember, config: RaidProtectionConfig, sessionId: string): Promise<void> {
+  const session = await prisma.captchaSession.findUnique({ where: { id: sessionId } });
   if (!session || session.status !== 'PENDING') return;
 
   // L'ancien message est détaché avant d'être supprimé : sinon sa suppression
@@ -665,12 +693,15 @@ export async function handleCaptchaMessage(message: Message): Promise<boolean> {
   if (!message.guild || !message.member || message.author.bot) return false;
 
   const config = await getRaidProtectionConfig(message.guild.id);
-  if (!config?.captchaEnabled || config.captchaChannelId !== message.channelId) return false;
+  if (!config || config.captchaChannelId !== message.channelId) return false;
 
   const session = await prisma.captchaSession.findFirst({
     where: { guildId: message.guild.id, userId: message.author.id, status: 'PENDING' },
     orderBy: { createdAt: 'desc' },
   });
+
+  // Un raid ou Shield impose le captcha même réglage éteint : c'est la session qui fait foi.
+  if (!session && !config.captchaEnabled) return false;
 
   // Le membre n'a pas de session : on nettoie son message pour garder le salon propre
   await message.delete().catch(() => null);
@@ -683,6 +714,7 @@ export async function handleCaptchaMessage(message: Message): Promise<boolean> {
 
   if (answer === session.code) {
     const granted = await completeCaptcha(message.member, session, config);
+    if (granted === null) return true;
 
     // Le membre a bien répondu : lui annoncer une réussite alors qu'il n'a rien
     // obtenu le laisserait chercher pourquoi le serveur reste vide.
@@ -694,15 +726,18 @@ export async function handleCaptchaMessage(message: Message): Promise<boolean> {
     return true;
   }
 
-  // Mauvaise réponse
-  const attempts = session.attempts + 1;
+  // Mauvaise réponse : compté par la base, deux messages simultanés valent deux essais.
+  const open = { id: session.id, status: 'PENDING' };
+  const counted = await prisma.captchaSession.updateMany({ where: open, data: { attempts: { increment: 1 } } });
+  if (counted.count === 0) return true;
+  const attempts = (await prisma.captchaSession.findUnique({ where: { id: session.id }, select: { attempts: true } }))?.attempts ?? session.attempts + 1;
   if (attempts >= config.captchaMaxAttempts) {
-    await prisma.captchaSession.update({ where: { id: session.id }, data: { status: 'FAILED', attempts } });
+    const failed = await prisma.captchaSession.updateMany({ where: open, data: { status: 'FAILED' } });
+    if (failed.count === 0) return true;
     await cleanupCaptchaMessage(message.guild.id, session, message.client, config);
     await applyFailAction(message.member, config, m.x7_captcha_fail_reason_attempts({}, o), o.locale);
     await logCaptcha(message.client, message.guild.id, config, m.x7_captcha_log_failed({ user: message.author.id, attempts, action: config.captchaFailAction === 'BAN' ? m.x7_captcha_word_banned({}, o) : m.x7_captcha_word_kicked({}, o) }, o));
   } else {
-    await prisma.captchaSession.update({ where: { id: session.id }, data: { attempts } });
     const warning = message.channel.isSendable()
       ? await message.channel.send(m.x7_captcha_wrong_code({ user: String(message.author), remaining: config.captchaMaxAttempts - attempts }, o)).catch(() => null)
       : null;
@@ -736,12 +771,14 @@ function solveStartedAt(session: CaptchaSession, config: RaidProtectionConfig): 
 
 /**
  * Captcha réussi : session close, message retiré, accès rendu, réussite
- * journalisée avec le type de captcha et le temps mis. Vrai si l'accès est accordé.
+ * journalisée avec le type de captcha et le temps mis. Vrai si l'accès est accordé,
+ * `null` si la session était déjà close (réponse en double, expiration).
  */
-async function completeCaptcha(member: GuildMember, session: CaptchaSession, config: RaidProtectionConfig): Promise<boolean> {
+async function completeCaptcha(member: GuildMember, session: CaptchaSession, config: RaidProtectionConfig): Promise<boolean | null> {
   const o = { locale: await captchaLocale(member.guild) };
   const elapsed = formatSolveDuration(Date.now() - solveStartedAt(session, config));
-  await prisma.captchaSession.update({ where: { id: session.id }, data: { status: 'VERIFIED' } });
+  const closed = await prisma.captchaSession.updateMany({ where: { id: session.id, status: 'PENDING' }, data: { status: 'VERIFIED' } });
+  if (closed.count === 0) return null;
   await cleanupCaptchaMessage(member.guild.id, session, member.client, config);
 
   // Le rôle vérifié est accordé avant le retrait du non-vérifié, et le retrait
@@ -778,9 +815,12 @@ async function completeCaptcha(member: GuildMember, session: CaptchaSession, con
       const role = member.guild.roles.cache.get(id);
       return role && !role.managed && role.position < ceiling;
     });
-    await member.roles.add(roles, 'Captcha réussi : rôles rendus').catch((err) => {
-      logger.error('Captcha', `Rôles non rendus à ${member.id} sur ${member.guild.id} : ${session.heldRoleIds.join(', ')}`, err);
-    });
+    // Un par un : l'ajout groupé réécrit la liste gardée en mémoire et effacerait le rôle vérifié tout juste donné.
+    for (const roleId of roles) {
+      await member.roles.add(roleId, 'Captcha réussi : rôles rendus').catch((err) => {
+        logger.error('Captcha', `Rôle ${roleId} non rendu à ${member.id} sur ${member.guild.id}`, err);
+      });
+    }
   }
 
   // Un renvoi au captcha n'est pas une arrivée : ni rôles de retour, ni parcours d'accueil.
@@ -842,6 +882,18 @@ async function logCaptcha(client: Client, guildId: string, config: RaidProtectio
   await channel?.send(content).catch(() => null);
 }
 
+/** Sessions traitées par serveur et par passage : un raid sur l'un ne retarde pas les autres. */
+const MAX_SESSIONS_PER_GUILD = 100;
+
+function guildQuota(): (guildId: string) => boolean {
+  const used = new Map<string, number>();
+  return (guildId) => {
+    const count = (used.get(guildId) ?? 0) + 1;
+    used.set(guildId, count);
+    return count <= MAX_SESSIONS_PER_GUILD;
+  };
+}
+
 /**
  * Cron : rattrape les sessions vocales orphelines. Un redémarrage du bot perd
  * la file en mémoire ; sans ce filet, le membre garderait indéfiniment le rôle
@@ -852,31 +904,37 @@ export async function recoverStrandedVoiceSessions(client: Client): Promise<void
   const { isQueued } = await import('./voiceCaptchaService.js');
 
   const stranded = await prisma.captchaSession.findMany({
-    where: { status: 'PENDING', awaitingTurn: true },
-    take: 100,
+    where: { status: 'PENDING', awaitingTurn: true, guildId: { in: [...client.guilds.cache.keys()] } },
+    orderBy: { createdAt: 'asc' },
   });
+  const allowed = guildQuota();
 
   for (const session of stranded) {
     const guild = client.guilds.cache.get(session.guildId);
     if (!guild) continue;
 
     const config = await getRaidProtectionConfig(session.guildId);
-    if (!config?.captchaEnabled) continue;
+    if (!config) continue;
 
     // Toujours en file ou en plein tour : on ne touche à rien.
     if (isQueued(session.guildId, session.userId)) continue;
 
     const strandedForMs = Date.now() - session.createdAt.getTime();
     if (strandedForMs < config.captchaTimeoutMinutes * 60 * 1000) continue;
+    if (!allowed(session.guildId)) continue;
 
-    const member = await guild.members.fetch(session.userId).catch(() => null);
-    if (!member) {
-      await prisma.captchaSession.update({ where: { id: session.id }, data: { status: 'EXPIRED' } });
-      continue;
+    try {
+      const member = await fetchOrGone(guild.members.fetch(session.userId));
+      if (!member) {
+        await prisma.captchaSession.update({ where: { id: session.id }, data: { status: 'EXPIRED' } });
+        continue;
+      }
+
+      await deliverImageCaptcha(member, config, session.id);
+      await logCaptcha(client, session.guildId, config, m.x7_captcha_log_stranded({ user: session.userId }, { locale: await captchaLocale(guild) }));
+    } catch (err) {
+      logger.warn('Captcha', `Session vocale de ${session.userId} non reprise sur ${session.guildId}`, err);
     }
-
-    await deliverImageCaptcha(member, config, session.id);
-    await logCaptcha(client, session.guildId, config, m.x7_captcha_log_stranded({ user: session.userId }, { locale: await captchaLocale(guild) }));
   }
 }
 
@@ -895,20 +953,32 @@ export async function expireOverdueCaptchaSessions(client: Client): Promise<void
   const overdue = await prisma.captchaSession.findMany({
     // Ce shard seul : expirée par un autre, sans expulsion ni retrait de rôle, la session bloquerait le membre.
     where: { status: 'PENDING', reverify: false, awaitingTurn: false, expiresAt: { lte: new Date() }, guildId: { in: guildIds } },
-    take: 100,
+    orderBy: { expiresAt: 'asc' },
   });
+  const allowed = guildQuota();
 
   for (const session of overdue) {
-    await prisma.captchaSession.update({ where: { id: session.id }, data: { status: 'EXPIRED' } });
-
+    if (!allowed(session.guildId)) continue;
     const guild = client.guilds.cache.get(session.guildId);
-    if (!guild) continue;
     const config = await getRaidProtectionConfig(session.guildId);
-    if (!config?.captchaEnabled) continue;
+
+    let member: GuildMember | null = null;
+    if (guild && config) {
+      try {
+        member = await fetchOrGone(guild.members.fetch(session.userId));
+      } catch (err) {
+        // Panne de Discord : la session reste ouverte, le passage suivant la reprend.
+        logger.warn('Captcha', `Expiration reportée pour ${session.userId} sur ${session.guildId}`, err);
+        continue;
+      }
+    }
+
+    // Le membre a pu répondre depuis la lecture : seule une session encore ouverte est sanctionnée.
+    const expired = await prisma.captchaSession.updateMany({ where: { id: session.id, status: 'PENDING' }, data: { status: 'EXPIRED' } });
+    if (expired.count === 0 || !guild || !config) continue;
 
     await cleanupCaptchaMessage(session.guildId, session, client, config);
 
-    const member = await guild.members.fetch(session.userId).catch(() => null);
     // On ne sanctionne que si le membre porte toujours le rôle non-vérifié
     if (member && config.captchaUnverifiedRoleId && member.roles.cache.has(config.captchaUnverifiedRoleId)) {
       const o = { locale: await captchaLocale(guild) };

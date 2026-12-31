@@ -1003,7 +1003,7 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
 
     const { getRaidProtectionConfig } = await import('../services/moderation/raidProtectionService.js');
     const config = await getRaidProtectionConfig(guildId!);
-    if (!config?.captchaEnabled) {
+    if (!config) {
       await interaction.editReply({ content: gvwMessages.x2_ih_vcaptcha_inactive({}, { locale }) });
       return;
     }
@@ -1012,8 +1012,13 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
       where: { guildId: guildId!, userId: user.id, status: 'PENDING' },
       orderBy: { createdAt: 'desc' },
     });
+    // Un raid ou Shield impose le captcha même réglage éteint : c'est la session qui fait foi.
     if (!session) {
-      await interaction.editReply({ content: gvwMessages.x2_ih_vcaptcha_none_pending({}, { locale }) });
+      await interaction.editReply({
+        content: config.captchaEnabled
+          ? gvwMessages.x2_ih_vcaptcha_none_pending({}, { locale })
+          : gvwMessages.x2_ih_vcaptcha_inactive({}, { locale }),
+      });
       return;
     }
 

@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { annoncerIntentionVocale } from './voiceIntentRegistry.js';
-import type { RaidProtectionConfig } from '@prisma/client';
+import type { CaptchaSession, RaidProtectionConfig } from '@prisma/client';
 import { getRaidProtectionConfig } from './raidProtectionService.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
@@ -82,6 +82,7 @@ const POST_CODE_LINGER_MS = 2_000;
 const REPLAY_GRACE_MS = 15_000;
 const MAX_REPLAYS_PER_TURN = 2;
 const CONNECTION_READY_TIMEOUT_MS = 20_000;
+const RECONNECT_GRACE_MS = 5_000;
 const IDLE_DISCONNECT_MS = 30_000;
 
 export function generateVoiceCode(locale: VoiceLocale = DEFAULT_VOICE_LOCALE): string {
@@ -166,8 +167,6 @@ function clipFor(symbol: string, locale: VoiceLocale): string | null {
 
 type QueueEntry = {
   userId: string;
-  sessionId: string | null; // null = simple répétition, la session existe déjà
-  code: string;
   enqueuedAt: number;
 };
 
@@ -182,6 +181,18 @@ const joinWaiters = new Map<string, { userId: string; resolve: () => void }>();
 
 /** Membre en fenêtre de réécoute : son clic sur « Répéter » agit sur place. */
 const replayWaiters = new Map<string, { userId: string; request: () => void }>();
+
+/**
+ * Session vocale en cours du membre, relue au début de son tour : répondue ou
+ * remplacée pendant l'attente, l'ancien code n'a plus à être énoncé. Une session
+ * basculée sur l'image n'en est pas une, son alphabet n'a pas tous les clips.
+ */
+function pendingVoiceSession(guildId: string, userId: string) {
+  return prisma.captchaSession.findFirst({
+    where: { guildId, userId, status: 'PENDING', mode: 'VOICE' },
+    orderBy: { createdAt: 'desc' },
+  });
+}
 
 export function getQueueLength(guildId: string): number {
   return queues.get(guildId)?.length ?? 0;
@@ -336,13 +347,7 @@ export async function enqueueMember(member: GuildMember, config: RaidProtectionC
     return { ok: false, reason: m.x9_vcaptcha_queue_full({}, { locale: uiLocale }) };
   }
 
-  const session = await prisma.captchaSession.findFirst({
-    where: { guildId, userId: member.id, status: 'PENDING', mode: 'VOICE' },
-    orderBy: { createdAt: 'desc' },
-  });
-  // Une session déjà basculée sur l'image n'est pas éligible : son code est tiré
-  // dans l'alphabet image, que le pack vocal ne couvre pas entièrement.
-  if (!session) return { ok: false, reason: m.x9_vcaptcha_no_session({}, { locale: uiLocale }) };
+  if (!(await pendingVoiceSession(guildId, member.id))) return { ok: false, reason: m.x9_vcaptcha_no_session({}, { locale: uiLocale }) };
 
   // Section critique : aucun await jusqu'au push, sinon un clic concurrent
   // s'intercale. Les deux contrôles sont refaits ici, ceux d'avant les requêtes
@@ -353,7 +358,7 @@ export async function enqueueMember(member: GuildMember, config: RaidProtectionC
   if (queue.length >= config.captchaVoiceQueueLimit) {
     return { ok: false, reason: m.x9_vcaptcha_queue_full({}, { locale: uiLocale }) };
   }
-  queue.push({ userId: member.id, sessionId: session.id, code: session.code, enqueuedAt: Date.now() });
+  queue.push({ userId: member.id, enqueuedAt: Date.now() });
 
   void runQueue(member.guild, config);
 
@@ -471,6 +476,13 @@ async function runQueue(guild: Guild, config: RaidProtectionConfig): Promise<voi
     });
     connection.subscribe(player);
 
+    const link = connection;
+    // Bot expulsé ou déplacé : le code partirait dans le vide, ou dans un autre salon.
+    const inPlace = async (): Promise<boolean> => {
+      if (guild.members.me?.voice.channelId !== readiness.channel.id) return false;
+      return voice.entersState(link, voice.VoiceConnectionStatus.Ready, RECONNECT_GRACE_MS).then(() => true, () => false);
+    };
+
     // On garde la connexion ouverte un moment après le dernier tour : pendant
     // une vague d'arrivées, se reconnecter à chaque membre coûterait plus cher
     // que d'attendre. La boucle scrute la file plutôt que de dormir d'un bloc,
@@ -492,21 +504,34 @@ async function runQueue(guild: Guild, config: RaidProtectionConfig): Promise<voi
         continue;
       }
 
-      // Contrôle avant d'ouvrir le salon : un code tiré sous une autre langue
-      // serait énoncé amputé, et le membre échouerait jusqu'à la sanction sans
-      // avoir commis d'erreur. L'image lui donne une chance équitable.
-      if (!isCodeSpeakable(entry.code, locale)) {
+      const session = await pendingVoiceSession(guild.id, entry.userId);
+      if (!session) {
         removeFromQueue(guild.id, entry.userId);
-        logger.info('VoiceCaptcha', `Code inénonçable en ${locale} pour ${entry.userId}, bascule sur l'image`);
-        const { deliverImageCaptcha } = await import('./captchaService.js');
-        await deliverImageCaptcha(member, config, entry.sessionId).catch(() => null);
         continue;
       }
 
-      await runTurn(entry, member, readiness.channel, config, voice, player);
+      // Contrôle avant d'ouvrir le salon : un code tiré sous une autre langue
+      // serait énoncé amputé, et le membre échouerait jusqu'à la sanction sans
+      // avoir commis d'erreur. L'image lui donne une chance équitable.
+      if (!isCodeSpeakable(session.code, locale)) {
+        removeFromQueue(guild.id, entry.userId);
+        logger.info('VoiceCaptcha', `Code inénonçable en ${locale} pour ${entry.userId}, bascule sur l'image`);
+        await fallBackToImage(member, config, session.id);
+        continue;
+      }
+
+      const heard = await runTurn(session, member, readiness.channel, config, voice, player, inPlace).catch((err) => {
+        logger.error('VoiceCaptcha', `Tour interrompu pour ${member.id} sur ${guild.id}`, err);
+        return false;
+      });
+      if (!heard) await fallBackToImage(member, config, session.id);
+      // Les suivants repartent sur une connexion neuve (voir le finally).
+      if (!(await inPlace())) break;
     }
   } catch (err) {
     logger.error('VoiceCaptcha', `Erreur de la file vocale sur ${guild.id}`, err);
+    // Sans cela la relance du finally recommencerait sans fin, et personne n'aurait de captcha.
+    await drainQueueToImage(guild, config);
   } finally {
     // destroy() lève si la connexion est déjà détruite, ce qui arrive quand
     // Discord l'a coupée de son côté pendant la boucle.
@@ -525,22 +550,21 @@ async function runQueue(guild: Guild, config: RaidProtectionConfig): Promise<voi
   }
 }
 
+/** Faux si le membre n'a pas pu entendre son code par la faute du bot : l'image lui est due. */
 async function runTurn(
-  entry: QueueEntry,
+  session: CaptchaSession,
   member: GuildMember,
   channel: VoiceBasedChannel,
   config: RaidProtectionConfig,
   voice: VoiceModule,
-  player: import('@discordjs/voice').AudioPlayer
-): Promise<void> {
+  player: import('@discordjs/voice').AudioPlayer,
+  inPlace: () => Promise<boolean>
+): Promise<boolean> {
   const guildId = member.guild.id;
   currentTurns.set(guildId, member.id);
 
   try {
-    if (!(await openChannelFor(channel, member.id))) {
-      removeFromQueue(guildId, entry.userId);
-      return;
-    }
+    if (!(await inPlace()) || !(await openChannelFor(channel, member.id))) return false;
 
     // L'attente est armée avant l'annonce : un membre réactif peut rejoindre
     // dans l'intervalle, et le signal serait perdu si le guetteur n'était posé
@@ -550,19 +574,21 @@ async function runTurn(
     if (member.voice.channelId === channel.id) joinWaiters.get(guildId)?.resolve();
 
     const joined = await joinPromise;
+    if (!(await inPlace())) return false;
 
     if (!joined) {
       // Pas de remise en file automatique : un membre absent bloquerait tout le
       // monde à chaque tour. Il repasse par le bouton quand il est réellement là.
       await notifyMissedTurn(member, config);
-      return;
+      return true;
     }
 
-    if (entry.sessionId) {
+    // Une simple répétition ne relance pas le chrono.
+    if (session.awaitingTurn) {
       // Le chrono ne démarre qu'ici : le temps passé en file n'est pas imputable
       // au membre, et le cron d'expiration expulserait sinon des légitimes.
       await prisma.captchaSession.update({
-        where: { id: entry.sessionId },
+        where: { id: session.id },
         data: {
           awaitingTurn: false,
           expiresAt: new Date(Date.now() + config.captchaTimeoutMinutes * 60 * 1000),
@@ -586,14 +612,16 @@ async function runTurn(
       if (canReplayAgain) replayWaiters.set(guildId, { userId: member.id, request: () => { replay.requested = true; } });
       else replayWaiters.delete(guildId);
 
-      await speakCode(entry.code, locale, voice, player);
+      await speakCode(session.code, locale, voice, player);
+      if (!(await inPlace())) return false;
       await waitFor(POST_CODE_LINGER_MS);
 
       if (!canReplayAgain) break;
       if (!(await awaitReplayRequest(guildId, replay, () => member.voice.channelId === channel.id))) break;
     }
+    return true;
   } finally {
-    removeFromQueue(guildId, entry.userId);
+    removeFromQueue(guildId, member.id);
     currentTurns.delete(guildId);
     joinWaiters.delete(guildId);
     replayWaiters.delete(guildId);
@@ -715,15 +743,7 @@ export async function replayCode(member: GuildMember): Promise<EnqueueResult> {
     return { ok: false, reason: m.x9_vcaptcha_queue_full({}, { locale: uiLocale }) };
   }
 
-  // Le mode doit être contrôlé : une session déjà basculée sur l'image porte un
-  // code tiré dans l'alphabet image, dont plusieurs symboles n'ont aucun clip.
-  // L'énoncer donnerait un code amputé, invalidable, et occuperait une place
-  // dans une file sérielle.
-  const session = await prisma.captchaSession.findFirst({
-    where: { guildId: member.guild.id, userId: member.id, status: 'PENDING', mode: 'VOICE' },
-    orderBy: { createdAt: 'desc' },
-  });
-  if (!session) return { ok: false, reason: m.x9_vcaptcha_no_session({}, { locale: uiLocale }) };
+  if (!(await pendingVoiceSession(member.guild.id, member.id))) return { ok: false, reason: m.x9_vcaptcha_no_session({}, { locale: uiLocale }) };
 
   // Section critique : aucun await jusqu'au push, voir queueFor.
   if (isQueued(member.guild.id, member.id)) return { ok: false, reason: m.x9_vcaptcha_already_queued({}, { locale: uiLocale }) };
@@ -732,14 +752,7 @@ export async function replayCode(member: GuildMember): Promise<EnqueueResult> {
   if (queue.length >= config.captchaVoiceQueueLimit) {
     return { ok: false, reason: m.x9_vcaptcha_queue_full({}, { locale: uiLocale }) };
   }
-  // awaitingTurn distingue le membre qui n'a jamais entendu son code, dont le
-  // chrono doit démarrer à l'énonciation, de la simple répétition.
-  queue.push({
-    userId: member.id,
-    sessionId: session.awaitingTurn ? session.id : null,
-    code: session.code,
-    enqueuedAt: Date.now(),
-  });
+  queue.push({ userId: member.id, enqueuedAt: Date.now() });
 
   void runQueue(member.guild, config);
 
@@ -752,16 +765,22 @@ export async function replayCode(member: GuildMember): Promise<EnqueueResult> {
 
 // ── Repli et nettoyage ────────────────────────────────────────────────────────
 
+async function fallBackToImage(member: GuildMember, config: RaidProtectionConfig, sessionId: string): Promise<void> {
+  const { deliverImageCaptcha } = await import('./captchaService.js');
+  await deliverImageCaptcha(member, config, sessionId).catch((err) => {
+    logger.warn('VoiceCaptcha', `Captcha image non envoyé à ${member.id} sur ${member.guild.id}`, err);
+  });
+}
+
 /** Bascule tous les membres encore en file vers le captcha image. */
 async function drainQueueToImage(guild: Guild, config: RaidProtectionConfig): Promise<void> {
   const queue = queues.get(guild.id) ?? [];
   queues.delete(guild.id);
 
-  const { deliverImageCaptcha } = await import('./captchaService.js');
   for (const entry of queue) {
     const member = await guild.members.fetch(entry.userId).catch(() => null);
-    if (!member) continue;
-    await deliverImageCaptcha(member, config, entry.sessionId).catch(() => null);
+    const session = member && await pendingVoiceSession(guild.id, entry.userId).catch(() => null);
+    if (session) await fallBackToImage(member, config, session.id);
   }
 }
 
@@ -772,7 +791,7 @@ async function drainQueueToImage(guild: Guild, config: RaidProtectionConfig): Pr
  */
 export async function sweepStaleOverwrites(client: Client): Promise<void> {
   const configs = await prisma.raidProtectionConfig.findMany({
-    where: { captchaEnabled: true, captchaMode: 'VOICE', captchaVoiceChannelId: { not: null } },
+    where: { captchaMode: 'VOICE', captchaVoiceChannelId: { not: null } },
     select: { guildId: true, captchaVoiceChannelId: true },
   });
 
@@ -844,7 +863,7 @@ export async function handleVoiceStateUpdate(oldState: VoiceState, newState: Voi
   if (oldState.channelId === newState.channelId) return;
 
   const config = await getRaidProtectionConfig(guild.id);
-  if (!config?.captchaEnabled || config.captchaMode !== 'VOICE' || !config.captchaVoiceChannelId) return;
+  if (!config?.captchaVoiceChannelId) return;
   if (newState.channelId !== config.captchaVoiceChannelId) return;
 
   if (currentTurns.get(guild.id) === member.id) {
@@ -852,6 +871,9 @@ export async function handleVoiceStateUpdate(oldState: VoiceState, newState: Voi
     if (waiter?.userId === member.id) waiter.resolve();
     return;
   }
+
+  // Réglage éteint, une file peut quand même tourner : un raid ou Shield impose le captcha.
+  if (!(config.captchaEnabled && config.captchaMode === 'VOICE') && !runningGuilds.has(guild.id)) return;
 
   // Garde-fou : même si les permissions du salon dérivent, aucun membre en
   // cours de vérification ne reste dans la pièce hors de son tour. C'est ce qui

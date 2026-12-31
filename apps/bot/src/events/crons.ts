@@ -508,9 +508,10 @@ export async function registerCrons(client: Client): Promise<void> {
       if (archived > 0) logger.info('Cron', `${archived} warn(s) archivé(s) automatiquement`);
     },
     'raid-protection-tick': async () => {
-      const { expireOverdueCaptchaSessions, recoverStrandedVoiceSessions } = await import('../services/moderation/captchaService.js');
+      const { expireOverdueCaptchaSessions, recoverStrandedVoiceSessions, releaseLeftoverFrozenCaptchas } = await import('../services/moderation/captchaService.js');
       const { autoDisableExpiredRaidModes } = await import('../services/moderation/raidProtectionService.js');
       await recoverStrandedVoiceSessions(client);
+      await releaseLeftoverFrozenCaptchas(client);
       await expireOverdueCaptchaSessions(client);
       await autoDisableExpiredRaidModes(client);
     },
@@ -1117,9 +1118,10 @@ export async function registerCrons(client: Client): Promise<void> {
   // 🛡️ Protection anti-raid: expiration des captchas + auto-disable du raid mode (toutes les minutes)
   cron.schedule('* * * * *', async () => {
     await runCronJob('raid-protection-tick', async () => {
-      const { expireOverdueCaptchaSessions, recoverStrandedVoiceSessions } = await import('../services/moderation/captchaService.js');
+      const { expireOverdueCaptchaSessions, recoverStrandedVoiceSessions, releaseLeftoverFrozenCaptchas } = await import('../services/moderation/captchaService.js');
       const { autoDisableExpiredRaidModes } = await import('../services/moderation/raidProtectionService.js');
       await recoverStrandedVoiceSessions(client);
+      await releaseLeftoverFrozenCaptchas(client);
       await expireOverdueCaptchaSessions(client);
       await autoDisableExpiredRaidModes(client);
     });

@@ -16,14 +16,16 @@ export function rolesToHold(roles: Iterable<RoleLike>, guildId: string, unverifi
   return [...roles].filter((r) => r.id !== guildId && r.id !== unverifiedRoleId && !r.managed).map((r) => r.id);
 }
 
-export async function reverifyMember(member: GuildMember, moderator: GuildMember): Promise<void> {
+export async function reverifyMember(target: GuildMember, moderator: GuildMember): Promise<void> {
   const refuse = (key: (inputs: Record<string, never>, options: { locale: 'fr' | 'en' }) => string) =>
     new LocalizedError((locale) => key({}, { locale }));
 
-  if (member.user.bot) throw refuse(m.rv_bot);
-  if (member.id === moderator.id) throw refuse(m.rv_self);
+  if (target.user.bot) throw refuse(m.rv_bot);
+  if (target.id === moderator.id) throw refuse(m.rv_self);
 
-  const guild = member.guild;
+  const guild = target.guild;
+  // Relu chez Discord : ses rôles vont être réécrits d'un bloc.
+  const member = await guild.members.fetch({ user: target.id, force: true });
   const outranked = moderator.id !== guild.ownerId && moderator.roles.highest.comparePositionTo(member.roles.highest) <= 0;
   if (member.id === guild.ownerId || outranked) throw refuse(m.rv_hierarchy);
 
