@@ -195,6 +195,8 @@ const client = new Client({
     GatewayIntentBits.MessageContent,
     GatewayIntentBits.DirectMessages,
     GatewayIntentBits.GuildInvites,
+    // Tient à jour les emojis et stickers du serveur : sans lui, un ajout récent passe pour externe.
+    GatewayIntentBits.GuildExpressions,
     // Exécutions des règles AutoMod natives, pour republier les messages censurés.
     GatewayIntentBits.AutoModerationExecution,
   ],

@@ -39,7 +39,7 @@ const STOPWORDS = new Set([
   'mdr', 'lol', 'ptdr', 'xd', 'jsp', 'jpp', 'wsh', 'bref', 'genre', 'truc', 'trucs', 'ouai',
 ]);
 
-// guildId -> (word -> count) pour la journée en cours
+// `guildId:jour` -> (word -> count) : le jour est celui du message, pas celui de l'écriture
 const buffer = new Map<string, Map<string, number>>();
 let bufferedEntries = 0;
 let flushTimer: ReturnType<typeof setInterval> | null = null;
@@ -69,14 +69,15 @@ export function tokenize(content: string): string[] {
 }
 
 /** Comptabilise un message dans le buffer (appelé sur chaque MessageCreate éligible). */
-export function trackMessageWords(guildId: string, content: string): void {
+export function trackMessageWords(guildId: string, content: string, sentAt: Date = new Date()): void {
   const words = tokenize(content);
   if (words.length === 0) return;
 
-  let guildBuffer = buffer.get(guildId);
+  const key = `${guildId}:${sentAt.toISOString().slice(0, 10)}`;
+  let guildBuffer = buffer.get(key);
   if (!guildBuffer) {
     guildBuffer = new Map();
-    buffer.set(guildId, guildBuffer);
+    buffer.set(key, guildBuffer);
   }
 
   for (const word of words) {
@@ -97,12 +98,11 @@ export async function flushWordStats(): Promise<void> {
   buffer.clear();
   bufferedEntries = 0;
 
-  const dateKey = new Date().toISOString().slice(0, 10);
-
   // Un upsert par mot faisait des centaines d'instructions par serveur et par
   // minute : on passe par le même INSERT ... ON CONFLICT groupé que les autres stats.
   const rows: BulkRow[] = [];
-  for (const [guildId, words] of snapshot) {
+  for (const [key, words] of snapshot) {
+    const [guildId, dateKey] = key.split(':') as [string, string];
     for (const [word, count] of words) {
       rows.push({ keys: [guildId, dateKey, word], counters: { count } });
     }
@@ -110,7 +110,7 @@ export async function flushWordStats(): Promise<void> {
   await flushBulk(WORD_TARGET, rows);
 }
 
-const WORD_TARGET: BulkTarget = {
+export const WORD_TARGET: BulkTarget = {
   label: 'GuildWordStats',
   table: 'guild_word_stats',
   keys: [

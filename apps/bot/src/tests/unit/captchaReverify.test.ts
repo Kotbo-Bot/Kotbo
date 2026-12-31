@@ -33,5 +33,6 @@ describe('{server.human_count}', () => {
     const guild = { memberCount: 10, members: { cache: { filter: (f: (m: (typeof members)[number]) => boolean) => ({ size: members.filter(f).length }) } } };
     expect(humanCount(guild as never)).toBe(9);
     expect(resolvePlaceholders('{server.human_count}', { guild: guild as never })).toBe('9');
+    expect(resolvePlaceholders('{server.human_count}', { guild: guild as never, memberCount: 8 })).toBe('7');
   });
 });

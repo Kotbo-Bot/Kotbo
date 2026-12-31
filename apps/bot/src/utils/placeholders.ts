@@ -22,12 +22,15 @@ export interface PlaceholderContext {
   roleCount?: number;
 }
 
+/** Numéro d'arrivée, noté à l'événement : pendant une vague, le total a déjà bougé quand l'accueil part. */
+export const arrivalRanks = new WeakMap<object, number>();
+
 /**
  * Membres sans les bots.
  * shortcut: seuls les bots en cache sont déduits ; un fetch des membres si un grand serveur voit un total trop haut.
  */
-export function humanCount(guild: Guild): number {
-  return guild.memberCount - (guild.members?.cache.filter((member) => member.user.bot).size ?? 0);
+export function humanCount(guild: Guild, total = guild.memberCount): number {
+  return total - (guild.members?.cache.filter((member) => member.user.bot).size ?? 0);
 }
 
 const PLACEHOLDER_MAP: Record<string, (ctx: PlaceholderContext) => string> = {
@@ -37,7 +40,7 @@ const PLACEHOLDER_MAP: Record<string, (ctx: PlaceholderContext) => string> = {
   '{memberCount}': (ctx) => String(ctx.memberCount ?? ctx.guild.memberCount),
   '{membres}': (ctx) => String(ctx.memberCount ?? ctx.guild.memberCount),
   '{members}': (ctx) => String(ctx.memberCount ?? ctx.guild.memberCount),
-  '{server.human_count}': (ctx) => String(humanCount(ctx.guild)),
+  '{server.human_count}': (ctx) => String(humanCount(ctx.guild, ctx.memberCount)),
   '{botCount}': (ctx) => String(ctx.botCount ?? 0),
   '{bots}': (ctx) => String(ctx.botCount ?? 0),
   '{onlineCount}': (ctx) => String(ctx.onlineCount ?? 0),

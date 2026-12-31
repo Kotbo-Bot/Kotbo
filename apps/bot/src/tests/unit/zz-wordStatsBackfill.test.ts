@@ -11,21 +11,23 @@ const guildId = '987654321098765432';
 const prismaMock = {
   guild: {
     findUnique: mock(async () => ({
+      analyticsEnabled: true,
       wordStatsEnabled: true,
       messageLoggingEnabled: true,
       wordStatsBackfillStatus: null,
     })),
     update: mock(async (_args?: unknown) => ({})),
+    updateMany: mock(async (_args?: unknown) => ({ count: 1 })),
   },
   messageLog: {
     count: mock(async () => 0),
     findMany: mock(async (_args?: unknown) => [] as Array<{ id: string; content: string; createdAt: Date }>),
   },
   guildWordStat: {
-    upsert: mock((_args?: unknown) => ({})),
     deleteMany: mock(async () => ({ count: 0 })),
   },
-  $transaction: mock(async (ops: unknown[]) => ops),
+  $transaction: mock(async (run: (tx: unknown) => Promise<unknown>): Promise<unknown> => run(prismaMock)),
+  $executeRawUnsafe: mock(async (_sql: string, ..._params: unknown[]) => 0),
   $executeRaw: mock(async () => 0),
 };
 
@@ -50,7 +52,7 @@ const { startWordStatsBackfill } = await import('../../services/analytics/wordSt
 const settle = () => new Promise((r) => setTimeout(r, 30));
 
 function setGuild(config: Record<string, unknown>) {
-  prismaMock.guild.findUnique = mock(async () => config as never);
+  prismaMock.guild.findUnique = mock(async () => ({ analyticsEnabled: true, ...config }) as never);
 }
 
 type FindArgs = {
@@ -59,10 +61,15 @@ type FindArgs = {
   take?: number;
 };
 type BackfillStatus = { status: string; processedMessages?: number; error?: string };
-type UpsertArgs = {
-  where: { guildId_dateKey_word: { dateKey: string; word: string } };
-  create: { count: number };
-};
+
+/** Mots écrits, lus dans les paramètres de l'INSERT groupé : serveur, jour, mot, compte. */
+function writtenWords(): Map<string, number> {
+  const written = new Map<string, number>();
+  for (const [, ...params] of prismaMock.$executeRawUnsafe.mock.calls) {
+    for (let i = 0; i < params.length; i += 4) written.set(`${params[i + 1]} ${params[i + 2]}`, params[i + 3] as number);
+  }
+  return written;
+}
 
 /** Simule une table message_logs paginée par curseur d'id. */
 function setMessages(messages: Array<{ id: string; content: string; createdAt: Date }>) {
@@ -79,15 +86,16 @@ function setMessages(messages: Array<{ id: string; content: string; createdAt: D
 
 beforeEach(() => {
   prismaMock.guild.update = mock(async () => ({}));
-  prismaMock.guildWordStat.upsert = mock((_args?: unknown) => ({}));
+  prismaMock.guild.updateMany = mock(async () => ({ count: 1 }));
+  prismaMock.$executeRawUnsafe = mock(async () => 0);
   prismaMock.guildWordStat.deleteMany = mock(async () => ({ count: 0 }));
-  prismaMock.$transaction = mock(async (ops: unknown[]) => ops);
   setMessages([]);
 });
 
-/** Dernier statut écrit via guild.update. */
+/** Dernier statut écrit : l'avancement passe par updateMany, le reste par update. */
 function lastStatus(): BackfillStatus {
-  const calls = prismaMock.guild.update.mock.calls;
+  const progress = prismaMock.guild.updateMany.mock.calls;
+  const calls = progress.length > 0 ? progress : prismaMock.guild.update.mock.calls;
   const written = calls.at(-1)?.[0] as { data?: { wordStatsBackfillStatus?: BackfillStatus } } | undefined;
   return written?.data?.wordStatsBackfillStatus as BackfillStatus;
 }
@@ -124,16 +132,44 @@ describe('startWordStatsBackfill - garde-fous', () => {
     expect(prismaMock.messageLog.findMany).not.toHaveBeenCalled();
   });
 
-  test('ne relance pas une indexation en cours', async () => {
-    setGuild({
-      wordStatsEnabled: true, messageLoggingEnabled: true,
-      wordStatsBackfillStatus: { status: 'IN_PROGRESS' },
-    });
+  test('ne fait rien si le serveur a coupé la collecte', async () => {
+    setGuild({ analyticsEnabled: false, wordStatsEnabled: true, messageLoggingEnabled: true, wordStatsBackfillStatus: null });
 
     await startWordStatsBackfill(guildId);
     await settle();
 
-    expect(prismaMock.messageLog.findMany).not.toHaveBeenCalled();
+    expect(prismaMock.guild.update).not.toHaveBeenCalled();
+  });
+
+  test('ne relance pas une indexation en cours', async () => {
+    setGuild({ wordStatsEnabled: true, messageLoggingEnabled: true, wordStatsBackfillStatus: null });
+    prismaMock.messageLog.count = mock(() => new Promise<number>((resolve) => setTimeout(() => resolve(0), 10)));
+
+    await startWordStatsBackfill(guildId);
+    await startWordStatsBackfill(guildId);
+    await settle();
+
+    expect(prismaMock.messageLog.count).toHaveBeenCalledTimes(1);
+  });
+
+  test('reprend au dernier lot écrit une indexation coupée par un arrêt', async () => {
+    const cutoff = '2026-07-12T00:00:00.000Z';
+    setGuild({
+      wordStatsEnabled: true, messageLoggingEnabled: true,
+      wordStatsBackfillStatus: { status: 'IN_PROGRESS', cutoff, cursor: 'a1', processedMessages: 1 },
+    });
+    setMessages([
+      { id: 'a1', content: 'python', createdAt: new Date('2026-07-10T10:00:00Z') },
+      { id: 'a2', content: 'discord', createdAt: new Date('2026-07-10T11:00:00Z') },
+    ]);
+
+    await startWordStatsBackfill(guildId);
+    await settle();
+
+    expect(prismaMock.guildWordStat.deleteMany).not.toHaveBeenCalled();
+    expect((prismaMock.messageLog.findMany.mock.calls[0][0] as FindArgs).where.createdAt.lt.toISOString()).toBe(cutoff);
+    expect([...writtenWords().keys()]).toEqual(['2026-07-10 discord']);
+    expect(lastStatus().processedMessages).toBe(2);
   });
 
   test('force efface les compteurs existants avant de réindexer', async () => {
@@ -162,16 +198,14 @@ describe('startWordStatsBackfill - indexation', () => {
     await startWordStatsBackfill(guildId);
     await settle();
 
-    const upserts = prismaMock.guildWordStat.upsert.mock.calls.map((c) => c[0] as UpsertArgs);
-    const find = (dateKey: string, word: string) =>
-      upserts.find((u) => u.where.guildId_dateKey_word.dateKey === dateKey && u.where.guildId_dateKey_word.word === word);
+    const written = writtenWords();
 
     // 3 occurrences de "python" le 10, réparties sur deux messages
-    expect(find('2026-07-10', 'python')?.create.count).toBe(3);
-    expect(find('2026-07-10', 'discord')?.create.count).toBe(1);
-    expect(find('2026-07-10', 'typescript')?.create.count).toBe(1);
+    expect(written.get('2026-07-10 python')).toBe(3);
+    expect(written.get('2026-07-10 discord')).toBe(1);
+    expect(written.get('2026-07-10 typescript')).toBe(1);
     // Le 11 est bien un jour distinct
-    expect(find('2026-07-11', 'typescript')?.create.count).toBe(1);
+    expect(written.get('2026-07-11 typescript')).toBe(1);
 
     expect(lastStatus().status).toBe('COMPLETED');
     expect(lastStatus().processedMessages).toBe(3);
@@ -213,7 +247,7 @@ describe('startWordStatsBackfill - indexation', () => {
     await startWordStatsBackfill(guildId);
     await settle();
 
-    expect(prismaMock.guildWordStat.upsert).not.toHaveBeenCalled();
+    expect(prismaMock.$executeRawUnsafe).not.toHaveBeenCalled();
     expect(lastStatus().status).toBe('COMPLETED');
     expect(lastStatus().processedMessages).toBe(2);
   });

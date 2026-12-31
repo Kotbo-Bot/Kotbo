@@ -23,6 +23,7 @@ import { registerAnalyticsLiveTracker } from './analyticsLiveTracker.js';
 import { registerChannelRegistry } from '../services/analytics/channelRegistryService.js';
 import { scheduleContentStatsBackfills } from '../services/analytics/contentStatsBackfillService.js';
 import { scheduleConversationBackfills } from '../services/analytics/conversationStatsBackfillService.js';
+import { scheduleWordStatsResume } from '../services/analytics/wordStatsBackfillService.js';
 
 async function handleMessageForWordStats(message: Message): Promise<void> {
   const guildId = message.guild?.id;
@@ -34,7 +35,7 @@ async function handleMessageForWordStats(message: Message): Promise<void> {
   // y compris les agrégats de mots restés activés dans un coin de la config.
   if (!guildConfig?.analyticsEnabled || !guildConfig.wordStatsEnabled) return;
 
-  trackMessageWords(guildId, message.content);
+  trackMessageWords(guildId, message.content, message.createdAt);
 }
 
 const knownLocales = new Map<string, string>();
@@ -47,6 +48,7 @@ export function registerAnalyticsTrackers(client: Client): void {
   registerChannelRegistry(client);
   scheduleContentStatsBackfills();
   scheduleConversationBackfills();
+  scheduleWordStatsResume(client);
 
   client.on(Events.MessageCreate, (message: Message) => {
     void handleMessageForWordStats(message).catch((err) => {
@@ -82,11 +84,14 @@ export function registerAnalyticsTrackers(client: Client): void {
     const key = `${guildId}:${interaction.user.id}`;
     if (knownLocales.get(key) === locale) return;
     if (knownLocales.size > 50_000) knownLocales.clear();
-    knownLocales.set(key, locale);
-    void prisma.memberProfile
-      .updateMany({
-        where: { guildId, userId: interaction.user.id, OR: [{ locale: null }, { locale: { not: locale } }] },
-        data: { locale },
+    void isAnalyticsCollectionEnabled(guildId)
+      .then(async (enabled) => {
+        if (!enabled) return;
+        knownLocales.set(key, locale);
+        await prisma.memberProfile.updateMany({
+          where: { guildId, userId: interaction.user.id, OR: [{ locale: null }, { locale: { not: locale } }] },
+          data: { locale },
+        });
       })
       .catch((err) => logger.error('AnalyticsTrackers', 'Erreur tracking langue:', err));
   });

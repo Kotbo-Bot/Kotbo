@@ -1560,7 +1560,8 @@ export const logStaffVoiceSession = async (
   userId: string,
   channelId: string,
   channelName: string | null,
-  joinedAt: Date,
+  /** `null` : arrivée inconnue (avant un redémarrage), lue sur la session ouverte. */
+  joinedAt: Date | null,
   leftAt?: Date
 ) => {
   try {
@@ -1571,9 +1572,7 @@ export const logStaffVoiceSession = async (
 
     if (!staff) return;
 
-    const durationSeconds = leftAt 
-      ? Math.floor((leftAt.getTime() - joinedAt.getTime()) / 1000) 
-      : null;
+    const duration = (from: Date) => leftAt ? Math.floor((leftAt.getTime() - from.getTime()) / 1000) : null;
 
     if (leftAt) {
       // Session terminée : on essaie de mettre à jour la session en cours ou d'en créer une nouvelle
@@ -1592,11 +1591,13 @@ export const logStaffVoiceSession = async (
           where: { id: lastSession.id },
           data: {
             leftAt,
-            durationSeconds
+            durationSeconds: duration(joinedAt ?? lastSession.joinedAt)
           }
         });
       }
     }
+
+    if (!joinedAt) return;
 
     // Création d'une nouvelle session (ouverte ou fermée)
     return prisma.staffVoiceSession.create({
@@ -1607,7 +1608,7 @@ export const logStaffVoiceSession = async (
         channelName,
         joinedAt,
         leftAt,
-        durationSeconds
+        durationSeconds: duration(joinedAt)
       }
     });
   } catch (error) {

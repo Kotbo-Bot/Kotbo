@@ -173,12 +173,14 @@ export function startWordStatsBackfillIfTurnedOn(
   source: string,
 ): void {
   if (wasEnabled !== false || isEnabled !== true) return;
+  // Pris ici : le suivi en direct compte déjà pendant la relecture des mentions.
+  const cutoff = new Date();
   void (async () => {
     const { startWordStatsBackfill, backfillMessageMentions } = await import('../../../../services/analytics/wordStatsBackfillService.js');
     await backfillMessageMentions(guildId).catch((err) =>
       logger.error(source, `Backfill des mentions échoué pour ${guildId}:`, err),
     );
-    await startWordStatsBackfill(guildId);
+    await startWordStatsBackfill(guildId, false, cutoff);
   })().catch((err) =>
     logger.error(source, `Lancement du backfill des stats de mots échoué pour ${guildId}:`, err),
   );

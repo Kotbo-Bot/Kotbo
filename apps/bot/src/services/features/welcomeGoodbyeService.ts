@@ -17,7 +17,7 @@ import { canvasFont, ensureCanvasFonts } from '../../utils/canvasFonts.js';
 import { fetchExternal } from '../../utils/http.js';
 import { logger } from '../../utils/logger.js';
 import { isAutoGrantableRole } from '../../utils/adminLockPermissions.js';
-import { humanCount, resolvePlaceholders, type PlaceholderMember } from '../../utils/placeholders.js';
+import { arrivalRanks, resolvePlaceholders, type PlaceholderMember } from '../../utils/placeholders.js';
 import { assertWebhookUrlReachable } from '../integrations/outgoingWebhookSecurity.js';
 import { sniffImage } from '../site/siteUploads.js';
 import type { ExperimentVariant } from './welcomeExperimentMath.js';
@@ -59,10 +59,11 @@ export async function getOrCreateWelcomeConfig(guildId: string) {
   }));
 }
 
-function replaceTokens(template: string, member: DepartedMember): string {
+function replaceTokens(template: string, member: DepartedMember, memberCount?: number): string {
   return resolvePlaceholders(template, {
     guild: member.guild,
     member,
+    memberCount,
   });
 }
 
@@ -143,7 +144,7 @@ export async function handleGuildMemberAdd(member: GuildMember, _client: Client,
     // Test A/B en cours : la version tirée pour ce membre remplace ce qu'elle
     // précise, le reste suit la configuration. Sinon, un texte tiré au hasard
     // parmi le principal et ses variantes ; vide, la carte part seule.
-    const text = replaceTokens(variant?.message ?? pickWelcomeText(config.welcomeMessage, config.welcomeExtraMessages ?? []), member);
+    const text = replaceTokens(variant?.message ?? pickWelcomeText(config.welcomeMessage, config.welcomeExtraMessages ?? []), member, arrivalRanks.get(member));
     const withCard = variant?.imageEnabled ?? config.welcomeImageEnabled;
     if (!text && !withCard) return;
 
@@ -352,7 +353,9 @@ export async function generateWelcomeCard(
   const title = kind === 'leave' ? m.wce_card_leave({}, { locale })
     : kind === 'boost' ? m.x6_welcome_card_thanks({}, { locale })
       : m.x6_welcome_card_welcome({}, { locale });
-  const subtitle = m.x6_welcome_card_member_count({ count: humanCount(member.guild), guild: member.guild.name.toUpperCase() }, { locale });
+  // Même total que `{memberCount}` dans le texte : la carte et le message ne se contredisent pas.
+  const memberCount = (kind === 'welcome' ? arrivalRanks.get(member) : undefined) ?? member.guild.memberCount;
+  const subtitle = m.x6_welcome_card_member_count({ count: memberCount, guild: member.guild.name.toUpperCase() }, { locale });
 
   const avatarUrl = member.user.displayAvatarURL?.({ extension: 'png', size: 256 });
   const [avatar, background] = await Promise.all([
@@ -372,7 +375,7 @@ export async function generateWelcomeCard(
         .replaceAll('{subtitle}', subtitle)
         .replaceAll('{user}', '{username}')
         .replaceAll('{utilisateur}', '{username}'),
-      { guild: member.guild, member },
+      { guild: member.guild, member, memberCount },
     ),
   });
 

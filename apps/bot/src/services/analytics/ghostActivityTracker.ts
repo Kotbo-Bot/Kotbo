@@ -1,5 +1,6 @@
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
+import { classifyFailure } from '../../utils/failureKind.js';
 import { isAnalyticsCollectionEnabled } from './analyticsConsent.js';
 
 /**
@@ -107,6 +108,17 @@ function groupUpdates(
   return groups;
 }
 
+/** Remet dans le tampon un signal que la base n'a pas pris ; ce qui est arrivé depuis est plus récent. */
+function restoreSignals(key: string, old: BufferedSignals | undefined): void {
+  if (!old || signalBuffer.size >= MAX_BUFFER_SIZE) return;
+  const current = signalBuffer.get(key);
+  signalBuffer.set(key, {
+    reactionAt: current?.reactionAt ?? old.reactionAt,
+    dashboardAt: current?.dashboardAt ?? old.dashboardAt,
+    interactionDelta: (current?.interactionDelta ?? 0) + old.interactionDelta,
+  });
+}
+
 /**
  * Écrit les signaux bufferisés sur MemberProfile.
  *
@@ -117,10 +129,10 @@ function groupUpdates(
 export async function flushGhostSignals(): Promise<void> {
   if (signalBuffer.size === 0) return;
 
-  const entries = [...signalBuffer.entries()];
+  const signals = new Map(signalBuffer);
   signalBuffer.clear();
 
-  const groups = groupUpdates(entries);
+  const groups = groupUpdates([...signals]);
   if (groups.size === 0) return;
 
   // Le verrou de collecte est appliqué ici plutôt qu'à la mise en buffer :
@@ -148,6 +160,10 @@ export async function flushGhostSignals(): Promise<void> {
         `Échec du flush des signaux pour ${userIds.length} membre(s) du serveur ${guildId}:`,
         error,
       );
+      // Un délai dépassé a pu être écrit quand même : le rejouer compterait double.
+      if (classifyFailure(error).code === 'database_unavailable') {
+        for (const userId of userIds) restoreSignals(bufferKey(guildId, userId), signals.get(bufferKey(guildId, userId)));
+      }
     }
   }
 }

@@ -135,7 +135,8 @@ export async function updateGuildStats(client: Client, guildId: string): Promise
   const voiceCount = guild.members.cache.filter(m => m.voice && m.voice.channelId).size;
   const boostCount = guild.premiumSubscriptionCount || 0;
 
-  let activityCount = 0;
+  // `null` : la base n'a pas répondu, les salons concernés gardent leur nom.
+  let activityCount: number | null = 0;
   if (config.activityChannelId || /\{(actifs|activityCount)\}/.test(templates) || (Array.isArray(config.customStats) && config.customStats.some((c) => c.enabled && c.type === 'activity'))) {
     activityCount = await prisma.memberProfile.count({
       where: {
@@ -144,7 +145,10 @@ export async function updateGuildStats(client: Client, guildId: string): Promise
           gte: new Date(Date.now() - 24 * 60 * 60 * 1000)
         }
       }
-    }).catch(() => 0);
+    }).catch((err: unknown) => {
+      logger.warn('StatsChannels', `Membres actifs non comptés pour ${guildId} :`, err);
+      return null;
+    });
   }
 
   // Build the universal placeholder context
@@ -157,13 +161,14 @@ export async function updateGuildStats(client: Client, guildId: string): Promise
     channelCount: channelsCount,
     categoryCount: categoriesCount,
     boostCount,
-    activityCount,
+    activityCount: activityCount ?? 0,
     roleCount,
   };
 
   // 2. Helper to rename a channel (voice or category) if value changed
-  const renameChannelIfNeeded = async (channelId: string, template: string, count: number, customGoal?: number) => {
-    if (!channelId) return;
+  const renameChannelIfNeeded = async (channelId: string, template: string, count: number | null, customGoal?: number) => {
+    if (!channelId || count === null) return;
+    if (activityCount === null && /\{(actifs|activityCount)\}/.test(template)) return;
     const channel = guild.channels.cache.get(channelId) || await guild.channels.fetch(channelId).catch(() => null);
     if (!channel) return;
 
@@ -172,7 +177,11 @@ export async function updateGuildStats(client: Client, guildId: string): Promise
 
     const counted = await resolveCounterPlaceholders(
       template, guild, { locale, timeZone: guildConfig.timezone }, (customGoal ?? 0) - count,
-    );
+    ).catch((err: unknown) => {
+      logger.warn('StatsChannels', `Variables du salon ${channelId} illisibles, nom gardé :`, err);
+      return null;
+    });
+    if (counted === null) return;
     const expectedName = resolvePlaceholders(counted, {
       ...baseCtx,
       count,
@@ -215,7 +224,7 @@ export async function updateGuildStats(client: Client, guildId: string): Promise
     for (const custom of config.customStats) {
       if (!custom.enabled || !custom.channelId) continue;
 
-      let count = 0;
+      let count: number | null = 0;
       if (custom.type === 'members') {
         count = membersCount;
       } else if (custom.type === 'bots') {

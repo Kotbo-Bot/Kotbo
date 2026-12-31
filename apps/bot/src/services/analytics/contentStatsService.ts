@@ -12,7 +12,7 @@
  */
 
 import { logger } from '../../utils/logger.js';
-import { buildBulkRow, flushBulk, type BulkRow, type BulkTarget } from './analyticsBulkFlush.js';
+import { buildBulkRow, flushBulk, writeBulk, type BulkRow, type BulkTarget } from './analyticsBulkFlush.js';
 import {
   CONTENT_COUNTER_COLUMNS,
   type ContentAnalysis,
@@ -33,8 +33,17 @@ const MAX_BUFFERED_KEYS = 50_000;
 const FLUSH_INTERVAL_MS =
   Number.parseInt(process.env.ANALYTICS_FLUSH_INTERVAL_MS ?? '60000', 10) || 60000;
 
-const counterBuffer = new Map<string, ContentCounters>();
-const itemBuffer = new Map<string, number>();
+interface ContentBuffers {
+  counters: Map<string, ContentCounters>;
+  items: Map<string, number>;
+}
+
+/** Tampon à part, pour un rattrapage qui écrit lui-même ses compteurs (`writeContentBuffers`). */
+export function newContentBuffers(): ContentBuffers {
+  return { counters: new Map(), items: new Map() };
+}
+
+const live = newContentBuffers();
 
 export function dateKeyOf(date: Date): string {
   return date.toISOString().slice(0, 10);
@@ -46,14 +55,15 @@ export function queueContentCounters(
   channelId: string,
   userId: string,
   counters: ContentCounters,
+  into: ContentBuffers = live,
 ): void {
   const key = [guildId, dateKey, channelId, userId].join(SEP);
-  const existing = counterBuffer.get(key) ?? {};
+  const existing = into.counters.get(key) ?? {};
   for (const [col, value] of Object.entries(counters) as Array<[ContentCounter, number]>) {
     if (value) existing[col] = (existing[col] ?? 0) + value;
   }
-  counterBuffer.set(key, existing);
-  maybeFlushEarly();
+  into.counters.set(key, existing);
+  if (into === live) maybeFlushEarly();
 }
 
 /**
@@ -68,12 +78,13 @@ export function queueContentItem(
   channelId: string,
   userId: string,
   count = 1,
+  into: ContentBuffers = live,
 ): void {
   for (const [c, u] of [[channelId, ''], ['', userId]] as const) {
     const key = [guildId, dateKey, kind, itemKey, c, u].join(SEP);
-    itemBuffer.set(key, (itemBuffer.get(key) ?? 0) + count);
+    into.items.set(key, (into.items.get(key) ?? 0) + count);
   }
-  maybeFlushEarly();
+  if (into === live) maybeFlushEarly();
 }
 
 /** Dépose l'analyse complète d'un message : compteurs, classements, provenances. */
@@ -83,23 +94,24 @@ export function recordMessageAnalysis(
   channelId: string,
   userId: string,
   analysis: ContentAnalysis,
+  into: ContentBuffers = live,
 ): void {
-  queueContentCounters(guildId, dateKey, channelId, userId, analysis.counters);
+  queueContentCounters(guildId, dateKey, channelId, userId, analysis.counters, into);
 
   const sightings: AssetSighting[] = [];
   for (const emoji of analysis.customEmojis) {
-    queueContentItem(guildId, dateKey, emoji.origin === 'guild' ? 'emoji_guild' : 'emoji_external', emoji.id, channelId, userId);
+    queueContentItem(guildId, dateKey, emoji.origin === 'guild' ? 'emoji_guild' : 'emoji_external', emoji.id, channelId, userId, 1, into);
     sightings.push({ kind: 'emoji', id: emoji.id, name: emoji.name, animated: emoji.animated, guildId: emoji.origin === 'guild' ? guildId : null });
   }
   for (const emoji of analysis.unicodeEmojis) {
-    queueContentItem(guildId, dateKey, 'emoji_unicode', emoji, channelId, userId);
+    queueContentItem(guildId, dateKey, 'emoji_unicode', emoji, channelId, userId, 1, into);
   }
   for (const sticker of analysis.stickers) {
-    queueContentItem(guildId, dateKey, `sticker_${sticker.origin}`, sticker.id, channelId, userId);
+    queueContentItem(guildId, dateKey, `sticker_${sticker.origin}`, sticker.id, channelId, userId, 1, into);
     sightings.push({ kind: 'sticker', id: sticker.id, name: sticker.name, animated: false, guildId: sticker.origin === 'guild' ? guildId : null, standard: sticker.origin === 'standard' });
   }
   for (const domain of analysis.domains) {
-    queueContentItem(guildId, dateKey, 'domain', domain, channelId, userId);
+    queueContentItem(guildId, dateKey, 'domain', domain, channelId, userId, 1, into);
   }
   if (sightings.length > 0) noteAssets(sightings);
 }
@@ -132,23 +144,32 @@ const ITEM_TARGET: BulkTarget = {
   counterColumns: ITEM_COLUMNS,
 };
 
-async function runFlush(): Promise<void> {
-  const counterEntries = [...counterBuffer.entries()];
-  counterBuffer.clear();
-  const itemEntries = [...itemBuffer.entries()];
-  itemBuffer.clear();
-
+/** Vide les tampons et rend leurs lignes. */
+function drain(buffers: ContentBuffers): { counterRows: BulkRow[]; itemRows: BulkRow[] } {
   const counterRows: BulkRow[] = [];
-  for (const [key, data] of counterEntries) {
+  for (const [key, data] of buffers.counters) {
     const row = buildBulkRow(key.split(SEP), CONTENT_COUNTER_COLUMNS, data);
     if (row) counterRows.push(row);
   }
   const itemRows: BulkRow[] = [];
-  for (const [key, count] of itemEntries) {
+  for (const [key, count] of buffers.items) {
     const row = buildBulkRow(key.split(SEP), ITEM_COLUMNS, { count });
     if (row) itemRows.push(row);
   }
+  buffers.counters.clear();
+  buffers.items.clear();
+  return { counterRows, itemRows };
+}
 
+/** Écrit tout ou lève, dans la transaction de l'appelant. */
+export async function writeContentBuffers(db: Parameters<typeof writeBulk>[0], buffers: ContentBuffers): Promise<void> {
+  const { counterRows, itemRows } = drain(buffers);
+  await writeBulk(db, COUNTER_TARGET, counterRows);
+  await writeBulk(db, ITEM_TARGET, itemRows);
+}
+
+async function runFlush(): Promise<void> {
+  const { counterRows, itemRows } = drain(live);
   await flushBulk(COUNTER_TARGET, counterRows);
   await flushBulk(ITEM_TARGET, itemRows);
   await flushPendingAssets();
@@ -168,7 +189,7 @@ export async function flushContentStats(): Promise<void> {
 }
 
 function maybeFlushEarly(): void {
-  if (counterBuffer.size + itemBuffer.size >= MAX_BUFFERED_KEYS) void flushContentStats();
+  if (live.counters.size + live.items.size >= MAX_BUFFERED_KEYS) void flushContentStats();
 }
 
 let flushTimer: ReturnType<typeof setInterval> | null = null;
@@ -182,5 +203,5 @@ export function startContentStatsFlusher(): void {
 
 /** Taille des tampons, pour les tests. */
 export function contentBufferSizes(): { counters: number; items: number } {
-  return { counters: counterBuffer.size, items: itemBuffer.size };
+  return { counters: live.counters.size, items: live.items.size };
 }

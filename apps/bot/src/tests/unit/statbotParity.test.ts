@@ -31,6 +31,7 @@ describe('salons compteurs', () => {
 
   it('heure du serveur et reste à atteindre', () => {
     expect(resolveClockPlaceholders('{heure} · {restant}', clock, -4)).toBe('13:00 · 0');
+    expect(resolveClockPlaceholders('{heure}', { ...clock, timeZone: 'Paris/Nulle-Part' }, 0)).toMatch(/^\d{2}:\d{2}$/);
   });
 });
 

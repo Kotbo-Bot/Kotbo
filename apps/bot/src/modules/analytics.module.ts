@@ -56,7 +56,7 @@ export function registerAnalyticsBusSubscribers(): void {
       payload.userId,
       payload.channelId,
       payload.channelName,
-      payload.joinTimestamp ? new Date(payload.joinTimestamp) : new Date(),
+      payload.joinTimestamp ? new Date(payload.joinTimestamp) : null,
       new Date(payload.timestamp),
     );
 
@@ -84,7 +84,7 @@ export function registerAnalyticsBusSubscribers(): void {
       payload.userId,
       payload.fromChannelId,
       payload.fromChannelName,
-      payload.joinTimestamp ? new Date(payload.joinTimestamp) : now,
+      payload.joinTimestamp ? new Date(payload.joinTimestamp) : null,
       now,
     );
     await logStaffVoiceSession(

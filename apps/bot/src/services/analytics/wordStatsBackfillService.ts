@@ -1,4 +1,3 @@
-import type { Prisma } from '@prisma/client';
 /**
  * wordStatsBackfillService.ts
  *
@@ -10,18 +9,26 @@ import type { Prisma } from '@prisma/client';
  * arrivent après l'activation. Les deux ensembles sont disjoints, et comme les
  * compteurs sont incrémentaux, ils peuvent viser le même jour sans conflit.
  *
+ * Reprise : compteurs et curseur sont écrits dans la même transaction. Un arrêt
+ * reprend au dernier lot écrit, sans rien recompter ni sauter.
+ *
  * Sur `force`, les stats existantes du serveur sont d'abord effacées pour
  * repartir d'une base propre plutôt que de s'additionner à elles-mêmes.
  */
 
+import { randomUUID } from 'node:crypto';
+import type { Prisma } from '@prisma/client';
+import type { Client } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
-import { tokenize } from './wordStatsService.js';
+import { writeBulk, type BulkRow } from './analyticsBulkFlush.js';
+import { tokenize, WORD_TARGET } from './wordStatsService.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
 
 const BATCH_SIZE = 2000;
 /** Nombre de messages traités avant d'écrire les compteurs accumulés. */
-const FLUSH_EVERY = 20_000;
+const FLUSH_EVERY = 6000;
+const RESUME_DELAY_MS = 2 * 60_000;
 
 export interface WordStatsBackfillStatus {
   status: 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED' | 'FAILED' | 'SKIPPED';
@@ -31,12 +38,19 @@ export interface WordStatsBackfillStatus {
   indexedWords?: number;
   startedAt?: string;
   completedAt?: string;
+  /** Frontière avec le suivi en direct, gardée d'une reprise à l'autre. */
+  cutoff?: string;
+  /** Dernier message dont les mots sont écrits. */
+  cursor?: string | null;
+  /** Une seule passe avance : celle qui a posé son identifiant en dernier. */
+  runId?: string;
 }
 
+/** Indexations de ce processus. Un `IN_PROGRESS` en base sans entrée ici a été coupé par un arrêt. */
+const running = new Set<string>();
+
 async function setStatus(guildId: string, status: WordStatsBackfillStatus): Promise<void> {
-  await prisma.guild
-    .update({ where: { id: guildId }, data: { wordStatsBackfillStatus: status as unknown as Prisma.InputJsonValue } })
-    .catch((err) => logger.warn('WordStatsBackfill', `Statut non enregistré pour ${guildId}:`, err));
+  await prisma.guild.update({ where: { id: guildId }, data: { wordStatsBackfillStatus: status as unknown as Prisma.InputJsonValue } });
 }
 
 export async function getBackfillStatus(guildId: string): Promise<WordStatsBackfillStatus> {
@@ -49,108 +63,104 @@ export async function getBackfillStatus(guildId: string): Promise<WordStatsBackf
 
 /**
  * Lance l'indexation en arrière-plan. Retourne immédiatement.
- * Ne fait rien si une indexation est déjà en cours ou terminée (sauf `force`).
+ * Ne fait rien si elle tourne déjà ou est terminée (sauf `force`) ; coupée ou
+ * échouée, elle reprend où elle en était.
  */
-export async function startWordStatsBackfill(guildId: string, force = false): Promise<void> {
-  const guild = await prisma.guild.findUnique({
-    where: { id: guildId },
-    select: { wordStatsEnabled: true, messageLoggingEnabled: true, wordStatsBackfillStatus: true },
-  });
-
-  if (!guild?.wordStatsEnabled) return;
-
-  const current = (guild.wordStatsBackfillStatus as WordStatsBackfillStatus | null)?.status ?? 'NOT_STARTED';
-  if (!force && (current === 'IN_PROGRESS' || current === 'COMPLETED')) return;
-
-  // Sans journalisation, il n'y a aucun historique à exploiter : le tracker live
-  // alimentera les stats à partir de maintenant.
-  if (!guild.messageLoggingEnabled) {
-    await setStatus(guildId, {
-      status: 'SKIPPED',
-      error: "La journalisation des messages est désactivée : aucun historique à indexer.",
-      completedAt: new Date().toISOString(),
+export async function startWordStatsBackfill(guildId: string, force = false, cutoff = new Date()): Promise<void> {
+  if (running.has(guildId)) return;
+  running.add(guildId);
+  let launched = false;
+  try {
+    const guild = await prisma.guild.findUnique({
+      where: { id: guildId },
+      select: { analyticsEnabled: true, wordStatsEnabled: true, messageLoggingEnabled: true, wordStatsBackfillStatus: true },
     });
-    return;
-  }
 
-  await setStatus(guildId, {
-    status: 'IN_PROGRESS',
-    processedMessages: 0,
-    startedAt: new Date().toISOString(),
-  });
+    if (!guild?.analyticsEnabled || !guild.wordStatsEnabled) return;
 
-  void runBackfill(guildId, force).catch(async (err) => {
-    logger.error('WordStatsBackfill', `Échec de l'indexation pour ${guildId}:`, err);
-    await setStatus(guildId, {
-      status: 'FAILED',
-      error: publicErrorMessage(err).slice(0, 500),
-      completedAt: new Date().toISOString(),
-    });
-  });
-}
+    const previous = guild.wordStatsBackfillStatus as WordStatsBackfillStatus | null;
+    if (!force && previous?.status === 'COMPLETED') return;
 
-async function flushBuffer(
-  guildId: string,
-  buffer: Map<string, Map<string, number>>,
-): Promise<number> {
-  let written = 0;
-  for (const [dateKey, words] of buffer) {
-    const entries = [...words.entries()];
-    for (let i = 0; i < entries.length; i += 500) {
-      const chunk = entries.slice(i, i + 500);
-      await prisma.$transaction(
-        chunk.map(([word, count]) =>
-          prisma.guildWordStat.upsert({
-            where: { guildId_dateKey_word: { guildId, dateKey, word } },
-            create: { guildId, dateKey, word, count },
-            update: { count: { increment: count } },
-          }),
-        ),
-      );
-      written += chunk.length;
+    // Sans journalisation, il n'y a aucun historique à exploiter : le tracker live
+    // alimentera les stats à partir de maintenant.
+    if (!guild.messageLoggingEnabled) {
+      await setStatus(guildId, {
+        status: 'SKIPPED',
+        error: "La journalisation des messages est désactivée : aucun historique à indexer.",
+        completedAt: new Date().toISOString(),
+      });
+      return;
     }
+
+    const interrupted = !force && (previous?.status === 'IN_PROGRESS' || previous?.status === 'FAILED') ? previous : null;
+    const progress: WordStatsBackfillStatus = {
+      status: 'IN_PROGRESS',
+      processedMessages: 0,
+      startedAt: new Date().toISOString(),
+      cutoff: cutoff.toISOString(),
+      ...(interrupted?.cutoff ? { ...interrupted, status: 'IN_PROGRESS', error: null, completedAt: undefined } : {}),
+      runId: randomUUID(),
+    };
+    await setStatus(guildId, progress);
+
+    // Coupée avant que le curseur n'existe : on ignore ce qui est écrit, donc on repart de zéro.
+    const purge = force || Boolean(interrupted && !interrupted.cutoff);
+    launched = true;
+    void runBackfill(guildId, progress, purge)
+      .catch(async (err) => {
+        logger.error('WordStatsBackfill', `Échec de l'indexation pour ${guildId}:`, err);
+        await saveProgress(guildId, {
+          ...progress,
+          status: 'FAILED',
+          error: publicErrorMessage(err).slice(0, 500),
+          completedAt: new Date().toISOString(),
+        }).catch((e) => logger.warn('WordStatsBackfill', `Statut non enregistré pour ${guildId}:`, e));
+      })
+      .finally(() => running.delete(guildId));
+  } finally {
+    if (!launched) running.delete(guildId);
   }
-  buffer.clear();
-  return written;
 }
 
-async function runBackfill(guildId: string, force: boolean): Promise<void> {
-  // Frontière avec le tracker live : lui gère tout ce qui arrive à partir d'ici.
-  const cutoff = new Date();
+/** Faux si une autre passe a pris la suite : celle-ci doit s'arrêter. */
+async function saveProgress(
+  guildId: string,
+  progress: WordStatsBackfillStatus,
+  db: Pick<typeof prisma, 'guild'> = prisma,
+): Promise<boolean> {
+  const { count } = await db.guild.updateMany({
+    where: { id: guildId, wordStatsBackfillStatus: { path: ['runId'], equals: progress.runId } },
+    data: { wordStatsBackfillStatus: progress as unknown as Prisma.InputJsonValue },
+  });
+  return count > 0;
+}
 
-  if (force) {
+/** Avance `progress` au fil des lots écrits : après un échec, il dit où reprendre. */
+async function runBackfill(guildId: string, progress: WordStatsBackfillStatus, purge: boolean): Promise<void> {
+  if (purge) {
     // Repartir de zéro, sinon l'indexation s'additionnerait aux compteurs existants.
     await prisma.guildWordStat.deleteMany({ where: { guildId } });
   }
 
-  const totalMessages = await prisma.messageLog.count({
-    where: { guildId, isBot: false, createdAt: { lt: cutoff }, content: { not: '' } },
-  });
+  // Frontière avec le tracker live : lui gère tout ce qui arrive à partir d'ici.
+  const where = { guildId, isBot: false, createdAt: { lt: new Date(progress.cutoff!) }, content: { not: '' } };
+  const totalMessages = await prisma.messageLog.count({ where });
 
-  logger.info('WordStatsBackfill', `Indexation de ${totalMessages} message(s) pour ${guildId}.`);
+  logger.info('WordStatsBackfill', `Indexation de ${totalMessages} message(s) pour ${guildId}${progress.cursor ? ' (reprise)' : ''}.`);
 
-  const buffer = new Map<string, Map<string, number>>();
-  let cursor: string | null = null;
-  let processed = 0;
+  let buffer = new Map<string, Map<string, number>>();
+  let cursor = progress.cursor ?? null;
+  let processed = progress.processedMessages ?? 0;
   let sinceFlush = 0;
-  let indexedWords = 0;
 
   for (;;) {
     const batch: Array<{ id: string; content: string; createdAt: Date }> = await prisma.messageLog.findMany({
-      where: {
-        guildId,
-        isBot: false,
-        createdAt: { lt: cutoff },
-        content: { not: '' },
-        ...(cursor ? { id: { gt: cursor } } : {}),
-      },
+      where: { ...where, ...(cursor ? { id: { gt: cursor } } : {}) },
       select: { id: true, content: true, createdAt: true },
       // Curseur sur l'id : ordre total stable, insensible aux insertions concurrentes.
       orderBy: { id: 'asc' },
       take: BATCH_SIZE,
     });
-
-    if (batch.length === 0) break;
 
     for (const msg of batch) {
       const words = tokenize(msg.content);
@@ -167,39 +177,57 @@ async function runBackfill(guildId: string, force: boolean): Promise<void> {
       }
     }
 
-    cursor = batch[batch.length - 1].id;
+    cursor = batch.at(-1)?.id ?? cursor;
     processed += batch.length;
     sinceFlush += batch.length;
+    const last = batch.length < BATCH_SIZE;
+    if (!last && sinceFlush < FLUSH_EVERY) continue;
 
-    if (sinceFlush >= FLUSH_EVERY) {
-      indexedWords += await flushBuffer(guildId, buffer);
-      sinceFlush = 0;
-      await setStatus(guildId, {
-        status: 'IN_PROGRESS',
-        processedMessages: processed,
-        totalMessages,
-        indexedWords,
-        startedAt: new Date().toISOString(),
-      });
-    }
+    const rows: BulkRow[] = [...buffer].flatMap(([dateKey, words]) =>
+      [...words].map(([word, count]) => ({ keys: [guildId, dateKey, word], counters: { count } })));
+    const next: WordStatsBackfillStatus = {
+      ...progress,
+      status: last ? 'COMPLETED' : 'IN_PROGRESS',
+      processedMessages: processed,
+      totalMessages,
+      indexedWords: (progress.indexedWords ?? 0) + rows.length,
+      cursor,
+      ...(last ? { completedAt: new Date().toISOString() } : {}),
+    };
+    // Le statut d'abord : la ligne du serveur verrouillée, une autre passe attend ou s'arrête.
+    const mine = await prisma.$transaction(async (tx) => {
+      if (!await saveProgress(guildId, next, tx)) return false;
+      await writeBulk(tx, WORD_TARGET, rows);
+      return true;
+    }, { timeout: 60_000 });
+    if (!mine) return;
 
-    if (batch.length < BATCH_SIZE) break;
+    Object.assign(progress, next);
+    buffer = new Map();
+    sinceFlush = 0;
+    if (last) break;
   }
-
-  indexedWords += await flushBuffer(guildId, buffer);
-
-  await setStatus(guildId, {
-    status: 'COMPLETED',
-    processedMessages: processed,
-    totalMessages,
-    indexedWords,
-    completedAt: new Date().toISOString(),
-  });
 
   logger.success(
     'WordStatsBackfill',
-    `Indexation terminée pour ${guildId} : ${processed} message(s), ${indexedWords} entrée(s) de mots.`,
+    `Indexation terminée pour ${guildId} : ${processed} message(s), ${progress.indexedWords} entrée(s) de mots.`,
   );
+}
+
+/** Reprend, peu après le démarrage, les indexations qu'un arrêt a coupées. */
+export function scheduleWordStatsResume(client: Client): void {
+  setTimeout(() => {
+    void (async () => {
+      const guilds = await prisma.guild.findMany({
+        where: {
+          id: { in: [...client.guilds.cache.keys()] },
+          wordStatsBackfillStatus: { path: ['status'], equals: 'IN_PROGRESS' },
+        },
+        select: { id: true },
+      });
+      for (const { id } of guilds) await startWordStatsBackfill(id);
+    })().catch((err) => logger.error('WordStatsBackfill', 'Reprise des indexations impossible :', err));
+  }, RESUME_DELAY_MS);
 }
 
 /**

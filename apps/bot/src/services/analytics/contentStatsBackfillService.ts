@@ -12,9 +12,9 @@
  * Ce que message_logs ne permet pas de retrouver : stickers, sondages,
  * transferts et réactions. Ces compteurs démarrent au déploiement.
  *
- * Reprise : le curseur (id du dernier message traité) est enregistré après
- * chaque lot écrit. Un arrêt brutal entre l'écriture d'un lot et celle du
- * curseur recompterait ce lot ; les lots font 1 000 messages pour borner ce cas.
+ * Reprise : le curseur (id du dernier message traité) est enregistré dans la
+ * même transaction que les compteurs du lot. Un arrêt ou un refus de la base ne
+ * recompte donc aucun message et n'en saute aucun.
  */
 
 import type { Guild } from 'discord.js';
@@ -22,8 +22,9 @@ import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { getClient } from '../../utils/client.js';
 import { analyzeMessageContent } from './messageContentAnalyzer.js';
-import { dateKeyOf, flushContentStats, recordMessageAnalysis } from './contentStatsService.js';
+import { dateKeyOf, newContentBuffers, recordMessageAnalysis, writeContentBuffers } from './contentStatsService.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
+import { isTransientFailure } from '../../utils/failureKind.js';
 
 const BATCH_SIZE = 1000;
 const PAUSE_BETWEEN_BATCHES_MS = 250;
@@ -107,6 +108,7 @@ async function runGuildBackfill(guild: Guild, initial: ContentStatsBackfillStatu
     });
     if (batch.length === 0) break;
 
+    const buffers = newContentBuffers();
     for (const msg of batch) {
       const attachments = readAttachments(msg.attachments);
       const { channelId, inThread } = resolveChannel(guild, msg.channelId);
@@ -121,17 +123,16 @@ async function runGuildBackfill(guild: Guild, initial: ContentStatsBackfillStatu
         inThread,
       });
       if (msg.editedAt) analysis.counters.styleEdited = 1;
-      recordMessageAnalysis(guildId, dateKeyOf(msg.createdAt), channelId, msg.authorId, analysis);
+      recordMessageAnalysis(guildId, dateKeyOf(msg.createdAt), channelId, msg.authorId, analysis, buffers);
     }
-
-    // Le second appel garantit que ce lot est écrit : le premier peut rejoindre
-    // un flush du minuteur parti avant que le lot ne soit dans le tampon.
-    await flushContentStats();
-    await flushContentStats();
 
     cursor = batch[batch.length - 1]!.id;
     processed += batch.length;
-    await setStatus(guildId, { ...initial, status: 'IN_PROGRESS', cursor, processedMessages: processed, totalMessages, startedAt });
+    const progress: ContentStatsBackfillStatus = { ...initial, status: 'IN_PROGRESS', cursor, processedMessages: processed, totalMessages, startedAt };
+    await prisma.$transaction(async (tx) => {
+      await writeContentBuffers(tx, buffers);
+      await tx.guild.update({ where: { id: guildId }, data: { contentStatsBackfillStatus: progress as never } });
+    }, { timeout: 60_000 });
 
     if (batch.length < BATCH_SIZE) break;
     await sleep(PAUSE_BETWEEN_BATCHES_MS);
@@ -179,8 +180,10 @@ export async function runPendingContentStatsBackfills(): Promise<void> {
       await runGuildBackfill(guild, status);
     } catch (err) {
       logger.error('ContentStatsBackfill', `Échec du rattrapage pour ${row.id} :`, err);
+      // Base absente un moment : il reste « en cours », le prochain démarrage reprend au dernier lot écrit.
+      if (isTransientFailure(err)) continue;
       await setStatus(row.id, {
-        ...status,
+        ...(await getContentStatsBackfillStatus(row.id).catch(() => null) ?? status),
         status: 'FAILED',
         error: publicErrorMessage(err).slice(0, 500),
         completedAt: new Date().toISOString(),

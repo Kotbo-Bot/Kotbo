@@ -2,7 +2,7 @@ import { readStatsConfig } from './statsConfig.js';
 import type { Prisma } from '@prisma/client';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
-import { Client, ChannelType, TextChannel, Collection, Message, RESTJSONErrorCodes } from 'discord.js';
+import { Client, ChannelType, TextChannel, Collection, Message, MessageType, RESTJSONErrorCodes } from 'discord.js';
 import { getDateKey, getHourKey } from './analyticsService.js';
 import {
   acquireGuildScrapeLock,
@@ -382,7 +382,7 @@ async function runScrapeTask(client: Client, guildId: string, force = false): Pr
             // Increment Member Daily Stats
             memberDailyMsg.set(memberKey, (memberDailyMsg.get(memberKey) || 0) + 1);
 
-            if (msg.reference) {
+            if (msg.type === MessageType.Reply) {
               memberDailyReplies.set(memberKey, (memberDailyReplies.get(memberKey) || 0) + 1);
             }
           }

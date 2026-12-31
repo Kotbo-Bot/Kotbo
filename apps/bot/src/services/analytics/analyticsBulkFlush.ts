@@ -64,7 +64,9 @@ function mergeDuplicateKeys(rows: BulkRow[]): BulkRow[] {
   return [...merged.values()];
 }
 
-async function flushBulkChunk(target: BulkTarget, chunk: BulkRow[]): Promise<void> {
+type SqlRunner = Pick<typeof prisma, '$executeRawUnsafe'>;
+
+async function flushBulkChunk(target: BulkTarget, chunk: BulkRow[], db: SqlRunner = prisma): Promise<void> {
   const overwriteColumns = target.overwriteColumns ?? [];
   const timestamps = target.timestamps !== false;
   const columnTypes = [
@@ -104,12 +106,20 @@ async function flushBulkChunk(target: BulkTarget, chunk: BulkRow[]): Promise<voi
     ...(timestamps ? ['"updatedAt" = NOW()'] : []),
   ].join(', ');
 
-  await prisma.$executeRawUnsafe(
+  await db.$executeRawUnsafe(
     `INSERT INTO ${target.table} AS m (${insertColumns})
      VALUES ${tuples.join(', ')}
      ON CONFLICT ON CONSTRAINT "${target.table}_pkey" DO UPDATE SET ${setClause}`,
     ...params,
   );
+}
+
+/** Écrit tout ou lève, dans la transaction de l'appelant : pour un rattrapage qui avance son curseur avec ses compteurs. */
+export async function writeBulk(db: SqlRunner, target: BulkTarget, rows: BulkRow[]): Promise<void> {
+  const unique = mergeDuplicateKeys(rows);
+  for (let i = 0; i < unique.length; i += ANALYTICS_CHUNK_SIZE) {
+    await flushBulkChunk(target, unique.slice(i, i + ANALYTICS_CHUNK_SIZE), db);
+  }
 }
 
 /** Lots refusés parce que la base était injoignable, rejoués au flush suivant de la même table. */

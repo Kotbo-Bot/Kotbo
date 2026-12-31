@@ -26,7 +26,7 @@ import prisma from '../../utils/db.js';
 import { upsertRetryingRace } from '../../utils/upsertRetry.js';
 import { logger } from '../../utils/logger.js';
 import { isAutoGrantableRole } from '../../utils/adminLockPermissions.js';
-import { resolvePlaceholders, type PlaceholderContext } from '../../utils/placeholders.js';
+import { arrivalRanks, resolvePlaceholders, type PlaceholderContext } from '../../utils/placeholders.js';
 import { buildMenuMessage } from './reactionRoleService.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { getEffectiveLocale, resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
@@ -121,7 +121,7 @@ export async function handleWelcomeThread(member: GuildMember, _client: Client):
     if (channel.type !== ChannelType.GuildText && channel.type !== ChannelType.GuildAnnouncement) return;
 
     const locale = await resolveGuildLocale(member.guild.id, member.guild.preferredLocale);
-    const ctx: PlaceholderContext = { guild: member.guild, member };
+    const ctx: PlaceholderContext = { guild: member.guild, member, memberCount: arrivalRanks.get(member) };
     const threadName = (resolvePlaceholders(config.threadNameTemplate, ctx).trim()
       || m.x6_wthread_default_name({ user: member.user.username }, { locale })).slice(0, 100);
     const autoArchiveDuration = resolveAutoArchiveDuration(config.autoArchiveMinutes);

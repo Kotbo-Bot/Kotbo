@@ -3,6 +3,7 @@
  * stats sur 7 jours, meilleurs membre / recruteur / emoji, date, heure, compte à
  * rebours et reste à atteindre. Une variable absente du gabarit ne coûte aucune requête.
  */
+import { normalizeTimezone } from '@kotbo/contracts';
 import type { Guild } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { neutralizeMassMentions } from '../../utils/mentions.js';
@@ -30,8 +31,10 @@ export function formatCountdown(ms: number, locale: 'fr' | 'en'): string {
 export function resolveClockPlaceholders(template: string, clock: CounterClock, remaining: number): string {
   const now = clock.now ?? new Date();
   const locale = clock.locale === 'fr' ? 'fr-FR' : 'en-GB';
+  // `Intl` lève sur un fuseau inconnu : un seul arrêterait tous les compteurs du serveur.
+  const timeZone = normalizeTimezone(clock.timeZone);
   const format = (options: Intl.DateTimeFormatOptions) =>
-    new Intl.DateTimeFormat(locale, { timeZone: clock.timeZone, ...options }).format(now);
+    new Intl.DateTimeFormat(locale, { timeZone, ...options }).format(now);
   return template
     .replace(COUNTDOWN, (match, raw: string) => {
       const target = Date.parse(raw.trim());
@@ -44,6 +47,7 @@ export function resolveClockPlaceholders(template: string, clock: CounterClock, 
 
 type Resolver = () => Promise<string>;
 
+/** Lève si la base ne répond pas : à l'appelant de garder le nom actuel du salon. */
 export async function resolveCounterPlaceholders(
   template: string,
   guild: Guild,
@@ -81,7 +85,7 @@ export async function resolveCounterPlaceholders(
   let result = resolveClockPlaceholders(template, clock, remaining);
   for (const [pattern, resolve] of resolvers) {
     if (result.search(pattern) === -1) continue;
-    const value = await resolve().catch(() => '-');
+    const value = await resolve();
     result = result.replace(pattern, () => value);
   }
   return result;

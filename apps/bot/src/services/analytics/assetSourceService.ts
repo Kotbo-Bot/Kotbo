@@ -24,6 +24,7 @@ import { DiscordAPIError, StickerType, type Client } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { getClient } from '../../utils/client.js';
+import { isTransientFailure } from '../../utils/failureKind.js';
 
 export interface AssetSighting {
   kind: 'emoji' | 'sticker';
@@ -109,7 +110,12 @@ export async function flushPendingAssets(): Promise<void> {
   for (let i = 0; i < rows.length; i += 500) {
     await prisma.discordAssetSource
       .createMany({ data: rows.slice(i, i + 500), skipDuplicates: true })
-      .catch((err) => logger.warn('AssetSource', 'Enregistrement des provenances impossible :', err));
+      .catch((err) => {
+        logger.warn('AssetSource', 'Enregistrement des provenances impossible :', err);
+        // `seen` les écarterait jusqu'au redémarrage ; réécrire est sans risque (`skipDuplicates`).
+        if (!isTransientFailure(err)) return;
+        for (const s of sightings.slice(i, i + 500)) if (!pending.has(s.id)) pending.set(s.id, s);
+      });
   }
 }
 

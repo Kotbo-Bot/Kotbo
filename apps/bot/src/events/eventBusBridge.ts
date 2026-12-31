@@ -52,7 +52,8 @@ export function registerEventBusBridge(client: Client): void {
       content: message.content,
       isBot: message.author.bot,
       isCommand: message.content.startsWith('/'),
-      hasReference: !!message.reference,
+      // Un transfert, une épingle ou un fil créé portent aussi une référence.
+      hasReference: message.type === MessageType.Reply,
       messageId: message.id,
       attachmentCount: message.attachments.size,
       isInteraction: !!message.interaction || !!message.interactionMetadata || message.flags.has(MessageFlags.Ephemeral),

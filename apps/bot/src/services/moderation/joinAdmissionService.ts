@@ -12,6 +12,7 @@
 
 import type { GuildMember } from 'discord.js';
 import { logger } from '../../utils/logger.js';
+import { arrivalRanks } from '../../utils/placeholders.js';
 import {
   getRaidProtectionConfig,
   handleJoinDuringLock,
@@ -36,6 +37,8 @@ const latestByMember = new Map<string, Promise<boolean>>();
  * laisse entrer le membre, pour ne pas priver d'accueil tout un serveur sur une panne.
  */
 export function admitJoiningMember(member: GuildMember): Promise<boolean> {
+  // Le premier écouteur appelle avant tout `await` : le total est encore celui de cette arrivée.
+  if (!arrivalRanks.has(member)) arrivalRanks.set(member, member.guild.memberCount);
   // L'heure d'arrivée fait partie de la clé : un membre expulsé qui revient aussitôt est une
   // nouvelle arrivée, qui repasse les contrôles au lieu d'hériter du verdict précédent (qui le
   // laisserait sur le serveur sans accueil, ou lui ferait contourner un verrouillage).
