@@ -5,7 +5,10 @@
  * mieux ainsi qu'avec une pluie d'avertissements.
  */
 
-import { EmbedBuilder, type Message } from 'discord.js';
+import { EmbedBuilder, type Client, type Guild, type Message } from 'discord.js';
+import { getRedis } from '../../infra/redis.js';
+import { setBounded } from '../../utils/boundedMap.js';
+import { getCurrentInstance } from '../../utils/instanceContext.js';
 import { logger } from '../../utils/logger.js';
 import { mirrorModlogToStaffServer } from '../staff/staffServerService.js';
 import { resolveEventLogChannel } from '../../utils/logDispatch.js';
@@ -16,6 +19,8 @@ import { resolveGuildLocale } from '../../utils/i18n.js';
 export const GROUP_SPAM_MIN_USERS = 3;
 export const GROUP_SPAM_WINDOW_MS = 15_000;
 
+const MAX_TRACKED_CHANNELS = 5000;
+
 const spammersByChannel = new Map<string, Map<string, number>>();
 /** Salons en mode lent « spam à plusieurs », avec leur échéance. */
 const slowedUntil = new Map<string, number>();
@@ -23,12 +28,101 @@ const slowedUntil = new Map<string, number>();
 const preventiveWindowByChannel = new Map<string, { userId: string; at: number }[]>();
 const preventiveSlowedUntil = new Map<string, number>();
 
+type SlowmodeKind = 'group' | 'preventive';
+
+/** Mode lent posé par l'AutoMod : ce qu'il faut pour le lever, même après un redémarrage. */
+interface AutoSlowmode {
+  previous: number;
+  applied: number;
+  until: number;
+  kind: SlowmodeKind;
+}
+
+interface SlowableChannel {
+  id: string;
+  guild: Guild;
+  rateLimitPerUser: number | null;
+  setRateLimitPerUser(seconds: number, reason?: string): Promise<unknown>;
+}
+
+const activeSlowmodes = new Map<string, AutoSlowmode & { timer: ReturnType<typeof setTimeout> }>();
+const redisKey = () => `kotbo:automod-slowmodes:${getCurrentInstance().slug}`;
+const FORGET_AFTER_MS = 24 * 3600 * 1000;
+
+/** Valeur à rendre au salon : si un mode lent automatique y court déjà, celle d'avant lui. */
+export function slowmodeToRestore(current: number, running?: Pick<AutoSlowmode, 'previous' | 'applied'>): number {
+  return running && running.applied === current ? running.previous : current;
+}
+
+/** Sans Redis, le mode lent reste levé par le minuteur, mais pas après un redémarrage. */
+async function saveSlowmode(channelId: string, slowmode: AutoSlowmode | null): Promise<void> {
+  try {
+    const redis = getRedis();
+    if (!redis) return;
+    if (slowmode) await redis.hset(redisKey(), channelId, JSON.stringify(slowmode));
+    else await redis.hdel(redisKey(), channelId);
+  } catch (err) {
+    logger.warn('AutoModService', `Mode lent de ${channelId} non enregistré :`, err);
+  }
+}
+
+async function liftSlowmode(channel: SlowableChannel, slowmode: AutoSlowmode): Promise<void> {
+  activeSlowmodes.delete(channel.id);
+  try {
+    // Un modérateur qui a retouché le mode lent entre-temps garde la main.
+    if (channel.rateLimitPerUser === slowmode.applied) {
+      const o = { locale: await resolveGuildLocale(channel.guild.id, channel.guild.preferredLocale) };
+      const reason = slowmode.kind === 'group' ? m.x7_slowmode_group_end_reason({}, o) : m.x7_slowmode_preventive_end_reason({}, o);
+      await channel.setRateLimitPerUser(slowmode.previous, reason);
+    }
+    await saveSlowmode(channel.id, null);
+  } catch (err) {
+    // Gardé dans Redis : le prochain démarrage réessaie.
+    logger.warn('AutoModService', `Mode lent non levé sur ${channel.id} :`, err);
+  }
+}
+
+function trackSlowmode(channel: SlowableChannel, slowmode: AutoSlowmode): void {
+  clearTimeout(activeSlowmodes.get(channel.id)?.timer);
+  const timer = setTimeout(() => void liftSlowmode(channel, slowmode), Math.max(0, slowmode.until - Date.now()));
+  activeSlowmodes.set(channel.id, { ...slowmode, timer });
+}
+
+/** Pose le mode lent et programme sa levée ; `false` si Discord refuse. */
+async function startSlowmode(channel: SlowableChannel, seconds: number, durationMs: number, kind: SlowmodeKind, reason: string): Promise<boolean> {
+  const running = activeSlowmodes.get(channel.id);
+  const previous = slowmodeToRestore(channel.rateLimitPerUser ?? 0, running);
+  const applied = await channel.setRateLimitPerUser(seconds, reason).then(() => true).catch(() => false);
+  if (!applied) return false;
+  const slowmode: AutoSlowmode = { previous, applied: seconds, until: Math.max(Date.now() + durationMs, running?.until ?? 0), kind };
+  trackSlowmode(channel, slowmode);
+  await saveSlowmode(channel.id, slowmode);
+  return true;
+}
+
+/** Au démarrage : reprend la levée des modes lents posés avant l'arrêt. */
+export async function restoreAutoSlowmodes(client: Client): Promise<void> {
+  const saved = await getRedis()?.hgetall(redisKey());
+  for (const [channelId, raw] of Object.entries(saved ?? {})) {
+    const slowmode = JSON.parse(raw) as AutoSlowmode;
+    const channel = client.channels.cache.get(channelId);
+    if (!channel || !('setRateLimitPerUser' in channel) || !('rateLimitPerUser' in channel)) {
+      // Salon supprimé, ou suivi par un autre shard : l'entrée n'est effacée qu'une fois bien périmée.
+      if (slowmode.until < Date.now() - FORGET_AFTER_MS) await saveSlowmode(channelId, null);
+      continue;
+    }
+    if (activeSlowmodes.has(channelId)) continue;
+    if (slowmode.until > Date.now()) (slowmode.kind === 'group' ? slowedUntil : preventiveSlowedUntil).set(channelId, slowmode.until);
+    trackSlowmode(channel, slowmode);
+  }
+}
+
 /** Enregistre un déclenchement et rend le nombre de membres distincts récents du salon. */
 export function noteSpammer(channelId: string, userId: string, now: number): number {
   const spammers = spammersByChannel.get(channelId) ?? new Map<string, number>();
   for (const [id, at] of spammers) if (at <= now - GROUP_SPAM_WINDOW_MS) spammers.delete(id);
   spammers.set(userId, now);
-  spammersByChannel.set(channelId, spammers);
+  setBounded(spammersByChannel, channelId, spammers, MAX_TRACKED_CHANNELS);
   return spammers.size;
 }
 
@@ -52,7 +146,7 @@ export function notePreventiveActivity(
   const cutoff = now - windowSec * 1000;
   const list = (preventiveWindowByChannel.get(channelId) ?? []).filter((e) => e.at > cutoff);
   list.push({ userId, at: now });
-  preventiveWindowByChannel.set(channelId, list);
+  setBounded(preventiveWindowByChannel, channelId, list, MAX_TRACKED_CHANNELS);
   const users = [...new Set(list.map((e) => e.userId))];
   return { messageCount: list.length, distinctUsers: users.length, userIds: users };
 }
@@ -88,22 +182,18 @@ export async function handlePreventiveSlowmode(
   const channel = message.channel;
   if (!('setRateLimitPerUser' in channel) || !('rateLimitPerUser' in channel)) return false;
 
-  const o = { locale: await resolveGuildLocale(message.guild?.id, message.guild?.preferredLocale) };
   const durationMs = opts.durationMin * 60_000;
+  // Salon réservé avant toute attente : un second message au même instant annoncerait aussi.
+  setBounded(preventiveSlowedUntil, channelId, now + durationMs, MAX_TRACKED_CHANNELS);
+  preventiveWindowByChannel.delete(channelId);
+
+  const o = { locale: await resolveGuildLocale(message.guild?.id, message.guild?.preferredLocale) };
   const previous = channel.rateLimitPerUser ?? 0;
   if (previous < opts.slowmodeSec) {
-    const applied = await channel
-      .setRateLimitPerUser(opts.slowmodeSec, m.x7_slowmode_preventive_reason({}, o))
-      .then(() => true)
-      .catch(() => false);
-    if (!applied) return false;
-
-    setTimeout(() => {
-      if (channel.rateLimitPerUser !== opts.slowmodeSec) return;
-      channel.setRateLimitPerUser(previous, m.x7_slowmode_preventive_end_reason({}, o)).catch((err) => {
-        logger.warn('AutoModService', `Mode lent préventif non levé sur ${channelId} :`, err);
-      });
-    }, durationMs);
+    if (!(await startSlowmode(channel, opts.slowmodeSec, durationMs, 'preventive', m.x7_slowmode_preventive_reason({}, o)))) {
+      preventiveSlowedUntil.delete(channelId);
+      return false;
+    }
 
     if (channel.isSendable()) {
       await channel
@@ -112,8 +202,6 @@ export async function handlePreventiveSlowmode(
     }
   }
 
-  preventiveSlowedUntil.set(channelId, now + durationMs);
-  preventiveWindowByChannel.delete(channelId);
   void logPreventiveSlowmode(message, activity.userIds, activity.messageCount, opts.windowSec, opts.slowmodeSec, opts.durationMin);
   return true;
 }
@@ -165,26 +253,21 @@ export async function handleGroupSpam(message: Message, slowmodeSec: number, dur
   const channel = message.channel;
   if (!('setRateLimitPerUser' in channel) || !('rateLimitPerUser' in channel)) return false;
 
-  const o = { locale: await resolveGuildLocale(message.guild?.id, message.guild?.preferredLocale) };
   const durationMs = durationMin * 60_000;
+  // Salon réservé avant toute attente : un second message au même instant annoncerait aussi.
+  setBounded(slowedUntil, channelId, now + durationMs, MAX_TRACKED_CHANNELS);
+  const spammers = [...(spammersByChannel.get(channelId)?.keys() ?? [])];
+  spammersByChannel.delete(channelId);
+
+  const o = { locale: await resolveGuildLocale(message.guild?.id, message.guild?.preferredLocale) };
   const previous = channel.rateLimitPerUser ?? 0;
   // Un mode lent déjà plus strict est laissé tel quel.
   if (previous < slowmodeSec) {
-    const applied = await channel
-      .setRateLimitPerUser(slowmodeSec, m.x7_slowmode_group_reason({}, o))
-      .then(() => true)
-      .catch(() => false);
     // Sans la permission, on retombe sur les sanctions individuelles.
-    if (!applied) return false;
-
-    // shortcut: levée en mémoire, un redémarrage pendant la fenêtre laisse le mode lent en place ; persister comme aegisDetection si ça gêne.
-    setTimeout(() => {
-      // Un modérateur qui a retouché le mode lent entre-temps garde la main.
-      if (channel.rateLimitPerUser !== slowmodeSec) return;
-      channel.setRateLimitPerUser(previous, m.x7_slowmode_group_end_reason({}, o)).catch((err) => {
-        logger.warn('AutoModService', `Mode lent non levé sur ${channelId} :`, err);
-      });
-    }, durationMs);
+    if (!(await startSlowmode(channel, slowmodeSec, durationMs, 'group', m.x7_slowmode_group_reason({}, o)))) {
+      slowedUntil.delete(channelId);
+      return false;
+    }
 
     if (channel.isSendable()) {
       await channel
@@ -193,9 +276,6 @@ export async function handleGroupSpam(message: Message, slowmodeSec: number, dur
     }
   }
 
-  slowedUntil.set(channelId, now + durationMs);
-  const spammers = [...(spammersByChannel.get(channelId)?.keys() ?? [])];
-  spammersByChannel.delete(channelId);
   void logGroupSpam(message, spammers, slowmodeSec, durationMin);
   return true;
 }

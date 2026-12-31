@@ -103,18 +103,39 @@ export function findKeywordRanges(
   return ranges;
 }
 
+/**
+ * Texte en minuscules, avec la place d'origine de chaque caractère : une
+ * minuscule peut être plus longue que sa majuscule (« İ »), ce qui décalerait le masque.
+ */
+function foldCase(text: string): { folded: string; starts: number[]; ends: number[] } {
+  let folded = '';
+  const starts: number[] = [];
+  const ends: number[] = [];
+  let at = 0;
+  for (const char of text) {
+    const lower = char.toLowerCase();
+    folded += lower;
+    for (let i = 0; i < lower.length; i++) {
+      starts.push(at);
+      ends.push(at + char.length);
+    }
+    at += char.length;
+  }
+  return { folded, starts, ends };
+}
+
 /** Toutes les occurrences d'un passage précis, sans tenir compte de la casse. */
 export function findLiteralRanges(content: string, literal: string, kind: CensorKind): CensorRange[] {
-  const needle = literal.trim().toLowerCase();
+  const needle = foldCase(literal.trim()).folded;
   if (!needle) return [];
 
-  const haystack = content.toLowerCase();
+  const { folded: haystack, starts, ends } = foldCase(content);
   const ranges: CensorRange[] = [];
   let from = 0;
   while (from <= haystack.length) {
     const index = haystack.indexOf(needle, from);
     if (index === -1) break;
-    ranges.push({ start: index, end: index + needle.length, kind });
+    ranges.push({ start: starts[index]!, end: ends[index + needle.length - 1]!, kind });
     from = index + needle.length;
   }
   return ranges;

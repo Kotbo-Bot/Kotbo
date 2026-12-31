@@ -21,6 +21,7 @@ import {
   type VoiceChannel,
   type Webhook,
 } from 'discord.js';
+import { setBounded } from '../../utils/boundedMap.js';
 import { logger } from '../../utils/logger.js';
 import { censorContent, type CensorRange } from './censorship.js';
 import * as m from '../../lib/paraglide/messages.js';
@@ -78,7 +79,7 @@ async function getOrCreateCensorWebhook(host: WebhookHost): Promise<Webhook | nu
       reason: m.x7_censor_webhook_reason({}, { locale: await resolveGuildLocale(host.guild.id, host.guild.preferredLocale) }),
     });
 
-    webhookCache.set(host.id, webhook);
+    setBounded(webhookCache, host.id, webhook, 2000);
     return webhook;
   } catch (err) {
     logger.warn(TAG, `Impossible de créer le webhook de censure pour ${host.id} :`, err);

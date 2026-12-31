@@ -118,3 +118,16 @@ describe('classifyLink', () => {
     expect(classifyLink('https://discord.com/channels/1/2')).toBe('link');
   });
 });
+
+describe('findLiteralRanges et majuscules qui changent de longueur', () => {
+  test('« İ » avant le mot ne décale pas le masque', () => {
+    const content = 'İİ GROS mot';
+    const [range] = findLiteralRanges(content, 'gros', 'word');
+    expect(content.slice(range!.start, range!.end)).toBe('GROS');
+  });
+  test('un « İ » dans le mot est masqué en entier', () => {
+    const content = 'xx İdiot yy';
+    const [range] = findLiteralRanges(content, 'i̇diot', 'word');
+    expect(content.slice(range!.start, range!.end)).toBe('İdiot');
+  });
+});

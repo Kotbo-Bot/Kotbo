@@ -12,12 +12,18 @@
 
 import type { Client } from 'discord.js';
 import { Events, type AutoModerationActionExecution, type Message, type PartialMessage, type GuildMember } from 'discord.js';
+import { restoreAutoSlowmodes } from '../services/moderation/groupSpamSlowmode.js';
 import { handleAutoMod, handleAutoModExecution, handleGhostPingDelete, handleGhostPingUpdate, handleAntiBotAdd } from '../services/moderation/autoModService.js';
 import { logger } from '../utils/logger.js';
 
 const MODULE_NAME = 'automod';
 
 export function registerAutoModBusSubscribers(client: Client): void {
+  const restoreSlowmodes = () => void restoreAutoSlowmodes(client).catch((err) =>
+    logger.error(`[EventBus:${MODULE_NAME}]`, 'Reprise des modes lents impossible:', err));
+  if (client.isReady()) restoreSlowmodes();
+  else client.once(Events.ClientReady, restoreSlowmodes);
+
   client.on(Events.MessageCreate, async (message: Message) => {
     try {
       await handleAutoMod(message, client);

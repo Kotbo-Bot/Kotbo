@@ -18,6 +18,7 @@ import { getUppercasePercentage } from './capsDetection.js';
 import { classifyLink, findKeywordRanges, findLiteralRanges, INVITE_KEYWORDS, LINK_KEYWORDS, SAFE_LINK_ALLOW, type CensorKind, type CensorRange } from './censorship.js';
 import { queueCensoredRepost, repostCensored } from './censorService.js';
 import { handleGroupSpam, handlePreventiveSlowmode } from './groupSpamSlowmode.js';
+import { setBounded } from '../../utils/boundedMap.js';
 import { handleEmojiBan } from './emojiBanService.js';
 import { resolveEventLogChannel, resolveEventLogChannelId } from '../../utils/logDispatch.js';
 import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
@@ -771,7 +772,7 @@ export async function handleAutoMod(message: Message, client: Client): Promise<b
       const thresholdTime = now - (config.spamIntervalSeconds * 1000);
       const recentTimes = userTimes.filter(t => t > thresholdTime);
       recentTimes.push(now);
-      userMessageTimestamps.set(trackerKey, recentTimes);
+      setBounded(userMessageTimestamps, trackerKey, recentTimes, 50_000);
 
       if (recentTimes.length > config.spamLimit) {
         // Déclencher sanction de Spam

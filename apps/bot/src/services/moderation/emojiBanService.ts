@@ -13,10 +13,11 @@
  * Les réactions ne sont pas analysées, seulement le contenu des messages.
  */
 
-import { GuildFeature, type Client, type Guild, type Message } from 'discord.js';
+import { GuildFeature, RESTJSONErrorCodes, type Client, type Guild, type Message } from 'discord.js';
 import type { EmojiBanRule, Prisma } from '@prisma/client';
 import { kotboEventBus } from '@kotbo/core';
 import prisma from '../../utils/db.js';
+import { setBounded } from '../../utils/boundedMap.js';
 import { logger } from '../../utils/logger.js';
 import { AUTO_SANCTIONS, MAX_AUTO_SANCTION_DURATION_MIN, applyAutoSanction, autoSanctionLabel, normalizeAutoSanction, type AutoSanction } from './autoSanction.js';
 import { resolveEventLogChannel } from '../../utils/logDispatch.js';
@@ -173,11 +174,16 @@ export function emojiSourceGuildId(client: Client, emojiId: string): string | nu
 export async function stickerSourceGuildId(message: Message, stickerId: string): Promise<string | null> {
   if (stickerGuildCache.has(stickerId)) return stickerGuildCache.get(stickerId)!;
   const item = message.stickers.get(stickerId);
-  const full = item ? await item.fetch().catch(() => null) : null;
-  const guildId = full?.guildId ?? null;
-  stickerGuildCache.set(stickerId, guildId);
-  if (stickerGuildCache.size > 2000) stickerGuildCache.delete(stickerGuildCache.keys().next().value!);
-  return guildId;
+  if (!item) return null;
+  try {
+    const guildId = (await item.fetch()).guildId ?? null;
+    setBounded(stickerGuildCache, stickerId, guildId, 2000);
+    return guildId;
+  } catch (err) {
+    // Seul un sticker disparu est retenu : après une panne, le prochain message redemande.
+    if ((err as { code?: unknown } | null)?.code === RESTJSONErrorCodes.UnknownSticker) setBounded(stickerGuildCache, stickerId, null, 2000);
+    return null;
+  }
 }
 
 // ── Détection ────────────────────────────────────────────────────────────────
