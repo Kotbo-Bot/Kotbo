@@ -59,3 +59,18 @@ export function monthCells(list: Dated[], month: Date): ({ key: string; day: num
   });
   return [...Array<null>(blanks).fill(null), ...cells];
 }
+
+type Temporary = Dated & { status: string; archivedAt?: string | null; durationSeconds: number | null; expiresAt?: string | null };
+
+/** Mutes et bans temporaires encore en cours, le plus proche de sa fin en premier. */
+export function activeTemporary<T extends Temporary>(list: T[], now = Date.now()) {
+  return list
+    .flatMap((entry) => {
+      if (entry.status !== 'ACTIVE' || entry.archivedAt || !['TIMEOUT', 'TEMP_BAN'].includes(entry.type)) return [];
+      const start = new Date(entry.createdAt).getTime();
+      const end = entry.expiresAt ? new Date(entry.expiresAt).getTime() : start + (entry.durationSeconds ?? 0) * 1000;
+      if (end <= now) return [];
+      return [{ entry, end, left: end - now, share: Math.min(1, (end - now) / (end - start)) }];
+    })
+    .sort((a, b) => a.end - b.end);
+}

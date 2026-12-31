@@ -269,6 +269,75 @@ export function createSanctionsRouter(client: Client) {
     }
   });
 
+  // Lever une sanction en cours : fin du timeout ou débannissement sur Discord, puis clôture.
+  router.post(`${base}/sanctions/:sanctionId/lift`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId')!;
+    const user = c.var.dashboardUser;
+    const auditUser = auditUserOf(c);
+    if (!(await helpers(c).canModerateSanctions())) {
+      return send(c, { error: 'Permissions insuffisantes pour gérer les infractions.' }, 403);
+    }
+
+    try {
+      const sanction = await prisma.sanction.findFirst({ where: { id: c.req.param('sanctionId'), guildId } });
+      if (!sanction) return send(c, { error: 'Infraction introuvable sur ce serveur.' }, 404);
+      const isBan = sanction.type === SanctionType.BAN || sanction.type === SanctionType.TEMP_BAN;
+      if (sanction.status !== 'ACTIVE' || (!isBan && sanction.type !== SanctionType.TIMEOUT)) {
+        return send(c, { error: "Cette sanction n'est pas en cours." }, 409);
+      }
+      const guild = client.guilds.cache.get(guildId);
+      if (!guild) return send(c, { error: 'Serveur Discord introuvable.' }, 404);
+
+      // Une sanction de groupe (comptes liés) se lève sur tous ses comptes à la fois.
+      const rows = await prisma.sanction.findMany({
+        where: { guildId, id: { in: await expandSanctionGroups(guildId, [sanction.id]) }, status: 'ACTIVE' },
+        select: { id: true, targetUserId: true },
+      });
+      if (rows.some((row) => row.targetUserId === user.userId)) {
+        return send(c, { error: 'Tu ne peux pas lever ta propre sanction.' }, 403);
+      }
+
+      const reason = `Sanction levée par ${auditUser}`;
+      if (isBan) {
+        for (const row of rows) {
+          // 10026 : déjà débanni à la main, il reste à clore la sanction.
+          await guild.members.unban(row.targetUserId, reason).catch((err: { code?: number }) => {
+            if (err.code !== 10026) throw err;
+          });
+        }
+      } else {
+        const actor = await guild.members.fetch(user.userId).catch(() => null);
+        for (const row of rows) {
+          const member = await guild.members.fetch(row.targetUserId).catch(() => null);
+          if (!member) return send(c, { error: 'Le membre doit être présent sur le serveur.' }, 404);
+          // Même règle que les sanctions : rien sur un membre placé au moins aussi haut.
+          if (guild.ownerId !== user.userId && actor && member.roles.highest.position >= actor.roles.highest.position) {
+            return send(c, { error: 'Tu ne peux pas sanctionner un membre placé au-dessus de toi ou au même rang.' }, 403);
+          }
+          if (member.isCommunicationDisabled()) await member.timeout(null, reason);
+        }
+      }
+
+      await prisma.sanction.updateMany({
+        where: { guildId, id: { in: rows.map((row) => row.id) } },
+        data: { status: 'RESOLVED', resolvedAt: new Date(), resolutionNote: reason },
+      });
+      await pushAudit(guildId, {
+        user: auditUser,
+        action: 'Levée de sanction',
+        context: getGuildName(client, guildId),
+        module: 'Sanctions',
+        eventType: 'Manuel',
+        details: `Infraction ${sanction.id} levée (${sanction.type}) pour ${sanction.targetTag ?? sanction.targetUserId}.`,
+        channelId: null,
+      });
+      return send(c, { ok: true });
+    } catch (err) {
+      logger.error('SanctionsAPI', 'Error lifting sanction:', err);
+      return fail(c, err, 'Impossible de lever la sanction', 'SanctionsAPI');
+    }
+  });
+
   router.delete(`${base}/sanctions/:sanctionId`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
     const access = c.var.effectiveAccess;

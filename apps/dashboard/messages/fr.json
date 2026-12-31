@@ -25643,5 +25643,12 @@
   "so_empty_day": "Aucune sanction ce jour-là.",
   "so_reports_todo": "Rapports à rédiger",
   "so_appeals_inbox": "Demandes",
-  "so_appeals_pick": "Choisis une demande dans la liste."
+  "so_appeals_pick": "Choisis une demande dans la liste.",
+  "so_tab_active": "En cours",
+  "so_lift": "Lever",
+  "so_lift_toast": "Sanction de {name} levée",
+  "so_time_left": "Encore {time}",
+  "so_until": "Jusqu'au {date}",
+  "so_active_empty": "Plus aucune sanction en cours.",
+  "so_open_dossier": "Ouvrir le dossier de {name}"
 }

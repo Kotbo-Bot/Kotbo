@@ -133,6 +133,8 @@ export const PAGE_TABS: Record<string, PageTabConfig[]> = {
 
   '/security/sanctions': [
     { id: 'sanctions', label: () => m.sc_tab_history(), icon: 'alert-triangle' },
+    // Masqué tant qu'aucune sanction temporaire ne court.
+    { id: 'active', label: () => m.so_tab_active(), icon: 'clock' },
     { id: 'settings', label: () => m.sc_tab_configuration(), icon: 'settings' },
     // Meme raison que les pseudos : /security/sanctions/appeals devient un onglet.
     { id: 'appeals', label: () => m.nav_ban_appeals(), icon: 'gavel' },

@@ -93,6 +93,14 @@ export async function runMemberCaseAction(userId: string, action: string, { reas
   });
 }
 
+export async function liftSanction(sanctionId: string, guildId = authStore.selectedGuildId) {
+  return dashboardRequest(`/sanctions/${sanctionId}/lift`, {
+    method: 'POST',
+    guildId,
+    errorContext: 'API Error (Lift Sanction):'
+  });
+}
+
 export async function linkMemberAccount(userId, targetAccountId, reason = '', guildId = authStore.selectedGuildId) {
   return dashboardMutation(`/members/${userId}/link`, {
     method: 'POST',

@@ -25643,5 +25643,12 @@
   "so_empty_day": "No sanction that day.",
   "so_reports_todo": "Reports to write",
   "so_appeals_inbox": "Requests",
-  "so_appeals_pick": "Pick a request from the list."
+  "so_appeals_pick": "Pick a request from the list.",
+  "so_tab_active": "Active",
+  "so_lift": "Lift",
+  "so_lift_toast": "Sanction on {name} lifted",
+  "so_time_left": "{time} left",
+  "so_until": "Until {date}",
+  "so_active_empty": "No active sanction left.",
+  "so_open_dossier": "Open the record of {name}"
 }

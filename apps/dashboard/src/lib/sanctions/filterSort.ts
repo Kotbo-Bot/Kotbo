@@ -37,6 +37,8 @@ export interface Sanction {
   /** false = contestation verrouillee par le staff. */
   appealable?: boolean;
   appealLockReason?: string | null;
+  /** Fin prévue d'une sanction temporaire. */
+  expiresAt?: string | null;
   /** Sanction de groupe (comptes liés) : id de la sanction d'origine. */
   groupId?: string | null;
 }

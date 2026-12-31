@@ -21,7 +21,8 @@
   import SanctionActionBadge from '../lib/components/sanctions/SanctionActionBadge.svelte';
   import UserDisplay from '../lib/components/UserDisplay.svelte';
   import { formatRelative } from '../lib/components/staff/format';
-  import { dayKey, sanctionKind, type SanctionKind } from '../lib/sanctions/overview';
+  import { activeTemporary, dayKey, sanctionKind, type SanctionKind } from '../lib/sanctions/overview';
+  import ActiveSanctions from '../lib/components/sanctions/ActiveSanctions.svelte';
   import ActionButton from '../lib/components/ActionButton.svelte';
   import OriginBadge from '../lib/components/ui/OriginBadge.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
@@ -57,7 +58,7 @@
 import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents.svelte';
 
   // « appeals » est rendu par la page enveloppe (security/Sanctions) : il figure ici pour que l'onglet existe.
-  const sanctionTabs = ['sanctions', 'settings', 'appeals', 'automod'] as const;
+  const sanctionTabs = ['sanctions', 'active', 'settings', 'appeals', 'automod'] as const;
   let activeTab = $state('sanctions');
 
   $effect(() => {
@@ -1185,7 +1186,8 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
       <p class="text-2xl font-semibold tracking-tight text-on-surface font-headline" aria-hidden="true">{m.sc_page_title()}</p>
       <Tabs
         label={m.sc_page_title()}
-        tabs={pageTabItems('/security/sanctions', (id) => id !== 'settings' || canManageSettings)}
+        tabs={pageTabItems('/security/sanctions', (id) =>
+          id === 'settings' ? canManageSettings : id !== 'active' || activeTab === 'active' || activeTemporary(sanctions).length > 0)}
         active={activeTab}
         onchange={(id) => gotoTab('/security/sanctions', id, 'sanctions')}
       />
@@ -1200,6 +1202,10 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
 
     {#if activeTab === 'automod'}
       <DiscordAutomodEvents />
+    {/if}
+
+    {#if activeTab === 'active'}
+      <ActiveSanctions {sanctions} canLift={canModerateSanctions} onOpen={openReportModal} />
     {/if}
 
     {#if activeTab === 'sanctions'}

@@ -1572,6 +1572,9 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
   'Ce code de parrainage n\'existe pas. Vérifie la saisie : les codes ne contiennent ni O, ni I, ni S': 'This referral code doesn\'t exist. Check what you typed: codes never contain O, I or S',
   'Seul le serveur principal peut modifier le réseau': 'Only the main server can change the network',
   'Code refusé': 'Code refused',
+  'Cette sanction n\'est pas en cours.': 'This sanction isn\'t ongoing.',
+  'Tu ne peux pas lever ta propre sanction.': 'You can\'t lift your own sanction.',
+  'Impossible de lever la sanction': 'Couldn\'t lift the sanction',
 };
 
 /** Textes à variables : `{0}` et suivants reprennent les valeurs dans l'ordre du français. */

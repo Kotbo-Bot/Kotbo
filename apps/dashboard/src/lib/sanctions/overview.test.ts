@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { dailySeries, monthCells, sanctionKind, shiftDay } from './overview';
+import { activeTemporary, dailySeries, monthCells, sanctionKind, shiftDay } from './overview';
 
 const at = (day: number) => ({ type: 'WARN', createdAt: new Date(2026, 11, day, 12).toISOString() });
 
@@ -26,5 +26,13 @@ describe('overview', () => {
     expect(cells[1]?.day).toBe(1);
     expect(cells[2]?.count).toBe(1);
     expect(cells).toHaveLength(32);
+  });
+
+  test('ne garde que les sanctions temporaires encore en cours', () => {
+    const now = new Date(2026, 11, 31, 12).getTime();
+    const mute = (seconds: number, status = 'ACTIVE') => ({ type: 'TIMEOUT', status, durationSeconds: seconds, createdAt: new Date(now - 3_600_000).toISOString() });
+    const list = activeTemporary([mute(7200), mute(1800), mute(7200, 'RESOLVED')], now);
+    expect(list).toHaveLength(1);
+    expect(list[0].share).toBe(0.5);
   });
 });

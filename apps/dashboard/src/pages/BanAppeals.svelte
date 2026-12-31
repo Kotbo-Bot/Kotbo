@@ -14,6 +14,8 @@
   import { toast } from '../lib/stores/toast.svelte';
   import { confirmDialog } from '../lib/stores/confirmDialog.svelte';
   import { useUnsavedChanges } from '../lib/useUnsavedChanges.svelte';
+  import type { Sanction } from '../lib/sanctions/filterSort';
+  import { activeTemporary } from '../lib/sanctions/overview';
   import ModulePage from '../lib/components/ModulePage.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
   import { m, dateLocale } from '../lib/i18n';
@@ -442,7 +444,8 @@
       <!-- Meme montage que les pseudos dans Filtres : la barre de Sanctions reste. -->
       <Tabs
         label={m.nav_security_sanctions()}
-        tabs={pageTabItems('/security/sanctions', (id) => id !== 'settings' || canManageSanctionSettings)}
+        tabs={pageTabItems('/security/sanctions', (id) =>
+          id === 'settings' ? canManageSanctionSettings : id !== 'active' || activeTemporary((dashboardStore.state.sanctions ?? []) as Sanction[]).length > 0)}
         active="appeals"
         onchange={(id) => gotoTab('/security/sanctions', id, 'sanctions')}
       />
