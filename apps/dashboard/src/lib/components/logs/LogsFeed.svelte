@@ -362,15 +362,8 @@
     });
   });
 
-  // L'adresse suit la vue : copier le lien de l'onglet suffit à la partager.
-  $effect(() => {
-    const params = viewToParams(viewState);
-    untrack(() => {
-      const search = params.toString();
-      const url = `${window.location.pathname}${search ? `?${search}` : ''}`;
-      if (url !== `${window.location.pathname}${window.location.search}`) window.history.replaceState(window.history.state, '', url);
-    });
-  });
+  // Les réglages d'un lien partagé sont déjà lus par la page : on les retire de l'adresse.
+  if (window.location.search) window.history.replaceState(window.history.state, '', window.location.pathname);
 
   void fetchLogViews().then((r) => {
     views = r.views;
