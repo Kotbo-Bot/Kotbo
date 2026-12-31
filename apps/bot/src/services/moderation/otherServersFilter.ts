@@ -15,9 +15,11 @@
  */
 
 import {
+  DiscordAPIError,
   InviteType,
   MessageReferenceType,
   PermissionFlagsBits,
+  RESTJSONErrorCodes,
   type Client,
   type GuildMember,
   type Message,
@@ -84,6 +86,7 @@ export function messageTexts(message: Message): string[] {
   for (const snapshot of message.messageSnapshots?.values() ?? []) {
     texts.push(snapshot.content ?? '');
     fromEmbeds(snapshot.embeds);
+    for (const row of snapshot.components ?? []) walk(row);
   }
   return texts.filter(Boolean).map((t) => t.replace(INVISIBLE, ''));
 }
@@ -107,7 +110,8 @@ const inviteCache = new Map<string, { value: ResolvedInvite; expiresAt: number }
 
 /** Serveur visé par une invitation, mis en cache une heure (les invitations de raid tournent en boucle). */
 export async function resolveInvite(client: Client, code: string): Promise<ResolvedInvite> {
-  const cached = inviteCache.get(code.toLowerCase());
+  // Clé telle quelle : « abC » et « abc » sont deux invitations différentes.
+  const cached = inviteCache.get(code);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
   let value: ResolvedInvite = { kind: 'INVALID' };
   try {
@@ -115,11 +119,12 @@ export async function resolveInvite(client: Client, code: string): Promise<Resol
     if (invite.type === InviteType.Friend) value = { kind: 'FRIEND' };
     else if (invite.type === InviteType.GroupDM) value = { kind: 'GROUP' };
     else if (invite.guild) value = { kind: 'GUILD', guildId: invite.guild.id, guildName: invite.guild.name };
-  } catch {
-    value = { kind: 'INVALID' };
+  } catch (err) {
+    // Seule « Unknown Invite » dit que l'invitation n'existe pas ; une panne ne se retient pas une heure.
+    if (!(err instanceof DiscordAPIError && err.code === RESTJSONErrorCodes.UnknownInvite)) return value;
   }
   if (inviteCache.size > 5000) inviteCache.clear();
-  inviteCache.set(code.toLowerCase(), { value, expiresAt: Date.now() + INVITE_TTL_MS });
+  inviteCache.set(code, { value, expiresAt: Date.now() + INVITE_TTL_MS });
   return value;
 }
 

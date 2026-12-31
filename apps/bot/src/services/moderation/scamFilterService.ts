@@ -386,6 +386,7 @@ export async function handleScamMessage(message: Message): Promise<boolean> {
         });
         break;
       case 'DELETE_AND_BAN':
+        await message.guild.members.ban(message.author.id, { deleteMessageSeconds: 3600, reason: reason.slice(0, 400) });
         await registerBanSanction({ guildId, target, moderator, reason, client: message.client });
         break;
       // 'DELETE' : suppression seule

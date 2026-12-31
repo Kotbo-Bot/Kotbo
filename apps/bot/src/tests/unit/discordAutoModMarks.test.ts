@@ -111,10 +111,12 @@ describe('suppression', () => {
     expect(deleted.length).toBe(1);
   });
 
-  test('sans id de message (blocage), le salon départage', async () => {
+  test('un blocage sans id de message ne retient pas la suppression du message suivant', async () => {
     markDiscordAutoMod({ guildId: 'g', userId: 'u', action: 'DELETE', blocked: true, channelId: 'c1' });
-    expect(isBlockedByDiscord(fakeMessage({ channelId: 'c1' }).message)).toBe(true);
-    expect(isBlockedByDiscord(fakeMessage({ channelId: 'c2' }).message)).toBe(false);
+    const { message, deleted } = fakeMessage({ channelId: 'c1' });
+    expect(isBlockedByDiscord(message)).toBe(false);
+    await deleteFilteredMessage(message);
+    expect(deleted.length).toBe(1);
   });
 
   test('un timeout Discord sans blocage ne retient pas la suppression', async () => {

@@ -485,8 +485,8 @@ export async function detectKnownScam(
 ): Promise<ScamDetection> {
   const whitelist = new Set(config.scamFilterWhitelist.map((d) => d.toLowerCase()));
 
-  const domain = await findKnownScamDomain(guildId, content);
-  if (domain && !whitelist.has(domain)) {
+  const domain = await findKnownScamDomain(guildId, content, whitelist);
+  if (domain) {
     return { matched: true, domain, pattern: 'known_scam_domain' };
   }
 

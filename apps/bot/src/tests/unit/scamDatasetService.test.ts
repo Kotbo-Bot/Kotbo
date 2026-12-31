@@ -210,6 +210,7 @@ describe('correspondance', () => {
 
     expect(await findKnownScamDomain('g1', 'viens sur https://go.sedowin.com/x')).toBe('sedowin.com');
     expect(await findKnownScamDomain('g1', 'sedowin.com')).toBe('sedowin.com');
+    expect(await findKnownScamDomain('g1', 'sedowin.com', new Set(['sedowin.com']))).toBeNull();
   });
 
   test('un domaine appris ailleurs ne vaut pas sans promotion', async () => {

@@ -87,15 +87,15 @@ function hostAndParents(host: string): string[] {
   return out;
 }
 
-/** Premier domaine connu (serveur + global) parmi ceux d'un texte, ou null. */
-export async function findKnownScamDomain(guildId: string, text: string): Promise<string | null> {
+/** Premier domaine connu (serveur + global) parmi ceux d'un texte, hors domaines autorisés, ou null. */
+export async function findKnownScamDomain(guildId: string, text: string, allowed?: ReadonlySet<string>): Promise<string | null> {
   const hosts = suspiciousDomainsOf(text);
   if (hosts.length === 0) return null;
 
   const [local, global] = await Promise.all([loadDomains(guildId), loadDomains(null)]);
   for (const host of hosts) {
     for (const candidate of hostAndParents(host)) {
-      if (local.has(candidate) || global.has(candidate)) return candidate;
+      if (!allowed?.has(candidate) && (local.has(candidate) || global.has(candidate))) return candidate;
     }
   }
   return null;

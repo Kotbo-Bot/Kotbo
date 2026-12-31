@@ -70,13 +70,11 @@ export function shouldApplyAfterDiscord(guildId: string, userId: string, action:
   return existing === null || isHeavier(action, existing);
 }
 
-/** Discord a-t-il déjà bloqué (donc supprimé) ce message ? Sans id de message connu, on compare le salon. */
-export function isBlockedByDiscord(message: Pick<Message, 'id' | 'channelId' | 'guildId' | 'author'>, now = Date.now()): boolean {
+/** Discord a-t-il déjà bloqué ce message ? Un message bloqué ne nous parvient jamais : seul le même id le prouve. */
+export function isBlockedByDiscord(message: Pick<Message, 'id' | 'guildId' | 'author'>, now = Date.now()): boolean {
   if (!message.guildId) return false;
   const m = live(message.guildId, message.author.id, now);
-  if (!m?.blocked) return false;
-  if (m.messageId) return m.messageId === message.id;
-  return !m.channelId || m.channelId === message.channelId;
+  return !!m?.blocked && m.messageId === message.id;
 }
 
 /** Supprime le message d'un filtre sauf si Discord l'a déjà bloqué. Ne lève jamais. */
