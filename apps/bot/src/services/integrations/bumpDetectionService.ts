@@ -28,18 +28,20 @@
  */
 import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
-import { MessageFlags, type Client, type Message } from 'discord.js';
+import { MessageFlags, type Client, type Guild, type Message } from 'discord.js';
 import type { BumpState, Prisma } from '@prisma/client';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { deliverOnce } from '../../utils/deliverOnce.js';
 import { richContainer, text } from '../../utils/embeds.js';
 import { fetchGuildChannel } from '../../utils/panelMessage.js';
+import { isModuleEnabled } from '../core/moduleGate.js';
 import { upsertRetryingRace } from '../../utils/upsertRetry.js';
 
 /** Mention cliquable de `/bump-ping <sub>` ; texte simple si Discord ne donne pas l'identifiant. */
-export async function bumpPingMention(client: Client, sub: 'disable' | 'enable', locale: BotLocale): Promise<string> {
-  const commands = client.application?.commands;
+export async function bumpPingMention(guild: Guild | null | undefined, sub: 'disable' | 'enable', locale: BotLocale): Promise<string> {
+  // Publiée serveur par serveur : son identifiant n'est pas celui d'une commande globale.
+  const commands = guild?.commands;
   const find = () => commands?.cache.find((command) => command.name === 'bump-ping');
   if (!find()) await commands?.fetch().catch(() => null);
   const command = find();
@@ -193,6 +195,8 @@ export async function processDueBumpReminders(client: Client, now = new Date()):
   });
 
   for (const state of due) {
+    // Module éteint après le bump : le rappel attend qu'il soit rallumé.
+    if (!(await isModuleEnabled(state.guildId, 'bump_reminder'))) continue;
     // `nextBumpAt` dans la clé : un nouveau bump arrivé entre-temps garde son propre rappel.
     const window = { guildId: state.guildId, provider: state.provider, nextBumpAt: state.nextBumpAt };
     await deliverOnce({
@@ -228,7 +232,7 @@ async function sendBumpReminder(client: Client, state: BumpState): Promise<void>
     footer: m.y6_bump_available_since({ since: `<t:${Math.floor(state.nextBumpAt.getTime() / 1000)}:R>` }, { locale }),
   });
 
-  const optOut = await bumpPingMention(client, 'disable', locale);
+  const optOut = await bumpPingMention(channel.guild, 'disable', locale);
   await channel.send({
     components: [container, text(m.y6_bump_opt_out_hint({ command: optOut }, { locale }))],
     flags: MessageFlags.IsComponentsV2,

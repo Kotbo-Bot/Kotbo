@@ -4,7 +4,7 @@
  * Plutôt qu'une liste de champs tenue à la main (qui se périme à chaque
  * module), on lit les lignes de configuration du serveur et on repère tout
  * champ nommé `…RoleId(s)` ou `…ChannelId(s)` qui contient l'identifiant.
- * shortcut: les identifiants rangés dans des champs JSON ne sont pas vus ; à étendre si un module important les y range.
+ * shortcut: les identifiants rangés dans des champs JSON ne sont pas vus, sauf ceux des menus de rôles ; à étendre si un autre module important les y range.
  */
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
@@ -40,6 +40,12 @@ type Source = { fr: string; en: string; load: (guildId: string) => Promise<Row[]
 const one = <T>(p: Promise<T | null>) => p as Promise<Row | null>;
 const many = <T>(p: Promise<T[]>) => p as unknown as Promise<Row[]>;
 
+/** Les rôles d'un menu sont dans ses boutons, rangés en JSON. */
+export function menuRow<T extends { options: unknown }>(menu: T): T & { roleIds: unknown[] } {
+  const options = Array.isArray(menu.options) ? menu.options as Array<{ roleId?: unknown } | null> : [];
+  return { ...menu, roleIds: options.map((option) => option?.roleId) };
+}
+
 const SOURCES: Source[] = [
   { fr: 'Réglages du serveur', en: 'Server settings', load: (id) => one(prisma.guild.findUnique({ where: { id } })) },
   { fr: 'Accueil', en: 'Welcome', load: (guildId) => one(prisma.welcomeConfig.findUnique({ where: { guildId } })) },
@@ -69,7 +75,7 @@ const SOURCES: Source[] = [
   { fr: 'Panneaux de discussion', en: 'Discussion panels', load: (guildId) => many(prisma.threadPanel.findMany({ where: { guildId } })) },
   { fr: 'Messages épinglés (sticky)', en: 'Sticky messages', load: (guildId) => many(prisma.stickyMessage.findMany({ where: { guildId } })) },
   { fr: 'Réponses automatiques', en: 'Auto responses', load: (guildId) => many(prisma.autoResponse.findMany({ where: { guildId } })) },
-  { fr: 'Menus de rôles', en: 'Role menus', load: (guildId) => many(prisma.reactionRoleMenu.findMany({ where: { guildId } })) },
+  { fr: 'Menus de rôles', en: 'Role menus', load: async (guildId) => (await prisma.reactionRoleMenu.findMany({ where: { guildId } })).map(menuRow) },
   { fr: 'Récompenses de niveau', en: 'Level rewards', load: (guildId) => many(prisma.levelRoleReward.findMany({ where: { guildId } })) },
   { fr: 'Paliers de réputation', en: 'Reputation tiers', load: (guildId) => many(prisma.reputationTier.findMany({ where: { guildId } })) },
   { fr: 'Rangs du classé', en: 'Ranked tiers', load: (guildId) => many(prisma.rankedTierRole.findMany({ where: { guildId } })) },

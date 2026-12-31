@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { PermissionFlagsBits, PermissionsBitField } from 'discord.js';
 import { dangerousIn } from '../../services/moderation/dangerousPermissions.js';
 import { roleBlockReasons } from '../../services/moderation/roleHierarchyService.js';
-import { humanizeField, matchingFields } from '../../services/moderation/kotboReferencesService.js';
+import { humanizeField, matchingFields, menuRow } from '../../services/moderation/kotboReferencesService.js';
 
 const botTop = { id: 'bot-top', position: 10 };
 const role = (over: Partial<Parameters<typeof roleBlockReasons>[0]>) => ({ id: 'r', position: 5, managed: false, tags: null, ...over });
@@ -35,6 +35,9 @@ describe('références Kotbo', () => {
     const row = { id: 'x', joinRoleId: '42', inviteBypassRoleIds: ['1', '42'], welcomeChannelId: '42', roleId: '42', name: '42' };
     expect(matchingFields(row, 'role', '42')).toEqual(['joinRoleId', 'inviteBypassRoleIds', 'roleId']);
     expect(matchingFields(row, 'channel', '42')).toEqual(['welcomeChannelId']);
+  });
+  test('voit les rôles rangés dans les boutons d\'un menu', () => {
+    expect(matchingFields(menuRow({ options: [{ roleId: '1' }, null, { roleId: '42' }] }), 'role', '42')).toEqual(['roleIds']);
   });
   test('rend un nom de champ lisible', () => {
     expect(humanizeField('captchaUnverifiedRoleId')).toBe('captcha unverified role');

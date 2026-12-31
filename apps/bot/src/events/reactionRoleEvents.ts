@@ -24,9 +24,9 @@ export function registerReactionRoleListener(client: Client): void {
   });
 
   // Discord retire le membre du cache avant l'événement : les rôles qu'il
-  // portait sont recomptés sans lui.
+  // portait sont recomptés sans lui. Absent du cache, ses rôles sont inconnus.
   client.on(Events.GuildMemberRemove, (member) => {
-    void refreshCountsForRoles(client, member.guild.id, [...member.roles.cache.keys()])
+    void refreshCountsForRoles(client, member.guild.id, member.partial ? null : [...member.roles.cache.keys()])
       .catch(fail(`le départ de ${member.id}`));
   });
 

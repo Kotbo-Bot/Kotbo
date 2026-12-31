@@ -1,5 +1,6 @@
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
+import { classifyFailure } from '../../utils/failureKind.js';
 
 /**
  * Chaque flush écrivait un `upsert` par ligne bufferisée, le tout dans un
@@ -111,13 +112,22 @@ async function flushBulkChunk(target: BulkTarget, chunk: BulkRow[]): Promise<voi
   );
 }
 
-export async function flushBulk(target: BulkTarget, rows: BulkRow[]): Promise<void> {
+/** Lots refusés parce que la base était injoignable, rejoués au flush suivant de la même table. */
+const unwritten = new Map<string, BulkRow[]>();
+const MAX_UNWRITTEN_ROWS = 50_000;
+
+export async function flushBulk(target: BulkTarget, newRows: BulkRow[]): Promise<void> {
+  const rows = [...(unwritten.get(target.table) ?? []), ...newRows];
+  unwritten.delete(target.table);
   // Une clé coupée en trop de morceaux décalerait les paramètres de tout le lot.
   const unique = mergeDuplicateKeys(rows.filter((row) => row.keys.length === target.keys.length));
   for (let i = 0; i < unique.length; i += ANALYTICS_CHUNK_SIZE) {
     const chunk = unique.slice(i, i + ANALYTICS_CHUNK_SIZE);
     await flushBulkChunk(target, chunk).catch((error) => {
       logger.error('Analytics', `Error flushing ${target.label} batch (offset ${i}):`, error);
+      // Un délai dépassé a pu être écrit quand même : le rejouer compterait double.
+      if (classifyFailure(error).code !== 'database_unavailable') return;
+      unwritten.set(target.table, [...(unwritten.get(target.table) ?? []), ...chunk].slice(-MAX_UNWRITTEN_ROWS));
     });
   }
 }

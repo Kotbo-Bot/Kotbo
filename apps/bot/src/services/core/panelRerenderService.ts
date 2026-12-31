@@ -91,19 +91,12 @@ async function rerenderReactionRoles(client: Client, guildId: string): Promise<P
   }
 
   let count = 0;
-  let lastError: string | undefined;
   for (const menu of menus) {
-    try {
-      await sendOrUpdateMenuMessage(client, menu.id);
-      count++;
-    } catch (error) {
-      lastError = error instanceof Error ? error.message : String(error);
-      logger.warn(`[panelRerender] Menu d'auto-roles ${menu.id} non re-publie`, error);
-    }
+    if (await sendOrUpdateMenuMessage(client, menu.id)) count++;
   }
 
-  if (count === 0) {
-    return { panel: 'reactionRoles', status: 'failed', count: 0, error: lastError };
+  if (count < menus.length) {
+    return { panel: 'reactionRoles', status: 'failed', count, error: `${menus.length - count}/${menus.length}` };
   }
   return { panel: 'reactionRoles', status: 'updated', count };
 }

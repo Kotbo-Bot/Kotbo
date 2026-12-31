@@ -20,6 +20,8 @@ import { toDiscordButtonStyle } from '../../utils/discordButtonStyle.js';
 import { shouldAlertStaff, type RoleBlocker } from './reactionRoleAccess.js';
 import { botMember, getBotRoleAccess, roleBlockerOf } from '../../utils/botRoleAccess.js';
 import { rolesToSwapOut } from './reactionRoleExclusive.js';
+import { fetchOrGone } from '../../utils/fetchOrGone.js';
+import { withLock } from '../../utils/keyedLock.js';
 import { recordReactionRoleChange } from '../analytics/reactionRoleStatsService.js';
 
 // Discord n'accepte que 5 lignes de 5 boutons par message : au-delà, c'est le
@@ -308,7 +310,7 @@ export function buildMenuMessage(
   guild: Guild,
   menu: Pick<ReactionRoleMenu, 'id' | 'title' | 'description' | 'embedColor' | 'showCounts' | 'buttonMode' | 'options'>,
   locale: BotLocale,
-  { copy = false } = {},
+  { copy = false, counts = {} }: { copy?: boolean; counts?: Record<string, number> } = {},
 ): { embed: EmbedBuilder; rows: ActionRowBuilder<ButtonBuilder>[] } {
   const options = Array.isArray(menu.options) ? menu.options as ReactionRoleOption[] : [];
   const menuMode = normalizeMenuMode(menu.buttonMode);
@@ -322,7 +324,7 @@ export function buildMenuMessage(
     // Le nombre affiché est celui des membres qui ont le rôle, pas des clics :
     // basculer dix fois ne le gonfle pas.
     const label = menu.showCounts && !copy
-      ? buttonLabelWithCount(opt.label, guild.roles.cache.get(opt.roleId)?.members.size)
+      ? buttonLabelWithCount(opt.label, counts[opt.roleId])
       : opt.label;
     // L'index suit le bouton dans son identifiant : deux boutons peuvent
     // viser le même rôle avec des modes différents, et Discord refuse deux
@@ -349,24 +351,37 @@ export function buildMenuMessage(
  * quand `repost` le permet : la mise à jour des nombres passe `false`, sinon
  * un panneau effacé par le staff reviendrait au premier rôle qui bouge. Une
  * modification refusée est consignée, pas doublée d'un second panneau.
+ *
+ * Rend `true` si le message affiché sur Discord est à jour.
  */
-export async function sendOrUpdateMenuMessage(client: Client, menuId: string, { repost = true } = {}) {
+export async function sendOrUpdateMenuMessage(client: Client, menuId: string, { repost = true } = {}): Promise<boolean> {
   try {
     const menu = await prisma.reactionRoleMenu.findUnique({
       where: { id: menuId },
     });
-    if (!menu) return;
+    if (!menu) return false;
 
     const discordGuild = client.guilds.cache.get(menu.guildId) || await client.guilds.fetch(menu.guildId).catch(() => null);
-    if (!discordGuild) return;
+    if (!discordGuild) return false;
+
+    // Le message a disparu : l'oublier évite de le redemander à chaque nombre qui bouge.
+    const forget = () => prisma.reactionRoleMenu.updateMany({
+      where: { id: menu.id, messageId: menu.messageId },
+      data: { messageId: null },
+    });
 
     // Le salon d'un menu déplacé n'est pas forcément en cache : sans ce repli,
     // le panneau ne repartirait jamais dans son nouveau salon.
     const channel = discordGuild.channels.cache.get(menu.channelId)
-      || await discordGuild.channels.fetch(menu.channelId).catch(() => null);
-    if (!channel?.isTextBased()) return;
+      || await discordGuild.channels.fetch(menu.channelId).catch(async (err: unknown) => {
+        if (menu.messageId && isGoneError(err)) await forget();
+        return null;
+      });
+    if (!channel?.isTextBased()) return false;
 
-    const { embed, rows } = buildMenuMessage(discordGuild, menu, await resolveGuildLocale(menu.guildId, discordGuild.preferredLocale));
+    const options = Array.isArray(menu.options) ? menu.options as ReactionRoleOption[] : [];
+    const counts = menu.showCounts ? await roleMemberCounts(discordGuild, options.map((option) => option.roleId)) : {};
+    const { embed, rows } = buildMenuMessage(discordGuild, menu, await resolveGuildLocale(menu.guildId, discordGuild.preferredLocale), { counts });
 
     // Une lecture refusée pour une autre raison qu'une suppression remonte au
     // `catch` : rien ne prouve que le panneau a disparu.
@@ -379,17 +394,22 @@ export async function sendOrUpdateMenuMessage(client: Client, menuId: string, { 
 
     if (existingMsg) {
       await existingMsg.edit({ embeds: [embed], components: rows });
-      return;
+      return true;
     }
-    if (!repost) return;
+    if (!repost) {
+      if (menu.messageId) await forget();
+      return false;
+    }
 
     const messageSent = await channel.send({ embeds: [embed], components: rows });
     await prisma.reactionRoleMenu.update({
       where: { id: menuId },
       data: { messageId: messageSent.id },
     });
+    return true;
   } catch (err) {
     logger[refusalLevel(err)]('ReactionRoleService', `Erreur lors de l'envoi/mise à jour du menu ${menuId}:`, err);
+    return false;
   }
 }
 
@@ -414,12 +434,13 @@ export async function menuMessageStatus(
   }
 }
 
-/** Membres qui portent chaque rôle des menus, d'après le cache du serveur. */
-export function roleMemberCounts(guild: Guild, roleIds: string[]): Record<string, number> {
+/** Membres qui portent chaque rôle des menus : comptés par Discord, sinon parmi les membres en cache. */
+export async function roleMemberCounts(guild: Guild, roleIds: string[]): Promise<Record<string, number>> {
+  const exact = await guild.roles.fetchMemberCounts().catch(() => null);
   const counts: Record<string, number> = {};
   for (const roleId of new Set(roleIds)) {
     const role = guild.roles.cache.get(roleId);
-    if (role) counts[roleId] = role.members.size;
+    if (role) counts[roleId] = exact?.get(roleId) ?? role.members.size;
   }
   return counts;
 }
@@ -465,15 +486,16 @@ export function menusUsingRoles<T extends { options: unknown }>(menus: T[], role
  * Un rôle de menu a changé de porteurs, depuis le panneau ou ailleurs (donné à
  * la main, par un autre bot, membre parti) : les nombres affichés sur les
  * boutons suivent. Les clics passent aussi par ici, via `GuildMemberUpdate`.
+ * `null` : rôles touchés inconnus, tous les menus du serveur sont recomptés.
  */
-export async function refreshCountsForRoles(client: Client, guildId: string, roleIds: string[]): Promise<void> {
+export async function refreshCountsForRoles(client: Client, guildId: string, roleIds: string[] | null): Promise<void> {
   // Un pseudo ou un avatar changé ne touche aucun rôle : pas de lecture en base.
-  if (roleIds.length === 0) return;
+  if (roleIds?.length === 0) return;
   const menus = await prisma.reactionRoleMenu.findMany({
     where: { guildId, showCounts: true, messageId: { not: null } },
     select: { id: true, options: true },
   });
-  for (const menu of menusUsingRoles(menus, roleIds)) scheduleCountRefresh(client, menu.id);
+  for (const menu of roleIds ? menusUsingRoles(menus, roleIds) : menus) scheduleCountRefresh(client, menu.id);
 }
 
 /**
@@ -577,71 +599,82 @@ export async function handleRoleToggleInteraction(interaction: ButtonInteraction
     // `interaction.member` peut etre un GuildMember complet ou sa forme brute
     // APIInteractionGuildMember (hors cache), qui n'expose pas de gestionnaire
     // de roles : seul le premier permet d'ajouter ou retirer un role.
-    const member = interaction.member;
+    const clicker = interaction.member;
 
-    if (!(member instanceof GuildMember)) {
+    if (!(clicker instanceof GuildMember)) {
       return answer(m.reactionroles_member_missing({}, { locale }));
     }
 
     const menuMode = normalizeMenuMode(activeMenu.buttonMode);
-    const mode = resolveButtonMode(clicked.mode, menuMode);
-    const role = `<@&${roleId}>`;
-    const hasRole = member.roles.cache.has(roleId);
+    // Deux clics au même instant liraient les mêmes rôles de départ : ceux d'un
+    // membre se suivent.
+    return await withLock(`reaction-role:${clicker.guild.id}:${clicker.id}`, async () => {
+      // Un seul rôle : le cache peut ignorer celui que le clic précédent vient de donner.
+      const member = menuMode === 'exclusive'
+        ? await clicker.guild.members.fetch({ user: clicker.id, force: true })
+        : clicker;
+      const mode = resolveButtonMode(clicked.mode, menuMode);
+      const role = `<@&${roleId}>`;
+      const hasRole = member.roles.cache.has(roleId);
 
-    if (hasRole && mode === 'add_only') {
-      return answer(m.reactionroles_role_kept({ role }, { locale }));
-    }
+      if (hasRole && mode === 'add_only') {
+        return answer(m.reactionroles_role_kept({ role }, { locale }));
+      }
 
-    // Sans ce contrôle, Discord refuse l'ajout et le membre ne lit qu'« erreur ».
-    const guild = member.guild;
-    const me = await botMember(guild);
-    const clickedRole = guild.roles.cache.get(roleId) ?? await guild.roles.fetch(roleId).catch(() => null);
-    const blocked = roleBlockerOf(clickedRole, me);
-    if (blocked) {
-      void alertStaffRoleBlocked(guild, activeMenu.title, roleId, { reason: blocked, roleName: clickedRole?.name ?? null });
-      return answer(m.reactionroles_role_unavailable({}, { locale }));
-    }
+      // Sans ce contrôle, Discord refuse l'ajout et le membre ne lit qu'« erreur ».
+      const guild = member.guild;
+      const me = await botMember(guild);
+      const clickedRole = guild.roles.cache.get(roleId) ?? await fetchOrGone(guild.roles.fetch(roleId));
+      const blocked = roleBlockerOf(clickedRole, me);
+      if (blocked) {
+        void alertStaffRoleBlocked(guild, activeMenu.title, roleId, { reason: blocked, roleName: clickedRole?.name ?? null });
+        return answer(m.reactionroles_role_unavailable({}, { locale }));
+      }
 
-    // Le journal d'audit nomme le menu : les logs du serveur le reprennent, et
-    // le staff sait d'où vient un rôle que le bot a donné.
-    const reason = m.reactionroles_audit_reason({ menu: activeMenu.title }, { locale: await resolveGuildLocale(guild.id) });
-    const count = (id: string, change: 'added' | 'removed') =>
-      void recordReactionRoleChange({ guildId: guild.id, menuId: activeMenu.id, roleId: id, change });
+      // Le journal d'audit nomme le menu : les logs du serveur le reprennent, et
+      // le staff sait d'où vient un rôle que le bot a donné.
+      const reason = m.reactionroles_audit_reason({ menu: activeMenu.title }, { locale: await resolveGuildLocale(guild.id) });
+      const count = (id: string, change: 'added' | 'removed') =>
+        void recordReactionRoleChange({ guildId: guild.id, menuId: activeMenu.id, roleId: id, change });
 
-    if (hasRole) {
-      await member.roles.remove(roleId, reason);
-      count(roleId, 'removed');
-      return answer(m.reactionroles_role_removed({ role }, { locale }));
-    }
+      if (hasRole) {
+        await member.roles.remove(roleId, reason);
+        count(roleId, 'removed');
+        return answer(m.reactionroles_role_removed({ role }, { locale }));
+      }
 
-    // Menu « un seul rôle » : les autres rôles du menu partent, sauf ceux que le
-    // bot ne peut pas retirer (un seul refus ferait échouer tout le retrait).
-    const swapOut = menuMode === 'exclusive'
-      ? rolesToSwapOut(configuredRoles.map((option) => option.roleId), member.roles.cache.keys(), roleId)
-        .filter((id) => !roleBlockerOf(guild.roles.cache.get(id), me))
-      : [];
+      // Menu « un seul rôle » : les autres rôles du menu partent, sauf ceux que le
+      // bot ne peut pas retirer (un seul refus ferait échouer tout le retrait).
+      const swapOut = menuMode === 'exclusive'
+        ? rolesToSwapOut(configuredRoles.map((option) => option.roleId), member.roles.cache.keys(), roleId)
+          .filter((id) => !roleBlockerOf(guild.roles.cache.get(id), me))
+        : [];
 
-    if (!isAutoGrantableRole(clickedRole)) {
-      return answer(m.reactionroles_role_unavailable({}, { locale }));
-    }
+      if (!isAutoGrantableRole(clickedRole)) {
+        return answer(m.reactionroles_role_unavailable({}, { locale }));
+      }
 
-    // Ajout d'abord : si le retrait échoue ensuite, le membre a deux rôles
-    // plutôt qu'aucun.
-    await member.roles.add(roleId, reason);
-    count(roleId, 'added');
-    const swapped = swapOut.length > 0 && await member.roles.remove(swapOut, reason).then(
-      () => true,
-      (err: unknown) => {
-        logger.warn('ReactionRoleService', `Rôles précédents non retirés pour ${member.id} :`, err);
-        return false;
-      },
-    );
+      // Ajout d'abord : si le retrait échoue ensuite, le membre a deux rôles
+      // plutôt qu'aucun.
+      await member.roles.add(roleId, reason);
+      count(roleId, 'added');
+      // Un par un : retirer une liste réécrit tous les rôles du membre depuis le
+      // cache, et reprendrait celui qui vient d'être donné.
+      const swapped: string[] = [];
+      for (const id of swapOut) {
+        try {
+          await member.roles.remove(id, reason);
+          swapped.push(id);
+          count(id, 'removed');
+        } catch (err) {
+          logger.warn('ReactionRoleService', `Rôle précédent ${id} non retiré pour ${member.id} :`, err);
+        }
+      }
 
-    if (swapped) swapOut.forEach((id) => count(id, 'removed'));
-
-    return answer(swapped
-      ? m.reactionroles_role_swapped({ role, previous: swapOut.map((id) => `<@&${id}>`).join(', ') }, { locale })
-      : m.reactionroles_role_added({ role }, { locale }));
+      return answer(swapped.length > 0
+        ? m.reactionroles_role_swapped({ role, previous: swapped.map((id) => `<@&${id}>`).join(', ') }, { locale })
+        : m.reactionroles_role_added({ role }, { locale }));
+    });
   } catch (err) {
     logger.error('ReactionRoleService', 'Erreur lors de la bascule de rôle :', err);
     return answer(m.reactionroles_error({}, { locale }));

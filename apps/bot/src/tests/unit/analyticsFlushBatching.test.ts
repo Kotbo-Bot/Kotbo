@@ -1,5 +1,6 @@
 import { describe, expect, test, mock, beforeEach, setSystemTime } from 'bun:test';
 import path from 'node:path';
+import { Prisma } from '@prisma/client';
 
 /**
  * Les flushes serveur/salon écrivaient un `upsert` par ligne dans une seule
@@ -156,6 +157,19 @@ describe('flushBulk', () => {
 
     const [, ...params] = rawCallsFor('test_stats')[0]!;
     expect(params).toEqual(['g', '2026-11-02', 4]);
+  });
+
+  test('base injoignable : le lot repart au flush suivant, une autre erreur l\'abandonne', async () => {
+    const jour = (n: number) => [{ keys: ['g', '2026-11-03'], counters: { n } }];
+    executeRawUnsafe.mockRejectedValueOnce(new Prisma.PrismaClientInitializationError('base injoignable', 'test'));
+    await flushBulk(target, jour(2));
+    await flushBulk(target, jour(3));
+    expect(rawCallsFor('test_stats')[1]!.slice(1)).toEqual(['g', '2026-11-03', 5]);
+
+    executeRawUnsafe.mockRejectedValueOnce(new Error('requête fautive'));
+    await flushBulk(target, jour(1));
+    await flushBulk(target, jour(4));
+    expect(rawCallsFor('test_stats')[3]!.slice(1)).toEqual(['g', '2026-11-03', 4]);
   });
 
   test('sans horodatage, n\'écrit ni createdAt ni updatedAt', async () => {

@@ -10,6 +10,7 @@ const prismaMock = {
     findMany: mock(async () => [] as Array<Record<string, unknown>>),
     create: mock(async () => ({ id: 'menu-1' })),
     update: mock(async () => ({ id: 'menu-1' })),
+    updateMany: mock(async (_args?: unknown) => ({ count: 1 })),
     delete: mock(async () => ({})),
   },
   // Dernière alerte « rôle bloqué » déjà envoyée au propriétaire.
@@ -142,6 +143,8 @@ function fakeMember(ownedRoleIds: string[], guild = fakeGuild()) {
     configurable: true,
   });
   Object.defineProperty(member, 'guild', { value: guild, configurable: true });
+  Object.defineProperty(member, 'id', { value: 'membre-1', configurable: true });
+  Object.assign(guild.members, { fetch: mock(async () => member) });
 
   return { member, add, remove };
 }
@@ -443,7 +446,7 @@ describe('reactionRoleService', () => {
     await handleRoleToggleInteraction(fakeInteraction('role_toggle:bleu:1', member, reply));
 
     expect(add).toHaveBeenCalledWith('bleu', expect.any(String));
-    expect(remove).toHaveBeenCalledWith(['rouge'], expect.any(String));
+    expect(remove).toHaveBeenCalledWith('rouge', expect.any(String));
     expect(reply).toHaveBeenCalledWith(expect.objectContaining({
       content: expect.stringContaining('à la place'),
     }));
@@ -465,7 +468,7 @@ describe('reactionRoleService', () => {
     await handleRoleToggleInteraction(fakeInteraction('role_toggle:bleu:1', member, reply));
 
     expect(add).toHaveBeenCalledWith('bleu', expect.any(String));
-    expect(remove).toHaveBeenCalledWith(['rouge'], expect.any(String));
+    expect(remove).toHaveBeenCalledWith('rouge', expect.any(String));
   });
 
   test('un seul rôle : un rôle du menu réglé autrefois en attribution définitive part aussi', async () => {
@@ -482,7 +485,7 @@ describe('reactionRoleService', () => {
     const { member, remove } = fakeMember(['rouge']);
     await handleRoleToggleInteraction(fakeInteraction('role_toggle:bleu:1', member, reply));
 
-    expect(remove).toHaveBeenCalledWith(['rouge'], expect.any(String));
+    expect(remove).toHaveBeenCalledWith('rouge', expect.any(String));
   });
 
   test('un seul rôle : recliquer sur son rôle le retire, même réglé en attribution définitive', async () => {
@@ -756,9 +759,10 @@ describe('suivi des menus publiés', () => {
     expect(await menuMessageStatus(guild, { channelId: 'salon-1', messageId: 'message-1' })).toBe('unknown');
   });
 
-  test('compte les membres de chaque rôle des menus, une seule fois par rôle', () => {
+  test('compte les membres de chaque rôle des menus, une seule fois par rôle', async () => {
     const guild = {
       roles: {
+        fetchMemberCounts: async () => new Map([['rouge', 45]]),
         cache: new Map([
           ['rouge', { members: { size: 42 } }],
           ['bleu', { members: { size: 17 } }],
@@ -766,7 +770,7 @@ describe('suivi des menus publiés', () => {
       },
     } as never;
 
-    expect(roleMemberCounts(guild, ['rouge', 'bleu', 'rouge', 'disparu'])).toEqual({ rouge: 42, bleu: 17 });
+    expect(await roleMemberCounts(guild, ['rouge', 'bleu', 'rouge', 'disparu'])).toEqual({ rouge: 45, bleu: 17 });
   });
 });
 
@@ -863,7 +867,7 @@ describe('message publié d’un menu', () => {
       id: 'guild-1',
       preferredLocale: 'fr',
       channels: { cache: { get: () => channel }, fetch: mock(async () => channel) },
-      roles: { cache: { get: () => undefined } },
+      roles: { cache: { get: () => undefined }, fetchMemberCounts: async () => new Map() },
     };
     const client = { guilds: { cache: { get: () => guild }, fetch: mock(async () => guild) } } as unknown as Client;
     prismaMock.reactionRoleMenu.findUnique.mockResolvedValueOnce({
@@ -893,7 +897,7 @@ describe('message publié d’un menu', () => {
       id: 'guild-1',
       preferredLocale: 'fr',
       channels: { cache: { get: () => channel }, fetch: mock(async () => channel) },
-      roles: { cache: { get: () => undefined } },
+      roles: { cache: { get: () => undefined }, fetchMemberCounts: async () => new Map() },
     };
     const client = { guilds: { cache: { get: () => guild }, fetch: mock(async () => guild) } } as unknown as Client;
     prismaMock.reactionRoleMenu.findUnique.mockResolvedValueOnce({
@@ -916,9 +920,14 @@ describe('message publié d’un menu', () => {
   test('la mise à jour des nombres ne republie pas un message effacé par le staff', async () => {
     const { client, send } = publishedMenu(gone(RESTJSONErrorCodes.UnknownMessage));
 
-    await sendOrUpdateMenuMessage(client, 'menu-1', { repost: false });
+    expect(await sendOrUpdateMenuMessage(client, 'menu-1', { repost: false })).toBe(false);
 
     expect(send).not.toHaveBeenCalled();
+    // Oublié, il n'est plus redemandé à chaque nombre qui bouge.
+    expect(prismaMock.reactionRoleMenu.updateMany).toHaveBeenCalledWith({
+      where: { id: 'menu-1', messageId: 'message-1' },
+      data: { messageId: null },
+    });
   });
 
   test('republié par le staff, un menu dont le message a disparu repart dans son salon', async () => {

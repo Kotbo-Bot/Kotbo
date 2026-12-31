@@ -80,8 +80,9 @@ function fakeClient(sendError?: Error) {
     }),
   };
   const guild = { channels: { fetch: mock(async () => channel) } };
+  Object.assign(channel, { guild });
   const client = { guilds: { cache: new Map([[GUILD, guild]]) } } as unknown as Client;
-  return { client, sent };
+  return { client, sent, guild };
 }
 
 function dueState(overrides: Partial<BumpRow> = {}): BumpRow {
@@ -202,8 +203,8 @@ describe('processDueBumpReminders', () => {
 
   test('rend /bump et /bump-ping cliquables', async () => {
     dueStates = [dueState()];
-    const { client, sent } = fakeClient();
-    Object.assign(client, { application: { commands: { cache: [{ name: 'bump-ping', id: '42' }] } } });
+    const { client, sent, guild } = fakeClient();
+    Object.assign(guild, { commands: { cache: [{ name: 'bump-ping', id: '42' }] } });
 
     await processDueBumpReminders(client);
 

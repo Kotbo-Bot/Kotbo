@@ -50,7 +50,7 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
 
   await interaction.editReply({
     content: optedOut
-      ? m.bumpping_disabled({ command: await bumpPingMention(interaction.client, 'enable', locale) }, { locale })
+      ? m.bumpping_disabled({ command: await bumpPingMention(interaction.guild, 'enable', locale) }, { locale })
       : m.bumpping_enabled({}, { locale }),
   });
 }

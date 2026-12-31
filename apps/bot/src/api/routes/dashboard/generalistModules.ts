@@ -2173,7 +2173,7 @@ export function createGeneralistModulesRouter(client: Client) {
       // Membres par rôle et message encore en place : le staff voit ce qui
       // sert, et un menu dont le message a été supprimé sur Discord.
       const roleIds = menus.flatMap((menu) => (Array.isArray(menu.options) ? menu.options as ReactionRoleOption[] : []).map((option) => option.roleId));
-      const memberCounts = discordGuild ? roleMemberCounts(discordGuild, roleIds) : {};
+      const memberCounts = discordGuild ? await roleMemberCounts(discordGuild, roleIds) : {};
       const messageStatuses = discordGuild
         ? Object.fromEntries(await Promise.all(menus.map(async (menu) => [menu.id, await menuMessageStatus(discordGuild, menu)] as const)))
         : {};
