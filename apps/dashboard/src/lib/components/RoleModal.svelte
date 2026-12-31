@@ -5,6 +5,7 @@
   aucune route du dashboard ne modifie encore un rôle Discord.
 -->
 <script lang="ts">
+  import { SvelteSet } from 'svelte/reactivity';
   import { m, dateLocale } from '../i18n';
   import Papicon from './Papicon.svelte';
   import FicheShell from './fiche/FicheShell.svelte';
@@ -17,6 +18,7 @@
   import { roleCardModal } from '../stores/roleCardModal.svelte';
   import { fetchRoleCard, type LogRoleCardData } from '../logs/logsData';
   import { memberCaseModal } from '../stores/memberCaseModal.svelte';
+  import { toast } from '../stores/toast.svelte';
 
   let card = $state<LogRoleCardData | null>(null);
   let loading = $state(false);
@@ -29,6 +31,8 @@
     if (!roleCardModal.open || !id) return;
     card = null;
     activeTab = 'resume';
+    query = '';
+    unchecked.clear();
     failed = false;
     loading = true;
     let live = true;
@@ -53,6 +57,26 @@
   const subtitle = $derived(m.lgj_role_sub());
 
   let activeTab = $state('resume');
+  let query = $state('');
+  const shown = $derived.by(() => {
+    const q = query.trim().toLowerCase();
+    const all = card?.members ?? [];
+    return q ? all.filter((p) => `${p.displayName} ${p.username ?? ''} ${p.id}`.toLowerCase().includes(q)) : all;
+  });
+  // Tout est coché par défaut : on retient les décochés.
+  const unchecked = new SvelteSet<string>();
+  const selected = $derived((card?.members ?? []).filter((p) => !unchecked.has(p.id)));
+  const allShownChecked = $derived(shown.every((p) => !unchecked.has(p.id)));
+  const check = (id: string, on: boolean) => (on ? unchecked.delete(id) : unchecked.add(id));
+  /** Copie les membres cochés, pour les coller dans Discord ou un outil. */
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(m.lgj_role_copied({ n: selected.length }));
+    } catch {
+      toast.error(m.lgj_role_copy_failed());
+    }
+  }
   const groups = $derived(
     groupTabs(
       [
@@ -113,7 +137,6 @@
     {#if roleCardModal.onSeeActions && card}
       <Button onclick={() => { const f = roleCardModal.onSeeActions; const c = card; close(); if (f && c) f({ id: c.id, name: c.name }); }}>{m.lgj_role_all_actions()}</Button>
     {/if}
-    <Button variant="primary" iconRight="arrow-up-right" href="/staff-management/roles" onclick={close}>{m.lgj_role_open_page()}</Button>
   {/snippet}
   {#snippet nav()}
     {#if card}<FicheNav {groups} active={activeTab} onchange={(id) => (activeTab = id)} label={subtitle} />{/if}
@@ -128,15 +151,33 @@
       <div class="space-y-4">
         {#if card.members.length}
           <SectionCard title={m.lgj_role_members_n({ n: card.memberCount ?? card.members.length })} flush>
-            <ul class="divide-y divide-outline-variant">
-              {#each card.members as member (member.id)}
-                <li>
-                  <button type="button" class="sheet-row" disabled={!canOpenMember} onclick={() => openMember(member.id, member.displayName)}>
-                    <LogAvatar userId={member.id} name={member.displayName} size={32} /><span class="min-w-0 flex-1 truncate text-sm font-medium text-on-surface">{member.displayName}</span>
+            <div class="flex flex-wrap items-center gap-2 px-5 py-3">
+              <input type="search" class="input min-w-0 flex-1 basis-56" bind:value={query} placeholder={m.lgj_role_search()} aria-label={m.lgj_role_search()} />
+              <Button icon="copy" disabled={!selected.length} onclick={() => copy(selected.map((p) => `<@${p.id}>`).join(' '))}>{m.lgj_role_copy_mentions()}</Button>
+              <Button icon="copy" disabled={!selected.length} onclick={() => copy(selected.map((p) => p.id).join('\n'))}>{m.lgj_role_copy_ids()}</Button>
+            </div>
+            <label class="flex min-h-11 cursor-pointer items-center gap-3 border-t border-outline-variant px-5 text-sm text-on-surface">
+              <input type="checkbox" class="h-4 w-4 accent-primary" checked={allShownChecked} disabled={!shown.length} onchange={(e) => shown.forEach((p) => check(p.id, e.currentTarget.checked))} />
+              <span class="flex-1 font-medium">{m.nm_scan_select_all()}</span>
+              <span class="text-xs tabular-nums text-on-surface-variant">{selected.length} / {card.members.length}</span>
+            </label>
+            <ul class="grid border-t border-outline-variant sm:grid-cols-2 xl:grid-cols-3">
+              {#each shown as member (member.id)}
+                <li class="flex min-w-0 items-center pl-5">
+                  <input type="checkbox" class="h-4 w-4 flex-none accent-primary" checked={!unchecked.has(member.id)} aria-label={member.displayName} onchange={(e) => check(member.id, e.currentTarget.checked)} />
+                  <button type="button" class="sheet-row min-w-0" disabled={!canOpenMember} onclick={() => openMember(member.id, member.displayName)}>
+                    <LogAvatar userId={member.id} name={member.displayName} size={32} />
+                    <span class="min-w-0 flex-1">
+                      <span class="block truncate text-sm font-medium text-on-surface">{member.displayName}</span>
+                      {#if member.username}<span class="block truncate text-xs text-on-surface-variant">@{member.username}</span>{/if}
+                    </span>
                   </button>
                 </li>
               {/each}
             </ul>
+            {#if !shown.length}
+              <p class="px-5 py-3 text-sm text-on-surface-variant">{m.lgj_role_no_match()}</p>
+            {/if}
             {#if card.memberCount !== null && card.memberCount > card.members.length}
               <p class="px-5 py-2 text-xs text-on-surface-variant">{m.lgj_role_more({ n: card.memberCount - card.members.length })}</p>
             {/if}

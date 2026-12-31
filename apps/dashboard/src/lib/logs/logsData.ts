@@ -398,7 +398,7 @@ export interface LogRoleCardData {
   hoist: boolean | null;
   mentionable: boolean | null;
   permissions: Array<{ key: string; label: string; granted: boolean; recentlyChanged: boolean }>;
-  members: Array<{ id: string; displayName: string; avatarUrl: string | null }>;
+  members: Array<{ id: string; username?: string; displayName: string; avatarUrl: string | null }>;
   recentEntries: LogEntry[];
   /** Vrai quand la fiche vient de l'API : les compteurs et les membres sont alors fiables. */
   complete: boolean;
@@ -407,7 +407,7 @@ export interface LogRoleCardData {
 interface ApiRoleCard {
   id: string; name: string; color: string; position: number; positionCount: number; memberCount: number; createdAt: string;
   hoist: boolean; mentionable: boolean; permissions: LogRoleCardData['permissions'];
-  members: Array<{ id: string; displayName: string; avatarUrl: string | null }>; recentEntries: ApiEntry[];
+  members: LogRoleCardData['members']; recentEntries: ApiEntry[];
 }
 
 export async function fetchRoleCard(roleId: string): Promise<LogRoleCardData | null> {

@@ -165,7 +165,7 @@ export function createLogsApiRouter(client: Client) {
 
   // ---- Fiche de rôle ------------------------------------------------------
 
-  /** Fiche d'un rôle : droits lisibles, 4 premiers membres, 4 dernières entrées d'audit qui le citent. */
+  /** Fiche d'un rôle : droits lisibles, membres, 4 dernières entrées d'audit qui le citent. */
   router.get(`${base}/roles/:roleId`, ...gate, async (c) => {
     const guildId = c.req.param('guildId')!;
     const roleId = c.req.param('roleId')!;
@@ -190,7 +190,8 @@ export function createLogsApiRouter(client: Client) {
         .map((row) => normalizeLogText(`${row.action} ${row.details}`))
         .join(' ');
 
-      const memberIds = [...role.members.keys()].slice(0, 4);
+      // shortcut: 1000 membres au plus (@everyone sur un gros serveur), paginer si la fiche doit aller au-delà.
+      const memberIds = [...role.members.keys()].slice(0, 1000);
       const identities = memberIds.length ? await getMemberIdentities(client, guildId, memberIds) : new Map();
       const members: LogMemberIdentity[] = memberIds.map((id) => {
         const identity = identities.get(id);
@@ -203,6 +204,7 @@ export function createLogsApiRouter(client: Client) {
           boostingSince: identity?.boostingSince ?? null,
         };
       });
+      members.sort((a, b) => a.displayName.localeCompare(b.displayName));
 
       const card: LogRoleCard = {
         id: role.id,
