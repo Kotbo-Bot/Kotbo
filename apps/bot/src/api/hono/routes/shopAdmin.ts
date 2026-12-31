@@ -15,6 +15,7 @@ import {
   saveShopOffer,
   saveShopPromoCode,
   saveShopSettings,
+  SHOP_ROW_ID,
   ShopError,
 } from '../../../services/shop/shopService.js';
 import { requireAuth } from '../middleware/auth.js';
@@ -31,7 +32,6 @@ import { recordAdminAudit } from '../../../services/system/adminAuditService.js'
 // ============================================================================
 
 const SNOWFLAKE = /^\d{17,20}$/;
-const CUID = /^[a-z0-9]{20,32}$/;
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 function fail(c: Context, err: unknown) {
@@ -151,7 +151,7 @@ export function createShopAdminRouter(client: Client): OpenAPIHono {
 
   app.patch('/api/shop-admin/:guildId/offers/:offerId', async (c) => {
     const offerId = c.req.param('offerId');
-    if (!CUID.test(offerId)) return c.json({ error: 'offer_missing' }, 404);
+    if (!SHOP_ROW_ID.test(offerId)) return c.json({ error: 'offer_missing' }, 404);
     try {
       await saveShopOffer(client, c.req.param('guildId'), offerId, await body(c));
       return c.json({ ok: true });
@@ -176,7 +176,7 @@ export function createShopAdminRouter(client: Client): OpenAPIHono {
 
   app.patch('/api/shop-admin/:guildId/codes/:codeId', async (c) => {
     const codeId = c.req.param('codeId');
-    if (!CUID.test(codeId)) return c.json({ error: 'invalid_code' }, 404);
+    if (!SHOP_ROW_ID.test(codeId)) return c.json({ error: 'invalid_code' }, 404);
     try {
       await saveShopPromoCode(c.req.param('guildId'), codeId, await body(c));
       return c.json({ ok: true });
@@ -192,7 +192,7 @@ export function createShopAdminRouter(client: Client): OpenAPIHono {
 
   app.post('/api/shop-admin/:guildId/orders/:orderId/decide', async (c) => {
     const orderId = c.req.param('orderId');
-    if (!CUID.test(orderId)) return c.json({ error: 'order_missing' }, 404);
+    if (!SHOP_ROW_ID.test(orderId)) return c.json({ error: 'order_missing' }, 404);
     const input = await body(c);
     try {
       const order = await decideShopOrder(client, c.req.param('guildId'), orderId, c.var.auth.userId, input.approve === true, input.reason);

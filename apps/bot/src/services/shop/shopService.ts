@@ -33,7 +33,9 @@ import { adminSpawnItem, getOrCreateRpgProfile } from '../features/economyServic
 import { addXp, getGuildLevelCurve, getLevelFromXp } from '../progression/levelingService.js';
 import { publishGuildSignal } from '../site/siteLive.js';
 import { UserFacingError } from '../../utils/userFacingError.js';
-import { classifyFailure } from '../../utils/failureKind.js';
+import { classifyFailure, isTransientFailure } from '../../utils/failureKind.js';
+import { fetchOrGone } from '../../utils/fetchOrGone.js';
+import { primaryGuilds } from '../network/networkScope.js';
 
 export type ShopErrorCode =
   | ShopOfferError
@@ -83,6 +85,8 @@ export async function getShopSettings(guildId: string) {
 }
 
 const SNOWFLAKE = /^\d{17,20}$/;
+/** Identifiant d'une ligne de la boutique : cuid, ou uuid pour celles écrites hors de Prisma. */
+export const SHOP_ROW_ID = /^[a-z0-9-]{20,36}$/i;
 
 export async function saveShopSettings(guildId: string, input: Record<string, unknown>) {
   const data: Prisma.ShopSettingsUpdateInput = {};
@@ -200,7 +204,7 @@ export async function saveShopPromoCode(guildId: string, id: string | null, raw:
   const expiresRaw = raw.expiresAt !== undefined ? raw.expiresAt : existing?.expiresAt;
   const expiresAt = expiresRaw ? new Date(expiresRaw as string) : null;
   const offerIds = Array.isArray(raw.offerIds)
-    ? [...new Set(raw.offerIds.filter((v): v is string => typeof v === 'string' && /^[a-z0-9]{20,32}$/i.test(v)))].slice(0, SHOP_LIMITS.offers)
+    ? [...new Set(raw.offerIds.filter((v): v is string => typeof v === 'string' && SHOP_ROW_ID.test(v)))].slice(0, SHOP_LIMITS.offers)
     : existing?.offerIds ?? [];
 
   const data = {
@@ -236,6 +240,53 @@ async function resolveGuild(client: Client, guildId: string): Promise<Guild | nu
 async function resolveMember(client: Client, guildId: string, userId: string): Promise<GuildMember | null> {
   const guild = await resolveGuild(client, guildId);
   return guild ? guild.members.fetch(userId).catch(() => null) : null;
+}
+
+/** Serveurs du réseau, le serveur donné en tête ; lui seul hors réseau. */
+async function networkOf(guildId: string): Promise<string[]> {
+  const rows = await prisma.guildNetworkMember.findMany({
+    where: { network: { members: { some: { guildId } } } },
+    select: { guildId: true },
+  });
+  return [...new Set([guildId, ...rows.map((row) => row.guildId)])];
+}
+
+/**
+ * Serveur du réseau qui porte ce rôle, s'il est servi par ce processus. Les lignes de la
+ * boutique sont rangées sous le serveur principal, le rôle peut vivre sur un rattaché.
+ * `null` tant qu'un serveur du réseau est hors de vue : son shard s'en charge.
+ */
+async function roleHome(client: Client, served: ReadonlySet<string>, guildId: string, roleId: string): Promise<Guild | null> {
+  const ids = await networkOf(guildId);
+  const home = ids.find((id) => served.has(id) && client.guilds.cache.get(id)?.roles.cache.has(roleId));
+  if (home) return client.guilds.cache.get(home)!;
+  // Rôle introuvable alors que tout le réseau est en vue : il a été supprimé.
+  return ids.every((id) => served.has(id)) ? client.guilds.cache.get(guildId) ?? null : null;
+}
+
+/** Bénéficiaire d'une commande, sur le serveur du réseau qui porte le rôle vendu. */
+async function deliveryMember(client: Client, guildId: string, userId: string, roleId: string | null): Promise<GuildMember | null> {
+  for (const id of await networkOf(guildId)) {
+    const guild = await resolveGuild(client, id);
+    if (!guild || (roleId && !guild.roles.cache.has(roleId))) continue;
+    const member = await fetchOrGone(guild.members.fetch(userId));
+    if (member) return member;
+  }
+  return null;
+}
+
+/**
+ * Retire un rôle vendu. Une panne passagère est relancée : la ligne reste ouverte et le
+ * retrait est retenté. Un refus définitif (rôle au-dessus du bot) est seulement journalisé.
+ */
+async function removeSoldRole(guild: Guild, userId: string, roleId: string, reason: string): Promise<void> {
+  try {
+    const member = await fetchOrGone(guild.members.fetch(userId));
+    await member?.roles.remove(roleId, reason);
+  } catch (err) {
+    if (isTransientFailure(err)) throw err;
+    logger.warn('Shop', `Rôle vendu non retiré (${guild.id}/${userId}/${roleId}) :`, err);
+  }
 }
 
 async function memberLevel(guildId: string, userId: string): Promise<number> {
@@ -285,9 +336,13 @@ async function resolvePromo(guildId: string, offer: ShopOffer, buyerId: string, 
   if (promo.expiresAt && promo.expiresAt.getTime() <= Date.now()) throw new ShopError('code_expired');
   if (promo.maxUses !== null && promo.uses >= promo.maxUses) throw new ShopError('code_exhausted');
   if (promo.offerIds.length > 0 && !promo.offerIds.includes(offer.id)) throw new ShopError('code_not_applicable');
-  const used = await prisma.shopOrder.count({ where: { guildId, buyerId, promoCodeId: promo.id, status: { in: [...OPEN_STATUSES] } } });
-  if (used > 0) throw new ShopError('code_used');
+  await assertPromoUnused(prisma, promo.id, buyerId);
   return promo;
+}
+
+async function assertPromoUnused(db: Pick<Prisma.TransactionClient, 'shopOrder'>, promoCodeId: string, buyerId: string): Promise<void> {
+  const used = await db.shopOrder.count({ where: { buyerId, promoCodeId, status: { in: [...OPEN_STATUSES] } } });
+  if (used > 0) throw new ShopError('code_used');
 }
 
 export interface ShopPurchaseOptions {
@@ -376,6 +431,9 @@ export async function purchaseShopOffer(client: Client, guildId: string, buyerId
       if (taken.count === 0) throw new ShopError('out_of_stock');
     }
     if (promo) {
+      // Un code par membre, toutes offres confondues : deux achats simultanés passent l'un après l'autre.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`shop-code:${promo.id}:${buyerId}`}))`;
+      await assertPromoUnused(tx, promo.id, buyerId);
       const used = await tx.shopPromoCode.updateMany({
         where: { id: promo.id, enabled: true, ...(promo.maxUses !== null ? { uses: { lt: promo.maxUses } } : {}) },
         data: { uses: { increment: 1 } },
@@ -438,7 +496,7 @@ async function deliverOrder(client: Client, offer: ShopOffer, order: ShopOrder, 
   switch (offer.kind) {
     case 'ROLE': {
       await member.roles.add(offer.roleId!, reason);
-      if (offer.durationDays) await extendRoleGrant(order.guildId, member.id, offer.roleId!, offer.durationDays, order.id);
+      if (offer.durationDays) await extendRoleGrant(member.guild.id, member.id, offer.roleId!, offer.durationDays, order.id);
       return;
     }
     case 'SUBSCRIPTION': {
@@ -465,7 +523,8 @@ async function deliverOrder(client: Client, offer: ShopOffer, order: ShopOrder, 
       await adminSpawnItem(order.guildId, member.id, offer.itemId!, offer.quantity);
       return;
     case 'XP':
-      await addXp(order.guildId, member.id, offer.quantity, client);
+      // 0 : les niveaux refusent l'XP (module éteint ou en pause), l'achat est remboursé.
+      if ((await addXp(order.guildId, member.id, offer.quantity, client)) <= 0) throw new Error('XP non versée');
       return;
     case 'CUSTOM':
       return;
@@ -474,7 +533,7 @@ async function deliverOrder(client: Client, offer: ShopOffer, order: ShopOrder, 
 
 /** Rôle temporaire : prolonge la durée en cours plutôt que d'en ouvrir une seconde. */
 async function extendRoleGrant(guildId: string, userId: string, roleId: string, days: number, orderId: string): Promise<void> {
-  const current = await prisma.shopRoleGrant.findFirst({ where: { guildId, userId, roleId, removedAt: null }, orderBy: { expiresAt: 'desc' } });
+  const current = await prisma.shopRoleGrant.findFirst({ where: { userId, roleId, removedAt: null }, orderBy: { expiresAt: 'desc' } });
   const from = current && current.expiresAt.getTime() > Date.now() ? current.expiresAt.getTime() : Date.now();
   const expiresAt = new Date(from + days * PERIOD_MS);
   if (current) await prisma.shopRoleGrant.update({ where: { id: current.id }, data: { expiresAt, orderId } });
@@ -529,7 +588,7 @@ export async function decideShopOrder(client: Client, guildId: string, orderId: 
   }
 
   const offer = order.offerId ? await prisma.shopOffer.findUnique({ where: { id: order.offerId } }) : null;
-  const member = await resolveMember(client, guildId, order.recipientId);
+  const member = await deliveryMember(client, guildId, order.recipientId, offer?.roleId ?? null);
   if (!member || (!offer && order.kind !== 'CUSTOM')) {
     const refunded = await refundOrder(order, 'PENDING', 'delivery_failed', staffId);
     throw refunded ? new ShopError('delivery_failed') : new ShopError('order_decided', 409);
@@ -598,16 +657,21 @@ export async function setShopSubscriptionCancelled(guildId: string, userId: stri
 export async function processShopRenewals(client: Client): Promise<{ charged: number; ended: number; expired: number }> {
   const now = new Date();
   const result = { charged: 0, ended: 0, expired: 0 };
-  const guildId = { in: servedGuildIds(client) };
+  const served = new Set(servedGuildIds(client));
+  // Un serveur rattaché range ses abonnements sous le principal, parfois servi par un autre processus.
+  const primaries = await primaryGuilds(prisma, [...served]);
+  const guildId = { in: [...new Set([...served, ...primaries.values()])] };
 
+  // Sans plafond : les lignes en délai de grâce restent échues et boucheraient la file.
   const due = await prisma.shopSubscription.findMany({
     where: { guildId, status: { in: ['ACTIVE', 'GRACE'] }, nextChargeAt: { lte: now } },
     orderBy: { nextChargeAt: 'asc' },
-    take: 200,
   });
   for (const sub of due) {
     try {
-      const outcome = await renewSubscription(client, sub, now);
+      const home = await roleHome(client, served, sub.guildId, sub.roleId);
+      if (!home) continue;
+      const outcome = await renewSubscription(client, sub, now, home);
       if (outcome === 'charged') result.charged += 1;
       if (outcome === 'ended') result.ended += 1;
     } catch (err) {
@@ -615,33 +679,36 @@ export async function processShopRenewals(client: Client): Promise<{ charged: nu
     }
   }
 
-  const expired = await prisma.shopRoleGrant.findMany({ where: { guildId, removedAt: null, expiresAt: { lte: now } }, take: 200 });
+  const expired = await prisma.shopRoleGrant.findMany({ where: { guildId, removedAt: null, expiresAt: { lte: now } } });
   for (const grant of expired) {
-    if (!(await hasOtherRight(grant, now))) {
-      const member = await resolveMember(client, grant.guildId, grant.userId);
-      await member?.roles.remove(grant.roleId, m.x9_shop_reason_duration_over({}, { locale: await localeOf(client, grant.guildId) })).catch((err: unknown) => logger.warn('Shop', `Rôle temporaire non retiré (${grant.id}) :`, err));
+    try {
+      const home = await roleHome(client, served, grant.guildId, grant.roleId);
+      if (!home) continue;
+      const locale = await localeOf(client, grant.guildId);
+      if (!(await hasOtherRight(grant, now))) await removeSoldRole(home, grant.userId, grant.roleId, m.x9_shop_reason_duration_over({}, { locale }));
+      await prisma.shopRoleGrant.update({ where: { id: grant.id }, data: { removedAt: now } });
+      result.expired += 1;
+      signalShop(grant.guildId, grant.userId);
+      await notifyShopMember(grant.guildId, grant.userId, {
+        title: m.shop_notify_role_expired_title({}, { locale }),
+        body: m.shop_notify_role_expired_body({ role: home.roles.cache.get(grant.roleId)?.name ?? grant.roleId }, { locale }),
+      });
+    } catch (err) {
+      logger.warn('Shop', `Rôle temporaire non retiré (${grant.id}), nouvel essai au prochain passage :`, err);
     }
-    await prisma.shopRoleGrant.update({ where: { id: grant.id }, data: { removedAt: now } });
-    result.expired += 1;
-    signalShop(grant.guildId, grant.userId);
-    const locale = await localeOf(client, grant.guildId);
-    const role = client.guilds.cache.get(grant.guildId)?.roles.cache.get(grant.roleId);
-    await notifyShopMember(grant.guildId, grant.userId, {
-      title: m.shop_notify_role_expired_title({}, { locale }),
-      body: m.shop_notify_role_expired_body({ role: role?.name ?? grant.roleId }, { locale }),
-    });
   }
   return result;
 }
 
 type ShopSubscriptionRow = Awaited<ReturnType<typeof prisma.shopSubscription.findMany>>[number];
 
-async function renewSubscription(client: Client, sub: ShopSubscriptionRow, now: Date): Promise<'charged' | 'grace' | 'ended' | 'waiting'> {
+/** `guild` : serveur du réseau qui porte le rôle de l'abonnement. */
+async function renewSubscription(client: Client, sub: ShopSubscriptionRow, now: Date, guild: Guild): Promise<'charged' | 'grace' | 'ended' | 'waiting'> {
   const offer = await prisma.shopOffer.findUnique({ where: { id: sub.offerId } });
   const locale = await localeOf(client, sub.guildId);
   const name = offer?.name ?? '';
   if (sub.cancelAtPeriodEnd || !offer) {
-    await endSubscription(client, sub, now);
+    await endSubscription(client, sub, now, guild);
     await notifyShopMember(sub.guildId, sub.userId, {
       title: m.shop_notify_sub_ended_title({}, { locale }),
       body: m.shop_notify_sub_ended_body({ name }, { locale }),
@@ -649,10 +716,12 @@ async function renewSubscription(client: Client, sub: ShopSubscriptionRow, now: 
     return 'ended';
   }
 
+  // Boutique ou économie fermée : rien n'est prélevé, l'échéance reprend à la réouverture.
+  const settings = await getShopSettings(sub.guildId);
+  if (!settings.enabled || (await getModuleStates(sub.guildId)).economy === false) return 'waiting';
+
   // Un membre parti ne porte plus le rôle : on clôt sans débiter. Une panne
   // passagère (quota, réseau) n'est pas un départ, on réessaiera au passage suivant.
-  const guild = client.guilds.cache.get(sub.guildId);
-  if (!guild) return 'waiting';
   if (!guild.members.cache.has(sub.userId)) {
     try {
       await guild.members.fetch(sub.userId);
@@ -661,7 +730,7 @@ async function renewSubscription(client: Client, sub: ShopSubscriptionRow, now: 
         logger.warn('Shop', `Membre introuvable (passager) pour le prélèvement (${sub.id}) :`, err);
         return 'waiting';
       }
-      await endSubscription(client, sub, now);
+      await endSubscription(client, sub, now, guild);
       await notifyShopMember(sub.guildId, sub.userId, {
         title: m.shop_notify_sub_ended_title({}, { locale }),
         body: m.shop_notify_sub_ended_body({ name }, { locale }),
@@ -706,10 +775,9 @@ async function renewSubscription(client: Client, sub: ShopSubscriptionRow, now: 
   }
 
   if (sub.status === 'ACTIVE') {
-    const settings = await getShopSettings(sub.guildId);
     const graceUntil = new Date(now.getTime() + settings.graceDays * PERIOD_MS);
     if (settings.graceDays <= 0) {
-      await endSubscription(client, sub, now);
+      await endSubscription(client, sub, now, guild);
       await notifyShopMember(sub.guildId, sub.userId, { title: m.shop_notify_sub_ended_title({}, { locale }), body: m.shop_notify_sub_unpaid_body({ name }, { locale }) });
       return 'ended';
     }
@@ -722,7 +790,7 @@ async function renewSubscription(client: Client, sub: ShopSubscriptionRow, now: 
     return 'grace';
   }
   if (sub.graceUntil && sub.graceUntil.getTime() <= now.getTime()) {
-    await endSubscription(client, sub, now);
+    await endSubscription(client, sub, now, guild);
     await notifyShopMember(sub.guildId, sub.userId, { title: m.shop_notify_sub_ended_title({}, { locale }), body: m.shop_notify_sub_unpaid_body({ name }, { locale }) });
     return 'ended';
   }
@@ -731,23 +799,24 @@ async function renewSubscription(client: Client, sub: ShopSubscriptionRow, now: 
 
 /**
  * Le membre garde-t-il ce rôle par un autre achat : abonnement en cours, rôle temporaire non
- * échu, ou rôle acheté définitivement ? Le droit qui se termine doit déjà être clos ou échu.
+ * échu, ou rôle acheté définitivement ? `ending` : l'abonnement qui se termine.
  */
-async function hasOtherRight({ guildId, userId, roleId }: { guildId: string; userId: string; roleId: string }, now: Date): Promise<boolean> {
+async function hasOtherRight({ guildId, userId, roleId }: { guildId: string; userId: string; roleId: string }, now: Date, ending?: string): Promise<boolean> {
   const [subscriptions, grants, permanent] = await Promise.all([
-    prisma.shopSubscription.count({ where: { guildId, userId, roleId, status: { in: ['ACTIVE', 'GRACE'] } } }),
-    prisma.shopRoleGrant.count({ where: { guildId, userId, roleId, removedAt: null, expiresAt: { gt: now } } }),
+    prisma.shopSubscription.count({ where: { guildId, userId, roleId, status: { in: ['ACTIVE', 'GRACE'] }, ...(ending ? { id: { not: ending } } : {}) } }),
+    // Rangés sous le serveur du rôle, ou sous le principal pour les plus anciens : l'identifiant du rôle suffit.
+    prisma.shopRoleGrant.count({ where: { userId, roleId, removedAt: null, expiresAt: { gt: now } } }),
     prisma.shopOrder.count({ where: { guildId, recipientId: userId, kind: 'ROLE', status: 'COMPLETED', offer: { roleId, durationDays: null } } }),
   ]);
   return subscriptions + grants + permanent > 0;
 }
 
-async function endSubscription(client: Client, sub: ShopSubscriptionRow, now: Date): Promise<void> {
-  await prisma.shopSubscription.update({ where: { id: sub.id }, data: { status: 'ENDED', endedAt: now, graceUntil: null } });
-  if (!(await hasOtherRight(sub, now))) {
-    const member = await resolveMember(client, sub.guildId, sub.userId);
-    await member?.roles.remove(sub.roleId, m.x9_shop_reason_sub_ended({}, { locale: await localeOf(client, sub.guildId) })).catch((err: unknown) => logger.warn('Shop', `Rôle d'abonnement non retiré (${sub.id}) :`, err));
+/** Rôle retiré d'abord : si Discord ne répond pas, l'abonnement reste ouvert et la fin est retentée. */
+async function endSubscription(client: Client, sub: ShopSubscriptionRow, now: Date, guild: Guild): Promise<void> {
+  if (!(await hasOtherRight(sub, now, sub.id))) {
+    await removeSoldRole(guild, sub.userId, sub.roleId, m.x9_shop_reason_sub_ended({}, { locale: await localeOf(client, sub.guildId) }));
   }
+  await prisma.shopSubscription.update({ where: { id: sub.id }, data: { status: 'ENDED', endedAt: now, graceUntil: null } });
   signalShop(sub.guildId, sub.userId);
 }
 

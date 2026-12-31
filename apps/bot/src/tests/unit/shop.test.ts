@@ -18,10 +18,13 @@ const matches = (o: OrderRow, w: OrderWhere = {}): boolean =>
   && (w.decidedAt === undefined || (!!o.decidedAt && o.decidedAt > w.decidedAt.gt))
   && (w.OR === undefined || w.OR.some((branch) => matches(o, branch)));
 let offerRow: unknown = null;
+let network: string[] = [];
+let shopOpen = true;
 let pendingOrder: { status: string; [key: string]: unknown } | null = null;
 mock.module('../../utils/db.js', () => {
   const db = {
     guild: { findUnique: async () => null },
+    guildNetworkMember: { findMany: async ({ select }: { select: { network?: unknown } }) => (select.network ? [] : network.map((guildId) => ({ guildId }))) },
     shopOrder: {
       findFirst: async () => (pendingOrder ? { ...pendingOrder } : null),
       updateMany: async ({ where, data }: { where: { status: string }; data: { status: string } }) => {
@@ -43,7 +46,7 @@ mock.module('../../utils/db.js', () => {
     },
     shopRoleGrant: { count: async () => 0, findMany: async () => [] },
     memberLevel: { findUnique: async () => null },
-    shopSettings: { findUnique: async () => null },
+    shopSettings: { findUnique: async () => (shopOpen ? null : { enabled: false, graceDays: 3 }) },
     shopOffer: { findFirst: async () => offerRow, findUnique: async () => ({ id: 'offer1', name: 'VIP' }) },
     rpgProfile: { findUnique: async () => ({ id: 'profil' }), update: async () => { counts.refunds += 1; return {}; }, updateMany: async () => { counts.debits += 1; return { count: 1 }; } },
     $executeRaw: async () => 0,
@@ -197,9 +200,31 @@ describe('accès à une offre', () => {
 describe('prélèvement des abonnements', () => {
   test("un membre parti n'est plus prélevé : son abonnement est clos", async () => {
     const parti = new DiscordAPIError({ code: 10007, message: 'Unknown Member' }, 10007, 404, 'GET', '/guilds/g/members/parti', { body: undefined, files: undefined });
-    const guild = { members: { cache: new Map(), fetch: async () => { throw parti; } } };
+    const guild = { id: 'g', roles: { cache: new Map([['role', {}]]) }, members: { cache: new Map(), fetch: async () => { throw parti; } } };
     const client = { guilds: { cache: new Map([['g', guild]]) } };
     expect(await processShopRenewals(client as never)).toEqual({ charged: 0, ended: 1, expired: 0 });
+  });
+
+  const present = (id: string, roles: string[]) => ({
+    id,
+    roles: { cache: new Map(roles.map((role) => [role, {}])) },
+    members: { cache: new Map([['parti', {}]]), fetch: async () => ({ roles: { remove: async () => { throw Object.assign(new Error('coupure'), { code: 'ECONNRESET' }); } } }) },
+  });
+
+  test("un abonnement pris sur un serveur rattaché se juge là où est le rôle", async () => {
+    network = ['g', 'rattache'];
+    const client = { guilds: { cache: new Map<string, unknown>([['g', { ...present('g', []), members: { cache: new Map(), fetch: async () => { throw new Error('mauvais serveur'); } } }], ['rattache', present('rattache', ['role'])]]) } };
+    expect(await processShopRenewals(client as never)).toEqual({ charged: 1, ended: 0, expired: 0 });
+    // Le serveur du rôle est servi par un autre processus : on ne touche à rien.
+    expect(await processShopRenewals({ guilds: { cache: new Map([['g', present('g', [])]]) } } as never)).toEqual({ charged: 0, ended: 0, expired: 0 });
+    network = [];
+  });
+
+  test('boutique fermée : rien n’est prélevé', async () => {
+    shopOpen = false;
+    const client = { guilds: { cache: new Map([['g', present('g', ['role'])]]) } };
+    expect(await processShopRenewals(client as never)).toEqual({ charged: 0, ended: 0, expired: 0 });
+    shopOpen = true;
   });
 });
 

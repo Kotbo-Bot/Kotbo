@@ -32,7 +32,7 @@ import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { getEffectiveLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
-import { formatShopPrice, getShopSettings, listShopOffers, memberShopState, purchaseShopOffer, setShopSubscriptionCancelled, ShopError } from './shopService.js';
+import { formatShopPrice, getShopSettings, listShopOffers, memberShopState, purchaseShopOffer, setShopSubscriptionCancelled, SHOP_ROW_ID, ShopError } from './shopService.js';
 import { shopErrorMessage } from './shopMessages.js';
 
 type Locale = 'fr' | 'en';
@@ -216,8 +216,6 @@ async function buy(
   }
 }
 
-const CUID = /^[a-z0-9]{20,32}$/i;
-
 export async function handleShopButton(client: Client, customId: string, interaction: ButtonInteraction): Promise<void> {
   if (!interaction.guild) return;
   const locale = await localeOf(interaction);
@@ -233,7 +231,7 @@ export async function handleShopButton(client: Client, customId: string, interac
     await interaction.editReply(await buildSubscriptionsView(interaction.guild, interaction.user.id, locale));
     return;
   }
-  if (!offerId || !CUID.test(offerId)) return;
+  if (!offerId || !SHOP_ROW_ID.test(offerId)) return;
 
   if (action === 'subcancel' || action === 'subresume') {
     await interaction.deferUpdate();
@@ -290,11 +288,11 @@ export async function handleShopSelect(client: Client, customId: string, interac
   await interaction.deferUpdate();
   if (action === 'pick' && interaction.isStringSelectMenu()) {
     const picked = interaction.values[0];
-    if (!picked || !CUID.test(picked)) return;
+    if (!picked || !SHOP_ROW_ID.test(picked)) return;
     await interaction.editReply(await buildOfferView(interaction.guild, interaction.user.id, picked, locale));
     return;
   }
-  if (action === 'giftto' && interaction.isUserSelectMenu() && offerId && CUID.test(offerId)) {
+  if (action === 'giftto' && interaction.isUserSelectMenu() && offerId && SHOP_ROW_ID.test(offerId)) {
     const recipientId = interaction.values[0];
     await interaction.editReply(await buy(client, interaction.guild, interaction.user.id, offerId, locale, { recipientId }));
   }
@@ -304,7 +302,7 @@ export async function handleShopModal(client: Client, customId: string, interact
   if (!interaction.guild) return;
   const locale = await localeOf(interaction);
   const [, action, offerId] = customId.split(':');
-  if (action !== 'order' || !offerId || !CUID.test(offerId)) return;
+  if (action !== 'order' || !offerId || !SHOP_ROW_ID.test(offerId)) return;
   const field = (id: string) => {
     try {
       return interaction.fields.getTextInputValue(id).trim();
