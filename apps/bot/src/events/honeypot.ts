@@ -39,12 +39,26 @@ import { getEffectiveLocale, resolveGuildLocale } from '../utils/i18n.js';
 type PendingGrace = {
   channelId: string;
   content: string;
-  noticeId: string | null;
   timer: ReturnType<typeof setTimeout>;
   finalize: () => Promise<void>;
 };
 
 const pendingGrace = new Map<string, PendingGrace>();
+
+/** Membres dont un message du salon piège est en cours de traitement ou de sanction. */
+const handling = new Set<string>();
+
+/** `false` sans rien faire si la même tâche tourne déjà. */
+async function once(key: string, task: () => Promise<void>): Promise<boolean> {
+  if (handling.has(key)) return false;
+  handling.add(key);
+  try {
+    await task();
+  } finally {
+    handling.delete(key);
+  }
+  return true;
+}
 
 function graceKey(guildId: string, userId: string): string {
   return `${guildId}:${userId}`;
@@ -64,40 +78,41 @@ async function settleGrace(key: string, punishNow: boolean): Promise<void> {
 
 async function startGrace(client: Client, message: Message, seconds: number, finalize: () => Promise<void>): Promise<void> {
   const key = graceKey(message.guild!.id, message.author.id);
-  const locale = await resolveGuildLocale(message.guild!.id, message.guild!.preferredLocale);
   if (pendingGrace.has(key)) {
     // Deuxième message dans le salon piège pendant le délai : pas un accident.
     await message.delete().catch(() => null);
     await settleGrace(key, true);
     return;
   }
-  const content = normalizeContent(message.content);
+  // Réservé avant toute attente : un second message simultané ne doit pas ouvrir un autre délai.
+  let notice: Message | null = null;
+  const removeNotice = () => notice?.delete().catch(() => null);
+  const pending: PendingGrace = {
+    channelId: message.channelId,
+    content: normalizeContent(message.content),
+    timer: setTimeout(() => { void settleGrace(key, true); }, seconds * 1000),
+    finalize: async () => {
+      await removeNotice();
+      await finalize();
+    },
+  };
+  pendingGrace.set(key, pending);
+  const locale = await resolveGuildLocale(message.guild!.id, message.guild!.preferredLocale);
   // Le message est retiré, mais l'objet garde ses pièces jointes : le jeu de
   // données les lira si la sanction tombe.
   await message.delete().catch(() => null);
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder().setCustomId(`hp:mistake:${message.author.id}`).setLabel(m.x1_honeypot_mistake_btn({}, { locale })).setStyle(ButtonStyle.Secondary),
   );
-  const notice = await (message.channel as TextChannel)
+  notice = await (message.channel as TextChannel)
     .send({
       content: m.x1_honeypot_grace_notice({id: message.author.id, delay: seconds >= 60 ? m.x1_honeypot_grace_min({ n: seconds / 60, plural: seconds >= 120 ? 's' : '' }, { locale }) : m.x1_honeypot_grace_sec({ n: seconds }, { locale })}, { locale }),
       components: [row],
       allowedMentions: { users: [message.author.id] },
     })
     .catch(() => null);
-  const timer = setTimeout(() => {
-    void settleGrace(key, true).finally(() => notice?.delete().catch(() => null));
-  }, seconds * 1000);
-  pendingGrace.set(key, {
-    channelId: message.channelId,
-    content,
-    noticeId: notice?.id ?? null,
-    timer,
-    finalize: async () => {
-      await notice?.delete().catch(() => null);
-      await finalize();
-    },
-  });
+  // Délai déjà clos pendant l'envoi : l'avertissement n'a plus lieu d'être.
+  if (pendingGrace.get(key) !== pending) await removeNotice();
 }
 
 /** Bouton « C'était une erreur » : seul le membre concerné peut s'en servir. */
@@ -167,8 +182,15 @@ async function punish(client: Client, message: Message, guildConfig: GuildConfig
       let actionText = m.x1_honeypot_action_timeout({}, { locale });
       let logTitle = m.x1_honeypot_title_timeout({}, { locale });
 
+      // Vérifié avant d'écrire au membre : l'invitation annonce une exclusion.
+      const removable = sanctionType === 'KICK' ? member.kickable : member.bannable;
+      if (['KICK', 'BAN', 'SOFTBAN'].includes(sanctionType) && !removable) {
+        throw new Error(`Droits du bot insuffisants pour la sanction ${sanctionType} sur ${author.id}`);
+      }
+
       // Reinvite logic (for KICK or SOFTBAN)
       let inviteUrl: string | null = null;
+      let revokeInvite: () => Promise<unknown> = async () => undefined;
       if ((sanctionType === 'KICK' || sanctionType === 'SOFTBAN') && guildConfig.honeypotReinvite) {
         try {
           const targetChannel = (guildConfig.publicChannelId ? guild.channels.cache.get(guildConfig.publicChannelId) : null) ||
@@ -182,6 +204,7 @@ async function punish(client: Client, message: Message, guildConfig: GuildConfig
               reason: 'Kotbo Honeypot: Automatic reinvite'
             });
             inviteUrl = invite.url;
+            revokeInvite = () => invite.delete('Kotbo Honeypot: sanction failed').catch(() => null);
             await recordBotInvite(invite, INVITE_SOURCE.honeypot());
           }
         } catch (err) {
@@ -218,7 +241,7 @@ async function punish(client: Client, message: Message, guildConfig: GuildConfig
         logTitle = m.x1_honeypot_title_ban({}, { locale });
         logger.warn('Honeypot', `Utilisateur banni car il a écrit dans le salon honeypot : ${author.tag} (${author.id})`);
       } else if (sanctionType === 'KICK') {
-        await member.kick(reason);
+        await member.kick(reason).catch(async (err) => { await revokeInvite(); throw err; });
         await registerKickSanction({
           guildId: guild.id,
           target,
@@ -235,7 +258,7 @@ async function punish(client: Client, message: Message, guildConfig: GuildConfig
         await member.ban({
           deleteMessageSeconds: 60 * 60 * 24 * 7,
           reason,
-        });
+        }).catch(async (err) => { await revokeInvite(); throw err; });
         await guild.members.unban(author.id, 'Kotbo Honeypot: Softban (unban after message purge)').catch(() => null);
         await registerSoftbanSanction({
           guildId: guild.id,
@@ -258,7 +281,7 @@ async function punish(client: Client, message: Message, guildConfig: GuildConfig
           client,
           evidenceLinks,
           weight: await getAutomodWarnWeight(guild.id),
-        }).catch(() => null);
+        });
 
         actionText = m.x1_honeypot_action_warn({}, { locale });
         logTitle = m.x1_honeypot_title_warn({}, { locale });
@@ -274,7 +297,7 @@ async function punish(client: Client, message: Message, guildConfig: GuildConfig
           source: 'HONEYPOT',
           client,
           evidenceLinks,
-        }).catch(() => null);
+        });
 
         actionText = m.x1_honeypot_action_jail({duration: durationLabel}, { locale });
         logTitle = m.x1_honeypot_title_jail({}, { locale });
@@ -291,7 +314,7 @@ async function punish(client: Client, message: Message, guildConfig: GuildConfig
           member,
           client,
           evidenceLinks,
-        }).catch(() => null);
+        });
 
         actionText = m.x1_honeypot_action_timeout({}, { locale });
         logTitle = m.x1_honeypot_title_timeout({}, { locale });
@@ -324,7 +347,8 @@ async function punish(client: Client, message: Message, guildConfig: GuildConfig
 export function registerHoneypotListener(client: Client): void {
   client.on(Events.MessageCreate, async (message: Message) => {
     const { guild, author, member, channelId } = message;
-    if (!guild || !member || author.bot) return;
+    // `system` : arrivée, boost, fil créé… écrits par Discord au nom du membre.
+    if (!guild || !member || author.bot || message.system) return;
 
     try {
       const pending = pendingGrace.get(graceKey(guild.id, author.id));
@@ -353,23 +377,31 @@ export function registerHoneypotListener(client: Client): void {
         return;
       }
 
-      // 1. Generate the transcript of the honeypot channel (which includes the spammer's messages)
-      let transcriptLink: string | null = null;
-      try {
-        const textChannel = message.channel as TextChannel;
-        const transcriptData = await generateTranscript(textChannel);
-        const dashboardUrl = getDashboardUrl();
-        transcriptLink = `${dashboardUrl.replace(/\/$/, '')}/transcripts/${transcriptData.id}`;
-      } catch (err) {
-        logger.error('Honeypot', `Impossible de générer le transcript pour la détection honeypot dans la guilde ${guild.id}:`, err);
-      }
+      const key = graceKey(guild.id, author.id);
+      const punishOnce = async (transcriptLink: string | null) => {
+        await once(`punish:${key}`, () => punish(client, message, guildConfig, transcriptLink));
+      };
+      const handled = !handling.has(`punish:${key}`) && await once(key, async () => {
+        // 1. Generate the transcript of the honeypot channel (which includes the spammer's messages)
+        let transcriptLink: string | null = null;
+        try {
+          const textChannel = message.channel as TextChannel;
+          const transcriptData = await generateTranscript(textChannel);
+          const dashboardUrl = getDashboardUrl();
+          transcriptLink = `${dashboardUrl.replace(/\/$/, '')}/transcripts/${transcriptData.id}`;
+        } catch (err) {
+          logger.error('Honeypot', `Impossible de générer le transcript pour la détection honeypot dans la guilde ${guild.id}:`, err);
+        }
 
-      const graceSeconds = guildConfig.honeypotGraceSeconds ?? 0;
-      if (graceSeconds > 0) {
-        await startGrace(client, message, graceSeconds, () => punish(client, message, guildConfig, transcriptLink));
-        return;
-      }
-      await punish(client, message, guildConfig, transcriptLink);
+        const graceSeconds = guildConfig.honeypotGraceSeconds ?? 0;
+        if (graceSeconds > 0) {
+          await startGrace(client, message, graceSeconds, () => punishOnce(transcriptLink));
+          return;
+        }
+        await punishOnce(transcriptLink);
+      });
+      // Une sanction est déjà en route pour ce membre : ce message part avec elle.
+      if (!handled) await message.delete().catch(() => null);
     } catch (err) {
       logger.error('Honeypot', `Erreur lors de la gestion du message dans le honeypot (${guild?.id}) :`, err);
     }
