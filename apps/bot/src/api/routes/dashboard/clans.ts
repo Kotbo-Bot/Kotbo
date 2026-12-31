@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import type { Client } from 'discord.js';
 import prisma from '../../../utils/db.js';
 import { getBotRoleAccess } from '../../../utils/botRoleAccess.js';
@@ -9,6 +9,7 @@ import { getGuildName, pushAudit, broadcastDashboardStateChange } from '../../sh
 import { busyTaskError, clanTasks, runDistribution, runClear, runClanArtifactCleanup, handleEndSeason, settleRaidBeforeSeasonEnd } from '../../../services/community/clanService.js';
 import { readSeasonContributions, replaceLeaderRoles } from '../../../services/community/clanSeasonLeaders.js';
 import { clanSeasonResults } from '../../../services/community/clanSeasonPolicy.js';
+import type { BetSettlement, FullBet } from '../../../services/community/clanBetService.js';
 import { previewRebalance, runRebalance, RebalanceInputError } from '../../../services/community/clanRebalanceService.js';
 import { REBALANCE_MODES } from '../../../services/community/clanRebalancePolicy.js';
 import { memberProfileIdentity } from '../../../services/moderation/memberIdentityService.js';
@@ -46,6 +47,31 @@ export function createClansRouter(client: Client) {
   const base = '/api/dashboard/guilds/:guildId';
   const gate = guildRoute(client);
 
+  async function answerBetDecision(
+    c: Context,
+    settled: BetSettlement,
+    action: string,
+    describe: (bet: FullBet) => string,
+  ): Promise<Response> {
+    if (!settled.ok) {
+      // Le message du bot cite le statut brut de la base : il n'aide pas à l'écran.
+      if (settled.reason === 'busy' || settled.reason === 'not-active') return send(c, { error: 'Ce pari vient d\'être traité.' }, 409);
+      return send(c, { error: settled.message }, settled.reason === 'not-found' ? 404 : 400);
+    }
+    const guildId = c.req.param('guildId') as string;
+    const user = c.var.dashboardUser;
+    await pushAudit(guildId, {
+      user: `${user.username} (${user.userId})`,
+      action,
+      context: getGuildName(client, guildId),
+      module: 'Clans',
+      eventType: 'Manuel',
+      details: describe(settled.bet),
+      channelId: null,
+    });
+    broadcastDashboardStateChange(guildId, 'clans_updated');
+    return send(c, { success: true });
+  }
 
   router.get(`${base}/clans`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
@@ -1030,6 +1056,7 @@ export function createClansRouter(client: Client) {
             status: bet.status,
             sides: bet.sides.map((side) => ({
               id: side.id,
+              position: side.position,
               label: side.label,
               capacity: side.capacity,
               won: side.id === bet.winningSideId,
@@ -1122,6 +1149,34 @@ export function createClansRouter(client: Client) {
     } catch (err) {
       logger.error('ClansAPI', 'Error clearing clan point debt:', err);
       return fail(c, err, 'Erreur lors de l\'effacement de la dette.', 'ClansAPI');
+    }
+  });
+
+  // Trancher et annuler empruntent le chemin du bot : verrou, versement, annonce et fil compris.
+  router.post(`${base}/clans/bets/:betId/resolve`, ...gate, async (c) => {
+    try {
+      const side = (await readBody<{ side?: unknown }>(c))?.side;
+      if (typeof side !== 'number' || !Number.isInteger(side) || side < 0) {
+        return send(c, { error: 'Choisissez le camp gagnant.' }, 400);
+      }
+      const { settleBetBySide } = await import('../../../services/community/clanBetService.js');
+      const settled = await settleBetBySide({ client, guildId: c.req.param('guildId'), betId: c.req.param('betId'), side, resolvedById: c.var.dashboardUser.userId });
+      return await answerBetDecision(c, settled, 'Verdict de pari', (bet) =>
+        `Pari « ${bet.subject} » tranché en faveur de « ${bet.sides.find((entry) => entry.id === bet.winningSideId)?.label ?? '?'} ».`);
+    } catch (err) {
+      logger.error('ClansAPI', 'Error resolving clan bet:', err);
+      return fail(c, err, 'Erreur lors du verdict du pari.', 'ClansAPI');
+    }
+  });
+
+  router.post(`${base}/clans/bets/:betId/void`, ...gate, async (c) => {
+    try {
+      const { voidBetById } = await import('../../../services/community/clanBetService.js');
+      const settled = await voidBetById({ client, guildId: c.req.param('guildId'), betId: c.req.param('betId'), resolvedById: c.var.dashboardUser.userId });
+      return await answerBetDecision(c, settled, 'Annulation de pari', (bet) => `Pari « ${bet.subject} » annulé, mises rendues.`);
+    } catch (err) {
+      logger.error('ClansAPI', 'Error voiding clan bet:', err);
+      return fail(c, err, 'Erreur lors de l\'annulation du pari.', 'ClansAPI');
     }
   });
 

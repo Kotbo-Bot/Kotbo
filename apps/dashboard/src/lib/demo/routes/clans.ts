@@ -64,18 +64,18 @@ const configSeed = () => ({
 
 function betsSeed() {
   const p = people();
-  const member = (i: number, clan: string, status = 'ACCEPTED', engaged = 100, payout = 0) => ({ userId: p[i].id, displayName: p[i].displayName, clanName: clan, status, engaged, debt: 0, payout });
+  const member = (i: number, clan: string, engaged = 100, payout = 0) => ({ userId: p[i].id, displayName: p[i].displayName, clanName: clan, status: 'JOINED', engaged, debt: 0, payout });
   return {
     bets: [
       { id: 'bet-1', subject: 'Qui gagne la finale du tournoi ?', stake: 100, stakeMode: 'PER_MEMBER', shape: 'DUEL', access: 'OPEN', season: 4, status: 'ACTIVE', pot: 400, creditUsed: 0, winningSideId: null, resolvedById: null, resolvedAt: null, createdAt: ago(2 * DAY),
         sides: [
-          { id: 'side-1', label: 'Les Licornes', capacity: null, won: false, members: [member(6, 'Phénix'), member(7, 'Phénix')] },
-          { id: 'side-2', label: 'Team Zen', capacity: null, won: false, members: [member(3, 'Kraken'), member(8, 'Griffon')] },
+          { id: 'side-1', position: 0, label: 'Les Licornes', capacity: null, won: false, members: [member(6, 'Phénix'), member(7, 'Phénix')] },
+          { id: 'side-2', position: 1, label: 'Team Zen', capacity: null, won: false, members: [member(3, 'Kraken'), member(8, 'Griffon')] },
         ] },
       { id: 'bet-2', subject: 'Phénix finit premier de la saison', stake: 50, stakeMode: 'PER_MEMBER', shape: 'DUEL', access: 'OPEN', season: 4, status: 'RESOLVED', pot: 200, creditUsed: 50, winningSideId: 'side-4', resolvedById: p[1].id, resolvedAt: ago(DAY), createdAt: ago(6 * DAY),
         sides: [
-          { id: 'side-3', label: 'Oui', capacity: null, won: false, members: [member(9, 'Phénix', 'LOST', 50)] },
-          { id: 'side-4', label: 'Non', capacity: null, won: true, members: [member(10, 'Kraken', 'WON', 50, 100), member(11, 'Hydre', 'WON', 50, 100)] },
+          { id: 'side-3', position: 0, label: 'Oui', capacity: null, won: false, members: [member(9, 'Phénix', 50)] },
+          { id: 'side-4', position: 1, label: 'Non', capacity: null, won: true, members: [member(10, 'Kraken', 50, 100), member(11, 'Hydre', 50, 100)] },
         ] },
     ],
     debts: [{ userId: p[9].id, displayName: p[9].displayName, amount: 50, engaged: 0, firm: 50, source: 'BET', createdAt: ago(DAY) }],
@@ -107,6 +107,15 @@ export function registerClanRoutes(): void {
     const data = demoDb.get('clans/bets', betsSeed);
     return { ...data, betCount: data.bets.length, debtCount: data.debts.length };
   });
+  const decide = (betId: string, status: string, side: number | null) => {
+    demoDb.update('clans/bets', betsSeed, (d) => ({
+      ...d,
+      bets: d.bets.map((bet) => (bet.id === betId ? { ...bet, status, sides: bet.sides.map((entry) => ({ ...entry, won: entry.position === side })) } : bet)),
+    }));
+    return { success: true };
+  };
+  route('POST', `${G}/clans/bets/:betId/resolve`, ({ params, body }) => decide(params.betId, 'RESOLVED', body?.side ?? null));
+  route('POST', `${G}/clans/bets/:betId/void`, ({ params }) => decide(params.betId, 'REFUNDED', null));
   route('DELETE', `${G}/clans/bets/debts/:userId`, ({ params }) => {
     demoDb.update('clans/bets', betsSeed, (d) => ({ ...d, debts: d.debts.filter((x) => x.userId !== params.userId) }));
     return { success: true };

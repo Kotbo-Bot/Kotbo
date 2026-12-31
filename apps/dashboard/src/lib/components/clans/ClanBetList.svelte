@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { clearClanPointDebt, fetchClanBets, type ClanBetEntry, type ClanPointDebtEntry } from '../../api';
+  import { betActions } from '../../clanBetDecision';
   import { createAsyncActionState } from '../../asyncAction.svelte';
   import { m, dateLocale } from '../../i18n';
   import { subscribeRealtime } from '../../stores/realtime.svelte';
@@ -8,6 +9,7 @@
   import Papicon from '../Papicon.svelte';
   import Skeleton from '../Skeleton.svelte';
   import { Button, EmptyState, Modal, SectionCard } from '../ui';
+  import ClanBetDecisionModal, { type BetDecision } from './ClanBetDecisionModal.svelte';
 
   const { canManageSettings }: { canManageSettings: boolean } = $props();
 
@@ -65,6 +67,8 @@
     });
   });
 
+  let decision = $state<BetDecision | null>(null);
+
   // La part ferme part toujours, le crédit engagé dans des paris en cours
   // seulement si on le demande : l'effacer rendrait ces paris gratuits.
   let debtToClear = $state<ClanPointDebtEntry | null>(null);
@@ -106,6 +110,7 @@
       {:else}
         <ul class="divide-y divide-outline-variant/20">
           {#each bets as bet (bet.id)}
+            {@const allowed = betActions(bet.status)}
             <li class="space-y-1.5 py-3">
               <div class="flex items-start justify-between gap-4">
                 <span class="text-sm font-medium text-on-surface">{bet.subject}</span>
@@ -125,6 +130,14 @@
                 {m.clan_bets_history_line({ stake: points(bet.stake), pot: points(bet.pot), season: bet.season })}
                 {#if bet.creditUsed > 0}· {m.clan_bets_history_credit({ amount: points(bet.creditUsed) })}{/if}
               </p>
+              {#if canManageSettings && allowed.void}
+                <div class="flex flex-wrap gap-2 pt-1">
+                  {#if allowed.resolve}
+                    <Button size="sm" onclick={() => (decision = { bet, kind: 'resolve' })}>{m.clan_bets_resolve_btn()}</Button>
+                  {/if}
+                  <Button size="sm" variant="ghost" onclick={() => (decision = { bet, kind: 'void' })}>{m.clan_bets_void_btn()}</Button>
+                </div>
+              {/if}
             </li>
           {/each}
         </ul>
@@ -162,6 +175,10 @@
       {/if}
     </SectionCard>
   </div>
+{/if}
+
+{#if decision}
+  <ClanBetDecisionModal {decision} {points} onClose={() => (decision = null)} onSettled={refresh} />
 {/if}
 
 <Modal open={debtToClear !== null} onClose={() => (debtToClear = null)} title={m.clan_bets_debt_clear_title()} size="sm">

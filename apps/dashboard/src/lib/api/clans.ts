@@ -353,6 +353,8 @@ export interface ClanBetMember {
 
 export interface ClanBetSideEntry {
   id: string;
+  /** Rang du camp dans l'annonce : c'est lui qui désigne le gagnant. */
+  position: number;
   label: string;
   /** `null` pour un camp qui se remplit sans limite. */
   capacity: number | null;
@@ -407,6 +409,27 @@ export async function fetchClanBets(
     guildId,
     errorContext: 'API Error (Fetch Clan Bets):',
     silent: true,
+  });
+}
+
+/** Désigne le camp gagnant et verse le pot, comme depuis Discord. */
+export async function resolveClanBet(betId: string, side: number, guildId = authStore.selectedGuildId): Promise<boolean> {
+  return dashboardMutation(`/clans/bets/${betId}/resolve`, {
+    method: 'POST',
+    payload: { side },
+    successMessage: m.api_ok_resolve_clan_bet(),
+    guildId,
+    errorContext: 'API Error (Resolve Clan Bet):',
+  });
+}
+
+/** Annule un pari ouvert et rend chaque mise. */
+export async function voidClanBet(betId: string, guildId = authStore.selectedGuildId): Promise<boolean> {
+  return dashboardMutation(`/clans/bets/${betId}/void`, {
+    method: 'POST',
+    successMessage: m.api_ok_void_clan_bet(),
+    guildId,
+    errorContext: 'API Error (Void Clan Bet):',
   });
 }
 
