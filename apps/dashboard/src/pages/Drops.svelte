@@ -1,7 +1,4 @@
 <script lang="ts">
-  import { router } from 'tinro';
-  import { pageTabItems } from '../lib/config/pageTabs';
-  import { activePageTab, openPageTab } from '../lib/tabRouting';
   import { explainDisabled } from '../lib/actions/explainDisabled';
   import { onDestroy, onMount, untrack, type Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
@@ -33,7 +30,7 @@
   import Callout from '../lib/components/ui/Callout.svelte';
   import Button from '../lib/components/ui/Button.svelte';
   import Field from '../lib/components/ui/Field.svelte';
-  import Tabs from '../lib/components/ui/Tabs.svelte';
+  import Tabs, { type TabItem } from '../lib/components/ui/Tabs.svelte';
   import FilterPills from '../lib/components/ui/FilterPills.svelte';
   import Modal from '../lib/components/Modal.svelte';
   import { countdown } from '../lib/countdown';
@@ -169,6 +166,15 @@
   }
 
   const itemNameById = $derived(new Map(availableItems.map((item) => [item.id, item])));
+
+  let activeTab = $state<'global' | DropType>('global');
+  // L'onglet actif retombe sur un type concret : le gabarit d'un onglet de
+  // ressource ne doit jamais être instancié avec l'onglet global.
+  const activeType = $derived<DropType>(activeTab === 'global' ? 'XP' : activeTab);
+
+  // Un drop d'objet se règle en exemplaires, les autres en points : les champs de montant
+  // suivent la fourchette du type affiché plutôt qu'une borne unique au million.
+  const amountRange = $derived(dropAmountRange(activeType));
 
   /** Les trois façons de ramasser, telles qu'elles se règlent sur un type. */
   type DropModeKey = 'first' | 'race' | 'window';
@@ -339,7 +345,7 @@
   /** Allume l'attente au cran par défaut et ouvre l'onglet : il ne reste qu'à enregistrer. */
   function followUnclaimedAdvice(type: DropType) {
     applyActivityStep(type, ACTIVITY_DEFAULT_STEP);
-    openTab(type);
+    activeTab = type;
   }
 
   /** Pièce la plus probable de la liste, pour l'aperçu d'un drop d'objet. */
@@ -526,26 +532,22 @@
   // pas : le panneau d'état le donne déjà, et cinq badges élargiraient la barre.
   // Un onglet modifié le dit aussi : l'enregistrement couvre tous les onglets d'un coup,
   // encore faut-il savoir lesquels ont changé avant de le lancer.
-  const tabItems = $derived(pageTabItems('/drops', undefined, Object.fromEntries([
-    ['global', globalDirty() ? m.drop_tab_modified() : undefined],
+  const tabItems = $derived<TabItem[]>([
+    { id: 'global', label: m.drop_tab_global(), icon: 'Gears', badge: globalDirty() ? m.drop_tab_modified() : undefined },
     ...DROP_TYPES.map((type) => {
       const status = typeStatus(type);
       const badges = [
         status === 'blocked' ? STATUS_LABEL[status]() : null,
         typeDirty(type) ? m.drop_tab_modified() : null,
       ].filter(Boolean);
-      return [type, badges.length > 0 ? badges.join(' · ') : undefined];
+      return {
+        id: type,
+        label: TYPE_LABELS[type](),
+        icon: TYPE_ICONS[type],
+        badge: badges.length > 0 ? badges.join(' · ') : undefined,
+      };
     }),
-  ])));
-  const activeTab = $derived(activePageTab('/drops', tabItems, $router.path) as 'global' | DropType);
-  const openTab = (id: 'global' | DropType) => openPageTab('/drops', tabItems, id);
-  // L'onglet actif retombe sur un type concret : le gabarit d'un onglet de
-  // ressource ne doit jamais être instancié avec l'onglet global.
-  const activeType = $derived<DropType>(activeTab === 'global' ? 'XP' : activeTab);
-
-  // Un drop d'objet se règle en exemplaires, les autres en points : les champs de montant
-  // suivent la fourchette du type affiché plutôt qu'une borne unique au million.
-  const amountRange = $derived(dropAmountRange(activeType));
+  ]);
 
   /** Filtre de l'historique : tous les drops, ou un seul type. */
   const historyFilterOptions = $derived([
@@ -868,7 +870,7 @@
       <li>
         <button aria-pressed={activeTab === type}
           type="button"
-          onclick={() => { openTab(type); statusOpen = false; }}
+          onclick={() => { activeTab = type; statusOpen = false; }}
           class="w-full text-left rounded-lg px-2.5 py-2 transition-colors cursor-pointer hover:bg-surface-container-high/40 {activeTab === type ? 'bg-primary/5' : ''}"
         >
           <span class="flex items-center justify-between gap-2">
@@ -1023,7 +1025,7 @@
   <!-- Sur grand écran, l'état des drops reste à côté du formulaire, quel que soit l'onglet. -->
   <div class="lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-6">
     <div class="min-w-0">
-      <Tabs label={m.drop_tabs_label()} tabs={tabItems} active={activeTab} onchange={(id) => openTab(id as 'global' | DropType)} class="mb-6" />
+      <Tabs label={m.drop_tabs_label()} tabs={tabItems} active={activeTab} onchange={(id) => activeTab = id as typeof activeTab} class="mb-6" />
 
       {#if loading}
         <div class="space-y-6">

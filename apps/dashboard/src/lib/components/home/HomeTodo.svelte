@@ -208,9 +208,6 @@
     }
   }
 
-  /** Au-delà, un compteur : les suivants apparaissent à mesure que les premiers sont réglés. */
-  const LINKS_SHOWN = 6;
-
   function taskMenu(task: HomeTask): MenuItem[] {
     const items: MenuItem[] = [{
       label: m.home_todo_snooze(),
@@ -352,10 +349,8 @@
           {@const tone = SEVERITY_CLASS[task.severity]}
           {@const detail = detailOf(task)}
           {@const title = TASK_TITLE[task.key]()}
-          <!-- Éléments qui se règlent chacun sur leur page : un lien par élément, sous la ligne. -->
-          {@const links = task.count > 1 ? (task.preview ?? []).filter((item) => item.href) : []}
-          {@const previews = links.length > 0 ? [] : (task.preview ?? []).slice(0, 2)}
-          <li class="flex flex-wrap items-center gap-x-2 py-2.5 first:pt-0.5 last:pb-0.5 group">
+          {@const previews = (task.preview ?? []).slice(0, 2)}
+          <li class="flex items-center gap-2 py-2.5 first:pt-0.5 last:pb-0.5 group">
             <a href={task.href} class="flex-1 min-w-0 flex items-center gap-3 rounded-xl px-2 py-1.5 -mx-2 hover:bg-surface-hover transition-colors">
               <span class="relative w-9 h-9 rounded-xl flex items-center justify-center shrink-0 {tone.tile}" aria-hidden="true">
                 <Papicon icon={TASK_ICON[task.key]} size={18} />
@@ -385,7 +380,7 @@
                       <span class="text-2xs text-on-surface-variant">{m.home_todo_oldest({ age: ageOf(task.oldestAt) })}</span>
                     {/if}
                   </span>
-                {:else if detail && links.length === 0}
+                {:else if detail}
                   <span class="block text-xs text-on-surface-variant truncate mt-0.5" title={detail}>{detail}</span>
                 {/if}
               </span>
@@ -399,21 +394,6 @@
               <span class="shrink-0">
                 <Menu items={taskMenu(task)} label={m.home_todo_menu({ title })} />
               </span>
-            {/if}
-
-            {#if links.length > 0}
-              <ul class="flex w-full flex-wrap items-center gap-1.5 pb-1 pl-12">
-                {#each links.slice(0, LINKS_SHOWN) as item (item.id)}
-                  <li class="min-w-0">
-                    <a href={item.href} class="inline-flex max-w-full items-center px-2.5 py-0.5 rounded-full bg-surface-container-high border border-outline-variant text-2xs font-medium text-on-surface hover:border-primary hover:text-primary transition-colors">
-                      <span class="truncate">{item.label}</span>
-                    </a>
-                  </li>
-                {/each}
-                {#if links.length > LINKS_SHOWN}
-                  <li class="text-2xs text-on-surface-variant">+{links.length - LINKS_SHOWN}</li>
-                {/if}
-              </ul>
             {/if}
           </li>
         {/each}

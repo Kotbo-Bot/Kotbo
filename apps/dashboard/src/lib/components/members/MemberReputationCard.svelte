@@ -47,7 +47,7 @@
 
   function openHistory() {
     onLeave?.();
-    router.goto(`/reputation/history?member=${encodeURIComponent(userId)}`);
+    router.goto(`/reputation?member=${encodeURIComponent(userId)}`);
   }
 
   async function resetMember() {
