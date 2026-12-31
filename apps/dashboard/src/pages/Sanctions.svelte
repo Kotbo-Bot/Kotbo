@@ -1,7 +1,6 @@
 <script lang="ts">
   import AiAssist from '../lib/components/AiAssist.svelte';
   import { dialogFocus } from '../lib/actions/dialogFocus';
-  import { explainDisabled } from '../lib/actions/explainDisabled';
   import { m, dateLocale } from '../lib/i18n';
   import { onMount, onDestroy, untrack, type ComponentProps } from 'svelte';
   import type { SanctionReportItem, SanctionTable } from '@kotbo/contracts';
@@ -1423,7 +1422,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
               </td>
               <td class="px-4 py-3 text-xs">
                 <button type="button" title={reportAction.hint} onclick={() => openReportModal(entry)}
-                  class="whitespace-nowrap font-semibold {reportAction.variant === 'success' ? 'text-on-surface-variant' : reportAction.variant === 'muted' ? 'text-on-surface-variant/70' : 'text-warning'}">
+                  class="whitespace-nowrap font-semibold {reportAction.variant === 'success' ? 'text-on-surface-variant' : reportAction.variant === 'muted' ? 'text-on-surface-variant' : 'text-warning'}">
                   {reportAction.label}
                 </button>
               </td>

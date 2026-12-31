@@ -23,7 +23,7 @@
     profiles = [],
     variables = {},
     plain = false,
-    placeholder = m.e1_tickets_message_ph(),
+    placeholder,
     onsend,
   }: {
     value: string;
@@ -160,8 +160,8 @@
     bind:value
     rows="1"
     class="composer__field"
-    aria-label={placeholder}
-    {placeholder}
+    aria-label={placeholder ?? m.e1_tickets_message_ph()}
+    placeholder={placeholder ?? m.e1_tickets_message_ph()}
     onkeydown={onKey}
   ></textarea>
 
