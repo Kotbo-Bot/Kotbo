@@ -5,11 +5,16 @@
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { MessageList } from '@arcscord/discord-ui-svelte';
+  import DiscordScope from '../discord/DiscordScope.svelte';
+  import { toAutomodMessageView } from '../../automodMessageView';
+  import { memberAvatarSrc } from '../../discordMedia';
+  import { dashboardStore } from '../../stores/dashboard.svelte';
   import Skeleton from '../Skeleton.svelte';
   import BarList from '../analytics/BarList.svelte';
   import { fmtNumber } from '../analytics/analyticsFormat';
   import { EmptyState, FilterPills, SectionCard, type FilterOption } from '../ui';
-  import { m, dateLocale } from '../../i18n';
+  import { m } from '../../i18n';
   import { fetchDiscordAutomodEvents, type DiscordAutomodReport } from '../../api';
 
   let { compact = false, userId = undefined }: { compact?: boolean; userId?: string } = $props();
@@ -25,8 +30,20 @@
     { value: '90', label: m.dam_period_90() },
   ]);
 
-  const formatDate = (iso: string) => new Date(iso).toLocaleString(dateLocale(), { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
   const actionLabel = (a: string) => (a === 'BLOCK' ? m.dam_action_block() : a === 'TIMEOUT' ? m.dam_action_timeout() : m.dam_action_alert());
+
+  const messages = $derived(
+    (report?.events ?? []).map((event) =>
+      toAutomodMessageView(event, {
+        action: actionLabel(event.action),
+        rule: m.dam_col_rule(),
+        keyword: m.dam_col_match(),
+        memberAvatar: memberAvatarSrc(event.user.avatar, event.user.name, event.user.userId),
+        botAvatar: memberAvatarSrc(null, 'AutoMod', '0'),
+        channelName: (dashboardStore.state.discordChannels ?? []).find((c: { id: string }) => c.id === event.channelId)?.name,
+      }),
+    ),
+  );
 
   async function load() {
     loading = true;
@@ -72,31 +89,18 @@
 
     {#if !compact}
       <SectionCard title={m.dam_events()} flush>
-        <div class="overflow-x-auto">
-          <table class="w-full text-left text-sm" aria-label={m.dam_events()}>
-            <thead class="text-xs uppercase text-on-surface-variant">
-              <tr>
-                <th scope="col" class="px-4 py-3">{m.dam_col_date()}</th>
-                <th scope="col" class="px-4 py-3">{m.dam_col_member()}</th>
-                <th scope="col" class="px-4 py-3">{m.dam_col_rule()}</th>
-                <th scope="col" class="px-4 py-3">{m.dam_col_action()}</th>
-                <th scope="col" class="px-4 py-3">{m.dam_col_match()}</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-outline-variant">
-              {#each report.events as event (event.id)}
-                <tr>
-                  <td class="px-4 py-3 whitespace-nowrap text-on-surface-variant">{formatDate(event.createdAt)}</td>
-                  <td class="px-4 py-3">{event.user.name}</td>
-                  <td class="px-4 py-3">{event.ruleName}</td>
-                  <td class="px-4 py-3">{actionLabel(event.action)}</td>
-                  <td class="px-4 py-3 max-w-xs truncate" title={event.content ?? ''}>{event.keyword ?? event.content ?? ''}</td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
+        <DiscordScope class="automod-log" entities={{}}>
+          <MessageList {messages} />
+        </DiscordScope>
       </SectionCard>
     {/if}
   {/if}
 </div>
+
+<style>
+  :global(.arcscord-discord-ui.automod-log) {
+    max-height: 36rem;
+    overflow-y: auto;
+    padding: 1rem 0;
+  }
+</style>
