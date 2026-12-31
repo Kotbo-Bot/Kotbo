@@ -106,6 +106,7 @@ import { registerChannelLinkListener } from './events/channelLinkEvents.js';
 import { registerStarboardListener } from './events/starboardEvents.js';
 import { registerReputationListener } from './events/reputationEvents.js';
 import { registerReactionRoleListener } from './events/reactionRoleEvents.js';
+import { registerSettingReferenceAlerts } from './services/core/settingReferenceAlerts.js';
 import { registerConvocationListener } from './events/convocationEvents.js';
 import { registerStaffServerListener } from './events/staffServerEvents.js';
 import { registerAbsenceMentionListener } from './events/absenceMentionEvents.js';
@@ -568,6 +569,8 @@ client.once(Events.ClientReady, async (c) => {
   registerReputationListener(scopeClientToModule(client, 'reputation'));
   registerReactionRoleListener(scopeClientToModule(client, 'reaction_roles'));
   registerActivityRoleScheduler(client);
+  // Pas de module : chaque réglage cassé suit déjà l'état du sien.
+  registerSettingReferenceAlerts(client);
   registerConvocationListener(scopeClientToModule(client, 'sanctions'));
   registerHoneypotListener(scopeClientToModule(client, 'automod'));
   registerMessageLoggingListener(scopeClientToModule(client, 'logs'));

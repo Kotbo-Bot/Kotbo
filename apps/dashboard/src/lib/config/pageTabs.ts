@@ -160,6 +160,35 @@ export const PAGE_TABS: Record<string, PageTabConfig[]> = {
     { id: 'classement', label: () => m.prg_tab_leaderboard(), icon: 'crown' },
   ],
 
+  '/clans': [
+    { id: 'clans', label: () => m.clan_tab_clans(), icon: 'Swords' },
+    { id: 'seasons', label: () => m.clan_tab_seasons(), icon: 'Calendar' },
+    { id: 'points', label: () => m.clan_tab_points(), icon: 'Award' },
+    { id: 'bets', label: () => m.clan_tab_bets(), icon: 'Coins' },
+    { id: 'admin', label: () => m.clan_tab_admin(), icon: 'AlertTriangle' },
+  ],
+
+  '/seasons': [
+    { id: 'current', label: () => m.sea_tab_current(), icon: 'Trophy' },
+    { id: 'all', label: () => m.sea_tab_all(), icon: 'Clock' },
+  ],
+
+  '/reputation': [
+    { id: 'overview', label: () => m.rep_tab_overview(), icon: 'Crown' },
+    { id: 'history', label: () => m.rep_tab_history(), icon: 'Clock' },
+    { id: 'tiers', label: () => m.rep_tab_tiers(), icon: 'Award' },
+    { id: 'settings', label: () => m.rep_tab_settings(), icon: 'Gears' },
+  ],
+
+  '/drops': [
+    { id: 'global', label: () => m.drop_tab_global(), icon: 'Gears' },
+    { id: 'XP', label: () => m.drop_tab_xp(), icon: 'Star' },
+    { id: 'RPG_XP', label: () => m.drop_tab_rpg_xp(), icon: 'Sparkles' },
+    { id: 'CLAN_POINTS', label: () => m.drop_tab_clan_points(), icon: 'Shield' },
+    { id: 'COINS', label: () => m.drop_tab_coins(), icon: 'Coins' },
+    { id: 'RPG_ITEM', label: () => m.drop_tab_rpg_item(), icon: 'Package' },
+  ],
+
   // ── Économie ──────────────────────────────────────────────────────────────
   '/economy': [
     { id: 'config', label: () => m.eco_tab_config(), icon: 'settings' },
@@ -232,6 +261,48 @@ export const PAGE_TABS: Record<string, PageTabConfig[]> = {
     { id: 'huggingface', label: () => m.sn_tab_huggingface(), icon: 'cpu' },
   ],
 
+  '/lotteries': [
+    { id: 'current', label: () => m.lot_tab_current(), icon: 'Ticket' },
+    { id: 'history', label: () => m.lot_tab_history(), icon: 'Clock' },
+    { id: 'overview', label: () => m.lot_tab_overview(), icon: 'BarChart3' },
+  ],
+
+  '/birthdays': [
+    { id: 'overview', label: () => m.bdy_tab_overview(), icon: 'Gift' },
+    { id: 'announcement', label: () => m.bdy_tab_announcement(), icon: 'Megaphone' },
+    { id: 'rewards', label: () => m.bdy_tab_rewards(), icon: 'Award' },
+    { id: 'members', label: () => m.bdy_tab_members(), icon: 'Calendar' },
+  ],
+
+  '/suggestions': [
+    { id: 'queue', label: () => m.suggestions_tab_queue(), icon: 'Inbox' },
+    { id: 'all', label: () => m.suggestions_tab_all(), icon: 'List' },
+    { id: 'settings', label: () => m.suggestions_tab_settings(), icon: 'Gears' },
+  ],
+
+  '/starboard': [
+    { id: 'overview', label: () => m.starboard_tab_overview(), icon: 'Star' },
+    { id: 'entries', label: () => m.starboard_tab_entries(), icon: 'List' },
+    { id: 'settings', label: () => m.starboard_tab_settings(), icon: 'Gears' },
+  ],
+
+  '/fun': [
+    { id: 'overview', label: () => m.fun_tab_overview(), icon: 'Gamepad2' },
+    { id: 'riddles', label: () => m.fun_tab_riddles(), icon: 'Puzzle' },
+    { id: 'settings', label: () => m.fun_tab_settings(), icon: 'Gears' },
+  ],
+
+  '/confessions': [
+    { id: 'messages', label: () => m.cfs_tab_messages(), icon: 'MessageCircle' },
+    { id: 'reveals', label: () => m.cfs_tab_reveals(), icon: 'Eye' },
+    { id: 'settings', label: () => m.cfs_tab_settings(), icon: 'Gears' },
+  ],
+
+  '/message-search': [
+    { id: 'search', label: () => m.ms_tab_search(), icon: 'search' },
+    { id: 'settings', label: () => m.ms_tab_settings(), icon: 'settings' },
+  ],
+
   // ── Staff ─────────────────────────────────────────────────────────────────
   '/staff-management': [
     { id: 'members', label: () => m.sm_tab_members(), icon: 'users' },
@@ -259,6 +330,21 @@ export const PAGE_TABS: Record<string, PageTabConfig[]> = {
     { id: 'absence', label: () => m.pl_tab_absences(), icon: 'calendar' },
     { id: 'call', label: () => m.pl_tab_calls(), icon: 'phone' },
     { id: 'task', label: () => m.pl_tab_tasks(), icon: 'check-square' },
+  ],
+
+  '/recruitment': [
+    { id: 'candidatures', label: () => m.recruit_tab_applications(), icon: 'people' },
+    { id: 'google-forms', label: () => m.recruit_tab_google_forms(), icon: 'description' },
+  ],
+
+  '/wellbeing': [
+    { id: 'profiles', label: () => m.wb_tab_profiles(), icon: 'StickyNote' },
+    { id: 'cases', label: () => m.wb_tab_cases(), icon: 'folder' },
+    { id: 'stats', label: () => m.wb_tab_stats(), icon: 'BarChart3' },
+    { id: 'resources', label: () => m.wb_tab_resources(), icon: 'heart' },
+    { id: 'custom', label: () => m.wb_tab_custom(), icon: 'SlidersHorizontal' },
+    { id: 'access', label: () => m.wb_tab_access(), icon: 'eye' },
+    { id: 'settings', label: () => m.wb_tab_settings(), icon: 'settings' },
   ],
 
   // ── Configuration ─────────────────────────────────────────────────────────
@@ -310,15 +396,17 @@ export const PAGE_TABS: Record<string, PageTabConfig[]> = {
  *
  * Les pages lisent leurs onglets ici plutôt que de les réécrire : la barre
  * affichée et la palette de commandes ne peuvent plus diverger. `visible`
- * retire les onglets qu'un rôle ne doit pas voir.
+ * retire les onglets qu'un rôle ne doit pas voir, `badges` pose une pastille
+ * (un nombre, « Modifié »...) sur ceux qui en ont une.
  */
 export function pageTabItems(
   pageHref: string,
   visible: (id: string) => boolean = () => true,
-): { id: string; label: string; icon?: string }[] {
+  badges: Record<string, string | number | undefined> = {},
+): { id: string; label: string; icon?: string; badge?: string | number }[] {
   return (PAGE_TABS[pageHref] ?? [])
     .filter((tab) => visible(tab.id))
-    .map((tab) => ({ id: tab.id, label: tab.label(), icon: tab.icon }));
+    .map((tab) => ({ id: tab.id, label: tab.label(), icon: tab.icon, badge: badges[tab.id] }));
 }
 
 /**

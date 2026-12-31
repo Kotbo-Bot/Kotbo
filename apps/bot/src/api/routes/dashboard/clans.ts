@@ -1,11 +1,15 @@
 import type { Prisma } from '@prisma/client';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import type { Client } from 'discord.js';
 import prisma from '../../../utils/db.js';
+import { getBotRoleAccess } from '../../../utils/botRoleAccess.js';
 import { upsertRetryingRace } from '../../../utils/upsertRetry.js';
 import { logger } from '../../../utils/logger.js';
 import { getGuildName, pushAudit, broadcastDashboardStateChange } from '../../shared.js';
-import { clanTasks, runDistribution, runClear, runClanArtifactCleanup, handleEndSeason, settleRaidBeforeSeasonEnd } from '../../../services/community/clanService.js';
+import { busyTaskError, clanTasks, runDistribution, runClear, runClanArtifactCleanup, handleEndSeason, settleRaidBeforeSeasonEnd } from '../../../services/community/clanService.js';
+import { contributorName, presentSeasonResults, readSeasonContributions, replaceLeaderRoles } from '../../../services/community/clanSeasonLeaders.js';
+import { clanSeasonResults, withRefunds } from '../../../services/community/clanSeasonPolicy.js';
+import type { BetSettlement, FullBet } from '../../../services/community/clanBetService.js';
 import { previewRebalance, runRebalance, RebalanceInputError } from '../../../services/community/clanRebalanceService.js';
 import { REBALANCE_MODES } from '../../../services/community/clanRebalancePolicy.js';
 import { memberProfileIdentity } from '../../../services/moderation/memberIdentityService.js';
@@ -43,6 +47,31 @@ export function createClansRouter(client: Client) {
   const base = '/api/dashboard/guilds/:guildId';
   const gate = guildRoute(client);
 
+  async function answerBetDecision(
+    c: Context,
+    settled: BetSettlement,
+    action: string,
+    describe: (bet: FullBet) => string,
+  ): Promise<Response> {
+    if (!settled.ok) {
+      // Le message du bot cite le statut brut de la base : il n'aide pas à l'écran.
+      if (settled.reason === 'busy' || settled.reason === 'not-active') return send(c, { error: 'Ce pari vient d\'être traité.' }, 409);
+      return send(c, { error: settled.message }, settled.reason === 'not-found' ? 404 : 400);
+    }
+    const guildId = c.req.param('guildId') as string;
+    const user = c.var.dashboardUser;
+    await pushAudit(guildId, {
+      user: `${user.username} (${user.userId})`,
+      action,
+      context: getGuildName(client, guildId),
+      module: 'Clans',
+      eventType: 'Manuel',
+      details: describe(settled.bet),
+      channelId: null,
+    });
+    broadcastDashboardStateChange(guildId, 'clans_updated');
+    return send(c, { success: true });
+  }
 
   router.get(`${base}/clans`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
@@ -132,6 +161,8 @@ export function createClansRouter(client: Client) {
         clanSeasonEndsAt: guildData.clanSeasonEndsAt,
         ...normalizeClanBetSettings(guildData),
         clans: clansWithStats,
+        // La page signale un rôle de clan ou de chef que le bot ne pourra pas donner.
+        botRoleAccess: discordGuild ? await getBotRoleAccess(discordGuild) : null,
         taskInProgress,
       });
     } catch (err) {
@@ -562,6 +593,7 @@ export function createClansRouter(client: Client) {
     if (RESERVED_SUBACTIONS.has(subAction)) return send(c, { error: 'Route introuvable' }, 404);
     try {
       const clanId = subAction;
+      if (clanTasks.has(guildId)) return send(c, { error: busyTaskError(guildId).message }, 409);
 
       // Une mise garde le clan du parieur : sans lui, gain et remboursement se perdent.
       const openBet = await prisma.clanBetParticipant.findFirst({
@@ -752,6 +784,10 @@ export function createClansRouter(client: Client) {
     const user = c.var.dashboardUser;
     const auditUser = `${user.username} (${user.userId})`;
     try {
+      // Une distribution ou un rééquilibrage continuerait à donner les rôles de clans
+      // que cette route vient de supprimer.
+      if (clanTasks.has(guildId)) return send(c, { error: busyTaskError(guildId).message }, 409);
+
       // 0. Le nettoyage des QG a besoin des clans avant que la base ne soit
       // vidée. Les rôles des membres ne sont pas touchés : un reset des données
       // ne défait pas l'appartenance des gens à leur clan.
@@ -878,30 +914,18 @@ export function createClansRouter(client: Client) {
         logger.error('ClansAPI', `Retour arrière des paris et dettes de ${guildId} impossible :`, betErr);
       }
 
-      // 1. Trouver le vainqueur de la saison restoredSeason (si >= 1)
-      let restoredWinningClanId: string | null = null;
-      if (restoredSeason >= 1) {
-        const clans = await prisma.clan.findMany({ where: { guildId } });
-        let maxXp = 0;
-        for (const clan of clans) {
-          const aggregate = await prisma.clanMemberContribution.aggregate({
-            where: { guildId, clanId: clan.id, season: restoredSeason },
-            _sum: { xp: true }
-          });
-          const xp = aggregate._sum.xp ?? 0;
-          if (xp > maxXp) {
-            maxXp = xp;
-            restoredWinningClanId = clan.id;
-          }
-        }
-      }
+      // 1. Rétablir les résultats de la saison précédente, selon la règle de la clôture.
+      // Avant la saison 1, il n'y a ni ligne à lire ni vainqueur.
+      const clans = await prisma.clan.findMany({ where: { guildId } });
+      const contributions = await readSeasonContributions(guildId, restoredSeason);
+      const restored = clanSeasonResults(clans, contributions);
 
       // 2. Mettre à jour la guilde et supprimer les contributions de la saison annulée en BDD
       await prisma.guild.update({
         where: { id: guildId },
         data: {
           currentClanSeason: targetSeason,
-          lastWinningClanId: restoredWinningClanId,
+          lastWinningClanId: restored.winners.map((clan) => clan.id).join(',') || null,
           clanSeasonStartsAt: null,
           clanSeasonEndsAt: null,
         }
@@ -914,52 +938,23 @@ export function createClansRouter(client: Client) {
         where: { guildId, season: currentSeason }
       });
 
-      // 3. Rétablir les rôles de chefs et renommer les QG Discord en arrière-plan
-      (async () => {
-        const clans = await prisma.clan.findMany({ where: { guildId } });
-        const discordGuild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
-        if (!discordGuild) return;
-
-        // Retirer les chefs actuels
-        for (const clan of clans) {
-          if (clan.leaderRoleId) {
-            const role = discordGuild.roles.cache.get(clan.leaderRoleId) || await discordGuild.roles.fetch(clan.leaderRoleId).catch(() => null);
-            if (role) {
-              const members = Array.from(role.members.values());
-              await Promise.all(members.map(m => m.roles.remove(clan.leaderRoleId!, "Annulation clôture saison").catch(() => null)));
-            }
-          }
-        }
-
-        // Rétablir les chefs de restoredSeason
-        if (guild.clanRewardLeaderRole && restoredSeason >= 1) {
-          for (const clan of clans) {
-            if (clan.leaderRoleId) {
-              // Même règle qu'à la clôture : un clan dont le score a été ramené
-              // à zéro ne sacre personne. Les lignes des membres survivent au
-              // retrait manuel, donc le seul total fait foi.
-              const totalXp = (await prisma.clanMemberContribution.aggregate({
-                where: { guildId, clanId: clan.id, season: restoredSeason },
-                _sum: { xp: true },
-              }))._sum.xp ?? 0;
-              if (totalXp <= 0) continue;
-
-              const top = await prisma.clanMemberContribution.findFirst({
-                where: { guildId, clanId: clan.id, season: restoredSeason, userId: { not: CLAN_WIDE_USER_ID } },
-                orderBy: { xp: 'desc' }
-              });
-              if (top && top.xp > 0) {
-                const member = discordGuild.members.cache.get(top.userId) || await discordGuild.members.fetch(top.userId).catch(() => null);
-                if (member) {
-                  await member.roles.add(clan.leaderRoleId, `Rétablissement chef saison ${restoredSeason}`).catch(() => null);
-                }
-              }
-            }
-          }
-        }
-      })().catch((err) => {
-        logger.error('ClansAPI', 'Error updating Discord elements during rollback:', err);
-      });
+      // 3. Rétablir les rôles de chefs en arrière-plan. Récompense éteinte, la clôture n'y a
+      // pas touché : son annulation n'a rien à défaire.
+      if (guild.clanRewardLeaderRole) {
+        void (async () => {
+          const discordGuild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
+          if (!discordGuild) return;
+          await replaceLeaderRoles({
+            guild: discordGuild,
+            clans,
+            leaders: (await presentSeasonResults({ guild: discordGuild, clans, contributions })).leaders,
+            removeReason: 'Annulation clôture saison',
+            addReason: () => `Rétablissement chef saison ${restoredSeason}`,
+          });
+        })().catch((err) => {
+          logger.error('ClansAPI', 'Error updating Discord elements during rollback:', err);
+        });
+      }
 
       // 4. Audit
       await pushAudit(guildId, {
@@ -982,6 +977,89 @@ export function createClansRouter(client: Client) {
   });
 
   //
+  // Ce que donnerait la clôture à cet instant, montré avant de la confirmer.
+  router.get(`${base}/clans/season-preview`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    try {
+      const settings = await prisma.guild.findUnique({
+        where: { id: guildId },
+        select: { currentClanSeason: true, clanRewardGiveaway: true, clanRewardXpBoost: true, clanRewardXpBoostRate: true, clanRewardLeaderRole: true },
+      });
+      const discordGuild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
+      if (!settings || !discordGuild) return send(c, { error: 'Serveur introuvable.' }, 404);
+
+      const season = settings.currentClanSeason;
+      const [{ previewSeasonRefunds }, { hasOpenClanRaid }] = await Promise.all([
+        import('../../../services/community/clanBetService.js'),
+        import('../../../services/features/rpg/rpgRaidService.js'),
+      ]);
+      const [clans, contributions, { openBets, refunds }, raidOpen] = await Promise.all([
+        prisma.clan.findMany({ where: { guildId } }),
+        readSeasonContributions(guildId, season),
+        previewSeasonRefunds(guildId, season),
+        hasOpenClanRaid(guildId),
+      ]);
+      const { ranking, winners, bestTotal, leaders } = await presentSeasonResults({
+        guild: discordGuild, clans, contributions: withRefunds(contributions, refunds),
+      });
+
+      return send(c, {
+        season,
+        winners: winners.map((clan) => clan.name),
+        bestTotal,
+        leaders: await Promise.all(ranking.flatMap(({ clan }) => {
+          const best = leaders.get(clan.id);
+          return best ? [Promise.all(best.userIds.map((id) => contributorName(discordGuild, id)))
+            .then((names) => ({ clan: clan.name, members: names.map((name, i) => name ?? best.userIds[i]) }))] : [];
+        })),
+        openBets,
+        raidOpen,
+        rewards: {
+          giveaway: settings.clanRewardGiveaway,
+          xpBoostPercent: settings.clanRewardXpBoost ? Math.round((settings.clanRewardXpBoostRate - 1) * 100) : null,
+          leaderRole: settings.clanRewardLeaderRole,
+        },
+      });
+    } catch (err) {
+      logger.error('ClansAPI', 'Error previewing clan season end:', err);
+      return fail(c, err, 'Erreur lors de l\'aperçu de la clôture.', 'ClansAPI');
+    }
+  });
+
+  // Une saison terminée, avec les résultats que donne aussi `/clan historique` : le meilleur
+  // contributeur y reste nommé même parti, pour que le passé ne change pas.
+  router.get(`${base}/clans/seasons/:season`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    const season = Number(c.req.param('season'));
+    try {
+      const settings = await prisma.guild.findUnique({ where: { id: guildId }, select: { currentClanSeason: true } });
+      if (!Number.isInteger(season) || season < 1 || season >= (settings?.currentClanSeason ?? 1)) {
+        return send(c, { error: 'Cette saison n\'est pas terminée ou n\'existe pas.' }, 404);
+      }
+      const clans = await prisma.clan.findMany({ where: { guildId }, select: { id: true, name: true } });
+      const { ranking, winners, leaders } = clanSeasonResults(clans, await readSeasonContributions(guildId, season));
+
+      const discordGuild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
+      const nameOf = async (userId: string) => ({ userId, displayName: discordGuild ? await contributorName(discordGuild, userId) : null });
+      return send(c, {
+        season,
+        ranking: await Promise.all(ranking.map(async ({ clan, total }) => {
+          const best = leaders.get(clan.id);
+          return {
+            id: clan.id,
+            name: clan.name,
+            total,
+            won: winners.includes(clan),
+            best: best ? { xp: best.xp, members: await Promise.all(best.userIds.map(nameOf)) } : null,
+          };
+        })),
+      });
+    } catch (err) {
+      logger.error('ClansAPI', 'Error fetching clan season:', err);
+      return fail(c, err, 'Erreur lors de la lecture de la saison.', 'ClansAPI');
+    }
+  });
+
   // Alimente l'onglet Paris : les paris récents et les dettes ouvertes. Les
   // dettes vivent hors saison, elles sont donc listées telles quelles et pas
   // filtrées sur la saison en cours.
@@ -1062,6 +1140,7 @@ export function createClansRouter(client: Client) {
             status: bet.status,
             sides: bet.sides.map((side) => ({
               id: side.id,
+              position: side.position,
               label: side.label,
               capacity: side.capacity,
               won: side.id === bet.winningSideId,
@@ -1154,6 +1233,34 @@ export function createClansRouter(client: Client) {
     } catch (err) {
       logger.error('ClansAPI', 'Error clearing clan point debt:', err);
       return fail(c, err, 'Erreur lors de l\'effacement de la dette.', 'ClansAPI');
+    }
+  });
+
+  // Trancher et annuler empruntent le chemin du bot : verrou, versement, annonce et fil compris.
+  router.post(`${base}/clans/bets/:betId/resolve`, ...gate, async (c) => {
+    try {
+      const side = (await readBody<{ side?: unknown }>(c))?.side;
+      if (typeof side !== 'number' || !Number.isInteger(side) || side < 0) {
+        return send(c, { error: 'Choisissez le camp gagnant.' }, 400);
+      }
+      const { settleBetBySide } = await import('../../../services/community/clanBetService.js');
+      const settled = await settleBetBySide({ client, guildId: c.req.param('guildId'), betId: c.req.param('betId'), side, resolvedById: c.var.dashboardUser.userId });
+      return await answerBetDecision(c, settled, 'Verdict de pari', (bet) =>
+        `Pari « ${bet.subject} » tranché en faveur de « ${bet.sides.find((entry) => entry.id === bet.winningSideId)?.label ?? '?'} ».`);
+    } catch (err) {
+      logger.error('ClansAPI', 'Error resolving clan bet:', err);
+      return fail(c, err, 'Erreur lors du verdict du pari.', 'ClansAPI');
+    }
+  });
+
+  router.post(`${base}/clans/bets/:betId/void`, ...gate, async (c) => {
+    try {
+      const { voidBetById } = await import('../../../services/community/clanBetService.js');
+      const settled = await voidBetById({ client, guildId: c.req.param('guildId'), betId: c.req.param('betId'), resolvedById: c.var.dashboardUser.userId });
+      return await answerBetDecision(c, settled, 'Annulation de pari', (bet) => `Pari « ${bet.subject} » annulé, mises rendues.`);
+    } catch (err) {
+      logger.error('ClansAPI', 'Error voiding clan bet:', err);
+      return fail(c, err, 'Erreur lors de l\'annulation du pari.', 'ClansAPI');
     }
   });
 

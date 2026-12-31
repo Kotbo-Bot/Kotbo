@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { router } from 'tinro';
+  import { pageTabItems } from '../lib/config/pageTabs';
+  import { activePageTab, openPageTab } from '../lib/tabRouting';
   import ChannelSelect from '../lib/components/ChannelSelect.svelte';
   /**
    * Starlight : les messages qui font réagir passent à la une.
@@ -58,7 +61,7 @@
   import Callout from '../lib/components/ui/Callout.svelte';
   import Button from '../lib/components/ui/Button.svelte';
   import Field from '../lib/components/ui/Field.svelte';
-  import Tabs, { type TabItem } from '../lib/components/ui/Tabs.svelte';
+  import Tabs from '../lib/components/ui/Tabs.svelte';
   import FilterPills from '../lib/components/ui/FilterPills.svelte';
   import {
     blockStarboardEntry,
@@ -72,7 +75,6 @@
 
   type Tab = 'overview' | 'entries' | 'settings';
 
-  let activeTab = $state<Tab>('overview');
   let loading = $state(true);
   let data = $state<StarboardOverview | null>(null);
 
@@ -266,11 +268,12 @@
     })
     : []);
 
-  const tabItems = $derived<TabItem[]>([
-    { id: 'overview', label: m.starboard_tab_overview(), icon: 'Star', badge: advice.length > 0 ? String(advice.length) : undefined },
-    { id: 'entries', label: m.starboard_tab_entries(), icon: 'List' },
-    { id: 'settings', label: m.starboard_tab_settings(), icon: 'Gears', badge: !settingsValid ? m.starboard_tab_to_fix() : configDirty ? m.starboard_tab_modified() : undefined },
-  ]);
+  const tabItems = $derived(pageTabItems('/starboard', undefined, {
+    overview: advice.length > 0 ? String(advice.length) : undefined,
+    settings: !settingsValid ? m.starboard_tab_to_fix() : configDirty ? m.starboard_tab_modified() : undefined,
+  }));
+  const activeTab = $derived(activePageTab('/starboard', tabItems, $router.path) as Tab);
+  const openTab = (id: Tab) => openPageTab('/starboard', tabItems, id);
 
   const periodOptions = $derived([
     { value: 'week' as const, label: m.starboard_period_week() },
@@ -376,7 +379,7 @@
     memberFilter = filter.member ?? null;
     period = filter.best ? 'month' : 'all';
     sort = filter.best ? 'score' : 'recent';
-    activeTab = 'entries';
+    openTab('entries');
     void loadEntries(true);
   }
 
@@ -622,14 +625,14 @@
     <Callout variant="warning" title={m.starboard_advice_no_channel_title()}>
       <p>{m.starboard_advice_no_channel_desc()}</p>
       {#snippet actions()}
-        <Button size="sm" icon="Gears" onclick={() => activeTab = 'settings'}>{m.starboard_advice_channel_action()}</Button>
+        <Button size="sm" icon="Gears" onclick={() => openTab('settings')}>{m.starboard_advice_channel_action()}</Button>
       {/snippet}
     </Callout>
   {:else if code === 'CHANNEL_GONE'}
     <Callout variant="danger" title={m.starboard_advice_channel_gone_title()}>
       <p>{m.starboard_advice_channel_gone_desc()}</p>
       {#snippet actions()}
-        <Button size="sm" icon="Gears" onclick={() => activeTab = 'settings'}>{m.starboard_advice_channel_action()}</Button>
+        <Button size="sm" icon="Gears" onclick={() => openTab('settings')}>{m.starboard_advice_channel_action()}</Button>
       {/snippet}
     </Callout>
   {:else if code === 'MISSING_PERMISSIONS'}
@@ -640,14 +643,14 @@
     <Callout variant="info" title={m.starboard_advice_quiet_title({ days: STARBOARD_STATS_DAYS })}>
       <p>{m.starboard_advice_quiet_desc()}</p>
       {#snippet actions()}
-        <Button size="sm" icon="Gears" onclick={() => activeTab = 'settings'}>{m.starboard_advice_threshold_action()}</Button>
+        <Button size="sm" icon="Gears" onclick={() => openTab('settings')}>{m.starboard_advice_threshold_action()}</Button>
       {/snippet}
     </Callout>
   {:else if code === 'BUSY'}
     <Callout variant="info" title={m.starboard_advice_busy_title()}>
       <p>{m.starboard_advice_busy_desc({ count: STARBOARD_BUSY_PER_DAY })}</p>
       {#snippet actions()}
-        <Button size="sm" icon="Gears" onclick={() => activeTab = 'settings'}>{m.starboard_advice_threshold_action()}</Button>
+        <Button size="sm" icon="Gears" onclick={() => openTab('settings')}>{m.starboard_advice_threshold_action()}</Button>
       {/snippet}
     </Callout>
   {/if}
@@ -671,7 +674,7 @@
   <!-- Sur grand écran, l'état du module reste à côté du contenu, quel que soit l'onglet. -->
   <div class="lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-6">
     <div class="min-w-0">
-      <Tabs label={m.starboard_tabs_label()} tabs={tabItems} active={activeTab} onchange={(id) => activeTab = id as Tab} class="mb-6" />
+      <Tabs label={m.starboard_tabs_label()} tabs={tabItems} active={activeTab} onchange={(id) => openTab(id as Tab)} class="mb-6" />
 
       {#if loading}
         <div class="space-y-6">

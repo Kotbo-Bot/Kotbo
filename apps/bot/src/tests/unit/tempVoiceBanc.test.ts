@@ -401,7 +401,7 @@ function ephemeresVisibles(m: FauxDiscord): Record<string, number> {
 // ─── Les invariants de chaque cellule ───
 
 /** Actions que l'écouteur ouvre à tous (miroir de `ACTIONS_OUVERTES` de tempVoice.ts). */
-const ACTIONS_OUVERTES = new Set(['claim', 'reclamer', 'demander', 'propriete', 'ecr_appliquer', 'ecr_garder', 'ecr_jamais']);
+const ACTIONS_OUVERTES = new Set(['claim', 'reclamer', 'demander', 'propriete', 'leader', 'ecr_appliquer', 'ecr_garder', 'ecr_jamais']);
 
 function problemes(r: Rapport, ctx: { langue: Langue; acteur: string; salonId: string; action: string; refusAttendu: boolean }): string[] {
   const p: string[] = [...r.erreursBanc.map((e) => `BANC : ${e}`)];

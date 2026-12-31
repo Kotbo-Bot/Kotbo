@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { router } from 'tinro';
+  import { pageTabItems } from '../lib/config/pageTabs';
+  import { activePageTab, openPageTab } from '../lib/tabRouting';
   import { onDestroy, onMount, tick } from 'svelte';
   import { MediaQuery, SvelteSet } from 'svelte/reactivity';
   import { lotteryCopy, lotteryPublishBlocker, type LotterySettings } from '@kotbo/shared';
@@ -32,7 +35,7 @@
   import Button from '../lib/components/ui/Button.svelte';
   import Callout from '../lib/components/ui/Callout.svelte';
   import DiscordEventsCallout from '../lib/components/DiscordEventsCallout.svelte';
-  import Tabs, { type TabItem } from '../lib/components/ui/Tabs.svelte';
+  import Tabs from '../lib/components/ui/Tabs.svelte';
   import LotteryEditorModal from '../lib/components/lottery/LotteryEditorModal.svelte';
   import LotteryStatsModal from '../lib/components/lottery/LotteryStatsModal.svelte';
   import LotteryOverviewPanel from '../lib/components/lottery/LotteryOverviewPanel.svelte';
@@ -44,7 +47,6 @@
 
   type Tab = 'current' | 'history' | 'overview';
 
-  let activeTab = $state<Tab>('current');
   let loading = $state(true);
   let data = $state<LotteriesData | null>(null);
   let textChannels = $state<Array<{ id: string; name: string }>>([]);
@@ -96,12 +98,13 @@
   const firstAwaitingPrize = $derived(lotteries.find((lottery) => lottery.winners.some((winner) => !winner.paidAt)));
   const currencyLabel = $derived(data ? `${data.currency.emoji} ${data.currency.name}`.trim() : '');
 
-  const tabItems = $derived<TabItem[]>([
-    { id: 'current', label: m.lot_tab_current(), icon: 'Ticket', badge: current.length || undefined },
-    { id: 'history', label: m.lot_tab_history(), icon: 'Clock', badge: history.length || undefined },
-    // Le bilan montre ce que chaque membre a joué : réservé aux admins, comme l'API.
-    ...(canManage ? [{ id: 'overview', label: m.lot_tab_overview(), icon: 'BarChart3' }] : []),
-  ]);
+  // Le bilan montre ce que chaque membre a joué : réservé aux admins, comme l'API.
+  const tabItems = $derived(pageTabItems('/lotteries', (id) => id !== 'overview' || canManage, {
+    current: current.length || undefined,
+    history: history.length || undefined,
+  }));
+  const activeTab = $derived(activePageTab('/lotteries', tabItems, $router.path) as Tab);
+  const openTab = (id: Tab) => openPageTab('/lotteries', tabItems, id);
 
   const STATUS: Record<Lottery['status'], { label: () => string; cls: string }> = {
     DRAFT: { label: () => m.lot_status_draft(), cls: 'bg-surface-container-high/40 text-on-surface-variant border-outline-variant/20' },
@@ -289,7 +292,7 @@
   async function focusLottery(lottery: Lottery | undefined) {
     if (!lottery) return;
     statusOpen = false;
-    activeTab = lottery.status === 'OPEN' || lottery.status === 'DRAFT' ? 'current' : 'history';
+    openTab(lottery.status === 'OPEN' || lottery.status === 'DRAFT' ? 'current' : 'history');
     expanded.add(lottery.id);
     await tick();
     document.getElementById(`lottery-${lottery.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -604,7 +607,7 @@
 
   <div class="lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-6">
     <div class="min-w-0">
-      <Tabs label={m.lot_tabs_label()} tabs={tabItems} active={activeTab} onchange={(id) => activeTab = id as Tab} class="mb-6" />
+      <Tabs label={m.lot_tabs_label()} tabs={tabItems} active={activeTab} onchange={(id) => openTab(id as Tab)} class="mb-6" />
 
       {#if loading}
         <div class="space-y-6">
