@@ -34,10 +34,10 @@ export function registerAutoModRoutes(): void {
     const now = Date.now();
     const user = (n: number, name: string) => ({ userId: `demo-user-${n}`, name, avatar: null });
     const events = [
-      { ruleName: 'Kotbo AutoMod - Liens', managed: true, action: 'BLOCK', keyword: '*bit.ly/*', u: user(1, 'Lina') },
-      { ruleName: 'Règle du serveur - Spoilers', managed: false, action: 'ALERT', keyword: 'spoil', u: user(2, 'Max') },
-      { ruleName: 'Kotbo AutoMod - Invitations', managed: true, action: 'BLOCK', keyword: '*discord.gg/*', u: user(1, 'Lina') },
-    ].map((e, i) => ({ id: `demo-${i}`, ruleId: e.ruleName, ruleName: e.ruleName, triggerType: 1, action: e.action, channelId: null, keyword: e.keyword, content: null, managed: e.managed, createdAt: new Date(now - i * 3_600_000).toISOString(), user: e.u }));
+      { ruleName: 'Kotbo AutoMod - Liens', managed: true, action: 'BLOCK', keyword: '*bit.ly/*', text: 'promo ici bit.ly/nitro', hit: 'bit.ly/nitro', u: user(1, 'Lina') },
+      { ruleName: 'Règle du serveur - Spoilers', managed: false, action: 'ALERT', keyword: 'spoil', text: 'attention spoil du dernier épisode', hit: 'spoil', u: user(2, 'Max') },
+      { ruleName: 'Kotbo AutoMod - Invitations', managed: true, action: 'BLOCK', keyword: '*discord.gg/*', text: 'venez sur discord.gg/abcd', hit: 'discord.gg/abcd', u: user(1, 'Lina') },
+    ].map((e, i) => ({ id: `demo-${i}`, ruleId: e.ruleName, ruleName: e.ruleName, triggerType: 1, action: e.action, channelId: null, keyword: e.keyword, content: e.text, matchedContent: e.hit, managed: e.managed, createdAt: new Date(now - i * 3_600_000).toISOString(), user: e.u }));
     return {
       days: 7,
       total: events.length,
