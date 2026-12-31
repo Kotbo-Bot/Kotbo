@@ -10,6 +10,7 @@
  * 2. Ce que le bot annonce doit s'être produit : le résultat de chaque appel
  *    est vérifié avant la réponse.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   Client,
   Events,
@@ -26,6 +27,7 @@ import {
   TextInputBuilder,
   TextInputStyle,
   PermissionFlagsBits,
+  RESTJSONErrorCodes,
   MessageFlags,
   MessageFlagsBitField,
   OverwriteType,
@@ -48,6 +50,8 @@ import { kotboEventBus } from '@kotbo/core';
 import { sendLogEmbed } from '../utils/logDispatch.js';
 import { E } from '../utils/emojis.js';
 import { RENAME_TIMEOUT_MS, settleWithin } from '../utils/discord.js';
+import { fetchOrGone } from '../utils/fetchOrGone.js';
+import { withLock } from '../utils/keyedLock.js';
 import { cache, getCachedGuild } from '../utils/cache.js';
 import { annoncerIntentionVocale } from '../services/moderation/voiceIntentRegistry.js';
 import { containsBannedWord, loadBannedWords } from '../services/moderation/bannedWordsService.js';
@@ -201,14 +205,23 @@ export interface EntreeSalonTemporaire {
 export const tempChannels = new Map<string, EntreeSalonTemporaire>();
 
 /**
- * Sérialise les changements de propriétaire, salon par salon : deux transferts
- * simultanés liraient le même propriétaire sortant et n'en révoqueraient qu'un.
+ * Sérialise les changements d'un salon : deux transferts simultanés liraient le
+ * même propriétaire sortant et n'en révoqueraient qu'un.
  */
 const ownershipQueue = new Map<string, Promise<unknown>>();
 
+/** Le tour de file en cours. Une minuterie lancée pendant le tour en hérite : `actif` dit s'il dure encore. */
+const tourDeFile = new AsyncLocalStorage<{ channelId: string; actif: boolean }>();
+
 function serializeByChannel<T>(channelId: string, task: () => Promise<T>): Promise<T> {
+  const tenu = tourDeFile.getStore();
+  // Déjà dans la file de ce salon : attendre son tour serait attendre sa propre fin.
+  if (tenu?.actif && tenu.channelId === channelId) return task();
+
+  const tour = { channelId, actif: true };
+  const run = () => tourDeFile.run(tour, task).finally(() => { tour.actif = false; });
   const previous = ownershipQueue.get(channelId) ?? Promise.resolve();
-  const next = previous.then(task, task);
+  const next = previous.then(run, run);
   // La file ne retient que l'ordre : une erreur ne doit pas la bloquer.
   const settled = next.then(() => undefined, () => undefined);
   ownershipQueue.set(channelId, settled);
@@ -730,25 +743,34 @@ async function isProtectedTarget(guildId: string, target: GuildMember): Promise<
   return isStaff(guildId, target);
 }
 
+/** Vrai si le salon n'existe plus, y compris quand il avait déjà disparu. */
+function supprimerSurDiscord(channel: VoiceChannel, reason: string): Promise<boolean> {
+  return channel.delete(reason).then(() => true).catch((err: unknown) => {
+    if ((err as { code?: unknown } | null)?.code === RESTJSONErrorCodes.UnknownChannel) return true;
+    logger.warn('TempVoice', `Impossible de supprimer le salon ${channel.id} :`, err);
+    return false;
+  });
+}
+
+/**
+ * Un salon temporaire a disparu : ses demandes en attente, ses marques
+ * d'origine et son historique de renommage aussi, sans laisser de ligne
+ * orpheline que plus rien ne référencerait.
+ */
+async function purgerSalon(channel: VoiceChannel): Promise<void> {
+  oublierProprieteSalon(channel);
+  tempChannels.delete(channel.id);
+  await prisma.tempVoiceChannel.delete({ where: { id: channel.id } }).catch(() => null);
+}
+
 async function closeTempChannel(channel: VoiceChannel, reason: string, locale: BotLocale): Promise<boolean> {
   // Discord d'abord : l'état n'est purgé que si la suppression a abouti, sans
   // quoi un salon refusé survivrait sans que rien ne le référence - pas même le
   // balayage, qui lit la base.
-  const deleted = await channel.delete(reason).then(() => true).catch((err: unknown) => {
-    logger.warn('TempVoice', `Impossible de supprimer le salon ${channel.id} :`, err);
-    return false;
-  });
-
-  if (!deleted) return false;
-
+  // Lu avant : `ChannelDelete` peut purger l'entrée pendant l'appel.
   const proprietaireId = tempChannels.get(channel.id)?.creatorId ?? null;
-  annulerPropriete(channel, 'suppression');
-  tempChannels.delete(channel.id);
-  // Un salon temporaire disparaît ; ses demandes en attente, ses marques
-  // d'origine et son historique de renommage aussi, sans laisser de ligne
-  // orpheline que plus rien ne référencerait.
-  oublierSalon(channel.guild?.id ?? '', channel.id);
-  await prisma.tempVoiceChannel.delete({ where: { id: channel.id } }).catch(() => null);
+  if (!await supprimerSurDiscord(channel, reason)) return false;
+  await purgerSalon(channel);
   // La raison d'audit donnée par l'appelant dit déjà pourquoi, dans la langue du serveur.
   await journaliserSuppression(channel.guild, channel.id, channel.parentId, proprietaireId, reason, locale);
   return true;
@@ -834,6 +856,49 @@ async function reparerPresencesAuDemarrage(
   }
 }
 
+type LigneSalon = NonNullable<Awaited<ReturnType<typeof prisma.tempVoiceChannel.findUnique>>>;
+
+/**
+ * L'entrée d'un salon telle que la base la garde.
+ *
+ * `writeMode` ne se déduit d'aucune surcharge en « ceux qui sont en vocal » ;
+ * `null` = salon d'avant la colonne, le mode reste déduit. De même pour le
+ * générateur d'origine : sans lui, le salon hérite de la présentation du serveur.
+ */
+export function entreeDepuisLigne(ligne: LigneSalon): EntreeSalonTemporaire {
+  const exceptions = normaliserExceptionsEcriture(ligne.writeExceptions);
+  return {
+    creatorId: ligne.creatorId,
+    ...(estModeEcriture(ligne.writeMode) ? { modeEcriture: ligne.writeMode } : {}),
+    ...(typeof ligne.generatorChannelId === 'string' ? { generateurId: ligne.generatorChannelId } : {}),
+    ...(Object.keys(exceptions).length > 0 ? { exceptionsEcriture: exceptions } : {}),
+    ...(ligne.visibility ? { visibility: normaliserVisibilite(ligne.visibility) } : {}),
+  };
+}
+
+/** Remet un salon en mémoire. Un clic a pu le reprendre avant le balayage : son entrée est gardée. */
+function reprendreEntree(ligne: LigneSalon): EntreeSalonTemporaire {
+  const connue = tempChannels.get(ligne.id);
+  if (connue) return connue;
+  const entree = entreeDepuisLigne(ligne);
+  tempChannels.set(ligne.id, entree);
+
+  // Ce qui a expiré pendant l'arrêt n'est pas rechargé : le temps a continué de passer.
+  const maintenant = Date.now();
+  const historique = normaliserHistoriqueRenommage(ligne.renameHistory, maintenant);
+  if (historique.length > 0) historiquesRenommage.set(ligne.id, historique);
+  registreDemandes.importerSalon(ligne.guildId, ligne.id, ligne.accessRequests, maintenant);
+  return entree;
+}
+
+/** L'entrée du salon, relue en base si le bot vient de démarrer et ne l'a pas encore reprise. */
+async function entreeDuSalon(salonId: string, guildId: string): Promise<EntreeSalonTemporaire | null> {
+  const connue = tempChannels.get(salonId);
+  if (connue) return connue;
+  const ligne = await prisma.tempVoiceChannel.findUnique({ where: { id: salonId } }).catch(() => null);
+  return ligne?.guildId === guildId ? reprendreEntree(ligne) : null;
+}
+
 async function sweepOrphanChannels(client: Client): Promise<void> {
   const guildIds = [...client.guilds.cache.keys()];
   if (guildIds.length === 0) return;
@@ -842,16 +907,7 @@ async function sweepOrphanChannels(client: Client): Promise<void> {
     .findMany({ where: { guildId: { in: guildIds } } })
     .catch((err: unknown) => {
       logger.error('TempVoice', 'Erreur lors de la lecture des salons temporaires :', err);
-      return [] as Array<{
-        id: string;
-        creatorId: string;
-        guildId: string;
-        writeMode: string | null;
-        renameHistory: unknown;
-        accessRequests: unknown;
-        writeExceptions: unknown;
-        visibility: string | null;
-      }>;
+      return [];
     });
 
   let restored = 0;
@@ -887,47 +943,19 @@ async function sweepOrphanChannels(client: Client): Promise<void> {
 
     // Un salon vide n'est supprimé que si le serveur le veut ; gardé, il est
     // repris comme les autres et reste à récupérer.
-    if (channel.members.size === 0 && (await lireReglagesAdmin(entry.guildId)).propriete.deleteWhenEmpty) {
+    if (presentsDuSalon(channel).length === 0 && (await lireReglagesAdmin(entry.guildId)).propriete.deleteWhenEmpty) {
       const locale = await resolveGuildLocale(channel.guild?.id ?? '', channel.guild?.preferredLocale ?? null);
       // Relu après l'attente, comme à la sortie d'un membre : un salon rejoint
       // entre-temps est repris, pas supprimé.
-      if (channel.members.size === 0) {
-        await closeTempChannel(channel, m.panel_tempvoice_audit_empty_startup({}, { locale }), locale);
+      // Suppression refusée par Discord : il est repris aussi, sinon plus rien ne le gérerait.
+      if (presentsDuSalon(channel).length === 0
+        && await closeTempChannel(channel, m.panel_tempvoice_audit_empty_startup({}, { locale }), locale)) {
         removed += 1;
         continue;
       }
     }
 
-    // « Ceux qui sont en vocal » ne se relit dans aucune surcharge : sans la
-    // colonne, il redevenait « ouvert » au redémarrage et ses surcharges de
-    // présence restaient derrière lui. `null` = salon d'avant la colonne, le
-    // mode reste déduit.
-    // Le generateur d'origine reprend avec le salon : sans lui, un redemarrage
-    // ramenait tous les salons a la presentation du serveur alors que leur ligne
-    // en base savait encore de quel generateur ils venaient. Le `as` tient au
-    // client Prisma genere qui peut preceder la migration
-    // `..._temp_voice_generator_channel` ; `undefined` vaut alors « salon
-    // d'avant la colonne », c'est-a-dire l'heritage du serveur.
-    const generateurStocke = (entry as { generatorChannelId?: string | null }).generatorChannelId;
-
-    const exceptions = normaliserExceptionsEcriture((entry as { writeExceptions?: unknown }).writeExceptions);
-    const entree: EntreeSalonTemporaire = {
-      creatorId: entry.creatorId,
-      ...(estModeEcriture(entry.writeMode) ? { modeEcriture: entry.writeMode } : {}),
-      ...(typeof generateurStocke === 'string' ? { generateurId: generateurStocke } : {}),
-      ...(Object.keys(exceptions).length > 0 ? { exceptionsEcriture: exceptions } : {}),
-      ...(entry.visibility ? { visibility: normaliserVisibilite(entry.visibility) } : {}),
-    };
-    tempChannels.set(entry.id, entree);
-
-    // Le quota de renommage et les demandes d'acces reprennent ou ils en
-    // etaient. Ce qui a expire pendant l'arret n'est pas recharge : le temps a
-    // continue de passer sans le bot.
-    const maintenant = Date.now();
-    const historique = normaliserHistoriqueRenommage(entry.renameHistory, maintenant);
-    if (historique.length > 0) historiquesRenommage.set(entry.id, historique);
-    registreDemandes.importerSalon(entry.guildId, entry.id, entry.accessRequests, maintenant);
-
+    const entree = reprendreEntree(entry);
     await reparerPresencesAuDemarrage(channel, entry.guildId, entree);
     restored += 1;
   }
@@ -989,7 +1017,7 @@ async function lireEtatSalon(channel: VoiceChannel, entree: EntreeSalonTemporair
   const stocke = await prisma.tempVoiceChannel.findUnique({ where: { id: channel.id } }).catch(() => null);
 
   const limite = channel.userLimit ?? 0;
-  const occupants = channel.members?.size ?? 0;
+  const occupants = presentsDuSalon(channel).length;
   const placesLibres = limite > 0 ? Math.max(0, limite - occupants) : null;
 
   return {
@@ -1249,6 +1277,7 @@ async function poserReglagesEnregistres(
   // Le renommage est limité par Discord : seulement si le nom change, et borné comme « Renommer ».
   await etape('nom', async () => {
     if (!r.nom || r.nom === channel.name) return false;
+    noterRenommage(channel.id);
     // `pending` : la limite de débit le posera plus tard, sans retenir la file du salon.
     const renomme = await settleWithin(channel.setName(r.nom), RENAME_TIMEOUT_MS);
     if (renomme.status === 'failed') throw renomme.error;
@@ -1728,6 +1757,16 @@ async function construirePanneau(channel: VoiceChannel, entree: EntreeSalonTempo
   }
 }
 
+/** Boutons des autres messages du bot dans le salon : récupération, demande d'accès, débordement, question d'écriture. */
+const ACTIONS_HORS_PANNEAU = /^tempvoice:(reclamer|reclam_annuler|demande_|resa_|leader|ecr_)/;
+
+/** Le composant, ou l'un de ceux qu'il contient (un conteneur V2 en imbrique), vient-il du panneau ? */
+function porteLePanneau(composant: unknown): boolean {
+  const { customId, components } = composant as { customId?: string | null; components?: unknown[] };
+  if (customId?.startsWith('tempvoice:') && !ACTIONS_HORS_PANNEAU.test(customId)) return true;
+  return components?.some(porteLePanneau) ?? false;
+}
+
 /**
  * Retrouve le message du panneau : l'identifiant mémorisé d'abord, sinon le
  * dernier message du bot qui porte un bouton `tempvoice:`.
@@ -1748,12 +1787,7 @@ async function retrouverPanneau(channel: VoiceChannel, entree: EntreeSalonTempor
   const moiId = channel.client?.user?.id;
   for (const [, message] of recents) {
     if (moiId && message.author?.id !== moiId) continue;
-    const porteLePanneau = message.components?.some((rangee) =>
-      (rangee as { components?: Array<{ customId?: string | null }> }).components?.some(
-        (composant) => composant.customId?.startsWith('tempvoice:'),
-      ),
-    );
-    if (porteLePanneau) {
+    if (message.components?.some(porteLePanneau)) {
       entree.panneauId = message.id;
       return message;
     }
@@ -1835,7 +1869,7 @@ async function reecrirePanneau(channel: VoiceChannel): Promise<void> {
   await relireSalon(channel);
 
   const panneau = await construirePanneau(channel, entree);
-  const { charge, presentation } = panneau;
+  const { presentation } = panneau;
 
   // Le panneau est posté une fois, à la création du salon, et **seulement mis à
   // jour** ensuite. Il n'est jamais supprimé ni reposté : une suppression suivie
@@ -1845,14 +1879,11 @@ async function reecrirePanneau(channel: VoiceChannel): Promise<void> {
   //
   // La mention est replacée à chaque fois, au même endroit qu'à la création :
   // une édition remplace tout le message. Une édition ne notifie jamais.
-  // ⚠️ `attachments: []` est indispensable dès qu'il y a une image : sur une
-  // ÉDITION, Discord CONSERVE les pièces jointes du message. Sans cette liste
-  // vide, la nouvelle image s'ajoute et l'ANCIENNE reste affichée — le panneau
+  // ⚠️ `attachments: []` est indispensable, image ou non : sur une ÉDITION,
+  // Discord CONSERVE les pièces jointes du message. Sans cette liste vide,
+  // l'ANCIENNE image reste affichée à côté de la nouvelle carte — le panneau
   // montre alors deux états, dont un faux.
-  const charge2 = {
-    ...chargeAvecMention(panneau, entree.creatorId),
-    ...(charge.files ? { attachments: [] } : {}),
-  };
+  const charge2: Record<string, unknown> = { ...chargeAvecMention(panneau, entree.creatorId), attachments: [] };
 
   if (presentation.composants === 'V1') {
     if (messageEstV2(message)) {
@@ -1870,6 +1901,8 @@ async function reecrirePanneau(channel: VoiceChannel): Promise<void> {
       // La charge repart telle quelle : ni conversion, ni drapeau ajouté. La
       // marque ne vaut que pour CE message — aucune autre commande du bot ne
       // change de rendu.
+      // Sans ligne de mention, l'ancienne resterait : une édition garde le `content` qu'on ne vide pas.
+      charge2.content ??= null;
       sansConversionV2(charge2);
     }
   }
@@ -2463,9 +2496,9 @@ export function arreterBalayageEcriture(): void {
 // Sous-panneaux éphémères
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Actions ouvertes à qui n'est ni propriétaire ni staff. Le MP d'écriture revoit
- *  lui-même le propriétaire : un ancien propriétaire y lit pourquoi rien ne change. */
-const ACTIONS_OUVERTES = new Set(['claim', 'reclamer', 'demander', 'propriete', 'ecr_appliquer', 'ecr_garder', 'ecr_jamais']);
+/** Actions ouvertes à qui n'est ni propriétaire ni staff. Les MP (écriture,
+ *  passation) revoient eux-mêmes le propriétaire : un ancien y lit pourquoi rien ne change. */
+const ACTIONS_OUVERTES = new Set(['claim', 'reclamer', 'demander', 'propriete', 'leader', 'ecr_appliquer', 'ecr_garder', 'ecr_jamais']);
 
 interface ContextePanneau {
   role: RoleAgissant;
@@ -2995,7 +3028,7 @@ async function ficheMembre(
 
   // « Ne plus demander », choisi par le propriétaire pour ce membre : il le lève ici.
   if (acteurId === entree.creatorId && !cible.estProprietaire
-    && (await lireNePlusDemander(guildId, entree.creatorId)).includes(cibleMembre.id)) {
+    && (await lireNePlusDemander(guildId, entree.creatorId).catch((): string[] => [])).includes(cibleMembre.id)) {
     rangeeTransfert.addComponents(avecIcone(
       new ButtonBuilder()
         .setCustomId(`tempvoice:m_redemander:${cibleMembre.id}`)
@@ -3043,29 +3076,30 @@ function libelleExceptionEcriture(choix: ChoixExceptionEcriture, locale: BotLoca
  * Pose (ou lève, `null`) l'exception d'écriture d'un membre, puis la garde en
  * base. Seul `SendMessages` de ce membre change. Lever l'exception lui rend ce
  * que le mode donne : en « ceux qui sont en vocal », un présent écrit.
- * À appeler dans `serializeByChannel`.
+ * À appeler dans `serializeByChannel`. Faux si Discord a refusé : rien n'est alors mémorisé.
  */
 async function poserExceptionEcriture(
   channel: VoiceChannel,
   entree: EntreeSalonTemporaire,
   membreId: string,
   valeur: boolean | null,
-): Promise<void> {
+): Promise<boolean> {
   const guildId = channel.guild?.id ?? '';
   await relireSalon(channel);
   const exceptions = { ...(entree.exceptionsEcriture ?? {}) };
   if (valeur === null) {
     delete exceptions[membreId];
     const parPresence = modeDuSalon(channel, entree) === 'inVoice' && presentsDuSalon(channel).includes(membreId);
-    const posee = await poserSurcharge(channel, membreId, { SendMessages: parPresence ? true : null });
-    if (posee && parPresence) originesSurcharge.marquer(guildId, channel.id, membreId, 'presence');
+    if (!await poserSurcharge(channel, membreId, { SendMessages: parPresence ? true : null })) return false;
+    if (parPresence) originesSurcharge.marquer(guildId, channel.id, membreId, 'presence');
   } else {
     exceptions[membreId] = valeur;
-    await poserSurcharge(channel, membreId, { SendMessages: valeur });
+    if (!await poserSurcharge(channel, membreId, { SendMessages: valeur })) return false;
     // La présence ne gère plus ce membre : sa marque partirait avec lui au départ.
     if (originesSurcharge.origine(guildId, channel.id, membreId) === 'presence') originesSurcharge.oublier(guildId, channel.id, membreId);
   }
   await enregistrerExceptions(channel.id, entree, exceptions);
+  return true;
 }
 
 async function enregistrerExceptions(salonId: string, entree: EntreeSalonTemporaire, exceptions: Record<string, boolean>): Promise<void> {
@@ -3091,30 +3125,32 @@ function ecritureDuMode(channel: VoiceChannel, mode: ModeEcriture | typeof MODE_
 
 /** Les membres pour lesquels ce propriétaire a choisi « Ne plus demander » (profil du membre, tous ses salons). */
 async function lireNePlusDemander(guildId: string, proprietaireId: string): Promise<string[]> {
-  try {
-    const ligne = await prisma.memberProfile.findUnique({
-      where: { guildId_userId: { guildId, userId: proprietaireId } },
-      select: { tempVoiceWriteNoAsk: true },
-    });
-    const ids = ligne?.tempVoiceWriteNoAsk;
-    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
-  } catch {
-    return [];
-  }
+  const ligne = await prisma.memberProfile.findUnique({
+    where: { guildId_userId: { guildId, userId: proprietaireId } },
+    select: { tempVoiceWriteNoAsk: true },
+  });
+  const ids = ligne?.tempVoiceWriteNoAsk;
+  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
 }
 
-async function reglerNePlusDemander(guildId: string, proprietaireId: string, membreId: string, jamais: boolean): Promise<void> {
-  const avant = await lireNePlusDemander(guildId, proprietaireId);
-  const ids = jamais ? [...new Set([...avant, membreId])] : avant.filter((id) => id !== membreId);
-  try {
-    await prisma.memberProfile.upsert({
-      where: { guildId_userId: { guildId, userId: proprietaireId } },
-      create: { guildId, userId: proprietaireId, tempVoiceWriteNoAsk: ids },
-      update: { tempVoiceWriteNoAsk: ids },
-    });
-  } catch (err) {
-    logger.warn('TempVoice', `« Ne plus demander » non enregistré pour ${proprietaireId} :`, err);
-  }
+/** Faux si rien n'a été enregistré. Une lecture ratée arrête tout : écrire par-dessus effacerait la liste. */
+function reglerNePlusDemander(guildId: string, proprietaireId: string, membreId: string, jamais: boolean): Promise<boolean> {
+  // Un propriétaire a une seule liste pour tous ses salons : la file d'un salon ne suffit pas.
+  return withLock(`tempvoice-noask:${guildId}:${proprietaireId}`, async () => {
+    try {
+      const avant = await lireNePlusDemander(guildId, proprietaireId);
+      const ids = jamais ? [...new Set([...avant, membreId])] : avant.filter((id) => id !== membreId);
+      await prisma.memberProfile.upsert({
+        where: { guildId_userId: { guildId, userId: proprietaireId } },
+        create: { guildId, userId: proprietaireId, tempVoiceWriteNoAsk: ids },
+        update: { tempVoiceWriteNoAsk: ids },
+      });
+      return true;
+    } catch (err) {
+      logger.warn('TempVoice', `« Ne plus demander » non enregistré pour ${proprietaireId} :`, err);
+      return false;
+    }
+  });
 }
 
 /** Les trois boutons du MP ; désactivés une fois la question tranchée. */
@@ -3149,7 +3185,7 @@ async function demanderPourLesExceptions(
   const concernes = presentsDuSalon(channel)
     .filter((id) => exceptions[id] !== undefined && exceptions[id] !== ecritureDuMode(channel, nouveau, id));
   if (concernes.length === 0) return;
-  const jamais = new Set(await lireNePlusDemander(guildId, proprietaireId));
+  const jamais = new Set(await lireNePlusDemander(guildId, proprietaireId).catch(() => []));
   const locale = ctxp.locale;
   const mode = nouveau === MODE_HERITE ? m.panel_tempvoice_mode_inherit_label({}, { locale }) : libelleModeEcriture(nouveau, locale).libelle;
 
@@ -3202,11 +3238,11 @@ async function repondreQuestionEcriture(ctx: ActionContext): Promise<void> {
     if (!presentsDuSalon(channel).includes(membreId)) return { texte: m.panel_tempvoice_chat_ask_gone({ name }, { locale }), refus: true };
     if (cache.exceptionsEcriture?.[membreId] === undefined) return { texte: m.panel_tempvoice_chat_ask_no_exception({ name }, { locale }) };
     if (action === 'ecr_appliquer') {
-      await poserExceptionEcriture(channel, cache, membreId, null);
+      if (!await poserExceptionEcriture(channel, cache, membreId, null)) return { texte: m.panel_tempvoice_err_action_failed({}, { locale }), refus: true };
       return { texte: m.panel_tempvoice_chat_ask_applied({ name }, { locale }) };
     }
     if (action === 'ecr_jamais') {
-      await reglerNePlusDemander(guildId, cache.creatorId, membreId, true);
+      if (!await reglerNePlusDemander(guildId, cache.creatorId, membreId, true)) return { texte: m.panel_tempvoice_err_action_failed({}, { locale }), refus: true };
       return { texte: m.panel_tempvoice_chat_ask_never_done({ name }, { locale }) };
     }
     return { texte: m.panel_tempvoice_chat_ask_kept({ name }, { locale }) };
@@ -3495,6 +3531,22 @@ async function createTempChannel(
       .catch((err: unknown) => logger.warn('TempVoice', `Visibilité du générateur non appliquée à ${tempChannel.id} :`, err));
   }
 
+  // Connu AVANT le déplacement : un départ immédiat ou un arrêt du bot
+  // laisserait sinon un salon que rien ne supprimerait.
+  tempChannels.set(tempChannel.id, entree);
+  await prisma.tempVoiceChannel
+    .create({
+      data: {
+        id: tempChannel.id,
+        guildId: guild.id,
+        creatorId: member.id,
+        generatorChannelId: generator.channelId,
+        writeMode: modeInitial,
+        visibility: entree.visibility,
+      },
+    })
+    .catch((err: unknown) => logger.error('TempVoice', "Erreur lors de l'enregistrement du salon temporaire :", err));
+
   // Le déplacement échoue si le membre a déjà quitté le vocal. La suppression
   // n'étant déclenchée que par le départ d'un occupant, un salon que personne
   // n'a rejoint ne serait jamais nettoyé.
@@ -3510,29 +3562,12 @@ async function createTempChannel(
     return false;
   });
   if (!moved) {
-    await tempChannel.delete(m.panel_tempvoice_audit_move_failed({}, { locale })).catch(() => null);
+    // Suppression refusée : le salon reste connu, le prochain démarrage le reprendra.
+    if (await supprimerSurDiscord(tempChannel, m.panel_tempvoice_audit_move_failed({}, { locale }))) await purgerSalon(tempChannel);
     logger.warn('TempVoice', `Déplacement impossible pour ${member.user.tag}, salon temporaire annulé.`);
     return;
   }
 
-  tempChannels.set(tempChannel.id, entree);
-
-  // Objet nommé plutôt qu'écrit dans l'appel : `generatorChannelId` n'est pas
-  // dans le client Prisma généré de ce worktree, qui précède la migration
-  // `..._temp_voice_generator_channel`. La colonne existe bien au schéma, et le
-  // client est régénéré au déploiement (`bun run db:generate`).
-  const ligneSalon = {
-    id: tempChannel.id,
-    guildId: guild.id,
-    creatorId: member.id,
-    generatorChannelId: generator.channelId,
-    writeMode: modeInitial,
-    visibility: entree.visibility,
-  };
-
-  await prisma.tempVoiceChannel
-    .create({ data: ligneSalon })
-    .catch((err: unknown) => logger.error('TempVoice', "Erreur lors de l'enregistrement du salon temporaire :", err));
   // Mémoire des salons : le propriétaire survit à la suppression du vocal.
   await recordChannel(tempChannel, { id: member.id, name: member.displayName });
   kotboEventBus.publish('tempvoice:created', {
@@ -3801,6 +3836,10 @@ function decrireChoix(
       : m.log_tempvoice_no_mod_action({}, { locale });
   } else if (action === 'reserve_select' && valeurs) {
     valeur = valeurs[0] ? `<@&${valeurs[0]}>` : m.log_tempvoice_no_role({}, { locale });
+  } else if (action === 'm_ecrire' && valeurs) {
+    valeur = libelleExceptionEcriture((CHOIX_EXCEPTION_ECRITURE as readonly string[]).includes(valeurs[0] ?? '')
+      ? valeurs[0] as ChoixExceptionEcriture
+      : 'follow', locale);
   } else if (valeurs) {
     cible = valeurs.map((id) => `<@${id}>`).join(', ') || cible;
   } else if (interaction.isModalSubmit()) {
@@ -3873,7 +3912,7 @@ async function photographierSalon(p: {
       ? m.log_tempvoice_val_chat_allow({}, L)
       : exception === false ? m.log_tempvoice_val_chat_deny({}, L) : m.log_tempvoice_val_chat_follow({}, L));
     if (p.question) {
-      const jamais = await lireNePlusDemander(channel.guild?.id ?? '', cache.creatorId);
+      const jamais = await lireNePlusDemander(channel.guild?.id ?? '', cache.creatorId).catch((): string[] => []);
       photo.set(m.log_tempvoice_state_chat_ask(qui, L), ouiNon(!jamais.includes(cibleId)));
     }
   }
@@ -4048,35 +4087,38 @@ export function registerTempVoiceListener(client: Client): void {
 
   client.on(Events.VoiceStateUpdate, async (oldState: VoiceState, newState: VoiceState) => {
     const { member, guild } = newState;
-    if (!member || member.user.bot) return;
+    const humain = member && !member.user.bot ? member : null;
+    // Un bot, ou un membre absent du cache, n'ouvre rien ; mais il peut être le dernier à sortir.
+    const quitteUnSalon = oldState.channelId && oldState.channelId !== newState.channelId && tempChannels.has(oldState.channelId);
+    if (!humain && !quitteUnSalon) return;
 
     try {
       const guildConfig = await getCachedGuild(guild.id);
       if (!guildConfig || !guildConfig.tempVoiceEnabled) return;
 
-      if (newState.channelId) {
+      if (humain && newState.channelId) {
         const generators = resolveTempVoiceGenerators(guildConfig as unknown as TempVoiceGuildConfig, guild.id);
         const generator = generators.find((entry) => entry.channelId === newState.channelId);
 
         // Pas de `return` ici : un membre venu d'un salon temporaire passe encore
         // par la sortie plus bas, qui supprime ce salon s'il est resté vide.
         if (generator) {
-          const inFlightKey = `${guild.id}:${member.id}`;
-          if (generator.requiredRoleId && !member.roles.cache.has(generator.requiredRoleId)) {
+          const inFlightKey = `${guild.id}:${humain.id}`;
+          if (generator.requiredRoleId && !humain.roles.cache.has(generator.requiredRoleId)) {
             const locale = await resolveGuildLocale(guild.id, guild.preferredLocale ?? null);
-            const oublierRefus = annoncerIntentionVocale(guild.id, member.id, 'disconnect', {
+            const oublierRefus = annoncerIntentionVocale(guild.id, humain.id, 'disconnect', {
               libelle: m.log_tempvoice_author_missing_role({}, { locale }),
             });
             await newState
               .disconnect(m.panel_tempvoice_audit_generator_restricted({}, { locale }))
               .catch(() => oublierRefus());
-            await member
+            await humain
               .send(m.panel_tempvoice_dm_missing_role({ guild: guild.name }, { locale }))
               .catch(() => null);
           } else if (!creationInFlight.has(inFlightKey)) {
             creationInFlight.add(inFlightKey);
             try {
-              await createTempChannel(newState, member, generator);
+              await createTempChannel(newState, humain, generator);
             } finally {
               creationInFlight.delete(inFlightKey);
             }
@@ -4086,10 +4128,10 @@ export function registerTempVoiceListener(client: Client): void {
 
       // Une entrée dans un salon temporaire : en mode « ceux qui sont en
       // vocal », la parole suit la présence.
-      if (newState.channelId && newState.channelId !== oldState.channelId) {
+      if (humain && newState.channelId && newState.channelId !== oldState.channelId) {
         const salon = newState.channel;
         if (salon && salon.type === ChannelType.GuildVoice && tempChannels.has(salon.id)) {
-          await appliquerEntreeVocale(salon, member.id);
+          await appliquerEntreeVocale(salon, humain.id);
         }
       }
 
@@ -4099,7 +4141,7 @@ export function registerTempVoiceListener(client: Client): void {
           oldChannel &&
           oldChannel.type === ChannelType.GuildVoice &&
           tempChannels.has(oldChannel.id) &&
-          oldChannel.members.size === 0
+          presentsDuSalon(oldChannel).length === 0
         ) {
           const locale = await resolveGuildLocale(guild.id, guild.preferredLocale ?? null);
           // Un serveur peut garder ses salons vides : la sortie se traite alors
@@ -4108,7 +4150,7 @@ export function registerTempVoiceListener(client: Client): void {
           // Relu après l'attente : quelqu'un a pu entrer pendant la résolution de
           // la langue, et `closeTempChannel` supprimerait le salon avec lui dedans.
           // S'il n'est plus vide, la sortie se traite comme celle d'un salon vivant.
-          if (supprimer && oldChannel.members.size === 0) {
+          if (supprimer && presentsDuSalon(oldChannel).length === 0) {
             const closed = await closeTempChannel(oldChannel, m.panel_tempvoice_audit_empty({}, { locale }), locale);
             if (closed) {
               logger.info('TempVoice', `Salon supprimé car vide : ${oldChannel.name} (${oldChannel.id})`);
@@ -4119,8 +4161,8 @@ export function registerTempVoiceListener(client: Client): void {
 
         // Le salon vit encore : la sortie doit être traitée, et elle seule sait
         // distinguer une surcharge de présence d'une autorisation explicite.
-        if (oldChannel && oldChannel.type === ChannelType.GuildVoice && tempChannels.has(oldChannel.id)) {
-          await appliquerSortieVocale(oldChannel, member.id);
+        if (oldChannel && oldChannel.type === ChannelType.GuildVoice && tempChannels.has(oldChannel.id) && !member?.user.bot) {
+          await appliquerSortieVocale(oldChannel, member?.id ?? newState.id);
         }
       }
     } catch (err) {
@@ -4139,9 +4181,9 @@ export function registerTempVoiceListener(client: Client): void {
     });
   });
 
-  // Un salon supprimé à la main : sa passation en cours s'arrête avec lui.
-  client.on(Events.ChannelDelete, (supprime) => {
-    if (supprime.type === ChannelType.GuildVoice && tempChannels.has(supprime.id)) oublierProprieteSalon(supprime as VoiceChannel);
+  // Un salon supprimé à la main : tout ce qu'on savait de lui part avec lui.
+  client.on(Events.ChannelDelete, async (supprime) => {
+    if (supprime.type === ChannelType.GuildVoice && tempChannels.has(supprime.id)) await purgerSalon(supprime as VoiceChannel);
   });
 
   client.on(Events.InteractionCreate, async (interaction: Interaction) => {
@@ -4191,7 +4233,7 @@ export function registerTempVoiceListener(client: Client): void {
     // du texte, et elles passent avant que `ctxp` n'existe.
     const locale = await resolveGuildLocale(guildId, interaction.guildLocale ?? guild.preferredLocale ?? null);
 
-    const cache = tempChannels.get(channel.id);
+    const cache = await entreeDuSalon(channel.id, guildId);
     if (!cache) {
       if (questionEcriture) return fermerQuestionEcriture(interaction, m.panel_tempvoice_err_not_temp({}, { locale }), locale);
       await interaction
@@ -4280,7 +4322,7 @@ export function registerTempVoiceListener(client: Client): void {
     let expiree = false;
     const contexte: ActionContext = { interaction: reponses.vue, action, channel, cache, guild, guildId, actingMember, ctxp };
     try {
-      await handleTempVoiceAction(contexte);
+      await agirSurLeSalon(contexte);
     } catch (err) {
       erreur = true;
       expiree = estInteractionExpiree(err);
@@ -4931,8 +4973,9 @@ export async function suivreAccesSiVisibilite(channel: VoiceChannel, guildId: st
  * pose pas de silence : personne n'a tranché, et le demandeur doit pouvoir
  * réessayer dès que la cause est levée.
  */
-function annulerDemande(guildId: string, salonId: string, demandeurId: string, maintenant: number): void {
+async function annulerDemande(guildId: string, salonId: string, demandeurId: string, maintenant: number): Promise<void> {
   registreDemandes.resoudre(guildId, salonId, demandeurId, 'acceptee', maintenant);
+  await persisterEtatSalon(guildId, salonId);
 }
 
 /**
@@ -5400,10 +5443,12 @@ async function designerLeader(ctx: ActionContext, cibleId: string): Promise<void
     const etape = proprietes.get(channel.id);
     if (etape?.etape !== 'passation' || etape.proprietaireId !== proprietaireId
       || interaction.user.id !== proprietaireId || cache.creatorId !== proprietaireId) return 'perimee';
-    const cible = channel.members?.get(cibleId);
+    const cible = channel.members?.get(cibleId)
+      ?? (presentsDuSalon(channel).includes(cibleId) ? await fetchOrGone(guild.members.fetch(cibleId)) : null);
     if (!cible || cible.user?.bot) return 'parti';
-    clorePropriete(channel.id);
+    // L'étape n'est close qu'après : si Discord refuse, le choix reste possible.
     await changerProprietaire(channel, cache, guild, cible, ctx);
+    clorePropriete(channel.id);
     return cible;
   });
 
@@ -5459,10 +5504,9 @@ async function reclamerSalon(ctx: ActionContext, reply: (texte: string) => Promi
     if (channel.members.has(cache.creatorId)) return null;
     const attente = raisonRecuperation(channel, ctxp);
     if (attente) return attente;
-    const precedente = clorePropriete(channel.id);
     const avant = cache.creatorId;
     await changerProprietaire(channel, cache, guild, demandeur, ctx);
-    return { precedente, avant };
+    return { precedente: clorePropriete(channel.id), avant };
   });
   if (!prise) return refuser(`${I.crown} ${m.panel_tempvoice_claim_taken({ user: cache.creatorId }, { locale })}`);
   if (typeof prise === 'string') return refuser(`${I.lock} ${prise}`);
@@ -5530,7 +5574,7 @@ async function annulerReclamation(ctx: ActionContext): Promise<void> {
   };
 
   const lue = valide();
-  const ancien = lue ? await guild.members.fetch(lue.ancienId).catch(() => null) : null;
+  const ancien = lue ? await fetchOrGone(guild.members.fetch(lue.ancienId)) : null;
   if (lue && !ancien) {
     ctx.issue = 'Refusée';
     await respond(interaction, `${I.warn} ${m.panel_tempvoice_claim_previous_owner_gone({}, { locale })}`);
@@ -5540,8 +5584,8 @@ async function annulerReclamation(ctx: ActionContext): Promise<void> {
   const etape = ancien && await serializeByChannel(channel.id, async () => {
     const encore = valide();
     if (!encore) return null;
-    clorePropriete(channel.id);
     await changerProprietaire(channel, cache, guild, ancien, ctx);
+    clorePropriete(channel.id);
     return encore;
   });
   if (!etape || !ancien) {
@@ -5617,7 +5661,7 @@ async function traiterDemandeAcces(ctx: ActionContext): Promise<void> {
 
   const demandeur = await guild.members.fetch(demandeurId).catch(() => null);
   if (!demandeur) {
-    annulerDemande(guildId, channel.id, demandeurId, maintenant);
+    await annulerDemande(guildId, channel.id, demandeurId, maintenant);
     await respond(interaction, m.panel_tempvoice_err_profile_unreadable({}, { locale }));
     return;
   }
@@ -5637,7 +5681,7 @@ async function traiterDemandeAcces(ctx: ActionContext): Promise<void> {
   if (!voie) {
     // Aucun canal n'a abouti : laisser la demande en attente ferait patienter
     // le demandeur devant une réponse que personne ne peut lui donner.
-    annulerDemande(guildId, channel.id, demandeurId, maintenant);
+    await annulerDemande(guildId, channel.id, demandeurId, maintenant);
     await respond(interaction, m.panel_tempvoice_err_request_undelivered({}, { locale }));
     return;
   }
@@ -5800,8 +5844,7 @@ async function repondreDebordement(ctx: ActionContext, choix: 'deplacer' | 'deco
 
   const roleId = await prisma.tempVoiceChannel
     .findUnique({ where: { id: channel.id } })
-    .then((ligne) => ligne?.roleId ?? null)
-    .catch(() => null);
+    .then((ligne) => ligne?.roleId ?? null);
 
   if (!roleId) {
     await cloreProposition(interaction, `${I.unlock} ${m.panel_tempvoice_overflow_nothing_left({}, { locale })}`);
@@ -5887,7 +5930,7 @@ async function traiterDecisionDemande(ctx: ActionContext, decision: 'ok' | 'non'
   }
 
   const demandeurId = interaction.customId.split(':')[2] ?? '';
-  const demandeur = demandeurId ? await guild.members.fetch(demandeurId).catch(() => null) : null;
+  const demandeur = demandeurId ? await fetchOrGone(guild.members.fetch(demandeurId)) : null;
   if (!demandeur) {
     await respond(interaction, m.panel_tempvoice_err_member_not_found_server({}, { locale }));
     return;
@@ -5922,17 +5965,21 @@ async function traiterDecisionDemande(ctx: ActionContext, decision: 'ok' | 'non'
     }
   }
 
-  registreDemandes.resoudre(
-    guildId,
-    channel.id,
-    demandeurId,
-    decision === 'ok' ? 'acceptee' : 'refusee',
-    maintenant,
-    { silenceMs: ctxp.demandes.silenceMs },
-  );
-  // Le silence apres un refus est la moitie utile du garde-fou : le perdre au
-  // redemarrage laissait redemander aussitot.
-  await persisterEtatSalon(guildId, channel.id);
+  // Appelé une fois l'accès vraiment posé : refusé par Discord ou par la
+  // catégorie, la demande reste ouverte et la carte peut encore servir.
+  const resoudre = async (): Promise<void> => {
+    registreDemandes.resoudre(
+      guildId,
+      channel.id,
+      demandeurId,
+      decision === 'ok' ? 'acceptee' : 'refusee',
+      maintenant,
+      { silenceMs: ctxp.demandes.silenceMs },
+    );
+    // Le silence apres un refus est la moitie utile du garde-fou : le perdre au
+    // redemarrage laissait redemander aussitot.
+    await persisterEtatSalon(guildId, channel.id);
+  };
 
   if (decision === 'ok') {
     const patch = categoryTrustPatch(channel, demandeur);
@@ -5944,6 +5991,7 @@ async function traiterDecisionDemande(ctx: ActionContext, decision: 'ok' | 'non'
     // Marquée comme donnée à la main : un départ du vocal ne doit jamais
     // l'effacer, alors que « Autoriser » et la présence écrivent le même bit.
     originesSurcharge.marquer(guildId, channel.id, demandeur.id, 'autorisation');
+    await resoudre();
     await cloreCarteDecision(interaction, `${I.check} ${m.panel_tempvoice_allowed_in({ name: demandeur.displayName }, { locale })}`);
     await prevenirDemandeur(channel, demandeur, true, ctxp.demandes.silenceMs, locale);
     await respond(interaction, `${I.check} ${m.panel_tempvoice_allowed_to_join({ name: demandeur.displayName }, { locale })}`);
@@ -5954,6 +6002,7 @@ async function traiterDecisionDemande(ctx: ActionContext, decision: 'ok' | 'non'
   if (decision === 'ban') {
     await channel.permissionOverwrites.edit(demandeur.id, CHANNEL_PATCHES.ban);
     originesSurcharge.oublier(guildId, channel.id, demandeur.id);
+    await resoudre();
     if (demandeur.voice.channelId === channel.id) {
       const oubli = annoncerIntentionVocale(guildId, demandeur.id, 'disconnect', {
         libelle: m.log_tempvoice_author_request_denied({ tag: interaction.user.tag }, { locale }),
@@ -5969,6 +6018,7 @@ async function traiterDecisionDemande(ctx: ActionContext, decision: 'ok' | 'non'
     return;
   }
 
+  await resoudre();
   await cloreCarteDecision(interaction, `${I.cross} ${m.panel_tempvoice_denied({ name: demandeur.displayName }, { locale })}`);
   await prevenirDemandeur(channel, demandeur, false, ctxp.demandes.silenceMs, locale);
   await respond(interaction, `${I.cross} ${m.panel_tempvoice_denied({ name: demandeur.displayName }, { locale })}`);
@@ -6105,28 +6155,43 @@ async function traiterActionMembre(
     }
 
     case 'retirer': {
+      // Un vieux bouton ne lève pas un bannissement posé depuis.
+      await relireSalon(channel);
+      if (estBanni(channel, target.id)) {
+        ctx.issue = 'Refusée';
+        await reponseSupplementaire(interaction, m.panel_tempvoice_err_untrust_banned({ name: target.displayName }, { locale }));
+        break;
+      }
       // Encore présent en mode « ceux qui sont en vocal » : la surcharge reste,
       // mais redevient de la présence et partira avec lui. La retirer ici le
       // rendrait muet alors qu'il est là, ce que le mode promet le contraire.
-      const decision = decisionRetraitAutorisation(modeDuSalon(channel, cache), cible.dansLeSalon);
+      const exception = cache.exceptionsEcriture?.[target.id];
+      const decision = decisionRetraitAutorisation(modeDuSalon(channel, cache), cible.dansLeSalon, exception);
+      let retire = false;
 
       if (decision.action === 'poser') {
-        const posee = await poserSurcharge(channel, target.id, decision.patch);
-        if (posee) {
+        retire = await poserSurcharge(channel, target.id, decision.patch);
+        if (retire) {
           // Le registre refuse de dégrader `autorisation` en `presence` : c'est
           // son invariant. Ici la dégradation est précisément ce qu'on demande,
           // la marque est donc effacée avant d'être reposée.
           originesSurcharge.oublier(guildId, channel.id, target.id);
-          originesSurcharge.marquer(guildId, channel.id, target.id, decision.origine);
+          if (exception === undefined) originesSurcharge.marquer(guildId, channel.id, target.id, decision.origine);
         }
       } else if (decision.action === 'retirer') {
-        await channel.permissionOverwrites
+        retire = await channel.permissionOverwrites
           .delete(target.id, m.panel_tempvoice_audit_untrust({}, { locale }))
+          .then(() => true)
           .catch(() => poserSurcharge(channel, target.id, decision.patch));
-        originesSurcharge.oublier(guildId, channel.id, target.id);
-        // L'exception d'écriture n'est pas un accès : elle survit au retrait.
-        const exception = cache.exceptionsEcriture?.[target.id];
-        if (exception !== undefined) await poserSurcharge(channel, target.id, { SendMessages: exception });
+        if (retire) {
+          originesSurcharge.oublier(guildId, channel.id, target.id);
+          if (exception !== undefined) await poserSurcharge(channel, target.id, { SendMessages: exception });
+        }
+      }
+      if (!retire) {
+        ctx.issue = 'Refusée';
+        await reponseSupplementaire(interaction, m.panel_tempvoice_err_action_failed({}, { locale }));
+        break;
       }
 
       await reponseSupplementaire(interaction, `${I.cross} ${m.panel_tempvoice_access_revoked({ name: target.displayName }, { locale })}`);
@@ -6143,6 +6208,78 @@ async function traiterActionMembre(
 }
 
 /**
+ * Les surcharges d'une réservation (`roleId`) ou de sa levée (`null`), pour le
+ * panneau comme pour le dashboard. `null` si la catégorie refuse ce rôle ;
+ * `levee` est faux quand l'ancien rôle réservé garde son accès.
+ */
+export function poserReservation(
+  channel: VoiceChannel,
+  cache: EntreeSalonTemporaire,
+  roleId: string | null,
+  precedentId: string | null,
+  o: { acteurId?: string; raison?: string; raisonLevee: string },
+): Promise<{ levee: boolean } | null> {
+  return serializeByChannel(channel.id, async () => {
+    const { guild } = channel;
+    const options: [] | [{ reason: string }] = o.raison ? [{ reason: o.raison }] : [];
+
+    // Réserver accorde, donc la catégorie fait foi ici aussi : une réservation
+    // ouvrirait sinon à un rôle qu'elle refuse. Le refus est constaté avant
+    // toute écriture, sans quoi le verrou resterait posé sur un salon que plus
+    // personne ne peut rejoindre.
+    const rolePatchComplet = roleId ? categoryTrustPatch(channel, guild.roles.cache.get(roleId) ?? null) : null;
+    const rolePatch = rolePatchComplet && sansEcritureSiChatReserve(rolePatchComplet, cache);
+    if (roleId && !rolePatch) return null;
+    delete cache.reserveMembres;
+
+    // Sans ce retrait, le salon porte au bout de quelques changements la liste
+    // de tous les rôles réservés depuis sa création.
+    const levee = !precedentId || precedentId === roleId || await channel.permissionOverwrites
+      .delete(precedentId, o.raisonLevee)
+      .then(() => true)
+      .catch((err: unknown) => {
+        logger.warn('TempVoice', `Impossible de lever la réservation précédente sur ${channel.id} :`, err);
+        return false;
+      });
+
+    if (roleId && rolePatch) {
+      const owner = guild.members.cache.get(cache.creatorId)
+        ?? await guild.members.fetch(cache.creatorId).catch(() => null);
+      const ownerPatchComplet = categoryTrustPatch(channel, owner);
+      // En « Personne » le propriétaire reste muet : la réservation ne lui rend pas l'écriture.
+      const ownerPatch = ownerPatchComplet && sansEcritureSiChatReserve(ownerPatchComplet, cache, true, presentsDuSalon(channel).includes(cache.creatorId));
+
+      // Les autorisations d'abord, le verrou ensuite : dans l'ordre inverse, un
+      // appel refusé entre les deux laisse un salon fermé à tout le monde et
+      // sans réservation, que rien ne vient rouvrir.
+      if (ownerPatch && owner) await channel.permissionOverwrites.edit(owner, ownerPatch, ...options);
+      await channel.permissionOverwrites.edit(roleId, rolePatch, ...options);
+      await garderEntreeStaff(channel, o.acteurId);
+      await channel.permissionOverwrites.edit(guild.id, CHANNEL_PATCHES.lock, ...options);
+      // Le verrou coupe `SendMessages` a @everyone - le bot compris, tant
+      // qu'il n'a pas de surcharge a lui. Sans cela il ne peut plus mettre a
+      // jour le panneau ni poster le moindre avis dans le salon.
+      await relireMaintenant(channel);
+      await assurerBotPeutEcrire(channel);
+    } else {
+      await channel.permissionOverwrites.edit(guild.id, patchReouverture(CHANNEL_PATCHES.clearReservation, channel, cache), ...options);
+      await relireMaintenant(channel);
+      await rendreEcritureAuMode(channel, cache);
+    }
+    // Après coup : la réservation tient déjà, son enregistrement ne doit pas en dépendre.
+    await suivreAccesSiVisibilite(channel, guild.id, cache).catch((err: unknown) =>
+      logger.warn('TempVoice', `Visibilité non suivie sur ${channel.id} :`, err));
+    return { levee };
+  });
+}
+
+/** Renommage fait hors du panneau (dashboard) : il compte dans le quota que le bouton annonce. */
+export async function compterRenommage(guildId: string, salonId: string): Promise<void> {
+  noterRenommage(salonId);
+  await persisterEtatSalon(guildId, salonId);
+}
+
+/**
  * Pose ou lève la réservation du salon, quelle que soit la porte empruntée.
  *
  * Le menu de rôles, la bascule d'un rôle unique et toute autre entrée passent
@@ -6155,93 +6292,45 @@ async function appliquerReservation(
   selectedRoleId: string | null,
   reply: (texte: string) => Promise<void>,
 ): Promise<void> {
-  const { channel, cache, guild, guildId } = ctx;
+  const { channel, cache } = ctx;
   const locale = ctx.ctxp.locale;
-  const stored = await prisma.tempVoiceChannel.findUnique({ where: { id: channel.id } }).catch(() => null);
+  // Une lecture ratée arrête tout : lue « aucune », l'ancienne réservation ne serait jamais levée.
+  const stored = await prisma.tempVoiceChannel.findUnique({ where: { id: channel.id } });
 
-  const grantForRole = (id: string): Record<string, true> | null =>
-    categoryTrustPatch(channel, guild.roles.cache.get(id) ?? null);
-
-  // Réserver accorde, donc la catégorie fait foi ici aussi : sans cette
-  // confrontation, une réservation ouvrirait à un rôle que la catégorie
-  // refuse - le même travers que « Ajouter ». Le refus est constaté avant
-  // toute écriture, sans quoi le verrou resterait pose sur un salon que plus
-  // personne ne peut rejoindre.
-  const rolePatchComplet = selectedRoleId ? grantForRole(selectedRoleId) : null;
-  const rolePatch = rolePatchComplet && sansEcritureSiChatReserve(rolePatchComplet, cache);
-  if (selectedRoleId && !rolePatch) {
+  const posee = await poserReservation(channel, cache, selectedRoleId, stored?.roleId ?? null, {
+    acteurId: ctx.interaction.user.id,
+    raisonLevee: m.panel_tempvoice_audit_prev_reservation({}, { locale }),
+  });
+  if (!posee) {
     await reply(m.panel_tempvoice_err_role_denied({}, { locale }));
     return;
   }
-  delete cache.reserveMembres;
 
-  // Sans ce retrait, le salon porte au bout de quelques changements la liste
-  // de tous les rôles réservés depuis sa création. Le retrait peut échouer, et
-  // le membre doit l'apprendre plutôt que de lire une exclusivité fausse.
-  let previousCleared = true;
-  if (stored?.roleId && stored.roleId !== selectedRoleId) {
-    previousCleared = await channel.permissionOverwrites
-      .delete(stored.roleId, m.panel_tempvoice_audit_prev_reservation({}, { locale }))
-      .then(() => true)
-      .catch((err: unknown) => {
-        logger.warn('TempVoice', `Impossible de lever la réservation précédente sur ${channel.id} :`, err);
-        return false;
-      });
-  }
+  const saved = await prisma.tempVoiceChannel
+    .update({ where: { id: channel.id }, data: { roleId: selectedRoleId } })
+    .then(() => true)
+    .catch((err: unknown) => {
+      logger.error('TempVoice', "Erreur lors de l'enregistrement de la réservation :", err);
+      return false;
+    });
 
-  if (selectedRoleId && rolePatch) {
-    const owner = guild.members.cache.get(cache.creatorId)
-      ?? await guild.members.fetch(cache.creatorId).catch(() => null);
-    const ownerPatchComplet = categoryTrustPatch(channel, owner);
-    const ownerPatch = ownerPatchComplet && sansEcritureSiChatReserve(ownerPatchComplet, cache, true, channel.members?.has(cache.creatorId));
-
-    // Les autorisations d'abord, le verrou ensuite : dans l'ordre inverse, un
-    // appel refusé entre les deux laisse un salon fermé à tout le monde et
-    // sans réservation, que rien ne vient rouvrir.
-    // En « Personne » le propriétaire reste muet : la réservation ne lui rend pas l'écriture.
-    if (ownerPatch && owner) await channel.permissionOverwrites.edit(owner, ownerPatch);
-    await channel.permissionOverwrites.edit(selectedRoleId, rolePatch);
-    await garderEntreeStaff(channel, ctx.interaction.user.id);
-    await channel.permissionOverwrites.edit(guildId, CHANNEL_PATCHES.lock);
-    // Le verrou coupe `SendMessages` a @everyone - le bot compris, tant
-    // qu'il n'a pas de surcharge a lui. Sans cela il ne peut plus mettre a
-    // jour le panneau ni poster le moindre avis dans le salon.
-    await relireMaintenant(channel);
-    await assurerBotPeutEcrire(channel);
-    await suivreAccesSiVisibilite(channel, guildId, cache);
-
-    const saved = await prisma.tempVoiceChannel
-      .update({ where: { id: channel.id }, data: { roleId: selectedRoleId } })
-      .then(() => true)
-      .catch((err: unknown) => {
-        logger.error('TempVoice', "Erreur lors de l'enregistrement de la réservation :", err);
-        return false;
-      });
-
+  if (selectedRoleId) {
     // Sans la ligne en base, le prochain changement ne saura pas quelle
     // surcharge lever : elles s'accumuleraient sans que personne ne le voie.
-    await reply(previousCleared && saved
+    await reply(posee.levee && saved
       ? `${I.shield} ${m.panel_tempvoice_reserved_ok({ role: selectedRoleId }, { locale })}`
       : `${I.shield} ${m.panel_tempvoice_reserved_partial({ role: selectedRoleId }, { locale })}`);
     // Réserver ne déplaçait personne : ceux qui étaient déjà là restaient dans
     // un salon qu'ils n'auraient plus eu le droit de rejoindre.
     await traiterDebordementReservation(ctx, selectedRoleId);
-    planifierRafraichissementPanneau(channel);
-    return;
+  } else {
+    await reply(!saved
+      ? `${I.warn} ${m.panel_tempvoice_reservation_cleared_unsaved({}, { locale })}`
+      : posee.levee
+        ? `${I.unlock} ${m.panel_tempvoice_reservation_cleared({}, { locale })}`
+        : `${I.unlock} ${m.panel_tempvoice_reservation_cleared_partial({}, { locale })}`);
   }
-
-  await channel.permissionOverwrites.edit(guildId, patchReouverture(CHANNEL_PATCHES.clearReservation, channel, cache));
-  await relireMaintenant(channel);
-  await rendreEcritureAuMode(channel, cache);
-  await suivreAccesSiVisibilite(channel, guildId, cache);
-  await prisma.tempVoiceChannel
-    .update({ where: { id: channel.id }, data: { roleId: null } })
-    .catch((err: unknown) => logger.error('TempVoice', "Erreur lors de l'enregistrement de la réservation :", err));
-  await reply(previousCleared
-    ? `${I.unlock} ${m.panel_tempvoice_reservation_cleared({}, { locale })}`
-    : `${I.unlock} ${m.panel_tempvoice_reservation_cleared_partial({}, { locale })}`);
   planifierRafraichissementPanneau(channel);
-  return;
 }
 
 /** Le rôle auquel le salon est réservé, ou `null` — lu en base, qui fait foi. */
@@ -6310,7 +6399,7 @@ async function reserverPourDesMembres(
     ?? await guild.members.fetch(cache.creatorId).catch(() => null);
   // En « Personne » le propriétaire reste muet : la réservation ne lui rend pas l'écriture.
   const ownerPatch = categoryTrustPatch(channel, owner);
-  if (owner && ownerPatch) await channel.permissionOverwrites.edit(owner, sansEcritureSiChatReserve(ownerPatch, cache, true, channel.members?.has(cache.creatorId)));
+  if (owner && ownerPatch) await channel.permissionOverwrites.edit(owner, sansEcritureSiChatReserve(ownerPatch, cache, true, presentsDuSalon(channel).includes(cache.creatorId)));
 
   await garderEntreeStaff(channel, ctx.interaction.user.id);
   await channel.permissionOverwrites.edit(guildId, CHANNEL_PATCHES.lock);
@@ -6334,6 +6423,50 @@ async function reserverPourDesMembres(
   planifierRafraichissementPanneau(channel);
 }
 
+
+/** Pourquoi ce clic ne vaut plus, une fois son tour venu : les droits lus avant l'attente ont pu changer. */
+async function refusPerime(ctx: ActionContext): Promise<string | null> {
+  const { channel, cache, ctxp, guildId, interaction, actingMember } = ctx;
+  if (tempChannels.get(channel.id) !== cache) return m.panel_tempvoice_err_not_temp({}, { locale: ctxp.locale });
+  if (!ctxp.staff && cache.creatorId !== interaction.user.id) return m.panel_tempvoice_err_owner_only({}, { locale: ctxp.locale });
+  ctxp.role = await roleAgissant(guildId, actingMember, cache.creatorId);
+  return null;
+}
+
+/** Joue `tache` dans la file du salon, droits revus à ce moment. L'interaction doit déjà être acquittée. */
+function dansLaFile(ctx: ActionContext, repondre: (texte: string) => Promise<void>, tache: () => Promise<void>): Promise<void> {
+  return serializeByChannel(ctx.channel.id, async () => {
+    const refus = await refusPerime(ctx);
+    if (!refus) return tache();
+    ctx.issue = 'Refusée';
+    await repondre(refus);
+  });
+}
+
+/** Actions qui changent les accès du salon : une à la fois. Celles-ci reprennent le sous-panneau. */
+const ACTIONS_EN_FILE_SUR_PLACE = new Set([
+  'mode_select', 'visibility_select', 'saved_select', 'm_ecrire', 'bascule_verrou', 'm_kick', 'm_ban', 'm_trust', 'm_untrust',
+]);
+/** Celles-là ouvrent une réponse. */
+const ACTIONS_EN_FILE = new Set([
+  'lock', 'unlock', 'chat', 'reserve_select', 'reserve_membres', 'trust_select', 'kick_select', 'ban_select',
+  'demande_ok', 'demande_non', 'demande_ban',
+]);
+
+async function agirSurLeSalon(ctx: ActionContext): Promise<void> {
+  const { interaction, action } = ctx;
+  const surPlace = ACTIONS_EN_FILE_SUR_PLACE.has(action);
+  if (!surPlace && !ACTIONS_EN_FILE.has(action)) return handleTempVoiceAction(ctx);
+
+  // Acquitté avant la file : l'attente y passerait les trois secondes de Discord.
+  if (surPlace) await acquitterMiseAJour(interaction);
+  else await deferIfNeeded(interaction, interaction.isButton() && ctx.ctxp.panneauCompact);
+  await dansLaFile(
+    ctx,
+    (texte) => (surPlace ? reponseSupplementaire(interaction, texte) : respond(interaction, texte)),
+    () => handleTempVoiceAction(ctx),
+  );
+}
 
 async function handleTempVoiceAction(ctx: ActionContext): Promise<void> {
   const { interaction, action, channel, cache, guild, guildId } = ctx;
@@ -6401,9 +6534,16 @@ async function handleTempVoiceAction(ctx: ActionContext): Promise<void> {
       return;
     }
     const visibilite = normaliserVisibilite(interaction.values[0]);
+    const ancienne = cache.visibility;
     cache.visibility = visibilite;
     await guild.channels.fetch(channel.id, { force: true }).catch(() => null);
-    await reappliquerVisibilite(channel, guildId, cache, interaction.user.id);
+    try {
+      await reappliquerVisibilite(channel, guildId, cache, interaction.user.id);
+    } catch (err) {
+      // Refusée par Discord : le panneau garde celle d'avant, et l'échec se dit.
+      cache.visibility = ancienne;
+      throw err;
+    }
     await persisterEtatSalon(guildId, channel.id);
     await rafraichirSousPanneauSalon(ctx);
     await reponseSupplementaire(
@@ -6512,7 +6652,11 @@ async function handleTempVoiceAction(ctx: ActionContext): Promise<void> {
       await reponseSupplementaire(interaction, `${I.lock} ${m.panel_tempvoice_err_owner_only({}, { locale })}`);
       return;
     }
-    await reglerNePlusDemander(guildId, cache.creatorId, target.id, false);
+    if (!await reglerNePlusDemander(guildId, cache.creatorId, target.id, false)) {
+      ctx.issue = 'Refusée';
+      await reponseSupplementaire(interaction, m.panel_tempvoice_err_action_failed({}, { locale }));
+      return;
+    }
     await interaction.editReply(await ficheMembre(channel, cache, target, user.id, ctx.ctxp)).catch(() => null);
     await reponseSupplementaire(interaction, `${I.msg} ${m.panel_tempvoice_chat_ask_reset_done({ name: target.displayName }, { locale })}`);
     return;
@@ -6544,8 +6688,11 @@ async function handleTempVoiceAction(ctx: ActionContext): Promise<void> {
     const choix: ChoixExceptionEcriture = (CHOIX_EXCEPTION_ECRITURE as readonly string[]).includes(valeur)
       ? valeur as ChoixExceptionEcriture
       : 'follow';
-    await serializeByChannel(channel.id, () =>
-      poserExceptionEcriture(channel, cache, target.id, choix === 'allow' ? true : choix === 'deny' ? false : null));
+    if (!await poserExceptionEcriture(channel, cache, target.id, choix === 'allow' ? true : choix === 'deny' ? false : null)) {
+      ctx.issue = 'Refusée';
+      await reponseSupplementaire(interaction, m.panel_tempvoice_err_action_failed({}, { locale }));
+      return;
+    }
     await interaction.editReply(await ficheMembre(channel, cache, target, user.id, ctx.ctxp)).catch(() => null);
     await reponseSupplementaire(
       interaction,
@@ -6577,6 +6724,11 @@ async function handleTempVoiceAction(ctx: ActionContext): Promise<void> {
     const target = cibleId ? await guild.members.fetch(cibleId).catch(() => null) : null;
     if (!target) {
       await reponseSupplementaire(interaction, m.panel_tempvoice_err_member_not_found({}, { locale }));
+      return;
+    }
+    // « Tout sur le panneau » ne vise que les présents : un menu d'avant ce réglage reste cliquable.
+    if (ctx.ctxp.presentation.mode === 'FLAT' && !presentsDuSalon(channel).includes(target.id)) {
+      await reponseSupplementaire(interaction, m.panel_tempvoice_err_target_not_in_voice({ name: target.displayName }, { locale }));
       return;
     }
 
@@ -6938,7 +7090,7 @@ async function handleTempVoiceAction(ctx: ActionContext): Promise<void> {
         if (plan.type === 'role_unique') {
           // Un seul rôle réservable possédé : le bouton est une bascule, pas un
           // menu à une option. Un clic pose la réservation, le suivant la lève.
-          await appliquerReservation(ctx, reservationPosee === plan.roleId ? null : plan.roleId, reply);
+          await dansLaFile(ctx, reply, () => appliquerReservation(ctx, reservationPosee === plan.roleId ? null : plan.roleId, reply));
           return;
         }
 
@@ -7016,7 +7168,12 @@ async function handleTempVoiceAction(ctx: ActionContext): Promise<void> {
       ? resolveReservationRoleId(chosen, guildId, new Set(guild.roles.cache.keys()))
       : null;
 
-    if (chosen && !selectedRoleId) {
+    // Le menu a pu être ouvert avant que la personne ne perde le rôle.
+    const { plan } = ctx.ctxp;
+    const permis = plan.type === 'tous_roles'
+      || (plan.type === 'role_unique' && plan.roleId === chosen)
+      || (plan.type === 'menu_roles' && plan.roleIds.includes(chosen ?? ''));
+    if (chosen && (!selectedRoleId || !permis)) {
       await reply(m.panel_tempvoice_err_role_not_usable({}, { locale }));
       return;
     }
@@ -7194,6 +7351,15 @@ async function handleTempVoiceAction(ctx: ActionContext): Promise<void> {
   if (interaction.isModalSubmit()) {
     await deferIfNeeded(interaction);
 
+    // Le droit a pu être retiré pendant la saisie.
+    const droit = ({ limit_modal: 'limite', rename_modal: 'renommer', status_modal: 'statut' } as const)[action];
+    const verdict = droit ? peutAgir(ctx.ctxp.role, droit, ctx.ctxp.reglages, locale) : null;
+    if (verdict && !verdict.autorise) {
+      ctx.issue = 'Refusée';
+      await reply(`${I.lock} ${verdict.raison}`);
+      return;
+    }
+
     const value = interaction.fields.getTextInputValue('value').trim();
 
     if (action === 'limit_modal') {
@@ -7288,6 +7454,16 @@ function transferOwnership(ctx: ActionContext, target: GuildMember | null): Prom
 
 async function applyOwnershipTransfer(ctx: ActionContext, target: GuildMember | null): Promise<void> {
   if (!target) return;
+  const L = { locale: ctx.ctxp.locale };
+  // Une vieille fiche propose encore un bot, ou celui qui est devenu propriétaire entre-temps.
+  const refus = await refusPerime(ctx)
+    ?? (target.user?.bot ? m.panel_tempvoice_err_bot_target({}, L) : null)
+    ?? (target.id === ctx.cache.creatorId ? m.panel_tempvoice_err_already_owner({ name: target.displayName }, L) : null);
+  if (refus) {
+    ctx.issue = 'Refusée';
+    await respond(ctx.interaction, refus);
+    return;
+  }
   await changerProprietaire(ctx.channel, ctx.cache, ctx.guild, target, ctx);
   remplacerEtape(ctx.channel.id, clorePropriete(ctx.channel.id), target.id);
   await respond(ctx.interaction, m.panel_tempvoice_transferred({ name: target.displayName }, { locale: ctx.ctxp.locale }));
@@ -7368,16 +7544,26 @@ async function changerProprietaire(
 
   // Devenu propriétaire, il suit le mode comme tout propriétaire : son
   // exception part, et le bit qu'elle avait posé avec elle.
-  if (cache.exceptionsEcriture?.[target.id] !== undefined) {
-    const reste = { ...cache.exceptionsEcriture };
-    delete reste[target.id];
-    if (!('SendMessages' in patchNouveau)) {
-      patchNouveau.SendMessages = mode === 'inVoice' && presentsDuSalon(channel).includes(target.id) ? true : null;
-    }
-    await enregistrerExceptions(channel.id, cache, reste);
+  const avaitException = cache.exceptionsEcriture?.[target.id] !== undefined;
+  if (avaitException && !('SendMessages' in patchNouveau)) {
+    patchNouveau.SendMessages = mode === 'inVoice' && presentsDuSalon(channel).includes(target.id) ? true : null;
   }
 
-  await channel.permissionOverwrites.edit(target.id, patchNouveau);
+  // La base d'abord : un transfert qu'elle ne garde pas serait annoncé, puis
+  // perdu au redémarrage. Discord refuse ensuite ? Elle revient en arrière.
+  const enregistrer = (creatorId: string) => prisma.tempVoiceChannel.update({ where: { id: channel.id }, data: { creatorId } });
+  await enregistrer(target.id);
+  try {
+    await channel.permissionOverwrites.edit(target.id, patchNouveau);
+  } catch (err) {
+    await enregistrer(previousOwnerId).catch((e: unknown) => logger.error('TempVoice', `Propriétaire de ${channel.id} non rétabli en base :`, e));
+    throw err;
+  }
+  if (avaitException) {
+    const reste = { ...cache.exceptionsEcriture };
+    delete reste[target.id];
+    await enregistrerExceptions(channel.id, cache, reste);
+  }
 
   if (previousOwnerId !== target.id) {
     // Type explicite : sans lui, `upsert` cherche la cible dans `roles.cache`
@@ -7389,10 +7575,9 @@ async function changerProprietaire(
   }
 
   cache.creatorId = target.id;
+  // L'heure de départ était celle du propriétaire précédent.
+  if (previousOwnerId !== target.id) cache.departProprietaireA = undefined;
   if (action && previousOwnerId !== target.id) action.proprietaire = { avant: previousOwnerId, apres: target.id };
-  await prisma.tempVoiceChannel
-    .update({ where: { id: channel.id }, data: { creatorId: target.id } })
-    .catch((err: unknown) => logger.error('TempVoice', "Erreur lors de l'enregistrement du propriétaire :", err));
 
   // Le nouveau propriétaire a ses réglages : le salon les prend. Sans réglages,
   // le salon garde ceux du précédent (rien n'est touché).

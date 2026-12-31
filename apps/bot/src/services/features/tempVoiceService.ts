@@ -1745,11 +1745,19 @@ export function decisionSortieVocal(
  *  `inVoice` : la surcharge reste, mais elle redevient de la présence — elle
  *  partira avec lui. La retirer ici le rendrait muet alors qu'il est présent,
  *  ce que le mode promet le contraire. */
-export function decisionRetraitAutorisation(mode: ModeEcriture, estPresent: boolean): DecisionSurcharge {
+export function decisionRetraitAutorisation(
+  mode: ModeEcriture,
+  estPresent: boolean,
+  /** L'exception d'écriture du membre : elle n'est pas un accès, elle survit au retrait. */
+  exception?: boolean,
+): DecisionSurcharge {
+  // Tout ce que « Autoriser » accorde est rendu : garder la connexion laisserait
+  // la personne revenir dans un salon verrouillé.
+  const acces = Object.fromEntries(TRUST_BITS.map(([, nom]) => [nom, null]));
   if (mode === 'inVoice' && estPresent) {
-    return { action: 'poser', origine: 'presence', patch: { ...PATCH_PRESENCE } };
+    return { action: 'poser', origine: 'presence', patch: { ...acces, SendMessages: exception ?? true } };
   }
-  return { action: 'retirer', patch: { ...PATCH_PRESENCE_RETIREE } };
+  return { action: 'retirer', patch: { ...acces, SendMessages: exception ?? null } };
 }
 
 export interface TransitionModeEcriture {
@@ -2311,15 +2319,9 @@ export function dispositionNative(p: Pick<ReglagesPresentation, 'disposition' | 
 /** Le seul état mutable de ce fichier, exception assumée à sa pureté : la
  *  signature de `nomFichierEtat` ne reçoit ni horloge ni source d'aléa, or
  *  Discord met les pièces jointes en cache par NOM — réutiliser un nom sert
- *  l'ancienne image et le réglage paraît inopérant. Le compteur ne dépend ni
- *  de l'heure, ni du processus, ni de l'environnement : le nom rendu est donc
- *  reproductible, et un test peut l'asserter en entier plutôt qu'à la regex.
- *  Plafond assumé et NON traité : un redémarrage du bot le remet à zéro, donc
- *  le premier nom d'après-redémarrage répète le premier nom d'avant. Y mêler
- *  un jeton d'instance (PID, horodatage) ferait lire l'environnement à une
- *  couche qui n'a pas le droit — à reprendre seulement si un panneau périmé
- *  est réellement observé après un redémarrage. */
-let compteurFichierEtat = 0;
+ *  l'ancienne image et le réglage paraît inopérant. Le compteur part de l'heure
+ *  du démarrage : reparti de zéro, il reprendrait des noms déjà en cache. */
+let compteurFichierEtat = Date.now();
 
 /**
  * Nom du fichier joint au panneau : le compteur garantit qu'il diffère à

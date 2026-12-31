@@ -891,19 +891,25 @@ describe('origine des surcharges — entrées et sorties', () => {
   test('retirer l’accès à quelqu’un encore présent le rétrograde sans le rendre muet', () => {
     // Le retirer ici couperait l'écriture d'une personne pourtant connectée,
     // ce que le mode promet le contraire. Sa surcharge partira avec elle.
+    // L'accès, lui, part tout de suite : sinon elle reviendrait dans un salon verrouillé.
+    const sansAcces = { ViewChannel: null, Connect: null, Speak: null, ReadMessageHistory: null };
     expect(decisionRetraitAutorisation('inVoice', true)).toEqual({
       action: 'poser',
       origine: 'presence',
-      patch: { SendMessages: true },
+      patch: { ...sansAcces, SendMessages: true },
     });
     expect(decisionRetraitAutorisation('inVoice', false)).toEqual({
       action: 'retirer',
-      patch: { SendMessages: null },
+      patch: { ...sansAcces, SendMessages: null },
     });
     expect(decisionRetraitAutorisation('everyone', true)).toEqual({
       action: 'retirer',
-      patch: { SendMessages: null },
+      patch: { ...sansAcces, SendMessages: null },
     });
+  });
+
+  test('retirer l’accès ne rend pas la parole à quelqu’un à qui l’écriture est interdite', () => {
+    expect(decisionRetraitAutorisation('inVoice', true, false)).toMatchObject({ patch: { SendMessages: false } });
   });
 
   test('scénario complet : entrée, autorisation, sortie', () => {

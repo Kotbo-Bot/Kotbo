@@ -652,6 +652,7 @@ describe('création d\'un salon temporaire', () => {
     // que personne n'a jamais rejoint n'aurait jamais été nettoyé.
     guildConfig = generatorConfig();
     prismaMock.tempVoiceChannel.create = mock(async () => ({}));
+    prismaMock.tempVoiceChannel.delete = mock(async () => ({}));
 
     const { guild, created } = fakeCreationGuild(fakeCategory());
     const { newState, oldState, setChannel } = fakeJoiningMember(guild);
@@ -663,7 +664,9 @@ describe('création d\'un salon temporaire', () => {
 
     expect(created).toHaveLength(1);
     expect(tempChannels.has(CHANNEL)).toBe(false);
-    expect(prismaMock.tempVoiceChannel.create).not.toHaveBeenCalled();
+    // Enregistré avant le déplacement, sa ligne part avec lui.
+    expect(prismaMock.tempVoiceChannel.create).toHaveBeenCalledTimes(1);
+    expect(prismaMock.tempVoiceChannel.delete).toHaveBeenCalledTimes(1);
   });
 });
 

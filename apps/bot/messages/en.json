@@ -11141,5 +11141,8 @@
   "conf_err_reason_empty": "Give a reason to report this message.",
   "y1_adminlock_apply_target_gone": "the target role or member no longer exists.",
   "y1_adminlock_apply_failed": "Discord refused the change.",
-  "y1_adminlock_approved_not_applied": "Request approved but not applied: {error}"
+  "y1_adminlock_approved_not_applied": "Request approved but not applied: {error}",
+  "panel_tempvoice_err_untrust_banned": "❌ **{name}** is banned from the channel: there is no access to remove.",
+  "panel_tempvoice_err_already_owner": "❌ **{name}** already owns the channel.",
+  "panel_tempvoice_reservation_cleared_unsaved": "The channel is open again, but this couldn't be saved: the panel still shows the reservation. Try again in a moment."
 }

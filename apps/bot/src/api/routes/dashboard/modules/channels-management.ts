@@ -19,13 +19,9 @@ import { construireEmbedReglagesVocaux } from '../../../../utils/tempVoiceReglag
 import { resolveGuildLocale } from '../../../../utils/i18n.js';
 import { honeypotChannelName, provisionHoneypotChannel, refreshHoneypotNotice } from '../../../../services/moderation/honeypotProvisioning.js';
 import {
-  CHANNEL_PATCHES,
   MAX_ADDITIONAL_GENERATORS,
-  categoryOverwriteFor,
   normalizeTempVoiceGeneratorsInput,
   resolveReservationRoleId,
-  restoreFromCategory,
-  categoryTrustPatch,
   normalizeTempVoicePolicy,
   dispositionNative,
 } from '../../../../services/features/tempVoiceService.js';
@@ -1402,6 +1398,8 @@ export function createChannelsManagementRouter(client: Client) {
         // relire `channel.name` ensuite donnerait le nouveau nom des deux cotes
         // de la flèche, et l'audit ne dirait plus rien.
         const formerName = channel.name;
+        const { compterRenommage } = await import('../../../../events/tempVoice.js');
+        await compterRenommage(guildId, channelId);
         // Discord n'accepte que deux renommages par tranche de dix minutes, et
         // `@discordjs/rest` attend la fin de la fenêtre au lieu de rejeter :
         // sans borne, la requête HTTP resterait ouverte plusieurs minutes et le
@@ -1446,65 +1444,24 @@ export function createChannelsManagementRouter(client: Client) {
           return tvError(c, 400, 'Rôle de réservation invalide', 'tv_reservation_role_invalid');
         }
 
-        // La catégorie fait foi : accorder sans la consulter ouvrirait le salon
-        // a une cible qu'elle refuse.
-        const rolePatch = newRoleId
-          ? categoryTrustPatch(channel, channel.guild.roles.cache.get(newRoleId) ?? null)
-          : null;
-        if (newRoleId && !rolePatch) {
+        // Mêmes règles que le panneau Discord : mode d'écriture, entrée du staff et
+        // du bot, catégorie. Sans ce partage, réserver d'ici rouvrait le chat à qui
+        // le mode l'avait fermé.
+        const { tempChannels, entreeDepuisLigne, poserReservation } = await import('../../../../events/tempVoice.js');
+        const posee = await poserReservation(
+          channel as VoiceChannel,
+          tempChannels.get(channelId) ?? entreeDepuisLigne(dbChan),
+          newRoleId,
+          dbChan.roleId,
+          {
+            raison: `Réservation modifiée depuis le dashboard par ${auditUser}`,
+            raisonLevee: `Réservation précédente levée depuis le dashboard par ${auditUser}`,
+          },
+        );
+        if (!posee) {
           return tvError(c, 409, "La catégorie du salon refuse l'accès à ce rôle", 'tv_reservation_category_refused');
         }
-
-        // Sans ce retrait, les surcharges des rôles réservés s'accumulent, et
-        // son échec doit remonter : l'ancien rôle garde sinon l'accès.
-        const reason = `Réservation modifiée depuis le dashboard par ${auditUser}`;
-        let previousCleared = true;
-        if (dbChan.roleId && dbChan.roleId !== newRoleId) {
-          previousCleared = await channel.permissionOverwrites
-            .delete(dbChan.roleId, `Réservation précédente levée depuis le dashboard par ${auditUser}`)
-            .then(() => true)
-            .catch((err: unknown) => {
-              logger.warn('ChannelsManagementAPI', `Impossible de lever la réservation précédente sur ${channelId} :`, err);
-              return false;
-            });
-        }
-
-        if (newRoleId && rolePatch) {
-          // Le propriétaire n'est pas toujours en cache : le sauter le mettrait
-          // dehors du salon que le verrou ferme juste après.
-          const owner = channel.guild.members.cache.get(dbChan.creatorId)
-            ?? await channel.guild.members.fetch(dbChan.creatorId).catch(() => null);
-          const ownerPatch = categoryTrustPatch(channel, owner);
-
-          // Les autorisations d'abord, le verrou ensuite : dans l'ordre inverse,
-          // un appel refusé entre les deux laisse un salon fermé à tout le monde
-          // et sans réservation.
-          if (ownerPatch && owner) await channel.permissionOverwrites.edit(owner, ownerPatch, { reason });
-          await channel.permissionOverwrites.edit(newRoleId, rolePatch, { reason });
-          await channel.permissionOverwrites.edit(guildId, CHANNEL_PATCHES.lock, { reason });
-
-          data.roleId = newRoleId;
-        } else {
-          // Même calcul que le panneau Discord : le droit revient à ce que porte
-          // la catégorie, sans l'autoriser à tout le serveur.
-          await channel.permissionOverwrites.edit(
-            guildId,
-            restoreFromCategory(CHANNEL_PATCHES.clearReservation, categoryOverwriteFor(channel, guildId)),
-            { reason },
-          );
-
-          data.roleId = null;
-        }
-
-        // « Suit l'accès » : réserver ferme le salon, lever la réservation le rouvre.
-        const { tempChannels, suivreAccesSiVisibilite } = await import('../../../../events/tempVoice.js');
-        const entree = tempChannels.get(channelId);
-        if (entree) {
-          // La réservation du dashboard (rôle ou levée) remplace une réservation à des membres.
-          delete entree.reserveMembres;
-          await suivreAccesSiVisibilite(channel as VoiceChannel, guildId, entree).catch((err: unknown) =>
-            logger.warn('ChannelsManagementAPI', `Visibilité non suivie sur ${channelId} :`, err));
-        }
+        data.roleId = newRoleId;
 
         await prisma.tempVoiceChannel.update({
           where: { id: channelId },
@@ -1526,7 +1483,7 @@ export function createChannelsManagementRouter(client: Client) {
         // La surcharge du rôle précédent n'a pas pu être retirée : l'annoncer,
         // plutôt que de laisser la page afficher une exclusivité qui n'existe
         // pas.
-        if (!previousCleared) {
+        if (!posee.levee) {
           return send(c, {
             ok: true,
             message: "Salon mis à jour, mais la réservation précédente n'a pas pu être levée : l'ancien rôle garde l'accès.",

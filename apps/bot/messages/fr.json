@@ -11141,5 +11141,8 @@
   "conf_err_reason_empty": "Indique un motif pour signaler ce message.",
   "y1_adminlock_apply_target_gone": "le rôle ou le membre visé n'existe plus.",
   "y1_adminlock_apply_failed": "Discord a refusé la modification.",
-  "y1_adminlock_approved_not_applied": "Demande approuvée, mais pas appliquée : {error}"
+  "y1_adminlock_approved_not_applied": "Demande approuvée, mais pas appliquée : {error}",
+  "panel_tempvoice_err_untrust_banned": "❌ **{name}** est banni du salon : il n'y a pas d'accès à retirer.",
+  "panel_tempvoice_err_already_owner": "❌ **{name}** est déjà propriétaire du salon.",
+  "panel_tempvoice_reservation_cleared_unsaved": "Le salon est rouvert, mais la levée n'a pas pu être enregistrée : le panneau affiche encore la réservation. Réessaie dans un instant."
 }

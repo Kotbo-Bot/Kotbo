@@ -161,6 +161,7 @@ function mockClient(options: {
       return channel;
     }),
     permissionOverwrites: {
+      cache: new Map(),
       // discord.js accepte indifféremment un identifiant, un rôle ou un membre.
       edit: mock(async (target: string | { id: string }, patch: Record<string, unknown>) => {
         edits.push({ id: typeof target === 'string' ? target : target.id, patch });
@@ -172,7 +173,7 @@ function mockClient(options: {
   const guild = {
     id: GUILD,
     name: 'Serveur test',
-    channels: { cache: new Map<string, unknown>([[CHANNEL, channel]]) },
+    channels: { cache: new Map<string, unknown>([[CHANNEL, channel]]), fetch: mock(async () => channel) },
     roles: { cache: new Map<string, unknown>([[ROLE, { id: ROLE }], [PREVIOUS_ROLE, { id: PREVIOUS_ROLE }]]) },
     members: {
       cache: new Map<string, unknown>(options.ownerCached === false ? [] : [[OWNER, { id: OWNER }]]),
