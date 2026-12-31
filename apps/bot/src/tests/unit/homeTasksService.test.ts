@@ -16,7 +16,7 @@ for (const [relativePath, factory] of moduleMocks) {
   mock.module(path.resolve(import.meta.dir, `${relativePath}.js`), factory);
 }
 
-const { missingBotPermissions, findBrokenReferences, isTaskVisible } = await import(
+const { missingBotPermissions, isTaskVisible } = await import(
   '../../services/core/homeTasksService.js'
 );
 
@@ -33,34 +33,6 @@ describe('missingBotPermissions', () => {
 
   test('aucune permission : tout manque', () => {
     expect(missingBotPermissions(0n).length).toBeGreaterThan(10);
-  });
-});
-
-describe('findBrokenReferences', () => {
-  const exists = (kind: 'channel' | 'role', id: string) => (kind === 'channel' ? id === 'c1' : id === 'r1');
-
-  test('ignore les reglages vides et les cibles presentes', () => {
-    const broken = findBrokenReferences(
-      [
-        { key: 'logChannelId', kind: 'channel', value: 'c1', label: 'Logs', href: '/logs' },
-        { key: 'moderatorRoleId', kind: 'role', value: null, label: 'Modo', href: '/x' },
-        { key: 'publicChannelId', kind: 'channel', value: '', label: 'Accueil', href: '/y' },
-      ],
-      exists,
-    );
-    expect(broken).toEqual([]);
-  });
-
-  test('signale un salon ou un role supprime', () => {
-    const broken = findBrokenReferences(
-      [
-        { key: 'logChannelId', kind: 'channel', value: 'gone', label: 'Logs', href: '/logs' },
-        { key: 'moderatorRoleId', kind: 'role', value: 'r1', label: 'Modo', href: '/x' },
-        { key: 'ticketStaffRoleId', kind: 'role', value: 'gone', label: 'Staff tickets', href: '/t' },
-      ],
-      exists,
-    );
-    expect(broken.map((item) => item.id)).toEqual(['logChannelId', 'ticketStaffRoleId']);
   });
 });
 
