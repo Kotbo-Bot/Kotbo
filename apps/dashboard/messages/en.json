@@ -148,6 +148,7 @@
   "clan_history_desc": "Ranking and top contributor of each clan, season by season. Deleted clans are no longer listed.",
   "clan_history_pick": "Season to show",
   "clan_history_season": "Season {n}",
+  "clan_history_older": "Older seasons",
   "clan_history_best": "Top contributor",
   "clan_history_winner": "Winner:",
   "clan_history_nobody": "Nobody",

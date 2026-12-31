@@ -148,6 +148,7 @@
   "clan_history_desc": "Classement et meilleur contributeur de chaque clan, saison par saison. Un clan supprimé n'y figure plus.",
   "clan_history_pick": "Saison à afficher",
   "clan_history_season": "Saison {n}",
+  "clan_history_older": "Saisons plus anciennes",
   "clan_history_best": "Meilleur contributeur",
   "clan_history_winner": "Vainqueur :",
   "clan_history_nobody": "Personne",
