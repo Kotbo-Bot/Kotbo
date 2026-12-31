@@ -944,6 +944,8 @@ async function reportYoungAccounts(guildId: string, flagged: { member: GuildMemb
 }
 
 // ─── Embed de signalement dans le salon de logs ──────────────────────────────
+const MAX_ALTS_SHOWN = 30;
+
 async function reportSuspectedDC(
   member: GuildMember,
   evidence: DetectionEvidence,
@@ -964,10 +966,13 @@ async function reportSuspectedDC(
     .sort((a, b) => b.score - a.score)
     .slice(0, 8)
     .map(r => `\`${r.score}pts\` ${r.label}`)
-    .join('\n');
+    .join('\n')
+    .slice(0, 1024);
 
+  // Un champ s'arrête à 1 024 caractères : au-delà, Discord refuse toute l'alerte.
+  const hiddenAlts = evidence.suspectedAlts.length - MAX_ALTS_SHOWN;
   const altsText = evidence.suspectedAlts.length > 0
-    ? evidence.suspectedAlts.map(id => `<@${id}>`).join(', ')
+    ? evidence.suspectedAlts.slice(0, MAX_ALTS_SHOWN).map(id => `<@${id}>`).join(', ') + (hiddenAlts > 0 ? ` +${hiddenAlts}` : '')
     : m7.x7_dcdetect_none_m({}, o);
 
   // Familles de signaux distinctes = fiabilité (corroboration croisée).
@@ -993,7 +998,7 @@ async function reportSuspectedDC(
     .setDescription(m7.x7_dcdetect_embed_description({ tag: member.user.tag, id: member.id }, o))
     .addFields(
       { name: m7.x7_dcdetect_field_score({}, o), value: `**${evidence.totalScore}/100** (${scoreLabel})`, inline: true },
-      { name: m7.x7_dcdetect_field_heuristics({}, o), value: m7.x7_dcdetect_signal_count({ count: evidence.reasons.length, plural: evidence.reasons.length > 1 ? m7.x7_dcdetect_plural_s({}, o) : '' }, o), inline: true },
+      { name: m7.x7_dcdetect_field_heuristics({}, o), value: evidence.reasons.length > 1 ? m7.x7_dcdetect_signal_many({ count: evidence.reasons.length }, o) : m7.x7_dcdetect_signal_one({ count: evidence.reasons.length }, o), inline: true },
       { name: m7.x7_dcdetect_field_reliability({}, o), value: corroborationText, inline: true },
       { name: m7.x7_dcdetect_field_created({}, o), value: `<t:${Math.floor(member.user.createdTimestamp / 1000)}:R>`, inline: true },
       { name: m7.x7_dcdetect_field_reasons({}, o), value: reasonsText || m7.x7_dcdetect_none_f({}, o) },

@@ -13,6 +13,7 @@ import type { Client, Guild, GuildMember, PartialUser, User } from 'discord.js';
 import { kotboEventBus } from '@kotbo/core';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
+import { recordMemberIdentityChange } from '../moderation/memberHistoryService.js';
 
 export const SERVER_DATA_RETENTION_DAYS = 365 * 3;
 const EXTERNAL_GUILD_TTL_MS = 6 * 60 * 60 * 1000;
@@ -573,6 +574,8 @@ export async function syncMemberServerTag(
       badge: nextState.badge,
     });
   }
+
+  if (previous) void recordMemberIdentityChange(guildId, userId, 'tag', previous.tag, nextState.tag);
 
   const emit = options?.emitChanges !== false;
   // Si aucun etat precedent n'existait en base, on n'emet que si un tag est effectivement pose.

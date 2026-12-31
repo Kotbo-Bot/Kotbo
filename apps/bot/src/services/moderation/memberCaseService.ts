@@ -78,11 +78,18 @@ type MemberProfileSnapshot = {
   primaryGuildTag?: string | null;
   primaryGuildBadge?: string | null;
   primaryGuildUpdatedAt?: Date | null;
+  /** Le tag n'est écrit qu'à la création de la fiche : ses changements appartiennent à `syncMemberServerTag`. */
+  tagOnCreateOnly?: boolean;
 };
 
 async function upsertMemberProfile(snapshot: MemberProfileSnapshot): Promise<void> {
   const now = new Date();
-  const nextRolesSnapshot = snapshot.rolesSnapshot ?? [];
+  const tagUpdate = snapshot.tagOnCreateOnly ? {} : {
+    ...(snapshot.primaryGuildId !== undefined ? { primaryGuildId: snapshot.primaryGuildId } : {}),
+    ...(snapshot.primaryGuildTag !== undefined ? { primaryGuildTag: snapshot.primaryGuildTag } : {}),
+    ...(snapshot.primaryGuildBadge !== undefined ? { primaryGuildBadge: snapshot.primaryGuildBadge } : {}),
+    ...(snapshot.primaryGuildUpdatedAt !== undefined ? { primaryGuildUpdatedAt: snapshot.primaryGuildUpdatedAt } : {}),
+  };
 
   const updateData: Prisma.MemberProfileUpdateInput = {
     userTag: snapshot.userTag ?? undefined,
@@ -105,11 +112,9 @@ async function upsertMemberProfile(snapshot: MemberProfileSnapshot): Promise<voi
     voiceLastChannelId: snapshot.voiceLastChannelId ?? undefined,
     voiceLastJoinedAt: snapshot.voiceLastJoinedAt ?? undefined,
     voiceLastLeftAt: snapshot.voiceLastLeftAt ?? undefined,
-    rolesSnapshot: nextRolesSnapshot,
-    ...(snapshot.primaryGuildId !== undefined ? { primaryGuildId: snapshot.primaryGuildId } : {}),
-    ...(snapshot.primaryGuildTag !== undefined ? { primaryGuildTag: snapshot.primaryGuildTag } : {}),
-    ...(snapshot.primaryGuildBadge !== undefined ? { primaryGuildBadge: snapshot.primaryGuildBadge } : {}),
-    ...(snapshot.primaryGuildUpdatedAt !== undefined ? { primaryGuildUpdatedAt: snapshot.primaryGuildUpdatedAt } : {}),
+    // Rôles inconnus de l'appelant (message, vocal) : ceux de la fiche restent.
+    rolesSnapshot: snapshot.rolesSnapshot,
+    ...tagUpdate,
   };
 
   if (snapshot.messageCountDelta && snapshot.messageCountDelta > 0) {
@@ -156,7 +161,7 @@ async function upsertMemberProfile(snapshot: MemberProfileSnapshot): Promise<voi
           username: snapshot.username ?? existing.username,
           displayName: snapshot.displayName ?? existing.displayName,
           avatarUrl: snapshot.avatarUrl ?? existing.avatarUrl,
-          primaryGuildTag: snapshot.primaryGuildTag !== undefined ? snapshot.primaryGuildTag : existing.primaryGuildTag,
+          primaryGuildTag: tagUpdate.primaryGuildTag !== undefined ? tagUpdate.primaryGuildTag : existing.primaryGuildTag,
         },
       ).catch(() => {});
     }
@@ -175,7 +180,7 @@ async function upsertMemberProfile(snapshot: MemberProfileSnapshot): Promise<voi
         userTag: snapshot.userTag ?? null,
         username: snapshot.username ?? null,
         globalName: snapshot.globalName ?? null,
-        displayName: snapshot.displayName ?? null,
+        displayName: snapshot.displayName ?? snapshot.globalName ?? snapshot.username ?? null,
         avatarUrl: snapshot.avatarUrl ?? null,
         bannerUrl: snapshot.bannerUrl ?? null,
         accentColor: snapshot.accentColor ?? null,
@@ -193,7 +198,7 @@ async function upsertMemberProfile(snapshot: MemberProfileSnapshot): Promise<voi
         voiceLastChannelId: snapshot.voiceLastChannelId ?? null,
         voiceLastJoinedAt: snapshot.voiceLastJoinedAt ?? null,
         voiceLastLeftAt: snapshot.voiceLastLeftAt ?? null,
-        rolesSnapshot: nextRolesSnapshot,
+        rolesSnapshot: snapshot.rolesSnapshot ?? [],
         primaryGuildId: snapshot.primaryGuildId ?? null,
         primaryGuildTag: snapshot.primaryGuildTag ?? null,
         primaryGuildBadge: snapshot.primaryGuildBadge ?? null,
@@ -815,7 +820,7 @@ function buildSanctionsContainer(context: MemberCaseContext): ContainerBuilder {
   return container;
 }
 
-export async function touchMemberProfileFromMember(member: GuildMember): Promise<void> {
+export async function touchMemberProfileFromMember(member: GuildMember, options: { tagOnCreateOnly?: boolean } = {}): Promise<void> {
   const tag = extractPrimaryGuildTag(member.user);
   await upsertMemberProfile({
     guildId: member.guild.id,
@@ -838,6 +843,7 @@ export async function touchMemberProfileFromMember(member: GuildMember): Promise
     primaryGuildTag: tag?.tag ?? null,
     primaryGuildBadge: tag?.badge ?? null,
     primaryGuildUpdatedAt: new Date(),
+    ...options,
   });
 }
 
@@ -860,7 +866,7 @@ export async function touchMemberProfileFromUser(guildId: string, user: User, ex
     lastSeenAt: extra?.lastSeenAt ?? new Date(),
     lastMessageAt: extra?.lastMessageAt ?? null,
     lastMessageChannelId: extra?.lastMessageChannelId ?? null,
-    rolesSnapshot: extra?.rolesSnapshot ?? [],
+    rolesSnapshot: extra?.rolesSnapshot,
   });
 }
 
@@ -924,6 +930,11 @@ process.on('beforeExit', () => {
   void flushProfileMessageCounts();
 });
 
+/** Même avatar que `touchMemberProfileFromMember` : celui du serveur d'abord. Sinon la fiche en change à chaque message. */
+function activityAvatarUrl(guildId: string, user: User): string | null {
+  return resolveMemberAvatarUrl(user.client?.guilds.cache.get(guildId)?.members.cache.get(user.id)) ?? resolveUserAvatarUrl(user);
+}
+
 export async function touchMemberMessageActivity(params: {
   guildId: string;
   user: User;
@@ -950,8 +961,8 @@ export async function touchMemberMessageActivity(params: {
     userTag: params.user.tag,
     username: params.user.username,
     globalName: params.user.globalName,
-    displayName: params.displayName ?? params.user.globalName ?? params.user.username,
-    avatarUrl: params.user.displayAvatarURL({ size: 256 }),
+    displayName: params.displayName,
+    avatarUrl: activityAvatarUrl(params.guildId, params.user),
     accentColor: params.user.accentColor,
     isBot: params.user.bot,
     accountCreatedAt: params.user.createdAt,
@@ -978,8 +989,8 @@ export async function touchMemberVoiceJoin(params: {
     userTag: params.user.tag,
     username: params.user.username,
     globalName: params.user.globalName,
-    displayName: params.displayName ?? params.user.globalName ?? params.user.username,
-    avatarUrl: params.user.displayAvatarURL({ size: 256 }),
+    displayName: params.displayName,
+    avatarUrl: activityAvatarUrl(params.guildId, params.user),
     accentColor: params.user.accentColor,
     isBot: params.user.bot,
     accountCreatedAt: params.user.createdAt,
@@ -1005,8 +1016,8 @@ export async function touchMemberVoiceLeave(params: {
     userTag: params.user.tag,
     username: params.user.username,
     globalName: params.user.globalName,
-    displayName: params.displayName ?? params.user.globalName ?? params.user.username,
-    avatarUrl: params.user.displayAvatarURL({ size: 256 }),
+    displayName: params.displayName,
+    avatarUrl: activityAvatarUrl(params.guildId, params.user),
     accentColor: params.user.accentColor,
     isBot: params.user.bot,
     accountCreatedAt: params.user.createdAt,
@@ -1028,14 +1039,20 @@ export async function touchMemberLeave(params: {
   displayName?: string | null;
   guildJoinedAt?: Date | null;
 }): Promise<void> {
+  // Ses derniers messages partent avec son départ : écrits plus tard, ils le remettraient « présent ».
+  const key = `${params.guildId}:${params.user.id}`;
+  const messageCountDelta = profileMessageCountBuffer.get(key) ?? 0;
+  profileMessageCountBuffer.delete(key);
+
   await upsertMemberProfile({
     guildId: params.guildId,
     userId: params.user.id,
+    messageCountDelta,
     userTag: params.user.tag,
     username: params.user.username,
     globalName: params.user.globalName,
-    displayName: params.displayName ?? params.user.globalName ?? params.user.username,
-    avatarUrl: params.user.displayAvatarURL({ size: 256 }),
+    displayName: params.displayName,
+    // Pas d'avatar : le membre n'est plus en cache, seul celui du compte resterait, et il remplacerait celui du serveur.
     accentColor: params.user.accentColor,
     isBot: params.user.bot,
     accountCreatedAt: params.user.createdAt,

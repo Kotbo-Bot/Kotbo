@@ -20,6 +20,7 @@ import prisma from '../utils/db.js';
 import { upsertRetryingRace } from '../utils/upsertRetry.js';
 import { logger } from '../utils/logger.js';
 import { getLogSettings, isLogEventEnabled, isLogIgnoredChannel, sendLogEmbed } from '../utils/logDispatch.js';
+import { subscribeForModule } from '../services/core/moduleScope.js';
 import { activeTimeout } from './memberUpdateReading.js';
 import { auditExecutor, awaitAuditEntry, pushAuditEntry, recentAuditEntries, type AuditEntry } from './auditFeed.js';
 import { changedLinesBlock, fitsWhole, textAttachment } from '../utils/logDiff.js';
@@ -132,30 +133,6 @@ function getDateKey(date = new Date()): string {
 
 
 
-async function incrementGuildDailyJoin(guildId: string): Promise<void> {
-  if (!(await isAnalyticsCollectionEnabled(guildId))) return;
-  const dateKey = getDateKey();
-  await prisma.guildDailyStat.upsert({
-    where: { guildId_dateKey: { guildId, dateKey } },
-    create: { guildId, dateKey, membersJoined: 1 },
-    update: { membersJoined: { increment: 1 } },
-  }).catch((error) => {
-    logger.debug('Analytics', `Guild daily stat join error: ${String(error)}`);
-  });
-}
-
-async function incrementGuildDailyLeave(guildId: string): Promise<void> {
-  if (!(await isAnalyticsCollectionEnabled(guildId))) return;
-  const dateKey = getDateKey();
-  await prisma.guildDailyStat.upsert({
-    where: { guildId_dateKey: { guildId, dateKey } },
-    create: { guildId, dateKey, membersLeft: 1 },
-    update: { membersLeft: { increment: 1 } },
-  }).catch((error) => {
-    logger.debug('Analytics', `Guild daily stat leave error: ${String(error)}`);
-  });
-}
-
 async function persistMemberInvite(guildId: string, userId: string, invite: InviteSnapshot | null): Promise<void> {
   await prisma.memberInvite.create({
     data: {
@@ -169,39 +146,6 @@ async function persistMemberInvite(guildId: string, userId: string, invite: Invi
     logger.debug('Analytics', `Member invite persist error: ${String(error)}`);
   });
 }
-
-async function incrementGuildHourlyStat(guildId: string, type: 'voice' | 'join' | 'leave' | 'reaction' | 'thread', value = 1): Promise<void> {
-  if (!(await isAnalyticsCollectionEnabled(guildId))) return;
-  const now = new Date();
-  const dateKey = getDateKey(now);
-  const hour = now.getUTCHours();
-
-  await prisma.guildHourlyStat.upsert({
-    where: { guildId_dateKey_hour: { guildId, dateKey, hour } },
-    update: {
-      voiceMinutes: type === 'voice' ? { increment: value } : undefined,
-      joinsCount: type === 'join' ? { increment: value } : undefined,
-      leavesCount: type === 'leave' ? { increment: value } : undefined,
-      reactionsCount: type === 'reaction' ? { increment: value } : undefined,
-      threadsCount: type === 'thread' ? { increment: value } : undefined,
-    },
-    create: {
-      guildId,
-      dateKey,
-      hour,
-      messagesCount: 0,
-      voiceMinutes: type === 'voice' ? value : 0,
-      joinsCount: type === 'join' ? value : 0,
-      leavesCount: type === 'leave' ? value : 0,
-      reactionsCount: type === 'reaction' ? value : 0,
-      threadsCount: type === 'thread' ? value : 0,
-      activeMembers: 0,
-    },
-  }).catch((error) => {
-    logger.debug('Analytics', `Guild hourly stat error: ${String(error)}`);
-  });
-}
-
 
 type PresenceBreakdown = {
   online: number;
@@ -560,24 +504,22 @@ async function refreshGuildInviteCache(guild: Guild): Promise<void> {
 }
 
 async function resolveUsedInviteOnJoin(guild: Guild): Promise<InviteSnapshot | null> {
-  const previous = inviteUsageCache.get(guild.id) ?? new Map<string, InviteSnapshot>();
+  const previous = inviteUsageCache.get(guild.id);
   const current = await fetchGuildInviteSnapshot(guild);
   if (!current) return null;
-
-  let usedInvite: InviteSnapshot | null = null;
-
-  for (const [code, currentInvite] of current.entries()) {
-    const previousUses = previous.get(code)?.uses ?? 0;
-    if (currentInvite.uses > previousUses) {
-      usedInvite = currentInvite;
-      break;
-    }
+  if (!previous) {
+    // Rien à comparer juste après un démarrage : la première invitation déjà utilisée passerait pour la bonne.
+    inviteUsageCache.set(guild.id, current);
+    return null;
   }
+
+  const increased = [...current.values()].filter((invite) => invite.uses > (previous.get(invite.code)?.uses ?? 0));
+  let usedInvite = increased.length === 1 ? increased[0]! : null;
 
   // Une invitation épuisée par cette arrivée disparaît de la liste Discord :
   // c'est celle à qui il ne manquait qu'un usage. Plusieurs candidates = on ne
   // devine pas (une invitation réservée expulserait la mauvaise personne).
-  if (!usedInvite) {
+  if (increased.length === 0) {
     const now = Date.now();
     const exhausted = [...previous.values()].filter((invite) =>
       !current.has(invite.code)
@@ -598,9 +540,10 @@ function formatInviteCreator(invite: { inviterId: string | null; inviterTag: str
   return `${tag} (<@${invite.inviterId}>)`;
 }
 
-async function resolveUserTag(client: Client, userId: string, locale: BotLocale): Promise<string> {
+/** `null` quand Discord ne donne pas le compte : un texte de repli ne doit pas finir sur la fiche du membre. */
+async function fetchUserTag(client: Client, userId: string): Promise<string | null> {
   const user = await client.users.fetch(userId).catch(() => null);
-  return user?.tag ?? user?.username ?? m.y5_advancedLogs_user_fallback({ id: userId }, { locale });
+  return user?.tag ?? user?.username ?? null;
 }
 
 function snapshotStickers(message: Message | PartialMessage): StickerSnapshot[] {
@@ -713,7 +656,7 @@ async function auteurAuditVocal(
   }
   const auteurId = await lireAuteursAuditVocal(cle, { guild, type, salonId, botId: client.user?.id });
   if (!auteurId) return null;
-  const tag = await resolveUserTag(client, auteurId, await resolveGuildLocale(guild.id, guild.preferredLocale));
+  const tag = await fetchUserTag(client, auteurId) ?? m.y5_advancedLogs_user_fallback({ id: auteurId }, { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) });
   return { valeur: formatUser(auteurId, tag), nom: tag };
 }
 
@@ -1249,14 +1192,13 @@ export function registerAdvancedLogsListener(client: Client): void {
       voiceSessionStore.delete(key);
 
       const joinedAt = session?.joinedAt ?? Date.now();
-      const duration = formatDurationMs(Date.now() - joinedAt);
       const previousChannelId = oldState.channelId ?? session?.channelId;
       if (!previousChannelId) return;
 
       const o = { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) };
       const embed = buildVoiceEmbed(m.y5_advancedLogs_voice_leave({}, o), member, userId, [
         { name: m.y5_advancedLogs_channel({}, o), value: `<#${previousChannelId}>`, inline: true },
-        { name: m.y5_advancedLogs_voice_time({}, o), value: duration, inline: true },
+        { name: m.y5_advancedLogs_voice_time({}, o), value: session ? formatDurationMs(Date.now() - joinedAt) : m.y5_advancedLogs_unknown({}, o), inline: true },
       ], o);
 
       if (member) {
@@ -1295,8 +1237,9 @@ export function registerAdvancedLogsListener(client: Client): void {
 
     if (oldState.channelId && newState.channelId && oldState.channelId !== newState.channelId) {
       const previousSession = voiceSessionStore.get(key);
+      const nextChannelId = newState.channelId;
+      const movedAt = new Date();
       const joinedAt = previousSession?.joinedAt ?? Date.now();
-      const duration = formatDurationMs(Date.now() - joinedAt);
 
       voiceSessionStore.set(key, {
         joinedAt: Date.now(),
@@ -1307,7 +1250,7 @@ export function registerAdvancedLogsListener(client: Client): void {
       const embed = buildVoiceEmbed(m.y5_advancedLogs_voice_move({}, o), member, userId, [
         { name: m.y5_advancedLogs_from({}, o), value: `<#${oldState.channelId}>`, inline: true },
         { name: m.y5_advancedLogs_to({}, o), value: `<#${newState.channelId}>`, inline: true },
-        { name: m.y5_advancedLogs_previous_time({}, o), value: duration, inline: false },
+        { name: m.y5_advancedLogs_previous_time({}, o), value: previousSession ? formatDurationMs(Date.now() - joinedAt) : m.y5_advancedLogs_unknown({}, o), inline: false },
       ], o);
 
       if (member) {
@@ -1320,16 +1263,20 @@ export function registerAdvancedLogsListener(client: Client): void {
           durationSeconds: Math.max(0, Math.floor((Date.now() - joinedAt) / 1000)),
         }).catch((error) => {
           logger.warn('Casier', `Impossible de clore l'ancien salon vocal de ${member.id}: ${String(error)}`);
-        });
-
-        void touchMemberVoiceJoin({
+          // L'une après l'autre : les deux écrivent la même fiche.
+        }).then(() => touchMemberVoiceJoin({
           guildId: guild.id,
           user: member.user,
-          channelId: newState.channelId,
+          channelId: nextChannelId,
           displayName: member.displayName,
-          joinedAt: new Date(),
-        }).catch((error) => {
+          joinedAt: movedAt,
+        })).catch((error) => {
           logger.warn('Casier', `Impossible de démarrer la nouvelle session vocale de ${member.id}: ${String(error)}`);
+        });
+
+        // La session repart à zéro dans le nouveau salon : le temps passé dans l'ancien se compte ici.
+        void recordStaffActivity(guild.id, member.id, new Date(), 0, Math.floor((movedAt.getTime() - joinedAt) / 60000)).catch((error) => {
+          logger.debug('StaffManagement', `Staff activity tracking: ${String(error)}`);
         });
       }
 
@@ -1390,27 +1337,31 @@ export function registerAdvancedLogsListener(client: Client): void {
       const kickReason = m.y5_advancedLogs_kick_reason({ reason: suspensionReason }, o);
 
       // Kick member immediately
-      await member.kick(kickReason).catch((error) => {
+      const kicked = await member.kick(kickReason).then(() => true, (error) => {
         logger.error('Sécurité', `Impossible de kicker le membre suspendu ${member.id}:`, error);
+        return false;
       });
 
-      // Send a high-quality rich security embed in logs
-      const embed = new EmbedBuilder()
-        .setTitle(m.y5_advancedLogs_blocked_title({}, o))
-        .setColor(0xd90429) // Deep crimson red
-        .setThumbnail(member.user.displayAvatarURL({ size: 256 }) || null)
-        .setDescription(m.y5_advancedLogs_blocked_desc({ tag: member.user.tag, id: member.id }, o))
-        .addFields(
-          { name: m.y5_advancedLogs_block_reason({}, o), value: suspensionReason, inline: false },
-          { name: m.y5_advancedLogs_used_code({}, o), value: usedInvite?.code ? `\`${usedInvite.code}\`` : m.y5_advancedLogs_unknown({}, o), inline: true },
-          { name: m.y5_advancedLogs_invite_creator({}, o), value: usedInvite ? formatInviteCreator(usedInvite, o.locale) : m.y5_advancedLogs_unknown({}, o), inline: true },
-          { name: m.y5_advancedLogs_creator_id_long({}, o), value: usedInvite?.inviterId ? `\`${usedInvite.inviterId}\`` : m.y5_advancedLogs_unknown({}, o), inline: true }
-        )
-        .setTimestamp()
-        .setFooter({ text: 'Kotbo Security Suite', iconURL: member.guild.iconURL() || undefined });
+      // Refusée par Discord, l'expulsion n'est pas annoncée : l'arrivée suit son cours normal.
+      if (kicked) {
+        // Send a high-quality rich security embed in logs
+        const embed = new EmbedBuilder()
+          .setTitle(m.y5_advancedLogs_blocked_title({}, o))
+          .setColor(0xd90429) // Deep crimson red
+          .setThumbnail(member.user.displayAvatarURL({ size: 256 }) || null)
+          .setDescription(m.y5_advancedLogs_blocked_desc({ tag: member.user.tag, id: member.id }, o))
+          .addFields(
+            { name: m.y5_advancedLogs_block_reason({}, o), value: suspensionReason, inline: false },
+            { name: m.y5_advancedLogs_used_code({}, o), value: usedInvite?.code ? `\`${usedInvite.code}\`` : m.y5_advancedLogs_unknown({}, o), inline: true },
+            { name: m.y5_advancedLogs_invite_creator({}, o), value: usedInvite ? formatInviteCreator(usedInvite, o.locale) : m.y5_advancedLogs_unknown({}, o), inline: true },
+            { name: m.y5_advancedLogs_creator_id_long({}, o), value: usedInvite?.inviterId ? `\`${usedInvite.inviterId}\`` : m.y5_advancedLogs_unknown({}, o), inline: true }
+          )
+          .setTimestamp()
+          .setFooter({ text: 'Kotbo Security Suite', iconURL: member.guild.iconURL() || undefined });
 
-      await sendLogEmbed(member.guild, embed, 'member_join');
-      return; // Stop join operations
+        await sendLogEmbed(member.guild, embed, 'member_join');
+        return; // Stop join operations
+      }
     }
 
     // Invitation réservée à d'autres comptes : expulsé ; sinon ses rôles d'arrivée.
@@ -1442,7 +1393,6 @@ export function registerAdvancedLogsListener(client: Client): void {
       });
     }
 
-    // 📊 Analytics: persist invite + increment daily join + hourly join
     // L'analyse DC relit les arrivées en base (retours répétés, boucles
     // d'invitation) : elle attend que celle-ci soit enregistrée. Lancée en
     // parallèle, elle voyait tantôt l'arrivée précédente, tantôt aucune.
@@ -1455,8 +1405,6 @@ export function registerAdvancedLogsListener(client: Client): void {
       .catch((error) => {
         logger.error('DC', `Erreur lors de l'analyse DC de ${member.id}:`, error);
       });
-    void incrementGuildDailyJoin(member.guild.id);
-    void incrementGuildHourlyStat(member.guild.id, 'join');
 
     const accountAge = Date.now() - member.user.createdTimestamp;
     const accountAgeDays = Math.floor(accountAge / (1000 * 60 * 60 * 24));
@@ -1492,15 +1440,11 @@ export function registerAdvancedLogsListener(client: Client): void {
     void touchMemberLeave({
       guildId: member.guild.id,
       user: member.user,
-      displayName: member.displayName,
+      displayName: member.partial ? null : member.displayName,
       guildJoinedAt: member.joinedAt ?? null,
     }).catch((error) => {
       logger.warn('Casier', `Impossible de synchroniser la sortie du membre ${member.id}: ${String(error)}`);
     });
-
-    // 📊 Analytics: increment daily leave + hourly leave
-    void incrementGuildDailyLeave(member.guild.id);
-    void incrementGuildHourlyStat(member.guild.id, 'leave');
 
     const stayDuration = member.joinedAt ? Date.now() - member.joinedAt.getTime() : null;
     const stayDurationDays = stayDuration ? Math.floor(stayDuration / (1000 * 60 * 60 * 24)) : null;
@@ -1553,7 +1497,7 @@ export function registerAdvancedLogsListener(client: Client): void {
 
   client.on(Events.MessageReactionAdd, async (reaction, user, reactionDetails) => {
     if (!reaction.message.guildId || user.bot) return;
-    void incrementGuildHourlyStat(reaction.message.guildId, 'reaction');
+    if (reaction.message.guild && await isLogIgnoredChannel(reaction.message.guild, [reaction.message.channelId])) return;
 
     // Log the reaction interaction for the graph
     await prisma.dashboardAuditLog.create({
@@ -1573,10 +1517,6 @@ export function registerAdvancedLogsListener(client: Client): void {
         dateIso: new Date(),
       }
     }).catch(() => null);
-  });
-
-  client.on(Events.ThreadCreate, async (thread) => {
-    void incrementGuildHourlyStat(thread.guildId, 'thread');
   });
 
   client.on(Events.InviteCreate, async (invite) => {
@@ -1722,7 +1662,7 @@ export function registerAdvancedLogsListener(client: Client): void {
   client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
     if (oldMember.partial || newMember.partial) return;
 
-    void touchMemberProfileFromMember(newMember).catch((error) => {
+    void touchMemberProfileFromMember(newMember, { tagOnCreateOnly: true }).catch((error) => {
       logger.warn('Casier', `Impossible de synchroniser le profil du membre ${newMember.id}: ${String(error)}`);
     });
 
@@ -1802,12 +1742,13 @@ export function registerAdvancedLogsListener(client: Client): void {
     }
 
     const o = { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) };
-    const moderatorTag = await resolveUserTag(client, executorId, o.locale);
-    const targetTag = await resolveUserTag(client, targetId, o.locale);
+    const [knownModeratorTag, knownTargetTag] = [await fetchUserTag(client, executorId), await fetchUserTag(client, targetId)];
+    const moderatorTag = knownModeratorTag ?? m.y5_advancedLogs_user_fallback({ id: executorId }, o);
+    const targetTag = knownTargetTag ?? m.y5_advancedLogs_user_fallback({ id: targetId }, o);
     const reason = entry.reason?.trim() ?? m.y5_advancedLogs_no_reason({}, o);
 
-    void touchSanctionTargetIdentity({ guildId: guild.id, userId: targetId, userTag: targetTag }).catch(() => null);
-    void touchSanctionTargetIdentity({ guildId: guild.id, userId: executorId, userTag: moderatorTag }).catch(() => null);
+    void touchSanctionTargetIdentity({ guildId: guild.id, userId: targetId, userTag: knownTargetTag }).catch(() => null);
+    void touchSanctionTargetIdentity({ guildId: guild.id, userId: executorId, userTag: knownModeratorTag }).catch(() => null);
 
     if (entry.action === AuditLogEvent.MemberKick) {
       const embed = buildModerationEmbed(
@@ -1914,7 +1855,7 @@ export function registerAdvancedLogsListener(client: Client): void {
     }
   });
 
-  kotboEventBus.subscribe('member:tag', async (payload) => {
+  subscribeForModule('logs', 'member:tag', async (payload) => {
     const guild = client.guilds.cache.get(payload.guildId);
     if (!guild) return;
     if (payload.oldTag === payload.newTag && payload.oldGuildId === payload.newGuildId) return;
@@ -1962,7 +1903,7 @@ export function registerAdvancedLogsListener(client: Client): void {
 
     if (badgeUrl) embed.setThumbnail(badgeUrl);
     await sendLogEmbed(guild, embed, 'member_tag_update', [buildMemberCaseActionRow(payload.userId, o.locale)], { tag: payload.userTag, id: payload.userId });
-  });
+  }, 'logs');
 
   logger.success('Logs', 'Écouteur de logs avancés enregistré');
 

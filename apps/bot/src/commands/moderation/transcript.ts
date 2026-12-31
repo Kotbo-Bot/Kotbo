@@ -15,7 +15,7 @@ import { generateTranscriptFromMessages } from '../../services/features/transcri
 import { logger } from '../../utils/logger.js';
 import { getEffectiveLocale, getCommandMetadata } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
-import { isDayFirstDate, parseDateTimeInTimezone, toWallClockUtcMs, zonedTimeToInstant } from '../../utils/timezone.js';
+import { isDayFirstDate, parseDateTimeInTimezone, resolveGuildTimezone, toWallClockUtcMs, zonedTimeToInstant } from '../../utils/timezone.js';
 
 const meta = getCommandMetadata('b4_transcript');
 const genererMeta = getCommandMetadata('b4_transcript_generer');
@@ -252,7 +252,7 @@ function transcriptPublicLink(transcriptId: string): string {
   return `${dashboardUrl}/transcripts/${transcriptId}`;
 }
 
-async function executeGenerate(interaction: ChatInputCommandInteraction, _guildId: string) {
+async function executeGenerate(interaction: ChatInputCommandInteraction, guildId: string) {
   const locale = await getEffectiveLocale(interaction);
   const channel = interaction.channel;
   if (!channel || !(channel instanceof TextChannel)) {
@@ -322,6 +322,7 @@ async function executeGenerate(interaction: ChatInputCommandInteraction, _guildI
       }
     }
 
+    const timezone = await resolveGuildTimezone(guildId);
     let startId: string | undefined;
     let endId: string | undefined;
 
@@ -329,7 +330,7 @@ async function executeGenerate(interaction: ChatInputCommandInteraction, _guildI
     if (messageId !== null) {
       startId = messageId;
     } else if (temps !== null) {
-      const startTimestamp = parseDateTimeOrDuration(temps);
+      const startTimestamp = parseDateTimeOrDuration(temps, { timezone });
       if (startTimestamp === null) {
         await interaction.editReply({
           content: m.b4_transcript_invalid_start_format({}, { locale }),
@@ -343,7 +344,7 @@ async function executeGenerate(interaction: ChatInputCommandInteraction, _guildI
     if (jusquaMessageId !== null) {
       endId = jusquaMessageId;
     } else if (jusquaTemps !== null) {
-      const endTimestamp = parseDateTimeOrDuration(jusquaTemps);
+      const endTimestamp = parseDateTimeOrDuration(jusquaTemps, { timezone });
       if (endTimestamp === null) {
         await interaction.editReply({
           content: m.b4_transcript_invalid_end_format({}, { locale }),
