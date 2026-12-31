@@ -103,6 +103,18 @@ export function registerClanRoutes(): void {
     before: CLANS.map((c) => ({ clanId: c.id, members: c.memberCount })),
     after: CLANS.map((c, i) => ({ clanId: c.id, members: 30 + (i % 2) })),
   }));
+  route('GET', `${G}/clans/season-preview`, () => {
+    const best = [...CLANS].sort((a, b) => b.totalXp - a.totalXp);
+    return {
+      season: 4,
+      winners: [best[0].name],
+      bestTotal: best[0].totalXp,
+      leaders: best.map((clan, i) => ({ clan: clan.name, members: [people()[i * 3].displayName] })),
+      openBets: demoDb.get('clans/bets', betsSeed).bets.filter((bet) => bet.status === 'ACTIVE' || bet.status === 'PENDING').length,
+      raidOpen: false,
+      rewards: { giveaway: true, xpBoostPercent: 20, leaderRole: true },
+    };
+  });
   // La saison 2 finit à égalité, pour montrer deux vainqueurs.
   route('GET', `${G}/clans/seasons/:season`, ({ params }) => {
     const season = Number(params.season);

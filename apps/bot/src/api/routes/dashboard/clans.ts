@@ -8,7 +8,7 @@ import { logger } from '../../../utils/logger.js';
 import { getGuildName, pushAudit, broadcastDashboardStateChange } from '../../shared.js';
 import { busyTaskError, clanTasks, runDistribution, runClear, runClanArtifactCleanup, handleEndSeason, settleRaidBeforeSeasonEnd } from '../../../services/community/clanService.js';
 import { contributorName, presentSeasonResults, readSeasonContributions, replaceLeaderRoles } from '../../../services/community/clanSeasonLeaders.js';
-import { clanSeasonResults } from '../../../services/community/clanSeasonPolicy.js';
+import { clanSeasonResults, withRefunds } from '../../../services/community/clanSeasonPolicy.js';
 import type { BetSettlement, FullBet } from '../../../services/community/clanBetService.js';
 import { previewRebalance, runRebalance, RebalanceInputError } from '../../../services/community/clanRebalanceService.js';
 import { REBALANCE_MODES } from '../../../services/community/clanRebalancePolicy.js';
@@ -977,6 +977,55 @@ export function createClansRouter(client: Client) {
   });
 
   //
+  // Ce que donnerait la clôture à cet instant, montré avant de la confirmer.
+  router.get(`${base}/clans/season-preview`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    try {
+      const settings = await prisma.guild.findUnique({
+        where: { id: guildId },
+        select: { currentClanSeason: true, clanRewardGiveaway: true, clanRewardXpBoost: true, clanRewardXpBoostRate: true, clanRewardLeaderRole: true },
+      });
+      const discordGuild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
+      if (!settings || !discordGuild) return send(c, { error: 'Serveur introuvable.' }, 404);
+
+      const season = settings.currentClanSeason;
+      const [{ previewSeasonRefunds }, { hasOpenClanRaid }] = await Promise.all([
+        import('../../../services/community/clanBetService.js'),
+        import('../../../services/features/rpg/rpgRaidService.js'),
+      ]);
+      const [clans, contributions, { openBets, refunds }, raidOpen] = await Promise.all([
+        prisma.clan.findMany({ where: { guildId } }),
+        readSeasonContributions(guildId, season),
+        previewSeasonRefunds(guildId, season),
+        hasOpenClanRaid(guildId),
+      ]);
+      const { ranking, winners, bestTotal, leaders } = await presentSeasonResults({
+        guild: discordGuild, clans, contributions: withRefunds(contributions, refunds),
+      });
+
+      return send(c, {
+        season,
+        winners: winners.map((clan) => clan.name),
+        bestTotal,
+        leaders: await Promise.all(ranking.flatMap(({ clan }) => {
+          const best = leaders.get(clan.id);
+          return best ? [Promise.all(best.userIds.map((id) => contributorName(discordGuild, id)))
+            .then((names) => ({ clan: clan.name, members: names.map((name, i) => name ?? best.userIds[i]) }))] : [];
+        })),
+        openBets,
+        raidOpen,
+        rewards: {
+          giveaway: settings.clanRewardGiveaway,
+          xpBoostPercent: settings.clanRewardXpBoost ? Math.round((settings.clanRewardXpBoostRate - 1) * 100) : null,
+          leaderRole: settings.clanRewardLeaderRole,
+        },
+      });
+    } catch (err) {
+      logger.error('ClansAPI', 'Error previewing clan season end:', err);
+      return fail(c, err, 'Erreur lors de l\'aperçu de la clôture.', 'ClansAPI');
+    }
+  });
+
   // Une saison terminée, avec les résultats que donne aussi `/clan historique` : le meilleur
   // contributeur y reste nommé même parti, pour que le passé ne change pas.
   router.get(`${base}/clans/seasons/:season`, ...gate, async (c) => {

@@ -7,6 +7,7 @@
   import { subscribeRealtime } from '../lib/stores/realtime.svelte';
   import { unsavedChanges } from '../lib/stores/unsavedChanges.svelte';
   import { createAsyncActionState } from '../lib/asyncAction.svelte';
+  import { seasonPreviewLines } from '../lib/clanSeasonPreview';
   import { m } from '../lib/i18n';
   import InlineFeedback from '../lib/components/InlineFeedback.svelte';
   import LoadingHint from '../lib/components/LoadingHint.svelte';
@@ -22,6 +23,7 @@
   import ClanSeasonsTab from '../lib/components/clans/ClanSeasonsTab.svelte';
   import type { ClanChannel, ClanDiscord, ClanRole } from '../lib/components/clans/clanOptions';
   import {
+    fetchClanSeasonPreview,
     fetchClansData,
     fetchDiscordChannels,
     updateClanSettings,
@@ -356,7 +358,7 @@
   type ClanBulkAction = 'clear' | 'reset' | 'distribute' | 'reset-all' | 'rollback';
 
   // Actions de masse : un mot à recopier avant de lancer, puis l'appel.
-  const bulkActions: Record<ClanBulkAction, { word: () => string; description: () => string; success: () => string; run: () => Promise<void> }> = {
+  const bulkActions: Record<ClanBulkAction, { word: () => string; description: () => string; impacts?: () => Promise<string[]>; success: () => string; run: () => Promise<void> }> = {
     clear: {
       word: () => m.clan_confirm_word_clear(),
       description: () => m.clan_confirm_desc_clear(),
@@ -368,6 +370,7 @@
     reset: {
       word: () => m.clan_confirm_word_reset(),
       description: () => m.clan_confirm_desc_reset(),
+      impacts: async () => seasonPreviewLines(await fetchClanSeasonPreview().catch(() => null)),
       success: () => m.clan_success_season_started(),
       run: async () => {
         const res = await resetClanSeason();
@@ -405,9 +408,15 @@
     },
   };
 
+  /** Aperçu en cours de calcul, avant d'ouvrir la confirmation. */
+  let preparing = $state(false);
+
   async function openConfirmation(type: ClanBulkAction) {
-    if (!canManageSettings) return;
+    if (!canManageSettings || preparing) return;
     const action = bulkActions[type];
+    preparing = true;
+    const impacts = await action.impacts?.();
+    preparing = false;
     const confirmed = await confirmDialog.ask({
       title: m.clan_validation_required_title(),
       description: action.description(),
@@ -415,6 +424,7 @@
       cancelLabel: m.clan_cancel_btn(),
       variant: 'danger',
       requireInput: action.word(),
+      impacts,
     });
     if (!confirmed) return;
 
@@ -491,6 +501,7 @@
       {discord}
       saving={actionState.state.loading}
       {canManageSettings}
+      closing={preparing}
       onCloseSeason={() => openConfirmation('reset')}
       onSavePlanning={handleSaveSeasonPlanning}
       onClearPlanning={handleClearSeasonPlanning}

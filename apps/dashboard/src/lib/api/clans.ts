@@ -362,6 +362,27 @@ export async function fetchClanSeason(
   });
 }
 
+/** Résultat de la saison en cours si elle était close maintenant. */
+export interface ClanSeasonPreview {
+  season: number;
+  winners: string[];
+  bestTotal: number;
+  leaders: Array<{ clan: string; members: string[] }>;
+  openBets: number;
+  /** Raid de clans en cours : ses points tombent juste avant la clôture. */
+  raidOpen: boolean;
+  rewards: { giveaway: boolean; xpBoostPercent: number | null; leaderRole: boolean };
+}
+
+export async function fetchClanSeasonPreview(guildId = authStore.selectedGuildId): Promise<ClanSeasonPreview | null> {
+  return dashboardRequest('/clans/season-preview', {
+    method: 'GET',
+    guildId,
+    errorContext: 'API Error (Clan Season Preview):',
+    silent: true,
+  });
+}
+
 export interface ClanBetMember {
   userId: string;
   displayName: string | null;

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { clanSeasonResults } from '../../services/community/clanSeasonPolicy.js';
+import { clanSeasonResults, withRefunds } from '../../services/community/clanSeasonPolicy.js';
 import { CLAN_WIDE_USER_ID } from '../../services/community/clanPointsFeedPolicy.js';
 
 const clans = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
@@ -39,5 +39,15 @@ describe('résultats d\'une saison de clans', () => {
     const results = clanSeasonResults(clans, [row('a', '1', 100), row('a', CLAN_WIDE_USER_ID, -100)]);
     expect(results.winners).toEqual([]);
     expect(results.leaders.size).toBe(0);
+  });
+});
+
+describe('withRefunds', () => {
+  test('une mise rendue s\'ajoute au score du parieur et peut changer le vainqueur', () => {
+    const before = [{ clanId: 'a', userId: '1', xp: 40 }, { clanId: 'b', userId: '2', xp: 50 }];
+    const after = withRefunds(before, [{ clanId: 'a', userId: '1', xp: 20 }, { clanId: 'a', userId: '3', xp: 5 }]);
+    expect(after).toEqual([{ clanId: 'a', userId: '1', xp: 60 }, { clanId: 'b', userId: '2', xp: 50 }, { clanId: 'a', userId: '3', xp: 5 }]);
+    expect(clanSeasonResults([{ id: 'a' }, { id: 'b' }], after).winners).toEqual([{ id: 'a' }]);
+    expect(before[0].xp).toBe(40);
   });
 });

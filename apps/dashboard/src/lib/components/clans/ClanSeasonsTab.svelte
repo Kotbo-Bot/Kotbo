@@ -17,6 +17,7 @@
     discord,
     saving,
     canManageSettings,
+    closing,
     onCloseSeason,
     onSavePlanning,
     onClearPlanning,
@@ -30,6 +31,8 @@
     discord: ClanDiscord;
     saving: boolean;
     canManageSettings: boolean;
+    /** Aperçu de la clôture en cours de calcul. */
+    closing: boolean;
     onCloseSeason: () => void;
     onSavePlanning: () => void;
     onClearPlanning: () => void;
@@ -80,7 +83,7 @@
   <SectionCard icon="Calendar" title={m.clan_season_current({ n: season })} description={m.clan_season_close_desc()}>
     {#snippet actions()}
       {#if canManageSettings}
-        <Button variant="danger" size="sm" icon="flag" onclick={onCloseSeason}>{m.clan_close_season_btn()}</Button>
+        <Button variant="danger" size="sm" icon="flag" loading={closing} onclick={onCloseSeason}>{m.clan_close_season_btn()}</Button>
       {/if}
     {/snippet}
     <dl class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
