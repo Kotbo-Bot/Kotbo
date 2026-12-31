@@ -192,6 +192,8 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     return;
   }
 
+  // Rôles et annonce de niveau passent avant la réponse : au-delà de 3 s, Discord fermait l'interaction.
+  await interaction.deferReply(subcommand === 'voir' ? { flags: MessageFlags.Ephemeral } : {});
   await upsertRetryingRace(() => prisma.guild.upsert({ where: { id: guildId }, update: {}, create: { id: guildId } }));
 
   const numberLocale = locale === 'fr' ? 'fr-FR' : 'en-US';
@@ -213,9 +215,9 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
           }, { locale })
         ));
 
-      await interaction.reply({
+      await interaction.editReply({
         ...v2(container),
-        flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
+        flags: MessageFlags.IsComponentsV2,
       });
       return;
     }
@@ -223,7 +225,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     if (subcommand === 'reset') {
       await setXp(guildId, targetUser.id, 0, interaction.client);
 
-      await interaction.reply({
+      await interaction.editReply({
         ...v2(successContainer(
           m.c2_leveling_reset_title({}, { locale }),
           m.c2_leveling_reset_body({ userId: targetUser.id }, { locale })
@@ -256,7 +258,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
           xp: (updated?.xp ?? 0).toLocaleString(numberLocale),
         };
 
-        await interaction.reply({
+        await interaction.editReply({
           ...v2(successContainer(
             subcommand === 'add' ? m.c2_leveling_xp_added_title({}, { locale }) : m.c2_leveling_xp_removed_title({}, { locale }),
             subcommand === 'add' ? m.c2_leveling_xp_add_body(bodyParams, { locale }) : m.c2_leveling_xp_remove_body(bodyParams, { locale })
@@ -266,7 +268,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       } else if (subcommand === 'set') {
         const result = await setXp(guildId, targetUser.id, amount, interaction.client);
 
-        await interaction.reply({
+        await interaction.editReply({
           ...v2(successContainer(
             m.c2_leveling_xp_set_title({}, { locale }),
             m.c2_leveling_xp_set_body({
@@ -287,7 +289,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
         const targetXp = getXpForLevel(targetLevel - 1, await getGuildLevelCurve(guildId));
         const result = await setXp(guildId, targetUser.id, targetXp, interaction.client);
 
-        await interaction.reply({
+        await interaction.editReply({
           ...v2(successContainer(
             subcommand === 'add' ? m.c2_leveling_level_added_title({}, { locale }) : m.c2_leveling_level_removed_title({}, { locale }),
             m.c2_leveling_level_change_body({
@@ -304,7 +306,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
         const targetXp = getXpForLevel(level - 1, await getGuildLevelCurve(guildId));
         const result = await setXp(guildId, targetUser.id, targetXp, interaction.client);
 
-        await interaction.reply({
+        await interaction.editReply({
           ...v2(successContainer(
             m.c2_leveling_level_set_title({}, { locale }),
             m.c2_leveling_level_change_body({
@@ -319,7 +321,9 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       }
     }
   } catch (err: unknown) {
-    await interaction.reply({
+    // L'erreur reste privée : la réponse différée, publique, est retirée.
+    await interaction.deleteReply().catch(() => null);
+    await interaction.followUp({
       ...v2(errorContainer(m.c2_leveling_error_title({}, { locale }), publicErrorMessage(err, m.c2_leveling_generic_error({}, { locale })))),
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
     });

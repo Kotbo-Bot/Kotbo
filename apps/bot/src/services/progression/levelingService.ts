@@ -1,6 +1,6 @@
 import { Client, GuildMember } from 'discord.js';
 import { createCanvas, loadImage, GlobalFonts, type Image, type SKRSContext2D } from '@napi-rs/canvas';
-import type { LevelConfig } from '@prisma/client';
+import type { LevelConfig, Prisma } from '@prisma/client';
 import { fileURLToPath } from 'node:url';
 import {
   getRankCardAchievement,
@@ -657,6 +657,9 @@ export async function handleTextXp(guildId: string, userId: string, client: Clie
     maintainXpCooldowns(now);
     const cooldownEnd = xpCooldowns.get(cooldownKey) || 0;
     if (now < cooldownEnd) return;
+    // Posé avant toute attente : deux messages au même instant seraient payés deux fois.
+    xpCooldowns.delete(cooldownKey);
+    xpCooldowns.set(cooldownKey, now + (config.cooldownSeconds * 1000));
 
     // Récupérer le membre Discord pour valider ses rôles
     const discordGuild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
@@ -668,10 +671,6 @@ export async function handleTextXp(guildId: string, userId: string, client: Clie
     if (config.ignoredRoles && (config.ignoredRoles as string[]).some(roleId => member.roles.cache.has(roleId))) {
       return;
     }
-
-    // Définir le nouveau cooldown
-    xpCooldowns.delete(cooldownKey);
-    xpCooldowns.set(cooldownKey, now + (config.cooldownSeconds * 1000));
 
     // Meilleur multiplicateur de rôle, multiplié par le boost d'XP en cours
     const multiplier = effectiveXpMultiplier(member.roles.cache.keys(), config.xpMultipliers, await getMemberXpBoostMultiplier(guildId, userId).catch(() => 1));
@@ -709,8 +708,10 @@ function utcDateKey(date: Date): string {
  * le total est ramené au plafond en cas de dépassement : deux gains concurrents
  * ne peuvent donc pas le franchir ensemble, là où un `read then write` le
  * permettrait.
+ *
+ * À appeler dans la transaction qui crédite l'XP : un gain refusé rend son quota.
  */
-async function consumeDailyXpAllowance(guildId: string, userId: string, amount: number, cap: number): Promise<number> {
+async function consumeDailyXpAllowance(tx: Prisma.TransactionClient, guildId: string, userId: string, amount: number, cap: number): Promise<number> {
   if (cap <= 0) return amount;
 
   const dateKey = utcDateKey(new Date());
@@ -718,12 +719,12 @@ async function consumeDailyXpAllowance(guildId: string, userId: string, amount: 
 
   // `not` seul ne retiendrait pas les lignes à NULL : en SQL, `NULL <> 'x'`
   // ne vaut pas vrai. Les deux cas sont donc listés explicitement.
-  await prisma.memberLevel.updateMany({
+  await tx.memberLevel.updateMany({
     where: { guildId, userId, OR: [{ dailyXpDate: null }, { dailyXpDate: { not: dateKey } }] },
     data: { dailyXp: 0, dailyXpDate: dateKey },
   });
 
-  const counter = await prisma.memberLevel.upsert({
+  const counter = await tx.memberLevel.upsert({
     where,
     update: { dailyXp: { increment: amount } },
     create: { guildId, userId, xp: 0, level: 0, dailyXp: amount, dailyXpDate: dateKey },
@@ -731,7 +732,7 @@ async function consumeDailyXpAllowance(guildId: string, userId: string, amount: 
 
   if (counter.dailyXp <= cap) return amount;
 
-  await prisma.memberLevel.update({ where, data: { dailyXp: cap } }).catch(() => null);
+  await tx.memberLevel.update({ where, data: { dailyXp: cap } });
   return grantedWithinDailyCap(counter.dailyXp, amount, cap);
 }
 
@@ -795,14 +796,7 @@ export async function addXp(
     logger.error('LevelingService', `Erreur lors de l'application du multiplicateur d'XP de clan pour ${userId}:`, err);
   }
 
-  // Le plafond se décompte après le boost de clan : il porte sur l'XP réellement
-  // créditée, sinon un membre boosté le dépasserait de son propre multiplicateur.
-  if (options.applyDailyCap && config && config.dailyXpCap > 0) {
-    finalAmount = await consumeDailyXpAllowance(guildId, userId, finalAmount, config.dailyXpCap);
-    if (finalAmount <= 0) return 0;
-  }
-
-  const memberLevel = await prisma.memberLevel.upsert({
+  const credit = (db: Prisma.TransactionClient) => db.memberLevel.upsert({
     where: { guildId_userId: { guildId, userId } },
     update: {
       xp: { increment: finalAmount },
@@ -815,6 +809,20 @@ export async function addXp(
       level: 0,
     },
   });
+
+  let memberLevel: Awaited<ReturnType<typeof credit>> | null;
+  // Le plafond se décompte après le boost de clan : il porte sur l'XP réellement
+  // créditée, sinon un membre boosté le dépasserait de son propre multiplicateur.
+  if (options.applyDailyCap && config && config.dailyXpCap > 0) {
+    const { dailyXpCap } = config;
+    memberLevel = await prisma.$transaction(async (tx) => {
+      finalAmount = await consumeDailyXpAllowance(tx, guildId, userId, finalAmount, dailyXpCap);
+      return finalAmount > 0 ? credit(tx) : null;
+    });
+  } else {
+    memberLevel = await credit(prisma);
+  }
+  if (!memberLevel) return 0;
 
   if (!options.manual) {
     void trackMemberGain(guildId, userId, { xpGained: finalAmount }).catch(() => null);
@@ -941,10 +949,12 @@ export async function removeXp(guildId: string, userId: string, amount: number, 
   const newLevel = getLevelFromXp(xp, curve);
   if (xp === updated.xp && newLevel === updated.level) return;
 
-  await prisma.memberLevel.update({
-    where: { guildId_userId: { guildId, userId } },
+  // Un gain passé entre-temps garde son XP, et a déjà recalculé le niveau.
+  const written = await prisma.memberLevel.updateMany({
+    where: { guildId, userId, xp: updated.xp },
     data: { xp, level: newLevel },
   });
+  if (written.count === 0) return;
 
   // Descente de niveau : les rôles de récompense acquis au-dessus repartent,
   // sans message - personne n'a besoin d'être prévenu qu'il a perdu un niveau.
@@ -1285,8 +1295,9 @@ export async function getMemberRankData(guildId: string, userId: string) {
   const level = memberLevel ? getLevelFromXp(memberLevel.xp, curve) : 0;
   if (memberLevel && level !== memberLevel.level) {
     prisma.memberLevel
-      .update({
-        where: { guildId_userId: { guildId, userId } },
+      // Seulement si l'XP n'a pas bougé depuis la lecture : un gain entre-temps a déjà posé le bon niveau.
+      .updateMany({
+        where: { guildId, userId, xp: memberLevel.xp },
         data: { level },
       })
       .catch(err => logger.error('LevelingService', `Auto-réparation du niveau échouée pour ${userId}:`, err));

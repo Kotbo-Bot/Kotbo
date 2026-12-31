@@ -11,7 +11,7 @@
  */
 
 import type { Client, Guild as DiscordGuild, GuildMember } from 'discord.js';
-import type { RankedConfig, RankedMember } from '@prisma/client';
+import type { Prisma, RankedConfig, RankedMember } from '@prisma/client';
 import {
   computeRpGain,
   computeStreakUpdate,
@@ -64,20 +64,21 @@ export async function getOrCreateRankedMember(guildId: string, userId: string): 
  * Même sens de lecture que le plafond d'XP : on incrémente d'abord, on demande
  * ensuite ce qui tenait sous le plafond. Deux gains concurrents ne peuvent donc
  * pas le franchir ensemble, ce qu'un « je lis puis j'écris » autoriserait.
+ * Dans la transaction du gain : un gain refusé rend son quota.
  */
-async function consumeDailyRpAllowance(guildId: string, userId: string, amount: number, cap: number): Promise<number> {
+async function consumeDailyRpAllowance(tx: Prisma.TransactionClient, guildId: string, userId: string, amount: number, cap: number): Promise<number> {
   if (cap <= 0) return amount;
 
   const dateKey = rankedDayKey();
 
   // `not` seul laisserait passer les lignes à NULL : en SQL `NULL <> 'x'` n'est
   // pas vrai. Les deux cas sont donc listés.
-  await prisma.rankedMember.updateMany({
+  await tx.rankedMember.updateMany({
     where: { guildId, userId, OR: [{ dailyRpDate: null }, { dailyRpDate: { not: dateKey } }] },
     data: { dailyRp: 0, dailyReactions: 0, dailyRpDate: dateKey },
   });
 
-  const counter = await prisma.rankedMember.upsert({
+  const counter = await tx.rankedMember.upsert({
     where: { guildId_userId: { guildId, userId } },
     update: { dailyRp: { increment: amount } },
     create: { guildId, userId, dailyRp: amount, dailyRpDate: dateKey },
@@ -85,10 +86,10 @@ async function consumeDailyRpAllowance(guildId: string, userId: string, amount: 
 
   if (counter.dailyRp <= cap) return amount;
 
-  await prisma.rankedMember.update({
+  await tx.rankedMember.update({
     where: { guildId_userId: { guildId, userId } },
     data: { dailyRp: cap },
-  }).catch(() => null);
+  });
 
   return grantedWithinDailyRpCap(counter.dailyRp, amount, cap);
 }
@@ -143,7 +144,7 @@ export async function applyRpDelta(
   userId: string,
   delta: number,
   client: Client | null,
-  options: { source: RpSource; detail?: string; announce?: boolean; log?: boolean } = { source: 'manual' },
+  options: { source: RpSource; detail?: string; announce?: boolean; log?: boolean; dailyCap?: number } = { source: 'manual' },
 ): Promise<RpDeltaResult | null> {
   if (!Number.isFinite(delta) || delta === 0) return null;
 
@@ -155,11 +156,12 @@ export async function applyRpDelta(
   // mouvements concurrents se succèdent au lieu de partir du même RP.
   const outcome = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT 1 FROM "ranked_members" WHERE "guildId" = ${guildId} AND "userId" = ${userId} FOR UPDATE`;
+    const allowed = options.dailyCap ? await consumeDailyRpAllowance(tx, guildId, userId, delta, options.dailyCap) : delta;
     const before = await tx.rankedMember.findUnique({ where: { guildId_userId: { guildId, userId } } });
     if (!before) return null;
 
     const rpBefore = Math.max(0, before.rp);
-    const rpAfter = Math.max(0, rpBefore + Math.floor(delta));
+    const rpAfter = Math.max(0, rpBefore + Math.floor(allowed));
     const granted = rpAfter - rpBefore;
     if (granted === 0) return null;
 
@@ -286,15 +288,12 @@ export async function creditRpFromXp(
     });
     if (gain.finalRp <= 0) return;
 
-    const allowed = await consumeDailyRpAllowance(guildId, userId, gain.finalRp, config.dailyRpCap);
-    if (allowed <= 0) return;
-
-    const result = await applyRpDelta(guildId, userId, allowed, client, { source, detail: event.eventId ?? undefined });
+    const result = await applyRpDelta(guildId, userId, gain.finalRp, client, { source, detail: event.eventId ?? undefined, dailyCap: config.dailyRpCap });
 
     // Le bilan d'événement ne compte que le surplus dû au multiplicateur : c'est
     // ce chiffre que le staff regarde pour juger si l'événement a fonctionné.
     if (result && event.eventId && event.multiplier > 1) {
-      const bonusShare = Math.round(allowed * (1 - 1 / event.multiplier));
+      const bonusShare = Math.round(result.granted * (1 - 1 / event.multiplier));
       await creditEventBonus(event.eventId, bonusShare, userId).catch(() => null);
     }
   } catch (err) {
@@ -322,13 +321,10 @@ export async function creditReactionRp(guildId: string, userId: string, client: 
       * event.multiplier;
     const amount = Math.max(1, Math.floor(config.reactionRp * multiplier));
 
-    const allowed = await consumeDailyRpAllowance(guildId, userId, amount, config.dailyRpCap);
-    if (allowed <= 0) return;
-
-    const result = await applyRpDelta(guildId, userId, allowed, client, { source: 'reaction', detail: event.eventId ?? undefined });
+    const result = await applyRpDelta(guildId, userId, amount, client, { source: 'reaction', detail: event.eventId ?? undefined, dailyCap: config.dailyRpCap });
 
     if (result && event.eventId && event.multiplier > 1) {
-      const bonusShare = Math.round(allowed * (1 - 1 / event.multiplier));
+      const bonusShare = Math.round(result.granted * (1 - 1 / event.multiplier));
       await creditEventBonus(event.eventId, bonusShare, userId).catch(() => null);
     }
   } catch (err) {

@@ -222,12 +222,12 @@ export async function handleUserActivity(guildId: string, userId: string, type: 
   // Cooldown to avoid spam farming: 1 min for text, 2 min for voice gains
   const cooldownMs = type === 'text' ? 60000 : 120000;
   if (now - lastReward < cooldownMs) return;
+  // Posé avant toute attente : deux messages au même instant seraient payés deux fois.
+  messageActivityCooldown.delete(key);
+  messageActivityCooldown.set(key, now);
 
   const config = await getOrCreateEconomyConfig(guildId);
   if (!config.enabled) return;
-
-  messageActivityCooldown.delete(key);
-  messageActivityCooldown.set(key, now);
 
   const amount = type === 'text' ? Math.floor(Math.random() * 4) + 1 : Math.floor(Math.random() * 8) + 3; // 1-4 coins for chat, 3-10 for voice
   const xpReward = type === 'text' ? 2 : 5;
@@ -2062,20 +2062,24 @@ export async function getTopByFishCaught(guildId: string, limit = 10) {
 }
 
 export async function getTopByItems(guildId: string, limit = 10) {
-  const profiles = await prisma.rpgProfile.findMany({
-    where: { guildId },
-    include: {
-      inventory: true
-    }
-  });
+  // L'inventaire n'a pas de `guildId`, la portée réseau ne le redirige pas : on lit le serveur de données sur un profil.
+  const owner = await prisma.rpgProfile.findFirst({ where: { guildId }, select: { guildId: true } });
+  if (!owner) return [];
 
-  return profiles
-    .map(p => ({
-      userId: p.userId,
-      level: p.level,
-      totalItems: p.inventory.reduce((sum, inv) => sum + inv.quantity, 0)
-    }))
-    .filter(p => p.totalItems > 0)
-    .sort((a, b) => b.totalItems - a.totalItems)
-    .slice(0, limit);
+  const totals = await prisma.rpgInventoryItem.groupBy({
+    by: ['rpgProfileId'],
+    where: { profile: { guildId: owner.guildId }, quantity: { gt: 0 } },
+    _sum: { quantity: true },
+    orderBy: { _sum: { quantity: 'desc' } },
+    take: limit,
+  });
+  const profiles = await prisma.rpgProfile.findMany({
+    where: { id: { in: totals.map((t) => t.rpgProfileId) } },
+    select: { id: true, userId: true, level: true },
+  });
+  const byId = new Map(profiles.map((p) => [p.id, p]));
+  return totals.flatMap((t) => {
+    const profile = byId.get(t.rpgProfileId);
+    return profile ? [{ userId: profile.userId, level: profile.level, totalItems: t._sum.quantity ?? 0 }] : [];
+  });
 }

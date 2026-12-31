@@ -3,6 +3,7 @@ import { effectiveXpMultiplier, memberXpBoostMultiplier } from '@kotbo/shared';
 import { addXp, getOrCreateLevelConfig } from '../services/progression/levelingService.js';
 import { handleUserActivity } from '../services/features/economyService.js';
 import { isProgressionBlocked } from '../services/progression/progressionBlacklist.js';
+import { isModuleEnabled } from '../services/core/moduleGate.js';
 import { logger } from '../utils/logger.js';
 import { isInstanceBlocked } from '../services/system/instanceBlock.js';
 import { getPendingXpBoosts } from '../services/progression/xpBoostService.js';
@@ -24,6 +25,7 @@ export function registerLevelingListener(client: Client) {
       for (const [guildId, guild] of client.guilds.cache) {
         const config = await getOrCreateLevelConfig(guildId).catch(() => null);
         if (!config || !config.enabled || config.vocalXpPerMin <= 0) continue;
+        if (!(await isModuleEnabled(guildId, 'leveling'))) continue;
         // Boosts lus une fois par serveur ; chaque membre prend le sien, ou celui du serveur.
         const now = new Date();
         const boosts = await getPendingXpBoosts(guildId, now).catch(() => []);

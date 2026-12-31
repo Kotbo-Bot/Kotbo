@@ -1,6 +1,7 @@
 import type { SlashCommandDefinition } from '../../commands.js';
 import { MessageFlags, SlashCommandBuilder, AttachmentBuilder, PermissionFlagsBits, type ChatInputCommandInteraction } from 'discord.js';
 import prisma from '../../utils/db.js';
+import { shiftDateKey } from '../../services/analytics/dateKeys.js';
 import { generateLeaderboardImage } from '../../services/core/imageService.js';
 import { COLORS_RAW, kotboContainer } from '../../utils/embeds.js';
 import { E, rankEmoji, buildProgressBar } from '../../utils/emojis.js';
@@ -100,10 +101,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       }))
       .sort((a, b) => b.level - a.level || b.score - a.score);
   } else {
-    const now = new Date();
-    const startDate = new Date();
-    startDate.setDate(now.getDate() - periodDays);
-    const startDateKey = `${startDate.getFullYear()}-${String(startDate.getMonth() + 1).padStart(2, '0')}-${String(startDate.getDate()).padStart(2, '0')}`;
+    const startDateKey = shiftDateKey(-(periodDays - 1));
 
     // Pour un classement par une seule colonne, la base ne renvoie que les dix
     // premiers au lieu de tous les membres actifs de la période. Le score
