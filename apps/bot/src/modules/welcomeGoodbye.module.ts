@@ -28,8 +28,6 @@ const MODULE_NAME = 'welcome-goodbye';
 export function registerWelcomeGoodbyeBusSubscribers(client: Client): void {
   // ── Member Join ───────────────────────────────────────────────
   subscribeForModule('welcome_goodbye', 'member:join', async (payload) => {
-    if (payload.isBot) return;
-
     const guild = client.guilds.cache.get(payload.guildId);
     if (!guild) return;
 
@@ -38,6 +36,7 @@ export function registerWelcomeGoodbyeBusSubscribers(client: Client): void {
     if (!member) return;
 
     await applyJoinAutoRole(member);
+    if (payload.isBot) return;
     await syncMemberClanFromDcLink(payload.guildId, payload.userId, null);
     await autoAssignClanOnJoin(payload.guildId, member);
     // Version du test A/B d'accueil en cours, s'il y en a un.

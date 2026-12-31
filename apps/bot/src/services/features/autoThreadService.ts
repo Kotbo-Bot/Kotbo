@@ -28,6 +28,7 @@ import prisma from '../../utils/db.js';
 import { cache } from '../../utils/cache.js';
 import { logger } from '../../utils/logger.js';
 import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
+import { fetchOrGone } from '../../utils/fetchOrGone.js';
 
 const CONFIG_TTL_SECONDS = 300;
 
@@ -165,15 +166,12 @@ export function autoThreadFactsOf(message: Message<true>): AutoThreadFacts {
 // ── Rejet ───────────────────────────────────────────────────────────────────
 
 /**
- * Avertissements publiés par le bot, pour qu'ils n'ouvrent pas de fil à leur
- * tour : le bot garde ses propres messages éligibles (les suggestions qu'il
- * relaie veulent leur fil). Vidé à la suppression de l'avertissement.
+ * Messages repris, notés avant l'avertissement qui leur répond : Discord peut
+ * annoncer celui-ci avant de rendre son identifiant. Il ne doit pas ouvrir de fil
+ * à son tour, alors que le bot garde ses autres messages éligibles (les
+ * suggestions qu'il relaie veulent leur fil). Vidé au retrait de l'avertissement.
  */
-const warningIds = new Set<string>();
-
-export function isAutoThreadWarning(messageId: string): boolean {
-  return warningIds.has(messageId);
-}
+const rejectedIds = new Set<string>();
 
 function rejectText(config: RuntimeAutoThreadConfig, message: Message<true>, locale: BotLocale): string {
   const delay = String(config.rejectDelaySeconds);
@@ -212,25 +210,27 @@ async function applyRejection(
 
   // Les modérateurs ne sont jamais repris : ils doivent pouvoir écrire une
   // consigne dans un salon de médias sans la voir disparaître.
-  const authorPerms = message.member?.permissionsIn(channel);
-  if (authorPerms?.has(PermissionFlagsBits.ManageMessages)) return;
+  const member = message.member ?? await fetchOrGone(message.guild.members.fetch(message.author.id));
+  if (member?.permissionsIn(channel).has(PermissionFlagsBits.ManageMessages)) return;
 
   if (config.rejectAction === 'delete' && !botPerms.has(PermissionFlagsBits.ManageMessages)) return;
-  if (!botPerms.has(PermissionFlagsBits.SendMessages)) return;
+  // Sans droit d'écrire, le message hors sujet est retiré quand même, sans avertissement.
+  const canWarn = botPerms.has(PermissionFlagsBits.SendMessages);
+  if (!canWarn && config.rejectAction !== 'delete') return;
 
-  const locale = await resolveGuildLocale(channel.guild.id);
-  const warning = await message.reply({
-    content: rejectText(config, message, locale),
-    allowedMentions: { users: [message.author.id], repliedUser: true },
-  }).catch(() => null);
-  if (warning) warningIds.add(warning.id);
+  const locale = await resolveGuildLocale(channel.guild.id, channel.guild.preferredLocale);
+  rejectedIds.add(message.id);
+  const warning = canWarn
+    ? await message.reply({
+      content: rejectText(config, message, locale),
+      allowedMentions: { users: [message.author.id], repliedUser: true },
+    }).catch(() => null)
+    : null;
 
   later(config.rejectDelaySeconds, async () => {
     if (config.rejectAction === 'delete') await message.delete().catch(() => null);
-    if (warning) {
-      await warning.delete().catch(() => null);
-      warningIds.delete(warning.id);
-    }
+    await warning?.delete().catch(() => null);
+    rejectedIds.delete(message.id);
   });
 }
 
@@ -243,7 +243,7 @@ async function applyRejection(
  */
 export async function handleAutoThreadMessage(client: Client, message: Message<true>): Promise<string | null> {
   if (message.interaction || message.interactionMetadata || message.flags.has(MessageFlags.Ephemeral)) return null;
-  if (warningIds.has(message.id)) return null;
+  if (message.author.id === client.user?.id && rejectedIds.has(message.reference?.messageId ?? '')) return null;
 
   const channel = message.channel;
   if (channel.isThread()) return null;
@@ -260,6 +260,8 @@ export async function handleAutoThreadMessage(client: Client, message: Message<t
   const candidates = automated && !ownMessage ? configs.filter((c) => c.allowBots) : configs;
   if (candidates.length === 0) return null;
 
+  // Membre absent du cache : ses rôles comptent dans les conditions.
+  if (!automated && !message.member) await fetchOrGone(message.guild.members.fetch(message.author.id));
   const facts = autoThreadFactsOf(message);
   const match = candidates.find((config) => autoThreadAccepts(config, facts));
 
@@ -283,10 +285,15 @@ export async function handleAutoThreadMessage(client: Client, message: Message<t
     where: { id: match.id },
     data: { threadCount: { increment: 1 } },
     select: { threadCount: true },
-  }).catch(() => null);
+  }).catch((err: unknown) => {
+    logger.error('AutoThread', `Numéro de fil illisible pour la configuration ${match.id}`, err);
+    return null;
+  });
+  // Base muette ou configuration supprimée : pas de fil plutôt qu'un faux numéro.
+  if (!counted) return null;
 
-  const locale = await resolveGuildLocale(message.guildId);
-  const name = buildAutoThreadName(match, facts, { locale, count: counted?.threadCount ?? 1 });
+  const locale = await resolveGuildLocale(message.guildId, message.guild.preferredLocale);
+  const name = buildAutoThreadName(match, facts, { locale, count: counted.threadCount });
 
   const thread = await message.startThread({
     name,
@@ -298,7 +305,14 @@ export async function handleAutoThreadMessage(client: Client, message: Message<t
     logger[level]('AutoThread', `Création du fil impossible pour le message ${message.id}`, err);
     return null;
   });
-  if (!thread) return null;
+  if (!thread) {
+    // Le numéro est rendu, sauf si un fil suivant l'a déjà dépassé.
+    await prisma.autoThreadConfig.updateMany({
+      where: { id: match.id, threadCount: counted.threadCount },
+      data: { threadCount: { decrement: 1 } },
+    }).catch(() => null);
+    return null;
+  }
 
   await prisma.autoThreadCreated.create({
     data: { threadId: thread.id, guildId: message.guildId, configId: match.id, authorId: message.author.id },

@@ -30,6 +30,7 @@ import {
   type SeasonalRewardType,
 } from '@kotbo/shared';
 import prisma from '../../utils/db.js';
+import { upsertEventParticipant } from './eventParticipant.js';
 import { logger } from '../../utils/logger.js';
 import { COLORS } from '../../utils/embeds.js';
 import { UserFacingError } from '../../utils/userFacingError.js';
@@ -77,19 +78,8 @@ async function bumpParticipant(interaction: ButtonInteraction, eventId: string):
   const guildId = interaction.guildId!;
   const user = interaction.user;
   const displayName = (interaction.member instanceof GuildMember ? interaction.member.displayName : null) ?? user.username;
-  const identity = { userTag: user.tag, username: user.username, displayName, avatarUrl: user.displayAvatarURL() };
-  await prisma.memberProfile.upsert({
-    where: { guildId_userId: { guildId, userId: user.id } },
-    create: { guildId, userId: user.id, ...identity },
-    update: identity,
-  });
-  const participant = await prisma.eventParticipant.upsert({
-    where: { eventId_userId: { eventId, userId: user.id } },
-    create: { eventId, guildId, userId: user.id, userTag: user.tag, username: user.username, score: 1, lastSolveAt: new Date() },
-    update: { score: { increment: 1 }, lastSolveAt: new Date(), userTag: user.tag, username: user.username },
-    select: { score: true },
-  });
-  return participant.score;
+  const who = { guildId, userId: user.id, userTag: user.tag, username: user.username, displayName, avatarUrl: user.displayAvatarURL() };
+  return (await upsertEventParticipant(eventId, who, 1)).score;
 }
 
 /** Donne le rôle de fin si Discord l'accepte ; jamais un rôle administrateur (même règle que les autres octrois). */

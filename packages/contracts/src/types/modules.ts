@@ -709,7 +709,7 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     defaultEnabled: true,
     apiSegments: ['welcome', 'announcement', 'welcome-thread', 'welcome-experiments'],
     paths: ['/announcement', '/welcome'],
-    interactionPrefixes: ['wpage:'],
+    interactionPrefixes: ['wpage:', 'wpage_select'],
   },
   {
     key: 'reaction_roles',

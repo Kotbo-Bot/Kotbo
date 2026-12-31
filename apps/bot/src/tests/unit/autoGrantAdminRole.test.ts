@@ -7,10 +7,12 @@ const GUILD = 'guild-1';
 
 let joinRoleId: string | null = null;
 let rewardRoleId = '';
+let antiBotRoleIds: string[] = [];
 
 const mockDb = {
   welcomeConfig: { findUnique: mock(async () => ({ guildId: GUILD, joinRoleId })) },
   raidProtectionConfig: { findUnique: mock(async () => null) },
+  autoModConfig: { findUnique: mock(async () => ({ antiBotRoleIds })) },
   levelConfig: { findUnique: mock(async () => ({ guildId: GUILD, stackRewards: true })) },
   levelRoleReward: { findMany: mock(async () => [{ guildId: GUILD, level: 1, roleId: rewardRoleId }]) },
   workflowTemporaryRole: { findUnique: mock(async () => null), upsert: mock(async () => ({})) },
@@ -101,6 +103,21 @@ test("l'auto-rôle d'arrivée n'est pas tenté quand Kotbo ne peut pas le poser"
   joinRoleId = 'role-haut';
   await applyJoinAutoRole(member as never);
   expect(added).toEqual([]);
+});
+
+test('un bot reçoit les rôles des bots, jamais celui des membres', async () => {
+  joinRoleId = 'role-membre';
+  const sansReglage = monde();
+  sansReglage.member.user.bot = true;
+  await applyJoinAutoRole(sansReglage.member as never);
+  expect(sansReglage.added).toEqual([]);
+
+  antiBotRoleIds = ['role-bot'];
+  const regle = monde();
+  regle.guild.roles.cache.set('role-bot', { ...ROLES[0]!, id: 'role-bot' });
+  regle.member.user.bot = true;
+  await applyJoinAutoRole(regle.member as never);
+  expect(regle.added).toEqual(['role-bot']);
 });
 
 describe('aucun octroi automatique ne distribue un rôle Administrateur', () => {

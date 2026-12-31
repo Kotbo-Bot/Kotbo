@@ -27,6 +27,7 @@ import { customEventBlocker, readCustomEventSettings, isSeasonalEventType, norma
 import type { Prisma } from '@prisma/client';
 import { deliverOnce, type DeliveryStatus } from '../../utils/deliverOnce.js';
 import { publishCustomEventAnnouncement, queueCustomDiscordEventSync, removeCustomEventFromDiscord, syncCustomDiscordEvent } from './customEventDiscord.js';
+import { upsertEventParticipant } from './eventParticipant.js';
 import { replyRegistrationOutcome } from './customEventRegistration.js';
 import { assertEventDates, mergeEventConfig } from './customEventUpdate.js';
 import { closeOpenEggs, finishSeasonalEvent, publishSeasonalEvent } from './seasonalEventService.js';
@@ -298,19 +299,7 @@ export async function recordQuizAnswer(
   optionIndex: number,
   who: QuizAnswerer,
 ) {
-  // Le profil membre doit exister pour la relation EventParticipant -> MemberProfile.
-  const profile = { userTag: who.userTag, username: who.username, displayName: who.displayName, avatarUrl: who.avatarUrl };
-  await prisma.memberProfile.upsert({
-    where: { guildId_userId: { guildId: who.guildId, userId: who.userId } },
-    create: { guildId: who.guildId, userId: who.userId, ...profile },
-    update: profile,
-  });
-
-  const participant = await prisma.eventParticipant.upsert({
-    where: { eventId_userId: { eventId: question.eventId, userId: who.userId } },
-    create: { eventId: question.eventId, userId: who.userId, guildId: who.guildId, userTag: who.userTag, username: who.username },
-    update: { userTag: who.userTag, username: who.username },
-  });
+  const participant = await upsertEventParticipant(question.eventId, who);
 
   const isCorrect = optionIndex === question.correctOptionIndex;
   const responseTimeMs = question.startTime ? Date.now() - question.startTime.getTime() : null;
@@ -767,47 +756,13 @@ export async function handleCtfFlagSubmission(interaction: RepliableInteraction,
     return interaction.reply({ content: m.ctf_wrong_flag({}, { locale }), ephemeral: true });
   }
 
-  await prisma.memberProfile.upsert({
-    where: {
-      guildId_userId: {
-        guildId: interaction.guildId!,
-        userId: interaction.user.id,
-      },
-    },
-    create: {
-      guildId: interaction.guildId!,
-      userId: interaction.user.id,
-      userTag: interaction.user.tag,
-      username: interaction.user.username,
-      displayName: (interaction.member instanceof GuildMember ? interaction.member.displayName : null) ?? interaction.user.username,
-      avatarUrl: interaction.user.displayAvatarURL(),
-    },
-    update: {
-      userTag: interaction.user.tag,
-      username: interaction.user.username,
-      displayName: (interaction.member instanceof GuildMember ? interaction.member.displayName : null) ?? interaction.user.username,
-      avatarUrl: interaction.user.displayAvatarURL(),
-    },
-  });
-
-  const participant = await prisma.eventParticipant.upsert({
-    where: {
-      eventId_userId: {
-        eventId,
-        userId: interaction.user.id,
-      },
-    },
-    create: {
-      eventId,
-      userId: interaction.user.id,
-      guildId: interaction.guildId!,
-      userTag: interaction.user.tag,
-      username: interaction.user.username,
-    },
-    update: {
-      userTag: interaction.user.tag,
-      username: interaction.user.username,
-    },
+  const participant = await upsertEventParticipant(eventId, {
+    guildId: interaction.guildId!,
+    userId: interaction.user.id,
+    userTag: interaction.user.tag,
+    username: interaction.user.username,
+    displayName: (interaction.member instanceof GuildMember ? interaction.member.displayName : null) ?? interaction.user.username,
+    avatarUrl: interaction.user.displayAvatarURL(),
   });
 
   const existingSolve = await prisma.eventCtfSolve.findUnique({

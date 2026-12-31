@@ -29,6 +29,8 @@ import prisma from '../../utils/db.js';
 import { resolveGuildLocale } from '../../utils/i18n.js';
 import { cache } from '../../utils/cache.js';
 import { logger } from '../../utils/logger.js';
+import { withLock } from '../../utils/keyedLock.js';
+import { isModuleEnabled } from '../core/moduleGate.js';
 import { resolvePlaceholders } from '../../utils/placeholders.js';
 import { openSecret, sealSecret } from '../../utils/secretBox.js';
 
@@ -42,8 +44,11 @@ const pendingCounts = new Map<string, number>();
  * shortcut: perdu au redémarrage (comme le compteur), le prochain message le réarme.
  */
 const idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
-/** Salons dont un renvoi est en cours : évite les doublons sur les rafales. */
-const reposting = new Set<string>();
+/**
+ * Renvoi en cours, par salon : évite les doublons sur les rafales.
+ * shortcut: par processus ; un salon n'est servi que par celui de son shard, un verrou Redis s'impose si cela change.
+ */
+const reposting = new Map<string, Promise<string | null>>();
 /**
  * Envoi sticky en place, par salon, pour que l'autothread ne lui ouvre pas de
  * fil : le sticky remonte à chaque seuil, chaque renvoi laisserait sinon un fil
@@ -64,15 +69,15 @@ function trackStickyMessage(channelId: string, messageId: string | null): void {
  *
  * La carte mémoire n'est celle que du processus qui a posté. En mode distribué
  * l'autothread peut tourner ailleurs, d'où le repli sur la configuration
- * persistée, qui porte `lastMessageId`. Ce repli a du retard le temps que
- * l'écriture et l'invalidation du cache se propagent : c'est la même course que
- * celle déjà admise entre l'envoi et l'événement `message:new`.
+ * persistée, qui porte `lastMessageId`. Un renvoi en cours est attendu : Discord
+ * peut annoncer le message avant de rendre son identifiant.
  */
 export async function isStickyMessage(
   guildId: string,
   channelId: string,
   messageId: string,
 ): Promise<boolean> {
+  await reposting.get(channelId)?.catch(() => null);
   if (stickyMessageByChannel.get(channelId) === messageId) return true;
 
   const stickies = await getGuildStickies(guildId);
@@ -315,10 +320,15 @@ export async function repostSticky(
     if (elapsed < sticky.cooldownSeconds * 1000) return null;
   }
 
-  if (reposting.has(sticky.channelId)) return null;
-  reposting.add(sticky.channelId);
+  // Renvoi automatique : celui en cours suffit. Demandé par le staff : il attend son tour, avec son nouveau texte.
+  if (!options.force && reposting.has(sticky.channelId)) return null;
 
-  try {
+  const run = withLock(`sticky:${sticky.channelId}`, async () => {
+    // L'envoi précédent a pu changer depuis la lecture : c'est lui qu'il faut retirer.
+    const fresh = await prisma.stickyMessage.findUnique({ where: { id: sticky.id }, select: { lastMessageId: true } });
+    if (!fresh) return null;
+    sticky.lastMessageId = fresh.lastMessageId;
+
     const payload = buildPayload(sticky, channel);
     const webhook = sticky.webhookEnabled
       ? await ensureStickyWebhook(channel as TextChannel | NewsChannel, sticky)
@@ -342,22 +352,29 @@ export async function repostSticky(
         avatarURL: sticky.webhookAvatarUrl || undefined,
       } as Parameters<WebhookClient['send']>[0]).catch(failed)
       : await channel.send(payload).catch(failed);
-    // L'ancien envoi ne part qu'une fois le nouveau accepté : un refus ne vide pas le salon.
-    if (sent) await deletePreviousSticky(channel, sticky, webhook);
-    webhook?.destroy();
-    if (!sent) return null;
-    trackStickyMessage(sticky.channelId, sent.id);
-
-    await prisma.stickyMessage.update({
+    // Un envoi non enregistré ne serait jamais retiré : dans ce cas, c'est lui qui repart.
+    const saved = !!sent && await prisma.stickyMessage.update({
       where: { id: sticky.id },
       data: { lastMessageId: sent.id, lastPostedAt: new Date() },
-    }).catch(() => null);
+    }).then(() => true, (err: unknown) => {
+      logger.error('Sticky', `Envoi du sticky non enregistré dans ${sticky.channelId}`, err);
+      return false;
+    });
+    // L'ancien envoi ne part qu'une fois le nouveau accepté : un refus ne vide pas le salon.
+    if (sent) await deletePreviousSticky(channel, saved ? sticky : { ...sticky, lastMessageId: sent.id }, webhook);
+    webhook?.destroy();
+    if (!sent || !saved) return null;
+    trackStickyMessage(sticky.channelId, sent.id);
     await invalidateStickyCache(sticky.guildId);
 
     pendingCounts.delete(sticky.channelId);
     return sent.id;
+  });
+  reposting.set(sticky.channelId, run);
+  try {
+    return await run;
   } finally {
-    reposting.delete(sticky.channelId);
+    if (reposting.get(sticky.channelId) === run) reposting.delete(sticky.channelId);
   }
 }
 
@@ -408,6 +425,7 @@ async function repostAfterIdle(client: Client, guildId: string, channelId: strin
   try {
     const sticky = (await getGuildStickies(guildId)).find((s) => s.channelId === channelId);
     if (!sticky?.enabled || isStickyExpired(sticky) || sticky.idleRepostMinutes <= 0) return;
+    if (!(await isModuleEnabled(guildId, 'auto_thread'))) return;
     await repostSticky(client, sticky, { force: true });
   } catch (err) {
     logger.error('Sticky', `Renvoi après inactivité impossible dans ${channelId}`, err);

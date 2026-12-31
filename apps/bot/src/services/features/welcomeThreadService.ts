@@ -23,6 +23,7 @@ import {
 } from 'discord.js';
 import type { WelcomeMenuPage, WelcomeThreadConfig, WelcomeThreadStep } from '@prisma/client';
 import prisma from '../../utils/db.js';
+import { upsertRetryingRace } from '../../utils/upsertRetry.js';
 import { logger } from '../../utils/logger.js';
 import { isAutoGrantableRole } from '../../utils/adminLockPermissions.js';
 import { resolvePlaceholders, type PlaceholderContext } from '../../utils/placeholders.js';
@@ -74,7 +75,7 @@ export async function getOrCreateWelcomeThreadConfig(guildId: string): Promise<W
   const existing = await prisma.welcomeThreadConfig.findUnique({ where: { guildId }, include });
   if (existing) return existing;
 
-  return prisma.welcomeThreadConfig.create({ data: { guildId }, include });
+  return upsertRetryingRace(() => prisma.welcomeThreadConfig.upsert({ where: { guildId }, create: { guildId }, update: {}, include }));
 }
 
 export function clampStepDelay(delayMs: number): number {

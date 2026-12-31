@@ -23,6 +23,7 @@ import { sniffImage } from '../site/siteUploads.js';
 import type { ExperimentVariant } from './welcomeExperimentMath.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { resolveGuildLocale } from '../../utils/i18n.js';
+import { upsertRetryingRace } from '../../utils/upsertRetry.js';
 import { encodeCanvas } from '../../utils/canvasEncode.js';
 
 type DepartedMember = PlaceholderMember & Pick<GuildMember, 'guild'>;
@@ -33,28 +34,29 @@ type CardMember = DepartedMember & { user: Partial<Pick<GuildMember['user'], 'di
  * Récupère ou initialise la configuration d'accueil d'une guilde
  */
 export async function getOrCreateWelcomeConfig(guildId: string) {
-  let config = await prisma.welcomeConfig.findUnique({
+  const existing = await prisma.welcomeConfig.findUnique({
     where: { guildId },
   });
+  if (existing) return existing;
 
-  if (!config) {
-    const locale = await resolveGuildLocale(guildId);
-    config = await prisma.welcomeConfig.create({
-      data: {
-        guildId,
-        welcomeEnabled: false,
-        welcomeMessage: m.x6_welcome_default_welcome({ user: '{user}' }, { locale }),
-        welcomeImageEnabled: false,
-        leaveEnabled: false,
-        leaveMessage: m.x6_welcome_default_leave({ user: '{user}' }, { locale }),
-        boostEnabled: false,
-        boostMessage: m.x6_welcome_default_boost({ user: '{user}' }, { locale }),
-        boostImageEnabled: false,
-        tagAutoRoleEnabled: false,
-      },
-    });
-  }
-  return config;
+  const locale = await resolveGuildLocale(guildId);
+  // Deux arrivées simultanées sur un serveur neuf : la seconde lit la ligne de la première.
+  return upsertRetryingRace(() => prisma.welcomeConfig.upsert({
+    where: { guildId },
+    update: {},
+    create: {
+      guildId,
+      welcomeEnabled: false,
+      welcomeMessage: m.x6_welcome_default_welcome({ user: '{user}' }, { locale }),
+      welcomeImageEnabled: false,
+      leaveEnabled: false,
+      leaveMessage: m.x6_welcome_default_leave({ user: '{user}' }, { locale }),
+      boostEnabled: false,
+      boostMessage: m.x6_welcome_default_boost({ user: '{user}' }, { locale }),
+      boostImageEnabled: false,
+      tagAutoRoleEnabled: false,
+    },
+  }));
 }
 
 function replaceTokens(template: string, member: DepartedMember): string {
@@ -117,7 +119,8 @@ function buildWelcomeMessage(
       embeds: [embed],
       components: row ? [row] : [],
       files,
-      allowedMentions,
+      // Sans valeur, la conversion en conteneur couperait aussi la notification du membre.
+      allowedMentions: allowedMentions ?? { users: [member.id] },
     };
   }
 
@@ -245,12 +248,11 @@ export async function handleGuildBoost(newMember: GuildMember, _client: Client) 
  * Rôles des bots (Automod > anti-bot). Sont écartés les rôles d'intégration,
  * ceux au-dessus du rôle de Kotbo et ceux qui donnent Administrateur : un bot
  * ne doit jamais tenir ses droits d'un rôle posé automatiquement.
- * Retourne false si aucun rôle de bot n'est configuré.
  */
-async function applyBotRoles(member: GuildMember): Promise<boolean> {
+async function applyBotRoles(member: GuildMember): Promise<void> {
   const config = await prisma.autoModConfig.findUnique({ where: { guildId: member.guild.id }, select: { antiBotRoleIds: true } });
   const ids = config?.antiBotRoleIds ?? [];
-  if (ids.length === 0) return false;
+  if (ids.length === 0) return;
   const ceiling = member.guild.members.me?.roles.highest.position ?? 0;
   const roles = ids
     .map((id) => member.guild.roles.cache.get(id))
@@ -260,7 +262,6 @@ async function applyBotRoles(member: GuildMember): Promise<boolean> {
       logger.error('WelcomeGoodbyeService', `Rôles de bot non attribués à ${member.id} sur ${member.guild.id} :`, err)
     );
   }
-  return true;
 }
 
 /**
@@ -272,8 +273,8 @@ async function applyBotRoles(member: GuildMember): Promise<boolean> {
  */
 export async function applyJoinAutoRole(member: GuildMember) {
   try {
-    // Un bot reçoit ses propres rôles, à la place du rôle automatique.
-    if (member.user.bot && (await applyBotRoles(member))) return;
+    // Un bot ne reçoit que les rôles prévus pour les bots, jamais celui des membres.
+    if (member.user.bot) return await applyBotRoles(member);
 
     const config = await getOrCreateWelcomeConfig(member.guild.id);
     if (!config.joinRoleId) return;
