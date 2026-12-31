@@ -556,6 +556,11 @@ export async function revokeShare(guildId: string, id: string): Promise<void> {
   });
 }
 
+/** Les copies portent leurs propres données : supprimer l'original ne les vide pas. */
+export async function deleteTranscript(guildId: string, id: string): Promise<void> {
+  await prisma.transcript.deleteMany({ where: { id, guildId } });
+}
+
 export { STORED_TRANSCRIPT_SELECT };
 
 // ── Lecture publique ─────────────────────────────────────────────────────────

@@ -24,6 +24,7 @@ import {
   StudioError,
   copyTranscript,
   createLogTranscript,
+  deleteTranscript,
   getTranscript,
   listTranscripts,
   patchTranscript,
@@ -218,6 +219,21 @@ export function createTranscriptsRouter(client: Client) {
       return send(c, updated);
     } catch (err) {
       return failure(c, err, 'Erreur lors de la resynchronisation');
+    }
+  });
+
+  router.delete(`${base}/:id`, ...gate, writeGate, async (c) => {
+    try {
+      const { meta } = await load(c);
+      // Comme la route des tickets : un ticket archivé ne s'efface que par un administrateur.
+      if (meta.kind === 'ticket' && c.var.effectiveAccess.level !== 'admin') {
+        return send(c, { error: 'Seuls les administrateurs peuvent supprimer des transcriptions.' }, 403);
+      }
+      await deleteTranscript(c.req.param('guildId')!, meta.id);
+      await audit(c, 'Transcription supprimée', meta.id);
+      return send(c, { success: true });
+    } catch (err) {
+      return failure(c, err, 'Erreur lors de la suppression de la transcription');
     }
   });
 
