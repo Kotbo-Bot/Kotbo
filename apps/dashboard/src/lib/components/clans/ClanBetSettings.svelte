@@ -18,10 +18,11 @@
   import SearchableSelect from '../SearchableSelect.svelte';
   import { seasonRoleRefusal } from '../seasons/seasonRoleBlockers';
   import { Callout, Field, SectionCard, Segmented } from '../ui';
+  import ClanChannelField from './ClanChannelField.svelte';
   import ClanNumberField from './ClanNumberField.svelte';
   import ClanSelectField from './ClanSelectField.svelte';
   import ClanSwitchRow from './ClanSwitchRow.svelte';
-  import { channelOptions, roleOptions, type ClanDiscord } from './clanOptions';
+  import { roleOptions, type ClanDiscord } from './clanOptions';
 
   let {
     form = $bindable(),
@@ -34,8 +35,6 @@
     clansEnabled: boolean;
     canManageSettings: boolean;
   } = $props();
-
-  const channels = $derived(channelOptions(discord.channels));
 
   const managerRoles = $derived(
     form.betResolverRoleIds.map((id) => discord.roles.find((role) => role.id === id) ?? { id, name: id }),
@@ -60,8 +59,8 @@
       {/if}
       <ClanSwitchRow label={m.clan_bets_enable_title()} bind:checked={form.betsEnabled} disabled={!canManageSettings} />
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <ClanSelectField id="bet-channel" label={m.clan_bets_channel_label()} hint={m.clan_bets_channel_desc()} bind:value={form.betChannelId} options={channels} placeholder={m.clan_bets_channel_any()} disabled={!canManageSettings} />
-        <ClanSelectField id="bet-announcement-channel" label={m.clan_bets_announcement_label()} hint={m.clan_bets_announcement_desc()} bind:value={form.betAnnouncementChannelId} options={channels} placeholder={m.clan_bets_announcement_same()} disabled={!canManageSettings} />
+        <ClanChannelField id="bet-channel" label={m.clan_bets_channel_label()} hint={m.clan_bets_channel_desc()} bind:value={form.betChannelId} channels={discord.channels} noneLabel={m.clan_bets_channel_any()} disabled={!canManageSettings} />
+        <ClanChannelField id="bet-announcement-channel" label={m.clan_bets_announcement_label()} hint={m.clan_bets_announcement_desc()} bind:value={form.betAnnouncementChannelId} channels={discord.channels} noneLabel={m.clan_bets_announcement_same()} disabled={!canManageSettings} />
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <ClanNumberField id="bet-min-stake" label={m.clan_bets_min_stake_label()} min={BET_STAKE_FLOOR} max={BET_STAKE_CEILING} bind:value={form.betMinStake} disabled={!canManageSettings} />

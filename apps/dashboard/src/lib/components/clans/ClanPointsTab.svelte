@@ -14,10 +14,11 @@
   import InlineFeedback from '../InlineFeedback.svelte';
   import MemberSearchSelect from '../MemberSearchSelect.svelte';
   import { Button, Field, SectionCard, Segmented } from '../ui';
+  import ClanChannelField from './ClanChannelField.svelte';
   import ClanNumberField from './ClanNumberField.svelte';
   import ClanSelectField from './ClanSelectField.svelte';
   import ClanSwitchRow from './ClanSwitchRow.svelte';
-  import { channelOptions, type ClanDiscord } from './clanOptions';
+  import type { ClanDiscord } from './clanOptions';
 
   let {
     form = $bindable(),
@@ -157,13 +158,13 @@
         <ClanNumberField id="clan-xp-boost-amount" label={m.clan_boost_points_label()} unit={m.clan_boost_points_unit()} bind:value={form.clanXpPerBoost} disabled={!canManageSettings} />
       {/if}
 
-      <ClanSelectField
+      <ClanChannelField
         id="clan-points-feed-channel"
         label={m.clan_points_feed_title()}
         hint={m.clan_points_feed_desc()}
         bind:value={form.clanPointsFeedChannelId}
-        options={channelOptions(discord.channels)}
-        placeholder={m.clan_points_feed_none()}
+        channels={discord.channels}
+        noneLabel={m.clan_points_feed_none()}
         disabled={!canManageSettings}
       />
     </div>

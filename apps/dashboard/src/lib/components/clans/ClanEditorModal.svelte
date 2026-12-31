@@ -4,8 +4,9 @@
   import { m } from '../../i18n';
   import { seasonRoleRefusal } from '../seasons/seasonRoleBlockers';
   import { Button, Callout, Field, Modal } from '../ui';
+  import ClanChannelField from './ClanChannelField.svelte';
   import ClanSelectField from './ClanSelectField.svelte';
-  import { channelOptions, roleOptions, type ClanDiscord } from './clanOptions';
+  import { roleOptions, type ClanDiscord } from './clanOptions';
 
   const {
     clan,
@@ -73,13 +74,13 @@
       options={roleOptions(discord.roles.filter((role) => !takenRoleIds.includes(role.id)))}
       placeholder={m.clan_role_placeholder()}
     />
-    <ClanSelectField
+    <ClanChannelField
       id="clan-channel"
       label={m.clan_general_channel_label()}
       hint={m.clan_general_channel_hint()}
       bind:value={generalChannelId}
-      options={channelOptions(discord.channels)}
-      placeholder={m.clan_none_label()}
+      channels={discord.channels}
+      noneLabel={m.clan_none_label()}
     />
     <ClanSelectField
       id="clan-leader-role"

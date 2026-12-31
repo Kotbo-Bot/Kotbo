@@ -24,11 +24,10 @@
   import ClanPointsTab from '../lib/components/clans/ClanPointsTab.svelte';
   import ClanRebalanceModal from '../lib/components/clans/ClanRebalanceModal.svelte';
   import ClanSeasonsTab from '../lib/components/clans/ClanSeasonsTab.svelte';
-  import type { ClanChannel, ClanDiscord, ClanRole } from '../lib/components/clans/clanOptions';
+  import type { ClanDiscord, ClanRole } from '../lib/components/clans/clanOptions';
   import {
     fetchClanSeasonPreview,
     fetchClansData,
-    fetchDiscordChannels,
     updateClanSettings,
     updateModuleStatus,
     createClan,
@@ -82,7 +81,6 @@
    * de la liste Discord, les nouveaux passeraient pour des rôles introuvables.
    */
   let rolesOutdated = $state(false);
-  let channels = $state<ClanChannel[]>([]);
 
   let settings = $state<ClanSettingsForm>({ ...DEFAULT_CLAN_SETTINGS });
   let savedSettings = $state<ClanSettingsForm>({ ...DEFAULT_CLAN_SETTINGS });
@@ -104,7 +102,7 @@
   const discord = $derived<ClanDiscord>({
     // @everyone porte l'id du serveur : il ne peut être ni un clan ni un chef.
     roles: ((dashboardStore.state.discordRoles || []) as ClanRole[]).filter((role) => role.id !== authStore.selectedGuildId),
-    channels,
+    channels: dashboardStore.state.discordChannels || [],
     botRoleAccess: rolesOutdated ? null : botRoleAccess,
   });
 
@@ -243,7 +241,6 @@
     });
     await dashboardStore.refresh();
     await refreshData();
-    channels = (await fetchDiscordChannels().catch(() => null))?.textChannels ?? [];
   });
 
   // Les dates de saison ne passent volontairement pas par ici : elles ont leur

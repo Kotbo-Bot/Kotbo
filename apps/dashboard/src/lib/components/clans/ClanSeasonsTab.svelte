@@ -2,10 +2,10 @@
   import { seasonPlanningFrom, type ClanSettingsForm, type SeasonPlanning } from '../../clanSettingsForm';
   import { m, dateLocale } from '../../i18n';
   import { Button, Field, SectionCard } from '../ui';
+  import ClanChannelField from './ClanChannelField.svelte';
   import ClanSeasonHistory from './ClanSeasonHistory.svelte';
-  import ClanSelectField from './ClanSelectField.svelte';
   import ClanSwitchRow from './ClanSwitchRow.svelte';
-  import { channelOptions, type ClanDiscord } from './clanOptions';
+  import type { ClanDiscord } from './clanOptions';
 
   let {
     form = $bindable(),
@@ -164,13 +164,13 @@
 
   <SectionCard icon="Trophy" title={m.clan_rewards_heading()}>
     <div class="space-y-4">
-      <ClanSelectField
+      <ClanChannelField
         id="clan-announcement-channel"
         label={m.clan_announcement_channel_label()}
         hint={m.clan_announcement_channel_desc()}
         bind:value={form.clanAnnouncementChannelId}
-        options={channelOptions(discord.channels)}
-        placeholder={m.clan_option_none_disabled()}
+        channels={discord.channels}
+        noneLabel={m.clan_option_none_disabled()}
         disabled={!canManageSettings}
       />
       <div class="divide-y divide-outline-variant/20">
