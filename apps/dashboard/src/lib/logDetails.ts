@@ -16,6 +16,7 @@
  * a une chaine de traduction pres ; aucune des deux n'echappait quoi que ce soit.
  */
 import { escapeHtml } from './emojiParser';
+import { m } from './i18n';
 import { hideDatabaseIds, hideUserIds } from './logEntryUser';
 import { authStore } from './stores/auth.svelte';
 import { dashboardStore } from './stores/dashboard.svelte';
@@ -112,12 +113,27 @@ function roleName(roleId: string, labels: MentionLabels): string {
 /** Identifiant Discord ecrit sans balise de mention (« Rôle donné à 4310… »). */
 const BARE_SNOWFLAKE = /(?<![\w/=<@#&!-])\d{17,20}(?![\w>])/g;
 
+/** Le bot journalise les noms de colonnes modifiées : on les dit comme à l'écran des pseudos. */
+const SETTING_LABELS: Record<string, () => string> = {
+  autoNicknameModerationEnabled: m.nm_activation,
+  nickModOnJoin: m.nm_watch_join,
+  nickModOnUpdate: m.nm_watch_update,
+  nickModCheckInvisible: m.nm_watch_invisible,
+  nickModCheckGlobal: m.nm_watch_global,
+  nickModCheckCustom: m.nm_watch_custom,
+  nickModDisabledCategories: m.nm_col_category,
+  nickModDiscordAutoModSync: m.nm_discord_automod,
+  nicknameModerationWhitelist: m.nm_allowed_nicks,
+  nicknameModerationBypass: m.nm_bypass_members,
+};
+const SETTING_KEY = new RegExp(`\\b(?:${Object.keys(SETTING_LABELS).join('|')})\\b`, 'g');
+
 /**
  * Nomme les identifiants nus (salon, role ou membre) et retire les cles de base.
  * Un identifiant inconnu reste tel quel. Reactif pour les membres : a appeler au rendu.
  */
 export function readableLogText(value: string): string {
-  return hideDatabaseIds(value).replace(BARE_SNOWFLAKE, (id) => {
+  return hideDatabaseIds(value).replace(SETTING_KEY, (key) => SETTING_LABELS[key]!()).replace(BARE_SNOWFLAKE, (id) => {
     const channel = dashboardStore.state.discordChannels.find((entry) => entry.id === id);
     if (channel) return `#${channel.name}`;
     const role = dashboardStore.state.discordRoles.find((entry) => entry.id === id);
