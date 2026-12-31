@@ -72,6 +72,15 @@
 </script>
 
 <div class="space-y-6">
+  {#if publicUrl}
+    <SectionCard icon="Globe" title={m.clan_public_banner_title()} description={m.clan_public_page_desc()}>
+      <div class="flex flex-wrap gap-2">
+        <Button size="sm" icon="ExternalLink" href={publicUrl} target="_blank">{m.clan_public_page_view()}</Button>
+        <Button size="sm" variant="ghost" icon="Copy" onclick={copyPublicUrl}>{m.clan_public_page_copy()}</Button>
+      </div>
+    </SectionCard>
+  {/if}
+
   {#if task}
     <Callout variant="info" title={m.clan_bg_task_active()}>
       <div class="space-y-2">
@@ -180,13 +189,4 @@
       <Callout variant="warning">{m.clan_digest_missing_hq({ clans: clansWithoutHq.join(', ') })}</Callout>
     {/if}
   </SectionCard>
-
-  {#if publicUrl}
-    <SectionCard icon="Globe" title={m.clan_public_banner_title()} description={m.clan_public_page_desc()}>
-      <div class="flex flex-wrap gap-2">
-        <Button size="sm" icon="ExternalLink" href={publicUrl} target="_blank">{m.clan_public_page_view()}</Button>
-        <Button size="sm" variant="ghost" icon="Copy" onclick={copyPublicUrl}>{m.clan_public_page_copy()}</Button>
-      </div>
-    </SectionCard>
-  {/if}
 </div>

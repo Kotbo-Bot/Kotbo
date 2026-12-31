@@ -104,6 +104,11 @@
     botRoleAccess: rolesOutdated ? null : botRoleAccess,
   });
 
+  // Des clans à égalité gagnent ensemble : l'API joint leurs identifiants par des virgules.
+  const lastWinners = $derived(
+    clans.filter((clan) => lastWinningClanId?.split(',').includes(clan.id)).map((clan) => clan.name).join(', ') || null,
+  );
+
   const publicUrl = $derived(
     authStore.selectedGuildId ? `${window.location.origin}/${authStore.selectedGuildId}/clan-rpg` : ''
   );
@@ -482,7 +487,7 @@
       season={currentClanSeason}
       startsAt={clanSeasonStartsAt}
       endsAt={clanSeasonEndsAt}
-      lastWinner={clans.find((clan) => clan.id === lastWinningClanId)?.name ?? null}
+      lastWinner={lastWinners}
       {discord}
       saving={actionState.state.loading}
       {canManageSettings}
