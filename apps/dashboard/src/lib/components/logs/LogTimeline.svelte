@@ -9,6 +9,7 @@
   import UserDisplay from '../UserDisplay.svelte';
   import BoosterBadge from '../BoosterBadge.svelte';
   import LogAvatar from './LogAvatar.svelte';
+  import LogKindIcon from './LogKindIcon.svelte';
   import { memberIdentities } from '../../stores/memberIdentities.svelte';
   import { readableLogText } from '../../logDetails';
   import { logModuleHref } from '../../logModuleLinks';
@@ -84,7 +85,7 @@
             <span class="flex min-w-0 flex-1 flex-col gap-0.5">
               <span class="text-sm text-on-surface max-md:line-clamp-2 md:truncate">
                 <b>{e.actor.name}</b>
-                <span class="text-on-surface-variant">· {e.verb}</span>
+                <span class="text-on-surface-variant">· <LogKindIcon verb={e.verb} module={e.module} /> {e.verb}</span>
                 {#if e.target}
                   <span class="text-on-surface-variant" aria-hidden="true">→</span>
                   {#if e.target.kind === 'member'}

@@ -9,6 +9,7 @@
   import BoosterBadge from '../BoosterBadge.svelte';
   import LogDetails from './LogDetails.svelte';
   import LogAvatar from './LogAvatar.svelte';
+  import LogKindIcon from './LogKindIcon.svelte';
   import { Button } from '../ui';
   import { memberCaseModal } from '../../stores/memberCaseModal.svelte';
   import { memberIdentities } from '../../stores/memberIdentities.svelte';
@@ -94,6 +95,7 @@
   </div>
 
   <p class="mt-1 text-base leading-snug text-on-surface">
+    <LogKindIcon verb={entry.verb} module={entry.module} />
     {entry.verb}
     {#if entry.target}<span class="text-on-surface-variant" aria-hidden="true">→</span>{/if}
     {#if entry.target?.kind === 'member'}
