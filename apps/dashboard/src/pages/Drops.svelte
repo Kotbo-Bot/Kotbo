@@ -170,10 +170,6 @@
 
   const itemNameById = $derived(new Map(availableItems.map((item) => [item.id, item])));
 
-  // Un drop d'objet se règle en exemplaires, les autres en points : les champs de montant
-  // suivent la fourchette du type affiché plutôt qu'une borne unique au million.
-  const amountRange = $derived(dropAmountRange(activeType));
-
   /** Les trois façons de ramasser, telles qu'elles se règlent sur un type. */
   type DropModeKey = 'first' | 'race' | 'window';
 
@@ -546,6 +542,10 @@
   // L'onglet actif retombe sur un type concret : le gabarit d'un onglet de
   // ressource ne doit jamais être instancié avec l'onglet global.
   const activeType = $derived<DropType>(activeTab === 'global' ? 'XP' : activeTab);
+
+  // Un drop d'objet se règle en exemplaires, les autres en points : les champs de montant
+  // suivent la fourchette du type affiché plutôt qu'une borne unique au million.
+  const amountRange = $derived(dropAmountRange(activeType));
 
   /** Filtre de l'historique : tous les drops, ou un seul type. */
   const historyFilterOptions = $derived([
