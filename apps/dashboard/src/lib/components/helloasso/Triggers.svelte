@@ -39,7 +39,7 @@
         <p class="text-2xs text-on-surface-variant">{trigger.detail()}</p>
       </div>
       {#if counts[trigger.type]}
-        <span class="rounded-full bg-success/15 px-2.5 py-0.5 text-2xs font-semibold text-success">{m.ha_trigger_active({ count: counts[trigger.type]! })}</span>
+        <span class="rounded-full bg-success/15 px-2.5 py-0.5 text-2xs font-semibold text-on-success-container">{m.ha_trigger_active({ count: counts[trigger.type]! })}</span>
       {/if}
       <Button size="sm" onclick={() => router.goto('/triggers')}>{m.ha_trigger_create()}</Button>
     </li>

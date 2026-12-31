@@ -14,6 +14,7 @@
   import Setup from '../lib/components/helloasso/Setup.svelte';
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
   import { toast } from '../lib/stores/toast.svelte';
+  import { userPrefs } from '../lib/stores/userPreferences.svelte';
   import { m, dateLocale } from '../lib/i18n';
   import { fetchHelloAsso, fetchHelloAssoPayments, type HelloAssoFeatures, type HelloAssoPayment, type HelloAssoState } from '../lib/api';
 
@@ -133,7 +134,7 @@
   /** `/` pour chercher, flèches pour passer d'un paiement à l'autre. */
   function shortcuts(event: KeyboardEvent) {
     if (tab !== 'payments' || wizard || (event.target as HTMLElement).closest('input, select, textarea, [contenteditable="true"]')) return;
-    if (event.key === '/') {
+    if (event.key === '/' && userPrefs.prefs.singleKeyShortcuts) {
       event.preventDefault();
       document.getElementById('ha-search')?.focus();
     } else if (selectedId && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
