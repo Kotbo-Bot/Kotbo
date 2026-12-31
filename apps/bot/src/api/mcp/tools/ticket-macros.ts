@@ -11,6 +11,8 @@ import prisma from '../../../utils/db.js';
 import { parseMacroInput, suggestMacros } from '../../../services/features/ticketMacroService.js';
 import { ticketGuildChannelId } from '../../../services/features/ticketGuildChannel.js';
 import { postMacroInTicket } from '../../../services/features/ticketService.js';
+import { resolveGuildLocale } from '../../../utils/i18n.js';
+import * as m from '../../../lib/paraglide/messages.js';
 import { type McpToolContext, err, ok, toolError } from '../toolkit.js';
 
 /** Champs d'une macro exposes en snake_case, comme le reste des outils MCP. */
@@ -259,7 +261,7 @@ export function registerTicketMacrosTools(ctx: McpToolContext) {
             ticket,
             channel,
             actor: { id: client.user?.id ?? 'mcp_agent', username: actorName },
-            staffTag: 'le staff',
+            staffTag: m.tkm_the_staff({}, { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) }),
           });
 
           await audit(

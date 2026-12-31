@@ -1,9 +1,9 @@
-import { staffOnly } from '../../services/staff/staffScope.js';
 import { kotboEventBus } from '@kotbo/core';
 import type { SlashCommandDefinition } from '../../commands.js';
 import { ActionRowBuilder, SlashCommandBuilder, type ChatInputCommandInteraction, PermissionFlagsBits, MessageFlags, TextChannel, Role, User, type GuildMember, ModalBuilder, LabelBuilder, TextInputBuilder, TextInputStyle, StringSelectMenuBuilder } from 'discord.js';
 import prisma from '../../utils/db.js';
-import { listTicketPanelTypes, canManageTicket, findActiveTicketBlacklist, renameTicketChannel, renameChannelToOpen, closeTicket, logTicketEvent, ticketBlacklistMessage, applyTicketLockState } from '../../services/features/ticketService.js';
+import { listTicketPanelTypes, findActiveTicketBlacklist, renameTicketChannel, closeTicket, logTicketEvent, resolveTicketStaff, staffLoadNotice, ticketBlacklistMessage, ticketContext } from '../../services/features/ticketService.js';
+import { claimTicket, deleteTicket, reopenTicket } from '../../services/features/ticketActionsService.js';
 import {
   archiveTicket,
   DELETION_LOCK_DURATIONS,
@@ -19,11 +19,10 @@ import { pauseTicket, PAUSE_DURATIONS, requestTicketClose, resumeTicket, setStaf
 import { TRANSFER_REASON_MAX_LENGTH, transferTicket } from '../../services/features/ticketTransferService.js';
 import { createTicketIssue } from '../../services/features/ticketGithubService.js';
 import { runTicketAi, translateForTicket } from '../../services/features/ticketAiService.js';
+import { ticketServerId } from '../../services/features/ticketGuildChannel.js';
 import { sendSatisfactionSurvey } from '../../services/features/ticketSatisfactionService.js';
 import { buildMemberCasePanel } from '../../services/moderation/memberCaseService.js';
 import { ACTIVE_TICKET_STATUSES } from '../../services/features/ticketQuotaService.js';
-import { generateTranscript } from '../../services/features/transcriptService.js';
-import { ticketTranscriptFilter, withClosedSpan } from '../../services/features/ticketTranscriptOptions.js';
 import { successEmbed } from '../../utils/embeds.js';
 import { isModuleEnabled } from '../../services/core/moduleGate.js';
 import { getEffectiveLocale, getCommandMetadata, localizedChoice } from '../../utils/i18n.js';
@@ -317,21 +316,9 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     return;
   }
 
-  const guildConfig = await prisma.guild.findUnique({ where: { id: guildId } });
-  if (!guildConfig) {
-    await interaction.reply({
-      content: m.c7_ticket_err_no_guild_config({}, { locale }),
-      flags: [MessageFlags.Ephemeral],
-    });
-    return;
-  }
-
-  const ticket = await prisma.ticket.findFirst({
-    where: {
-      guildId,
-      channelId: channel.id,
-    },
-  });
+  // Le salon suffit à désigner le ticket : dans un réseau ou sur le serveur
+  // staff, `guildId` n'est pas celui du ticket.
+  const ticket = await prisma.ticket.findFirst({ where: { channelId: channel.id } });
 
   if (!ticket) {
     await interaction.reply({
@@ -341,23 +328,23 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     return;
   }
 
-  const canRename = canManageTicket(interaction.member, guildConfig, ticket) || ticket.userId === interaction.user.id;
-  const isStaff = canManageTicket(interaction.member, guildConfig, ticket);
-  const isOpener = ticket.userId === interaction.user.id;
-
-  async function getStaffLevel(guildId: string, userId: string): Promise<number> {
-    const staff = await prisma.staffMember.findUnique({
-      where: { guildId_userId: { guildId, userId }, ...(await staffOnly(guildId)) },
+  const ctx = await ticketContext(interaction.client, ticket);
+  if (!ctx) {
+    await interaction.reply({
+      content: m.c7_ticket_err_no_guild_config({}, { locale }),
+      flags: [MessageFlags.Ephemeral],
     });
-    if (!staff) return 0;
-    const role = await prisma.staffRole.findFirst({
-      where: { guildId, name: staff.grade, enabled: true },
-    });
-    return role ? role.level : 0;
+    return;
   }
+  const { guildConfig } = ctx;
+  const staff = await resolveTicketStaff(ctx, interaction.member as GuildMember | null, guildId);
+  const isStaff = staff !== null;
+  const isOpener = ticket.userId === interaction.user.id;
+  const canRename = isStaff || isOpener;
+  const actor = { id: interaction.user.id, username: interaction.user.username };
 
   if (subcommand === 'claim') {
-    if (!isStaff) {
+    if (!staff) {
       await interaction.reply({
         content: m.c7_ticket_claim_err_staff_only({}, { locale }),
         flags: [MessageFlags.Ephemeral],
@@ -365,62 +352,19 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       return;
     }
 
-    const allowOverclaim = guildConfig.ticketAllowOverclaim ?? true;
-    const overclaimPermission = guildConfig.ticketOverclaimPermission || 'ANY';
-
-    if (ticket.status === 'CLAIMED') {
-      if (!allowOverclaim || overclaimPermission === 'NONE') {
-        await interaction.reply({
-          content: m.c7_ticket_claim_err_already_claimed({ claimedById: ticket.claimedById ?? '' }, { locale }),
-          flags: [MessageFlags.Ephemeral],
-        });
-        return;
-      }
-
-      if (ticket.claimedById === interaction.user.id) {
-        await interaction.reply({
-          content: m.c7_ticket_claim_err_self_claimed({}, { locale }),
-          flags: [MessageFlags.Ephemeral],
-        });
-        return;
-      }
-
-      if (overclaimPermission === 'SUPERIOR_OR_EQUAL') {
-        const member = interaction.member as GuildMember | null;
-        const claimantIsAdmin = member?.permissions?.has(PermissionFlagsBits.Administrator) ?? false;
-
-        if (!claimantIsAdmin) {
-          const claimantLevel = await getStaffLevel(guildId, interaction.user.id);
-          const currentLevel = ticket.claimedById ? await getStaffLevel(guildId, ticket.claimedById) : 0;
-
-          if (claimantLevel < currentLevel) {
-            await interaction.reply({
-              content: m.c7_ticket_claim_err_insufficient_grade({}, { locale }),
-              flags: [MessageFlags.Ephemeral],
-            });
-            return;
-          }
-        }
-      }
+    await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
+    const load = await staffLoadNotice(ctx, staff);
+    if (load?.blocked) {
+      await interaction.editReply({ content: load.text });
+      return;
     }
 
-    await prisma.ticket.update({
-      where: { id: ticket.id },
-      data: {
-        status: 'CLAIMED',
-        claimedById: interaction.user.id,
-        claimedByName: interaction.user.username,
-      },
-    });
-
-    await channel.send({
-      embeds: [successEmbed(m.c7_ticket_claim_embed_title({}, { locale }), m.c7_ticket_claim_embed_desc({ userId: interaction.user.id }, { locale }))],
-    }).catch(() => null);
-
-    await interaction.reply({
-      content: m.c7_ticket_claim_success({}, { locale }),
-      flags: [MessageFlags.Ephemeral],
-    });
+    try {
+      await claimTicket(interaction.client, ticket, actor, interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ?? false);
+      await interaction.editReply({ content: [m.c7_ticket_claim_success({}, { locale }), load?.text].filter(Boolean).join('\n') });
+    } catch (error: unknown) {
+      await interaction.editReply({ content: publicErrorMessage(error, m.c7_ticket_unknown_error({}, { locale })) });
+    }
     return;
   }
 
@@ -436,7 +380,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
 
     try {
-      const panel = await buildMemberCasePanel(interaction.guild!, ticket.userId, 'resume', 0, locale);
+      const panel = await buildMemberCasePanel(ctx.guild, ticket.userId, 'resume', 0, locale);
       await interaction.editReply({
         components: panel.components,
         files: panel.files,
@@ -467,12 +411,9 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       return;
     }
 
+    await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
     await closeTicket(interaction.client, ticket.id, interaction.user.id, interaction.user.username);
-
-    await interaction.reply({
-      content: m.c7_ticket_close_success({}, { locale }),
-      flags: [MessageFlags.Ephemeral],
-    });
+    await interaction.editReply({ content: m.c7_ticket_close_success({}, { locale }) });
     return;
   }
 
@@ -487,7 +428,6 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     }
 
     await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
-    const actor = { id: interaction.user.id, username: interaction.user.username };
 
     try {
       if (subcommand === 'archive') {
@@ -568,39 +508,12 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
 
     await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
 
-    await prisma.ticket.update({
-      where: { id: ticket.id },
-      data: {
-        status: 'OPEN',
-        closedById: null,
-        closedByName: null,
-        closedAt: null,
-        closedSpans: withClosedSpan(ticket),
-      },
-    });
-
-    await channel.permissionOverwrites.edit(ticket.userId, {
-      ViewChannel: true,
-      // Un ticket clos sans avoir jamais été pris en charge repart verrouillé :
-      // la réouverture ne doit pas contourner l'attente de prise en charge.
-      SendMessages: !ticket.lockUntilClaim,
-      ReadMessageHistory: true,
-    }).catch(() => null);
-
-    // En arrière-plan comme le bouton : le renommage, plafonné à 2 par 10 min, peut attendre des minutes.
-    void renameChannelToOpen(interaction.client, channel.id).catch(() => null);
-
-    if (ticket.lockUntilClaim) {
-      await applyTicketLockState(interaction.client, ticket, guildConfig, true);
+    try {
+      await reopenTicket(interaction.client, ticket, actor);
+      await interaction.editReply({ content: m.c7_ticket_reopen_success({}, { locale }) });
+    } catch (error: unknown) {
+      await interaction.editReply({ content: publicErrorMessage(error, m.c7_ticket_unknown_error({}, { locale })) });
     }
-
-    await channel.send({
-      embeds: [successEmbed(m.c7_ticket_reopen_embed_title({}, { locale }), m.c7_ticket_reopen_embed_desc({ userId: interaction.user.id }, { locale }))],
-    }).catch(() => null);
-
-    await interaction.editReply({
-      content: m.c7_ticket_reopen_success({}, { locale }),
-    });
     return;
   }
 
@@ -623,34 +536,12 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
 
     try {
-      const transcriptData = await generateTranscript(channel, ticketTranscriptFilter(ticket, guildConfig), 'ticket');
-
-      await prisma.ticket.update({
-        where: { id: ticket.id },
-        data: {
-          channelId: null,
-          status: 'CLOSED',
-          transcriptId: transcriptData.id,
-          closedById: interaction.user.id,
-          closedByName: interaction.user.username,
-          closedAt: new Date(),
-        },
-      });
-
-      const dashboardUrl = process.env.DASHBOARD_URL || 'http://localhost:5173';
-      const publicLink = `${dashboardUrl}/transcripts/${transcriptData.id}`;
-
+      const { url } = await deleteTicket(interaction.client, ticket, actor);
+      const link = url ?? '-';
       await channel.send({
-        embeds: [successEmbed(m.c7_ticket_delete_embed_title({}, { locale }), m.c7_ticket_delete_embed_desc({ link: publicLink }, { locale }))],
+        embeds: [successEmbed(m.c7_ticket_delete_embed_title({}, { locale }), m.c7_ticket_delete_embed_desc({ link }, { locale }))],
       }).catch(() => null);
-
-      await interaction.editReply({
-        content: m.c7_ticket_delete_success({ link: publicLink }, { locale }),
-      });
-
-      setTimeout(async () => {
-        await channel.delete(m.x1_ticketcmd_delete_reason({ user: interaction.user.username, id: transcriptData.id }, { locale })).catch(() => null);
-      }, 3000);
+      await interaction.editReply({ content: m.c7_ticket_delete_success({ link }, { locale }) });
     } catch (error: unknown) {
       await interaction.editReply({
         content: m.c7_ticket_delete_err_failed({ error: publicErrorMessage(error, m.c7_ticket_unknown_error({}, { locale })) }, { locale }),
@@ -826,7 +717,6 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       return;
     }
     await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
-    const actor = { id: interaction.user.id, username: interaction.user.username };
     try {
       if (subcommand === 'close-request') {
         await requestTicketClose(interaction.client, ticket, actor, {
@@ -871,7 +761,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
         await transferTicket(interaction.client, ticket, target, actor, interaction.options.getString('raison'));
         await interaction.editReply({ content: m.c7_ticket_move_success({ type: target.label }, { locale }) });
       } else {
-        await sendSatisfactionSurvey(interaction.client, ticket.guildId, ticket.id, ticket.userId, actor.id);
+        await sendSatisfactionSurvey(interaction.client, ticketServerId(ticket), ticket.id, ticket.userId, actor.id);
         await interaction.editReply({ content: m.c7_ticket_rate_success({}, { locale }) });
       }
     } catch (error: unknown) {
@@ -931,53 +821,43 @@ async function handleOpen(interaction: ChatInputCommandInteraction): Promise<voi
 
   if (isDM) {
     if (!explicitGuildId) {
-      const mutualGuilds = interaction.client.guilds.cache.filter((g) => {
-        try { return g.members.cache.has(interaction.user.id); } catch { return false; }
-      });
+      // Discord n'attend que 3 s, et la recherche interroge chaque serveur.
+      await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
 
       // Un serveur qui a coupé le module Tickets ne doit pas apparaître dans le
       // choix. En message privé, l'exemplaire global de la commande échappe à
       // la garde des modules - faute de serveur au moment de l'invocation - et
       // c'est ici que le filtre doit se faire.
+      // shortcut: un appel Discord par serveur où le membre n'est pas en mémoire ; à remplacer par une table des membres au-delà de quelques centaines de serveurs.
       const activatedGuilds = (
         await Promise.all(
-          [...mutualGuilds.values()].map(async (g) =>
-            (await isModuleEnabled(g.id, 'tickets')) ? g : null,
+          interaction.client.guilds.cache.map(async (g) =>
+            (await isModuleEnabled(g.id, 'tickets')) && (await g.members.fetch(interaction.user.id).catch(() => null)) ? g : null,
           ),
         )
       ).filter((g): g is NonNullable<typeof g> => g !== null);
 
       if (activatedGuilds.length === 0) {
-        await interaction.reply({
-          content: m.c7_ticket_open_err_no_guild_found({}, { locale }),
-          flags: [MessageFlags.Ephemeral],
-        });
+        await interaction.editReply({ content: m.c7_ticket_open_err_no_guild_found({}, { locale }) });
         return;
       }
 
-      if (activatedGuilds.length === 1) {
-        targetGuildId = activatedGuilds[0].id;
-      } else {
-        const options = activatedGuilds.slice(0, 25).map((g) => ({
-          label: g.name.slice(0, 100),
-          value: g.id,
-          description: m.c7_ticket_open_select_option_desc({ count: g.memberCount }, { locale }),
-        }));
+      // Même pour un seul serveur : le formulaire ne peut pas suivre une réponse différée, un choix si.
+      const options = activatedGuilds.slice(0, 25).map((g) => ({
+        label: g.name.slice(0, 100),
+        value: g.id,
+        description: m.c7_ticket_open_select_option_desc({ count: g.memberCount }, { locale }),
+      }));
 
-        const selectRow = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
-          new StringSelectMenuBuilder()
-            .setCustomId('ticket:dm_guild_select')
-            .setPlaceholder(m.c7_ticket_open_select_placeholder({}, { locale }))
-            .addOptions(options),
-        );
+      const selectRow = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+        new StringSelectMenuBuilder()
+          .setCustomId('ticket:dm_guild_select')
+          .setPlaceholder(m.c7_ticket_open_select_placeholder({}, { locale }))
+          .addOptions(options),
+      );
 
-        await interaction.reply({
-          content: m.c7_ticket_open_select_prompt({}, { locale }),
-          components: [selectRow],
-          flags: [MessageFlags.Ephemeral],
-        });
-        return;
-      }
+      await interaction.editReply({ content: m.c7_ticket_open_select_prompt({}, { locale }), components: [selectRow] });
+      return;
     } else {
       targetGuildId = explicitGuildId;
     }
@@ -991,6 +871,11 @@ async function handleOpen(interaction: ChatInputCommandInteraction): Promise<voi
       content: m.c7_ticket_open_err_bot_not_present({}, { locale }),
       flags: [MessageFlags.Ephemeral],
     });
+    return;
+  }
+
+  if (isDM && !(await guild.members.fetch(interaction.user.id).catch(() => null))) {
+    await interaction.reply({ content: m.tkq_not_member({ guild: guild.name }, { locale }), flags: [MessageFlags.Ephemeral] });
     return;
   }
 

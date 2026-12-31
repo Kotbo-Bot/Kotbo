@@ -88,6 +88,8 @@ export async function showRecordingNotice(
   // dans cette meme reponse (MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2).
   await interaction
     .editReply(sansConversionV2({ content: '', embeds: [buildNoticeEmbed(settings, readyAt, locale)] }))
+    // Message déjà en conteneurs (« Ouvrir quand même ») : l'embed classique y est refusé.
+    .catch(() => interaction.editReply({ embeds: [buildNoticeEmbed(settings, readyAt, locale)], components: [] }))
     .catch(() => null);
   await wait(seconds * 1000);
 }

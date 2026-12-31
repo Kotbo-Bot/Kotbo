@@ -10,11 +10,12 @@
 import { autoReplyToTicket } from '../services/features/ticketAutoReplyService.js';
 import { resolveTicketRoles, roleMentions } from '../services/features/ticketRoles.js';
 import type { Client, TextChannel } from 'discord.js';
-import { Events, type Message, ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
+import { AuditLogEvent, Events, type Message, ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
 import { subscribeForModule } from '../services/core/moduleScope.js';
 import prisma from '../utils/db.js';
 import { COLORS } from '../utils/embeds.js';
-import { autoClaimTicketOnStaffMessage, markTicketOrphaned, recordTicketFirstResponse, recordTicketTurn, relayDmToThread, relayThreadToDm } from '../services/features/ticketService.js';
+import { markTicketOrphaned, relayDmToThread, relayThreadToDm, trackTicketMessage } from '../services/features/ticketService.js';
+import { ofTicketServer } from '../services/features/ticketGuildChannel.js';
 import { logger } from '../utils/logger.js';
 import { drainAllTicketQueues, onTicketCapacityFreed } from '../services/features/ticketQueueService.js';
 import { resolveGuildLocale } from '../utils/i18n.js';
@@ -42,8 +43,7 @@ export function registerTicketsBusSubscribers(client: Client): void {
 
     const ticket = await prisma.ticket.findFirst({
       where: {
-        guildId: payload.guildId,
-        channelId: payload.channelId,
+        OR: [{ channelId: payload.channelId }, { threadId: payload.channelId }],
         status: { in: ['OPEN', 'CLAIMED'] },
         userId: payload.authorId,
       },
@@ -62,7 +62,7 @@ export function registerTicketsBusSubscribers(client: Client): void {
   // couper le module « logs » ne doit pas couper une protection fonctionnelle.
   subscribeForModule('tickets', 'channel:delete', async (payload) => {
     const ticket = await prisma.ticket.findFirst({
-      where: { guildId: payload.guildId, channelId: payload.channelId, status: { in: ['OPEN', 'CLAIMED'] } },
+      where: { channelId: payload.channelId, status: { in: ['OPEN', 'CLAIMED'] } },
     });
     if (!ticket) return;
 
@@ -78,6 +78,9 @@ export function registerTicketsBusSubscribers(client: Client): void {
   }, MODULE_NAME);
 
   client.on(Events.ThreadDelete, (thread) => {
+    prisma.ticket.findFirst({ where: { threadId: thread.id, status: { in: ['OPEN', 'CLAIMED'] } } })
+      .then((ticket) => ticket && markTicketOrphaned(client, thread.guild, ticket, thread.id, AuditLogEvent.ThreadDelete))
+      .catch((err) => logger.error('Ticket', `Fil supprimé ${thread.id} non traité :`, err));
     onTicketCapacityFreed(client, thread.guildId).catch((err) => logger.error('TicketQueue', 'Erreur reprise de file :', err));
   });
 
@@ -95,10 +98,10 @@ export function registerTicketsBusSubscribers(client: Client): void {
   subscribeForModule('tickets', 'member:leave', async (payload) => {
     const tickets = await prisma.ticket.findMany({
       where: {
-        guildId: payload.guildId,
+        ...ofTicketServer(payload.guildId),
         userId: payload.userId,
         status: { in: ['OPEN', 'CLAIMED'] },
-        channelId: { not: null },
+        OR: [{ channelId: { not: null } }, { threadId: { not: null } }],
       },
     });
 
@@ -110,16 +113,15 @@ export function registerTicketsBusSubscribers(client: Client): void {
     });
 
     // Batch-resolve all ticket channels from cache first
-    const channelFetches = tickets
-      .filter(t => t.channelId)
-      .map(async (ticket) => {
-        const channel = client.channels.cache.get(ticket.channelId!) as TextChannel | undefined
-          ?? await client.channels.fetch(ticket.channelId!).catch(() => null) as TextChannel | null;
-        return { ticket, channel };
-      });
+    const channelFetches = tickets.map(async (ticket) => {
+      const channelId = (ticket.channelId ?? ticket.threadId)!;
+      const channel = client.channels.cache.get(channelId) as TextChannel | undefined
+        ?? await client.channels.fetch(channelId).catch(() => null) as TextChannel | null;
+      return { ticket, channel };
+    });
 
     const resolved = await Promise.all(channelFetches);
-    const locale = await resolveGuildLocale(payload.guildId);
+    const locale = await resolveGuildLocale(payload.guildId, client.guilds.cache.get(payload.guildId)?.preferredLocale);
 
     const sends = resolved
       .filter((r): r is { ticket: typeof r.ticket; channel: TextChannel } =>
@@ -165,9 +167,7 @@ export function registerTicketsBusSubscribers(client: Client): void {
       }
 
       if (message.guild) {
-        await recordTicketFirstResponse(message);
-        await recordTicketTurn(message);
-        await autoClaimTicketOnStaffMessage(client, message);
+        await trackTicketMessage(client, message);
       }
 
       if (message.channel.isThread()) {

@@ -13,6 +13,9 @@ import type { Ticket, TicketMacro } from '@prisma/client';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { isAutoGrantableRole } from '../../utils/adminLockPermissions.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { ticketServerId } from './ticketGuildChannel.js';
 
 /** Nombre d'entrees tenables dans un selecteur Discord. */
 export const MACRO_SELECT_LIMIT = 25;
@@ -26,7 +29,7 @@ export const MACRO_SELECT_LIMIT = 25;
 export function renderMacroContent(
   content: string,
   vars: {
-    ticket: Pick<Ticket, 'id' | 'guildId' | 'channelId' | 'userId' | 'username' | 'ticketTypeLabel' | 'reason'>;
+    ticket: Pick<Ticket, 'id' | 'guildId' | 'channelId' | 'userId' | 'username' | 'ticketTypeLabel' | 'reason'> & Partial<Pick<Ticket, 'originGuildId' | 'staffServerGuildId'>>;
     staffTag: string;
     guildName: string;
   },
@@ -39,7 +42,7 @@ export function renderMacroContent(
     // Le salon (mention cliquable) ou son URL brute ; vides si le ticket n'a pas de salon.
     ticket_channel: vars.ticket.channelId ? `<#${vars.ticket.channelId}>` : '',
     ticket_link: vars.ticket.channelId
-      ? `https://discord.com/channels/${vars.ticket.guildId}/${vars.ticket.channelId}`
+      ? `https://discord.com/channels/${vars.ticket.staffServerGuildId ?? ticketServerId(vars.ticket)}/${vars.ticket.channelId}`
       : '',
     ticket_type: vars.ticket.ticketTypeLabel || 'Ticket',
     ticket_reason: vars.ticket.reason || '',
@@ -226,34 +229,43 @@ export async function applyMacroActions(params: {
   const { guild, macro, ticket } = params;
   const applied: string[] = [];
 
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
+
   if (macro.setTicketTypeId) {
-    await prisma.ticket
-      .update({ where: { id: ticket.id }, data: { ticketTypeId: macro.setTicketTypeId } })
-      .then(async () => {
-        applied.push(`type → ${macro.setTicketTypeId}`);
-        const { publishTicketUpdated } = await import('./ticketService.js');
+    try {
+      const { listTicketPanelTypes, publishTicketUpdated } = await import('./ticketService.js');
+      const config = await prisma.guild.findUnique({ where: { id: guild.id } });
+      const type = listTicketPanelTypes((config ?? {}) as unknown as Record<string, unknown>, locale).find((t) => t.id === macro.setTicketTypeId);
+      if (type) {
+        await prisma.ticket.update({ where: { id: ticket.id }, data: { ticketTypeId: type.id, ticketTypeLabel: type.label } });
+        applied.push(`type → ${type.label}`);
         await publishTicketUpdated(ticket.id, params.actor.id);
-      })
-      .catch((err) => logger.error('TicketMacro', `Requalification impossible (${macro.id})`, err));
+      } else {
+        logger.warn('TicketMacro', `Type ${macro.setTicketTypeId} introuvable sur ${guild.id} (${macro.id})`);
+      }
+    } catch (err) {
+      logger.error('TicketMacro', `Requalification impossible (${macro.id})`, err);
+    }
   }
 
   if (macro.addRoleId || macro.removeRoleId) {
     const member = await guild.members.fetch(ticket.userId).catch(() => null);
     if (member) {
       if (macro.addRoleId) {
-        await grantRole(member, macro.addRoleId, 'add', applied);
+        await grantRole(member, macro.addRoleId, 'add', applied, locale);
       }
       if (macro.removeRoleId) {
-        await grantRole(member, macro.removeRoleId, 'remove', applied);
+        await grantRole(member, macro.removeRoleId, 'remove', applied, locale);
       }
     }
   }
 
-  if (macro.requestSatisfaction) {
+  // La fermeture envoie déjà l'enquête : le membre la recevait deux fois.
+  if (macro.requestSatisfaction && !macro.closeTicket) {
     try {
       const { sendSatisfactionSurvey } = await import('./ticketSatisfactionService.js');
       await sendSatisfactionSurvey(params.client, guild.id, ticket.id, ticket.userId, params.actor.id);
-      applied.push('enquête de satisfaction');
+      applied.push(m.tkm_survey({}, { locale }));
     } catch (err) {
       logger.error('TicketMacro', `Enquête de satisfaction impossible (${macro.id})`, err);
     }
@@ -267,6 +279,7 @@ async function grantRole(
   roleId: string,
   direction: 'add' | 'remove',
   applied: string[],
+  locale: BotLocale,
 ): Promise<void> {
   const role = member.guild.roles.cache.get(roleId);
   // `editable` couvre a la fois la permission du bot et la hierarchie : sans ce
@@ -282,10 +295,10 @@ async function grantRole(
 
   try {
     if (direction === 'add') {
-      await member.roles.add(role, 'Macro de ticket');
+      await member.roles.add(role, m.tkm_role_reason({}, { locale }));
       applied.push(`+@${role.name}`);
     } else {
-      await member.roles.remove(role, 'Macro de ticket');
+      await member.roles.remove(role, m.tkm_role_reason({}, { locale }));
       applied.push(`-@${role.name}`);
     }
   } catch (err) {
@@ -315,6 +328,7 @@ export async function sendAutoMacros(params: {
   guildId: string;
   guildName: string;
   ticket: Ticket;
+  locale: BotLocale;
 }): Promise<void> {
   const macros = await prisma.ticketMacro.findMany({
     where: { guildId: params.guildId, enabled: true, autoSendOnOpen: true },
@@ -326,7 +340,7 @@ export async function sendAutoMacros(params: {
 
     const content = renderMacroContent(macro.content, {
       ticket: params.ticket,
-      staffTag: 'le staff',
+      staffTag: m.tkm_the_staff({}, { locale: params.locale }),
       guildName: params.guildName,
     });
 

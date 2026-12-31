@@ -13,7 +13,7 @@ import type { Ticket } from '@prisma/client';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { UserFacingError } from '../../utils/userFacingError.js';
-import { ticketGuildChannelId } from './ticketGuildChannel.js';
+import { ofTicketServer, ticketGuildChannelId, ticketServerId } from './ticketGuildChannel.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
 import { resolveGuildLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
@@ -70,9 +70,9 @@ export async function requestTicketClose(
   options: { reason?: string | null; autoHours?: number | null },
 ): Promise<void> {
   if (ticket.status !== 'OPEN' && ticket.status !== 'CLAIMED') {
-    throw new UserFacingError(m.tkr_err_not_open({}, { locale: await guildLocale(client, ticket.guildId) }));
+    throw new UserFacingError(m.tkr_err_not_open({}, { locale: await guildLocale(client, ticketServerId(ticket)) }));
   }
-  const locale = await guildLocale(client, ticket.guildId);
+  const locale = await guildLocale(client, ticketServerId(ticket));
   const channelId = ticketGuildChannelId(ticket);
   const channel = channelId ? await client.channels.fetch(channelId).catch(() => null) : null;
   if (!channel?.isSendable()) throw new UserFacingError(m.tkr_err_no_channel({}, { locale }));
@@ -136,7 +136,7 @@ export async function handleCloseRequestButton(
   ticket: Ticket,
   isStaff: boolean,
 ): Promise<void> {
-  const locale = await guildLocale(client, ticket.guildId);
+  const locale = await guildLocale(client, ticketServerId(ticket));
   if (ticket.userId !== interaction.user.id && !isStaff) {
     await interaction.reply({ content: m.tkr_err_not_opener({}, { locale }), flags: [MessageFlags.Ephemeral] });
     return;
@@ -168,11 +168,11 @@ export async function processCloseRequests(client: Client): Promise<void> {
   const now = new Date();
   for (const ticket of candidates) {
     if (!closeRequestIsDue(ticket, now)) continue;
-    if (!(await isModuleEnabled(ticket.guildId, 'tickets'))) continue;
+    if (!(await isModuleEnabled(ticketServerId(ticket), 'tickets'))) continue;
     try {
       await prisma.ticket.update({ where: { id: ticket.id }, data: CLEAR_CLOSE_REQUEST });
       const { closeTicket } = await import('./ticketService.js');
-      await closeTicket(client, ticket.id, client.user?.id ?? 'system', m.tkr_autoclose_name({}, { locale: await guildLocale(client, ticket.guildId) }));
+      await closeTicket(client, ticket.id, client.user?.id ?? 'system', m.tkr_autoclose_name({}, { locale: await guildLocale(client, ticketServerId(ticket)) }));
     } catch (err) {
       logger.error('Ticket', `Fermeture sur demande impossible (${ticket.id})`, err);
     }
@@ -200,7 +200,7 @@ export async function processInactivityClosures(client: Client): Promise<void> {
   for (const guild of guilds) {
     if (!(await isModuleEnabled(guild.id, 'tickets'))) continue;
     const tickets = await prisma.ticket.findMany({
-      where: { guildId: guild.id, status: { in: ['OPEN', 'CLAIMED'] }, inactivityAlertSent: true, inactivityAlertAt: { not: null } },
+      where: { ...ofTicketServer(guild.id), status: { in: ['OPEN', 'CLAIMED'] }, inactivityAlertSent: true, inactivityAlertAt: { not: null } },
     });
     const due = tickets.filter((ticket) => inactivityCloseIsDue(ticket, guild.ticketInactivityCloseHours, now));
     if (due.length === 0) continue;

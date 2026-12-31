@@ -1,4 +1,5 @@
 import { ticketAccessRoleIds } from './ticketRoles.js';
+import { ticketBotOverwrite, ticketServerId } from './ticketGuildChannel.js';
 import { RESET_AUTOMATIONS } from './ticketCloseRequestService.js';
 import type { Ticket } from '@prisma/client';
 import type { ColorResolvable, OverwriteResolvable } from 'discord.js';
@@ -14,6 +15,7 @@ import {
 } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
+import { UserFacingError } from '../../utils/userFacingError.js';
 import { COLORS } from '../../utils/embeds.js';
 import { broadcastDashboardStateChange } from '../../api/shared/sharding.js';
 import { generateTranscript, type ParsedTranscriptMessage } from './transcriptService.js';
@@ -147,6 +149,7 @@ function buildArchivePermissionOverwrites(
   guild: { roles: { everyone: { id: string }; cache: { has(id: string): boolean } } },
   ticket: Ticket,
   guildConfig: { ticketArchiveKeepOpenerView: boolean },
+  botId: string | undefined,
 ): OverwriteResolvable[] {
   const readOnly = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory];
   const overwrites: OverwriteResolvable[] = [
@@ -158,6 +161,7 @@ function buildArchivePermissionOverwrites(
         ? [PermissionFlagsBits.SendMessages]
         : [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages],
     },
+    ...(botId ? [ticketBotOverwrite(botId)] : []),
   ];
 
   // Un rôle supprimé depuis ferait échouer toute la pose des permissions.
@@ -167,14 +171,14 @@ function buildArchivePermissionOverwrites(
   return overwrites;
 }
 
+const CHANNEL_STATE_PREFIX = /^(ticket|fermé|fermer|closed|archive)-/;
+
 function archivedChannelName(current: string): string {
-  const base = current.replace(/^(ticket|fermé|fermer|archive)-/, '');
-  return `archive-${base}`.slice(0, 100);
+  return `archive-${current.replace(CHANNEL_STATE_PREFIX, '')}`.slice(0, 100);
 }
 
-function activeChannelName(current: string): string {
-  const base = current.replace(/^(ticket|fermé|fermer|archive)-/, '');
-  return `fermé-${base}`.slice(0, 100);
+function closedChannelName(current: string, locale: BotLocale): string {
+  return `${m.y3_ticket_closed_prefix({}, { locale })}-${current.replace(CHANNEL_STATE_PREFIX, '')}`.slice(0, 100);
 }
 
 export type ArchiveResult = {
@@ -199,20 +203,35 @@ export async function archiveTicket(
 ): Promise<ArchiveResult> {
   const ticket = await prisma.ticket.findUnique({ where: { id: ticketId } });
   if (!ticket) throw new Error('Ticket introuvable.');
-  if (ticket.status === 'ARCHIVED') throw new Error('Ce ticket est deja archive.');
   if (ticket.status === 'PENDING' || ticket.status === 'QUEUED' || ticket.status === 'REJECTED') {
     throw new Error("Une demande qui n'a jamais donne lieu a un salon ne s'archive pas.");
   }
 
-  const guildConfig = await prisma.guild.findUnique({ where: { id: ticket.guildId } });
+  const serverId = ticketServerId(ticket);
+  const guildConfig = await prisma.guild.findUnique({ where: { id: serverId } });
   if (!guildConfig) throw new Error('Configuration du serveur introuvable.');
+  const o = { locale: await resolveGuildLocale(serverId, client.guilds.cache.get(serverId)?.preferredLocale) };
+
+  // La place est prise avant d'agir : deux clics ne font pas deux transcriptions.
+  const { count } = await prisma.ticket.updateMany({
+    where: { id: ticketId, status: ticket.status, NOT: { status: 'ARCHIVED' } },
+    data: {
+      status: 'ARCHIVED',
+      archivedById: actor.id,
+      archivedByName: actor.username,
+      archivedAt: new Date(),
+      closedAt: ticket.closedAt ?? new Date(),
+      closedById: ticket.closedById ?? actor.id,
+      closedByName: ticket.closedByName ?? actor.username,
+    },
+  });
+  if (count === 0) throw new UserFacingError(m.tkl_err_changed({}, o));
 
   const channelId = ticket.channelId ?? ticket.threadId;
   const channel = channelId
     ? await client.channels.fetch(channelId).catch(() => null)
     : null;
 
-  const o = { locale: await resolveGuildLocale(ticket.guildId, client.guilds.cache.get(ticket.guildId)?.preferredLocale) };
   let transcriptId = ticket.transcriptId;
   let fromCategoryId: string | null = null;
 
@@ -230,7 +249,7 @@ export async function archiveTicket(
 
     try {
       await channel.permissionOverwrites.set(
-        buildArchivePermissionOverwrites(channel.guild, ticket, guildConfig),
+        buildArchivePermissionOverwrites(channel.guild, ticket, guildConfig, client.user?.id),
         m.y5_ticketLifecycleService_audit_archived_by({ user: actor.username }, o),
       );
     } catch (err) {
@@ -246,7 +265,7 @@ export async function archiveTicket(
         await channel.setParent(category.id, { lockPermissions: false, reason: m.y5_ticketLifecycleService_audit_archived_by({ user: actor.username }, o) })
           .catch((err) => logger.error('Ticket', `Archivage : deplacement impossible pour ${channel.id}:`, err));
       } else {
-        logger.warn('Ticket', `Categorie d'archives ${archiveCategoryId} introuvable sur ${ticket.guildId}.`);
+        logger.warn('Ticket', `Categorie d'archives ${archiveCategoryId} introuvable sur ${serverId}.`);
       }
     }
 
@@ -268,17 +287,7 @@ export async function archiveTicket(
 
   const updated = await prisma.ticket.update({
     where: { id: ticketId },
-    data: {
-      status: 'ARCHIVED',
-      transcriptId,
-      archivedById: actor.id,
-      archivedByName: actor.username,
-      archivedAt: new Date(),
-      archivedFromCategoryId: fromCategoryId,
-      closedAt: ticket.closedAt ?? new Date(),
-      closedById: ticket.closedById ?? actor.id,
-      closedByName: ticket.closedByName ?? actor.username,
-    },
+    data: { transcriptId, archivedFromCategoryId: fromCategoryId },
   });
 
   broadcastDashboardStateChange(updated.guildId, 'tickets_updated');
@@ -298,15 +307,28 @@ export async function unarchiveTicket(
 ): Promise<Ticket> {
   const ticket = await prisma.ticket.findUnique({ where: { id: ticketId } });
   if (!ticket) throw new Error('Ticket introuvable.');
-  if (ticket.status !== 'ARCHIVED') throw new Error("Ce ticket n'est pas archive.");
 
-  const guildConfig = await prisma.guild.findUnique({ where: { id: ticket.guildId } });
+  const serverId = ticketServerId(ticket);
+  const guildConfig = await prisma.guild.findUnique({ where: { id: serverId } });
   if (!guildConfig) throw new Error('Configuration du serveur introuvable.');
+  const o = { locale: await resolveGuildLocale(serverId, client.guilds.cache.get(serverId)?.preferredLocale) };
+
+  const { count } = await prisma.ticket.updateMany({
+    where: { id: ticketId, status: 'ARCHIVED' },
+    data: {
+      status: 'CLOSED',
+      archivedById: null,
+      ...RESET_AUTOMATIONS,
+      archivedByName: null,
+      archivedAt: null,
+      archivedFromCategoryId: null,
+    },
+  });
+  if (count === 0) throw new UserFacingError(m.tkl_err_changed({}, o));
 
   const channelId = ticket.channelId ?? ticket.threadId;
   const channel = channelId ? await client.channels.fetch(channelId).catch(() => null) : null;
 
-  const o = { locale: await resolveGuildLocale(ticket.guildId, client.guilds.cache.get(ticket.guildId)?.preferredLocale) };
   if (channel instanceof TextChannel) {
     const targetCategoryId = ticket.archivedFromCategoryId
       ?? ticket.categoryId
@@ -326,7 +348,7 @@ export async function unarchiveTicket(
       }).catch(() => null);
     }
 
-    await channel.setName(activeChannelName(channel.name), m.y5_ticketLifecycleService_audit_unarchived({}, o)).catch(() => null);
+    await channel.setName(closedChannelName(channel.name, o.locale), m.y5_ticketLifecycleService_audit_unarchived({}, o)).catch(() => null);
 
     const embed = new EmbedBuilder()
       .setTitle(m.y5_ticketLifecycleService_unarchived_title({}, o))
@@ -343,19 +365,8 @@ export async function unarchiveTicket(
     await channel.send({ embeds: [embed], components: [row], allowedMentions: { parse: [] } }).catch(() => null);
   }
 
-  const updated = await prisma.ticket.update({
-    where: { id: ticketId },
-    data: {
-      status: 'CLOSED',
-      archivedById: null,
-      ...RESET_AUTOMATIONS,
-      archivedByName: null,
-      archivedAt: null,
-      archivedFromCategoryId: null,
-    },
-  });
-  broadcastDashboardStateChange(updated.guildId, 'tickets_updated');
-  return updated;
+  broadcastDashboardStateChange(ticket.guildId, 'tickets_updated');
+  return await prisma.ticket.findUnique({ where: { id: ticketId } }) ?? ticket;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -449,13 +460,19 @@ export async function restoreTicketFromTranscript(
   const ticket = await prisma.ticket.findUnique({ where: { id: ticketId } });
   if (!ticket) throw new Error('Ticket introuvable.');
 
-  const guildConfig = await prisma.guild.findUnique({ where: { id: ticket.guildId } });
+  const serverId = ticketServerId(ticket);
+  const guildConfig = await prisma.guild.findUnique({ where: { id: serverId } });
   if (!guildConfig) throw new Error('Serveur introuvable.');
+  const discordGuild = client.guilds.cache.get(serverId)
+    ?? await client.guilds.fetch(serverId).catch(() => null);
+  if (!discordGuild) throw new Error('Serveur Discord introuvable.');
+  const locale = await resolveGuildLocale(serverId, discordGuild.preferredLocale);
+  const o = { locale };
 
   // Le plafond du type de ticket, comme chez les appelants (`null` : aucun plafond).
   const maxRestores = resolveReopenMax(guildConfig, ticket.ticketTypeId);
-  const eligibility = checkRestoreEligibility(ticket, maxRestores);
-  if (!eligibility.ok) throw new Error(eligibility.error);
+  const eligibility = checkRestoreEligibility(ticket, maxRestores, locale);
+  if (!eligibility.ok) throw new UserFacingError(eligibility.error);
   const restoreLabel = (count: number) => (maxRestores === null ? `${count}` : `${count}/${maxRestores}`);
 
   const transcript = await prisma.transcript.findUnique({ where: { id: ticket.transcriptId! } });
@@ -463,18 +480,13 @@ export async function restoreTicketFromTranscript(
   // Lue avant de créer le salon : JSON ou HTML historique, même forme.
   const transcriptMessages = loadTranscriptMessages(transcript);
 
-  const discordGuild = client.guilds.cache.get(ticket.guildId)
-    ?? await client.guilds.fetch(ticket.guildId).catch(() => null);
-  if (!discordGuild) throw new Error('Serveur Discord introuvable.');
-
-  const categoryId = ticket.categoryId || guildConfig.ticketCategoryId || null;
+  // Un ticket relayé garde la catégorie du serveur du staff : le nouveau salon naît sur le serveur du ticket.
+  const categoryId = (ticket.staffServerGuildId ? null : ticket.categoryId) || guildConfig.ticketCategoryId || null;
   const ticketCategory = categoryId
     ? await client.channels.fetch(categoryId).catch(() => null)
     : null;
   const accessRoleIds = ticketAccessRoleIds(guildConfig, ticket).filter((id) => discordGuild.roles.cache.has(id));
 
-  const locale = await resolveGuildLocale(ticket.guildId, discordGuild.preferredLocale);
-  const o = { locale };
   const originLabel = plainMessage(RESTORE_ORIGIN_KEY[origin])({}, o);
 
   const cleanedUsername = ticket.username.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || m.y5_ticketLifecycleService_default_member({}, o);
@@ -491,52 +503,76 @@ export async function restoreTicketFromTranscript(
     { id: discordGuild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
     { id: ticket.userId, allow: memberPerms },
   ];
+  if (client.user) permissionOverwrites.push(ticketBotOverwrite(client.user.id));
   permissionOverwrites.push(...accessRoleIds.map((id) => ({ id, allow: memberPerms })));
 
-  const ticketChannel = await discordGuild.channels.create({
-    name: channelName,
-    type: ChannelType.GuildText,
-    parent: ticketCategory && ticketCategory.type === ChannelType.GuildCategory ? ticketCategory.id : undefined,
-    topic: m.y5_ticketLifecycleService_restored_topic({ user: ticket.username, reason: ticket.reason }, o).slice(0, 1024),
-    permissionOverwrites,
+  // La place est prise avant de créer le salon : deux réouvertures à la fois en créaient deux.
+  const { count } = await prisma.ticket.updateMany({
+    where: { id: ticketId, status: ticket.status, restoreCount: ticket.restoreCount },
+    data: { status: 'OPEN', restoreCount: { increment: 1 }, lastRestoredAt: new Date() },
   });
+  if (count === 0) throw new UserFacingError(m.tkl_err_changed({}, o));
 
-  await replayTranscript(ticketChannel, transcriptMessages, actor, locale);
+  let ticketChannel: TextChannel | null = null;
+  let updated: Ticket;
+  try {
+    ticketChannel = await discordGuild.channels.create({
+      name: channelName,
+      type: ChannelType.GuildText,
+      parent: ticketCategory && ticketCategory.type === ChannelType.GuildCategory ? ticketCategory.id : undefined,
+      topic: m.y5_ticketLifecycleService_restored_topic({ user: ticket.username, reason: ticket.reason }, o).slice(0, 1024),
+      permissionOverwrites,
+    });
+    updated = await prisma.ticket.update({
+      where: { id: ticketId },
+      data: {
+        channelId: ticketChannel.id,
+        // Le ticket repart en salon sur son serveur, quel qu'ait été son mode d'avant.
+        mode: 'CHANNEL',
+        threadId: null,
+        staffServerGuildId: null,
+        lockUntilClaim: false,
+        ...(ticket.staffServerGuildId ? { categoryId } : {}),
+        ...RESET_AUTOMATIONS,
+        claimedById: null,
+        claimedByName: null,
+        closedById: null,
+        closedByName: null,
+        closedAt: null,
+        // Une restauration sort forcement le ticket des archives : le salon
+        // d'archive n'est plus celui du ticket.
+        archivedById: null,
+        archivedByName: null,
+        archivedAt: null,
+        archivedFromCategoryId: null,
+      },
+    });
+  } catch (err) {
+    await ticketChannel?.delete().catch(() => null);
+    await prisma.ticket.updateMany({
+      where: { id: ticketId },
+      data: { status: ticket.status, restoreCount: ticket.restoreCount, lastRestoredAt: ticket.lastRestoredAt },
+    }).catch(() => null);
+    throw err;
+  }
+
+  // Le ticket est rouvert : un rejeu interrompu ne doit pas l'annuler.
+  await replayTranscript(ticketChannel, transcriptMessages, actor, locale)
+    .catch((err: unknown) => logger.error('Ticket', `Rejeu de la transcription interrompu (${ticketId}) :`, err));
 
   const restoreEmbed = new EmbedBuilder()
     .setTitle(m.y5_ticketLifecycleService_restored_title({}, o))
     .setDescription(m.y5_ticketLifecycleService_restored_desc({ actor: actor.username, actorId: actor.id, origin: originLabel, reason: ticket.reason, description: ticket.description || m.y5_ticketLifecycleService_restored_no_description({}, o) }, o))
     .setColor(COLORS.primary as ColorResolvable)
     .setTimestamp()
-    .setFooter({ text: m.y5_ticketLifecycleService_restored_footer({ id: ticket.id, count: restoreLabel((ticket.restoreCount ?? 0) + 1) }, o) });
+    .setFooter({ text: m.y5_ticketLifecycleService_restored_footer({ id: ticket.id, count: restoreLabel(updated.restoreCount) }, o) });
 
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder().setCustomId(`ticket:claim:${ticket.id}`).setLabel(m.y5_ticketLifecycleService_button_claim({}, o)).setStyle(ButtonStyle.Primary).setEmoji('🛠️'),
     new ButtonBuilder().setCustomId(`ticket:close:${ticket.id}`).setLabel(m.y5_ticketLifecycleService_button_close({}, o)).setStyle(ButtonStyle.Danger).setEmoji('🔒'),
   );
-  await ticketChannel.send({ embeds: [restoreEmbed], components: [row], allowedMentions: { parse: [] } });
-
-  const updated = await prisma.ticket.update({
-    where: { id: ticketId },
-    data: {
-      channelId: ticketChannel.id,
-      status: 'OPEN',
-      ...RESET_AUTOMATIONS,
-      restoreCount: (ticket.restoreCount ?? 0) + 1,
-      lastRestoredAt: new Date(),
-      claimedById: null,
-      claimedByName: null,
-      closedById: null,
-      closedByName: null,
-      closedAt: null,
-      // Une restauration sort forcement le ticket des archives : le salon
-      // d'archive n'est plus celui du ticket.
-      archivedById: null,
-      archivedByName: null,
-      archivedAt: null,
-      archivedFromCategoryId: null,
-    },
-  });
+  await ticketChannel.send({ embeds: [restoreEmbed], components: [row], allowedMentions: { parse: [] } })
+    .catch((err: unknown) => logger.error('Ticket', `Accueil du ticket restauré non envoyé (${ticketId}) :`, err));
 
   if (guildConfig.ticketLogChannelId) {
     const logCh = await client.channels.fetch(guildConfig.ticketLogChannelId).catch(() => null);

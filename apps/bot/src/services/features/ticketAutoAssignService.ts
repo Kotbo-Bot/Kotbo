@@ -11,13 +11,15 @@ import { absentUserIds } from '../staff/absenceStatus.js';
 import { claimTicket } from './ticketActionsService.js';
 import { pickAssignee } from './ticketHelpdesk.js';
 import { checkStaffTicketLoad, resolveTicketQuotas } from './ticketQuotaService.js';
+import { ticketServerId } from './ticketGuildChannel.js';
 import { resolveTicketRoles } from './ticketRoles.js';
 
 export async function autoAssignTicket(client: Client, ticket: Ticket): Promise<void> {
   if (ticket.status !== 'OPEN' || ticket.staffServerGuildId) return;
-  const config = await prisma.guild.findUnique({ where: { id: ticket.guildId } });
+  const serverId = ticketServerId(ticket);
+  const config = await prisma.guild.findUnique({ where: { id: serverId } });
   if (!config?.ticketAutoAssignEnabled) return;
-  const guild = client.guilds.cache.get(ticket.guildId);
+  const guild = client.guilds.cache.get(serverId);
   if (!guild) return;
 
   const members = new Map<string, { username: string; roleIds: string[] }>();
@@ -31,10 +33,10 @@ export async function autoAssignTicket(client: Client, ticket: Ticket): Promise<
 
   const candidates = [...members.keys()];
   const [absent, loads] = await Promise.all([
-    absentUserIds(ticket.guildId, candidates),
+    absentUserIds(serverId, candidates),
     prisma.ticket.groupBy({
       by: ['claimedById'],
-      where: { guildId: ticket.guildId, claimedById: { in: candidates }, status: { in: ['OPEN', 'CLAIMED'] } },
+      where: { guildId: serverId, claimedById: { in: candidates }, status: { in: ['OPEN', 'CLAIMED'] } },
       _count: { _all: true },
     }),
   ]);
@@ -42,7 +44,7 @@ export async function autoAssignTicket(client: Client, ticket: Ticket): Promise<
   const quotas = resolveTicketQuotas(config);
   const full = new Set<string>();
   for (const id of candidates) {
-    const verdict = await checkStaffTicketLoad({ guildId: ticket.guildId, staffUserId: id, staffRoleIds: members.get(id)!.roleIds, quotas });
+    const verdict = await checkStaffTicketLoad({ guildId: serverId, staffUserId: id, staffRoleIds: members.get(id)!.roleIds, quotas });
     if (verdict.exceeded && verdict.mode === 'BLOCK') full.add(id);
   }
 

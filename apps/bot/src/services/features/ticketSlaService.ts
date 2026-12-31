@@ -13,6 +13,7 @@ import { isModuleEnabled } from '../core/moduleGate.js';
 import { broadcastDashboardStateChange } from '../../api/shared/sharding.js';
 import { absentUserIds } from '../staff/absenceStatus.js';
 import { notPausedWhere } from './ticketCloseRequestService.js';
+import { ofTicketServer } from './ticketGuildChannel.js';
 import { computeSla, raisePriority, slaAlertDue, type SlaAlert } from './ticketHelpdesk.js';
 import { resolveTicketRoles } from './ticketRoles.js';
 
@@ -31,7 +32,7 @@ export async function checkTicketSla(client: Client): Promise<void> {
     if (!(await isModuleEnabled(config.id, 'tickets'))) continue;
 
     const tickets = await prisma.ticket.findMany({
-      where: { guildId: config.id, status: { in: ['OPEN', 'CLAIMED'] }, ...notPausedWhere(now) },
+      where: { ...ofTicketServer(config.id), status: { in: ['OPEN', 'CLAIMED'] }, ...notPausedWhere(now) },
       select: {
         id: true, status: true, userId: true, channelId: true, threadId: true, staffRoleId: true, ticketTypeId: true, claimedById: true,
         priority: true, createdAt: true, firstResponseAt: true, closedAt: true, lastMemberMessageAt: true, lastStaffMessageAt: true,

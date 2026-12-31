@@ -85,6 +85,12 @@ describe('decideOrphanedTicket', () => {
     }
   });
 
+  test('un fil supprimé rend aussi son ticket orphelin', () => {
+    const decision = decideOrphanedTicket(etat({ ticket: ticket({ channelId: null, threadId: SALON }) }));
+    if (decision.action !== 'marquer-orphelin') throw new Error('attendu marquer-orphelin');
+    expect(decision.donnees.threadId).toBeNull();
+  });
+
   test("dit « auteur inconnu » quand le journal d'audit ne corrèle rien", () => {
     // `MemberMove`/`ChannelDelete` peuvent ne rien rendre : audit illisible,
     // entrée non corrélée, serveur indisponible. On le dit plutôt que de
@@ -114,7 +120,7 @@ describe('decideOrphanedTicket', () => {
     expect(decision.verrouContourne).toBeTrue();
     expect(decision.journal).toContain('contourne');
     expect(decision.journal).toContain('Litige en cours');
-    expect(decision.donnees.closedByName).toContain('verrou contourne');
+    expect(decision.donnees.closedByName).toContain('verrou contourné');
   });
 
   test("un verrou expiré n'est pas présenté comme contourné", () => {

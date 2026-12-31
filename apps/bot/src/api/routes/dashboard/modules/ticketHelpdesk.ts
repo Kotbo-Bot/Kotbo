@@ -24,7 +24,7 @@ import { broadcastDashboardStateChange, getGuildName, pushAudit } from '../../..
 import { publishTicketLifecycle, publishTicketUpdated } from '../../../../services/features/ticketService.js';
 import { normalizePriority, normalizeTags } from '../../../../services/features/ticketHelpdesk.js';
 import { getTicketStats } from '../../../../services/features/ticketStatsService.js';
-import { announceTicketClaim, approvePendingTicket, approvalErrorMessage, rejectPendingTicket } from '../../../../services/features/ticketService.js';
+import { announceTicketClaim, approvePendingTicket, approvalErrorMessage, rejectPendingTicket, ticketContext } from '../../../../services/features/ticketService.js';
 import { ticketsGate } from './tickets.js';
 import { auditUserOf, readBody, send } from '../../../hono/dashboard/kit.js';
 
@@ -146,19 +146,19 @@ export function createTicketHelpdeskRouter(client: Client) {
     const auditUser = auditUserOf(c);
     const ticketId = c.req.param('ticketId');
     const decision = c.req.param('decision');
-    const guild = client.guilds.cache.get(guildId);
     const ticket = await prisma.ticket.findFirst({ where: { id: ticketId, guildId } });
-    if (!ticket || !guild) {
+    // Le salon naît sur le serveur où la demande a été faite, avec ses réglages.
+    const ctx = ticket && await ticketContext(client, ticket);
+    if (!ticket || !ctx) {
       return send(c, { error: 'Demande introuvable' }, 404);
     }
+    const { guild, guildConfig } = ctx;
     if (ticket.status !== 'PENDING') {
       return send(c, { error: 'Cette demande a déjà été traitée.' }, 409);
     }
     const reviewer = { id: user.userId, username: user.username ?? user.userId };
     try {
       if (decision === 'approve') {
-        const guildConfig = await prisma.guild.findUnique({ where: { id: guildId } });
-        if (!guildConfig) return send(c, { error: 'Demande introuvable' }, 404);
         const result = await approvePendingTicket(client, guild, guildConfig, ticket, reviewer);
         await pushAudit(guildId, {
           user: auditUser,

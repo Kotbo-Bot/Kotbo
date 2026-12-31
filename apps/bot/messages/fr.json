@@ -11153,5 +11153,18 @@
   "panel_tempvoice_err_already_owner": "❌ **{name}** est déjà propriétaire du salon.",
   "panel_tempvoice_reservation_cleared_unsaved": "Le salon est rouvert, mais la levée n'a pas pu être enregistrée : le panneau affiche encore la réservation. Réessaie dans un instant.",
   "inv_err_no_ids": "La liste d'accès ne contient aucun identifiant Discord : l'invitation n'a pas été créée.",
-  "inv_err_file_unreadable": "Le fichier de la liste d'accès est vide ou n'a pas pu être téléchargé : l'invitation n'a pas été créée. Réessaie."
+  "inv_err_file_unreadable": "Le fichier de la liste d'accès est vide ou n'a pas pu être téléchargé : l'invitation n'a pas été créée. Réessaie.",
+  "tkl_err_changed": "Ce ticket vient de changer d'état. Vérifie où il en est, puis réessaie.",
+  "tkq_dm_direct": "MP Direct",
+  "tkq_not_member": "❌ Tu n'es pas membre de **{guild}** : impossible d'y ouvrir un ticket.",
+  "tkq_member_left": "Membre parti avant qu'une place se libère.",
+  "tkq_opened_title": "Ton ticket est ouvert",
+  "tkq_opened_body": "Une place s'est libérée sur **{guild}**.",
+  "tkq_relay_failed": "⚠️ Message non remis : le membre n'accepte pas les messages privés.",
+  "tkm_role_reason": "Macro de ticket",
+  "tkm_survey": "enquête de satisfaction",
+  "tkm_the_staff": "le staff",
+  "tkl_orphan_closed_by": "Salon supprimé hors du bot : {author}",
+  "tkl_orphan_closed_by_locked": "Salon supprimé hors du bot — verrou contourné : {author}",
+  "tkl_orphan_unknown": "auteur inconnu (journal d'audit illisible ou serveur indisponible)"
 }

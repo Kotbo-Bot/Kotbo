@@ -16,7 +16,9 @@ import { logger } from '../../utils/logger.js';
 import { isModuleEnabled } from '../core/moduleGate.js';
 import { type BotLocale, resolveGuildLocale } from '../../utils/i18n.js';
 import { broadcastDashboardStateChange } from '../../api/shared/sharding.js';
-import { createTicketWorkspace, resolveTicketPanelType, type TicketPanelTypeConfig } from './ticketService.js';
+import { ofTicketServer, ticketServerId } from './ticketGuildChannel.js';
+import * as m from '../../lib/paraglide/messages.js';
+import { createTicketWorkspace, dmDirectTicketType, resolveTicketPanelType, type TicketPanelTypeConfig } from './ticketService.js';
 
 /** Tickets retentes par passage : borne les appels Discord quand la file est longue. */
 const DRAIN_BATCH = 25;
@@ -33,6 +35,7 @@ const DISCORD_UNKNOWN_MEMBER = 10007;
 const draining = new Set<string>();
 const scheduledDrains = new Map<string, ReturnType<typeof setTimeout>>();
 
+/** `guildId` : serveur du ticket, pas le principal de son réseau. */
 type QueueEntry = { guildId: string; queueScope: string | null };
 let queueEntriesCache: { at: number; entries: QueueEntry[] } | null = null;
 
@@ -45,11 +48,12 @@ async function loadQueueEntries(): Promise<QueueEntry[]> {
   if (queueEntriesCache && Date.now() - queueEntriesCache.at < QUEUED_GUILDS_TTL_MS) {
     return queueEntriesCache.entries;
   }
-  const entries = await prisma.ticket.findMany({
+  const rows = await prisma.ticket.findMany({
     where: { status: 'QUEUED' },
-    select: { guildId: true, queueScope: true },
-    distinct: ['guildId', 'queueScope'],
+    select: { guildId: true, originGuildId: true, queueScope: true },
+    distinct: ['guildId', 'originGuildId', 'queueScope'],
   });
+  const entries = rows.map((row) => ({ guildId: ticketServerId(row), queueScope: row.queueScope }));
   queueEntriesCache = { at: Date.now(), entries };
   return entries;
 }
@@ -120,7 +124,7 @@ export async function drainTicketQueue(client: Client, guildId: string): Promise
 
   try {
     const queued = await prisma.ticket.findMany({
-      where: { guildId, status: 'QUEUED' },
+      where: { guildId, ...ofTicketServer(guildId), status: 'QUEUED' },
       orderBy: { queuedAt: 'asc' },
       take: DRAIN_BATCH,
     });
@@ -157,16 +161,12 @@ export async function drainTicketQueue(client: Client, guildId: string): Promise
  * Un MP direct (`/ticket open` en MP) n'a pas de type : son libelle et son
  * relais vers le serveur staff sont relus sur la ligne.
  */
-function queuedTicketType(guildConfig: Record<string, unknown>, ticket: Ticket): TicketPanelTypeConfig {
+function queuedTicketType(guildConfig: Record<string, unknown>, ticket: Ticket, locale: BotLocale): TicketPanelTypeConfig {
   const mode = ticket.mode === 'DM' || ticket.mode === 'THREAD' ? ticket.mode : 'CHANNEL';
-  const configured = resolveTicketPanelType(guildConfig, ticket.ticketTypeId);
+  const configured = resolveTicketPanelType(guildConfig, ticket.ticketTypeId, locale);
   if (ticket.ticketTypeId || mode !== 'DM') return { ...configured, mode };
-  return {
-    id: '',
-    label: ticket.ticketTypeLabel ?? 'MP Direct',
-    mode,
-    staffServerRelay: ticket.staffServerGuildId !== null,
-  };
+  const direct = dmDirectTicketType(locale);
+  return { ...direct, label: ticket.ticketTypeLabel ?? direct.label };
 }
 
 async function retryQueuedTicket(
@@ -183,7 +183,7 @@ async function retryQueuedTicket(
   if (member === 'gone') {
     await prisma.ticket.updateMany({
       where: { id: ticket.id, status: 'QUEUED' },
-      data: { status: 'REJECTED', rejectionReason: "Membre parti avant qu'une place se libère.", queueScope: null },
+      data: { status: 'REJECTED', rejectionReason: m.tkq_member_left({}, { locale }), queueScope: null },
     });
     return { changed: true };
   }
@@ -194,7 +194,7 @@ async function retryQueuedTicket(
     const result = await createTicketWorkspace(client, {
       guild,
       user: { id: ticket.userId, username: member.user.username },
-      ticketType: queuedTicketType(guildConfig as unknown as Record<string, unknown>, ticket),
+      ticketType: queuedTicketType(guildConfig as unknown as Record<string, unknown>, ticket, locale),
       guildConfig,
       reason: ticket.reason,
       description: ticket.description,
@@ -213,8 +213,8 @@ async function retryQueuedTicket(
         guildId: guild.id,
         userId: ticket.userId,
         kind: 'tickets.update',
-        title: 'Ton ticket est ouvert',
-        message: `Une place s'est libérée sur **${guild.name}**.\n\n${result.userMessage}`,
+        title: m.tkq_opened_title({}, { locale }),
+        message: `${m.tkq_opened_body({ guild: guild.name }, { locale })}\n\n${result.userMessage}`,
         severity: 'SUCCESS',
       }).catch(() => null);
     }

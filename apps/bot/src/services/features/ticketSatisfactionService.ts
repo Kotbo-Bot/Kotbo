@@ -17,7 +17,7 @@ import { COLORS } from '../../utils/embeds.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import { kotboEventBus } from '@kotbo/core';
-import { ticketGuildChannelId } from './ticketGuildChannel.js';
+import { ticketGuildChannelId, ticketServerId } from './ticketGuildChannel.js';
 import { notifyMany } from '../notifications/notifyService.js';
 
 type SatisfactionPerson = {
@@ -213,7 +213,7 @@ export async function sendSatisfactionSurvey(client: Client, guildId: string, ti
     });
     if (existing) return;
 
-    const locale = await resolveGuildLocale(guildId);
+    const locale = await resolveGuildLocale(guildId, client.guilds.cache.get(guildId)?.preferredLocale);
     const embed = new EmbedBuilder()
       .setColor(COLORS.primary)
       .setTitle(m.y6_tsat_survey_title({}, { locale }))
@@ -461,7 +461,9 @@ export async function expirePendingCommentPrompts(client: Client): Promise<numbe
 
       if (channel?.isTextBased()) {
         const message = await channel.messages.fetch(row.commentPromptMessageId!).catch(() => null);
-        const locale = await resolveGuildLocale(row.guildId);
+        const ticket = await prismaRead.ticket.findUnique({ where: { id: row.ticketId }, select: { guildId: true, originGuildId: true } });
+        const serverId = ticketServerId(ticket ?? row);
+        const locale = await resolveGuildLocale(serverId, client.guilds.cache.get(serverId)?.preferredLocale);
         await message?.edit({
           embeds: [buildSatisfactionDoneEmbed(row.rating, row.comment, locale)],
           components: [],
@@ -751,7 +753,8 @@ export async function deleteSatisfactionReview(client: Client, guildId: string, 
   if (!row) return false;
   if (row.reviewLogChannelId && row.reviewLogMessageId) {
     const channel = await client.channels.fetch(row.reviewLogChannelId).catch(() => null);
-    if (channel?.isTextBased() && 'guildId' in channel && channel.guildId === guildId) {
+    // Pas de contrôle du serveur : ce salon a été noté par le bot, et peut être celui d'un autre serveur du réseau.
+    if (channel?.isTextBased()) {
       await channel.messages.delete(row.reviewLogMessageId).catch(() => null);
     }
   }
@@ -930,7 +933,7 @@ async function publishSatisfactionReviewOnce(
       author: people.get(userId) ?? null,
       staffId: stored.staffId,
       anonymous: config.anonymous,
-    }, await resolveGuildLocale(guildId));
+    }, await resolveGuildLocale(guildId, client.guilds.cache.get(guildId)?.preferredLocale));
 
     // Le salon a pu changer entre la note et le commentaire : on n'édite que si
     // le message publié se trouve bien dans le salon actuellement configuré.

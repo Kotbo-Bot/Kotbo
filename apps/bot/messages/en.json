@@ -11153,5 +11153,18 @@
   "panel_tempvoice_err_already_owner": "❌ **{name}** already owns the channel.",
   "panel_tempvoice_reservation_cleared_unsaved": "The channel is open again, but this couldn't be saved: the panel still shows the reservation. Try again in a moment.",
   "inv_err_no_ids": "The access list contains no Discord ID, so the invite was not created.",
-  "inv_err_file_unreadable": "The access list file is empty or could not be downloaded, so the invite was not created. Try again."
+  "inv_err_file_unreadable": "The access list file is empty or could not be downloaded, so the invite was not created. Try again.",
+  "tkl_err_changed": "This ticket just changed state. Check where it stands, then try again.",
+  "tkq_dm_direct": "Direct message",
+  "tkq_not_member": "❌ You are not a member of **{guild}**, so you cannot open a ticket there.",
+  "tkq_member_left": "Member left before a slot opened up.",
+  "tkq_opened_title": "Your ticket is open",
+  "tkq_opened_body": "A slot opened up on **{guild}**.",
+  "tkq_relay_failed": "⚠️ Message not delivered: the member does not accept direct messages.",
+  "tkm_role_reason": "Ticket macro",
+  "tkm_survey": "satisfaction survey",
+  "tkm_the_staff": "the staff",
+  "tkl_orphan_closed_by": "Channel deleted outside the bot: {author}",
+  "tkl_orphan_closed_by_locked": "Channel deleted outside the bot, deletion lock bypassed: {author}",
+  "tkl_orphan_unknown": "unknown author (audit log unreadable or server unavailable)"
 }

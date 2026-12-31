@@ -6,7 +6,8 @@ import { parseKbArticleInput } from '../../../../services/features/ticketKbServi
 import { sanitizeSupportHours, slotsFromAvailability } from '../../../../services/features/ticketSupportHours.js';
 import { UserFacingError } from '../../../../utils/userFacingError.js';
 import { normalizeApprovalsRequired } from '../../../../services/features/ticketHelpdesk.js';
-import { listTicketPanelTypes, publishTicketLifecycle } from '../../../../services/features/ticketService.js';
+import { listTicketPanelTypes } from '../../../../services/features/ticketService.js';
+import { ticketServerId } from '../../../../services/features/ticketGuildChannel.js';
 import { Hono, type Context } from 'hono';
 import { validateSiteSlug } from '@kotbo/shared';
 import { createMiddleware } from 'hono/factory';
@@ -21,7 +22,7 @@ import * as m from '../../../../lib/paraglide/messages.js';
 import { broadcastDashboardStateChange, getDashboardUrl, getGuildName, pushAudit, resolveMemberFeatureAccess, type FeatureAccessMap } from '../../../shared.js';
 import { type ProvisionedEntry, acquireProvisionLock, missingProvisionPermissions, provisionCooldown, provisionCooldownMessage, releaseProvisionLock, startProvisionCooldown } from '../../../../services/core/channelProvisioningService.js';
 import { Prisma } from '@prisma/client';
-import { EmbedBuilder, PermissionFlagsBits, TextChannel } from 'discord.js';
+import { PermissionFlagsBits, TextChannel } from 'discord.js';
 import { STORED_TRANSCRIPT_SELECT, transcriptConversation } from '../../../../services/features/transcriptReader.js';
 import { CONTENT_SEARCH_MIN, CONTENT_SEARCH_SCAN_LIMIT, findHits, likePattern, type TranscriptHits } from '../../../../services/features/transcriptSearch.js';
 import { sanitizeTicketType, roleIdList, limitedText } from '../../../../services/features/ticketTypeInput.js';
@@ -1528,7 +1529,7 @@ export function createTicketsRouter(client: Client) {
       const { checkRestoreEligibility, restoreTicketFromTranscript } = await import('../../../../services/features/ticketLifecycleService.js');
       const { resolveReopenMax } = await import('../../../../services/features/ticketQuotaService.js');
       const quotaConfig = await prisma.guild.findUnique({
-        where: { id: guildId },
+        where: { id: ticketServerId(ticket) },
         select: { ticketQuotaReopenEnabled: true, ticketQuotaReopenMax: true, ticketTypes: true },
       });
       const eligibility = checkRestoreEligibility(
@@ -1655,7 +1656,7 @@ export function createTicketsRouter(client: Client) {
         }, 423);
       }
 
-      if (!ticket.channelId) {
+      if (!ticket.channelId && !ticket.threadId) {
         // Web et e-mail n'ont ni salon ni transcription : supprimer, c'est effacer la ligne et ses messages.
         if (ticket.source === 'DISCORD') return send(c, { success: true });
         if (!helpers(c).canDeleteTickets()) {
@@ -1671,74 +1672,9 @@ export function createTicketsRouter(client: Client) {
         return send(c, { success: true });
       }
 
-      const ch = client.channels.cache.get(ticket.channelId);
-      if (ch && ch instanceof TextChannel) {
-        const { generateTranscript } = await import('../../../../services/features/transcriptService.js');
-        const { ticketTranscriptFilter, transcriptDmRecipients } = await import('../../../../services/features/ticketTranscriptOptions.js');
-        const guildConfig = await prisma.guild.findUnique({ where: { id: guildId } });
-        const transcriptData = await generateTranscript(ch, guildConfig ? ticketTranscriptFilter(ticket, guildConfig) : undefined, 'ticket');
-
-        await prisma.ticket.update({
-          where: { id: ticketId },
-          data: {
-            channelId: null,
-            status: 'CLOSED',
-            transcriptId: transcriptData.id
-          }
-        });
-
-        const { getDashboardUrl } = await import('../../../shared.js');
-        const dashboardUrl = getDashboardUrl();
-        const publicLink = `${dashboardUrl}/transcripts/${transcriptData.id}`;
-        
-        // Sans configuration lisible, on garde le comportement historique : tout le monde est prévenu.
-        const usersToDm = guildConfig
-          ? transcriptDmRecipients(ticket, guildConfig, user.userId)
-          : new Set([ticket.userId, ticket.claimedById, ticket.closedById, user.userId].filter((id): id is string => !!id));
-
-        const serverName = getGuildName(client, guildId);
-        const { notifyMany } = await import('../../../../services/notifications/notifyService.js');
-        if (usersToDm.size > 0) await notifyMany(usersToDm, {
-          guildId,
-          kind: 'tickets.update',
-          title: 'Transcription de ticket',
-          message: `Le ticket d'assistance **${ticket.reason}** du serveur **${serverName}** a été supprimé.\n\nLa transcription complète reste consultable : [Consulter le transcript](${publicLink})`,
-          link: publicLink,
-        });
-
-        if (guildConfig && guildConfig.ticketLogChannelId) {
-          const logCh = client.channels.cache.get(guildConfig.ticketLogChannelId);
-          if (logCh && logCh instanceof TextChannel) {
-            const logEmbed = new EmbedBuilder()
-              .setTitle('🗑️ Ticket Supprimé')
-              .setDescription(`Le ticket ouvert par **${ticket.username}** a été définitivement supprimé par **${user.username}** depuis le Dashboard.`)
-              .setColor(0x000000)
-              .addFields([
-                { name: 'Créateur', value: `<@${ticket.userId}>`, inline: true },
-                { name: 'Supprimé par', value: `<@${user.userId}>`, inline: true },
-                { name: 'Transcription publique', value: `🌐 [Consulter le transcript](${publicLink})` }
-              ])
-              .setTimestamp()
-              .setFooter({ text: `Kotbo · Ticket ID: ${ticket.id}` });
-            await logCh.send({ embeds: [logEmbed], allowedMentions: { parse: [] } }).catch(() => {});
-          }
-        }
-
-        setTimeout(async () => {
-          await ch.delete(`Ticket supprimé depuis le Dashboard par ${user.username}`).catch(() => {});
-        }, 1000);
-
-        publishTicketLifecycle('DELETED', { ...ticket }, user.userId);
-        broadcastDashboardStateChange(guildId, 'tickets_updated');
-        return send(c, { success: true, transcriptId: transcriptData.id });
-      } else {
-        await prisma.ticket.update({
-          where: { id: ticketId },
-          data: { channelId: null }
-        });
-        broadcastDashboardStateChange(guildId, 'tickets_updated');
-        return send(c, { success: true });
-      }
+      const { deleteTicket } = await import('../../../../services/features/ticketActionsService.js');
+      const { transcriptId } = await deleteTicket(client, ticket, { id: user.userId, username: user.username || 'Staff' });
+      return send(c, { success: true, ...(transcriptId ? { transcriptId } : {}) });
     } catch (err: unknown) {
       logger.error('TicketsAPI', `Error deleting ticket: ${errorMessage(err)}`);
       return send(c, { error: 'Erreur lors de la suppression' }, 500);
