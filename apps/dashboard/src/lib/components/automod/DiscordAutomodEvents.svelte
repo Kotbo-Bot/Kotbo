@@ -8,7 +8,7 @@
   import DiscordScope from '../discord/DiscordScope.svelte';
   import { toAutomodAlert } from '../../automodMessageView';
   import AutoModAlert from './AutoModAlert.svelte';
-  import { authStore } from '../../stores/auth.svelte';
+  import { channelDetailsModal } from '../../stores/channelDetailsModal.svelte';
   import { memberCaseModal } from '../../stores/memberCaseModal.svelte';
   import { memberAvatarSrc } from '../../discordMedia';
   import { dashboardStore } from '../../stores/dashboard.svelte';
@@ -66,7 +66,7 @@
 
   function runAction(alert: (typeof alerts)[number], actionId: string) {
     if (actionId === 'member') void memberCaseModal.show(alert.userId, alert.userName);
-    else window.open(`https://discord.com/channels/${authStore.selectedGuildId}/${alert.channelId}`, '_blank', 'noopener,noreferrer');
+    else if (alert.channelId) channelDetailsModal.show(alert.channelId, channels[alert.channelId]?.name);
   }
 
   async function load() {
