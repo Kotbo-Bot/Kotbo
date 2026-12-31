@@ -24,6 +24,11 @@ export async function lockRpgProfile(tx: Prisma.TransactionClient, profileId: st
   await tx.$queryRaw`SELECT 1 FROM "rpg_profiles" WHERE "id" = ${profileId} FOR UPDATE`;
 }
 
+/** Verrouille plusieurs profils, toujours dans le même ordre : deux échanges croisés ne se bloquent pas. */
+export async function lockRpgProfiles(tx: Prisma.TransactionClient, profileIds: string[]): Promise<void> {
+  for (const id of [...new Set(profileIds)].sort()) await lockRpgProfile(tx, id);
+}
+
 /**
  * Ajoute des exemplaires à l'inventaire.
  *

@@ -52,7 +52,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       embeds: [
         successEmbed(
           m.b5_removecoins_success_title({}, { locale }),
-          m.b5_removecoins_success_desc({ amount, emoji: config.currencyEmoji, user: `<@${targetUser.id}>`, newBalance: result.newBalance }, { locale })
+          m.b5_removecoins_success_desc({ amount: result.removed, emoji: config.currencyEmoji, user: `<@${targetUser.id}>`, newBalance: result.newBalance }, { locale })
         )
       ]
     });

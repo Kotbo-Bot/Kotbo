@@ -29,7 +29,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
         fields: [
           m.b3_ecoinfo_welcome({ currencyName: config.currencyName, currencyEmoji: config.currencyEmoji }, { locale }),
           separator({ divider: true, spacing: 'small' }),
-          m.b3_ecoinfo_earn({ stats: E.stats, dot: E.dot }, { locale }),
+          m.b3_ecoinfo_earn({ stats: E.stats, dot: E.dot, dailyHours: config.dailyCooldownHour, workMinutes: config.workCooldownMin }, { locale }),
           separator({ divider: true, spacing: 'small' }),
           m.b3_ecoinfo_shop({ coins: E.coins, dot: E.dot }, { locale }),
         ],

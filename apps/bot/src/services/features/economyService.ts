@@ -23,12 +23,13 @@ import {
   type EquipmentSlot,
   type SlottedProfile,
 } from './rpg/rpgEquipment.js';
-import { addInventoryQuantity, freePlainCopies, lockRpgProfile, takeInventoryQuantity, takeItemInstance } from './rpg/rpgInventoryWrites.js';
+import { addInventoryQuantity, freePlainCopies, lockRpgProfile, lockRpgProfiles, takeInventoryQuantity, takeItemInstance } from './rpg/rpgInventoryWrites.js';
 import { listPlayableAdventureEvents } from './rpg/rpgAdventureEventService.js';
 import { deleteAllGuildTitles, grantTitle } from './rpg/rpgTitleService.js';
 import { buildFishBook, type FishBook } from './rpg/rpgFishBook.js';
 import { rollFishSpecies } from './rpg/rpgFishCatalog.js';
 import { listActiveFish } from './rpg/rpgFishService.js';
+import { isModuleEnabled } from '../core/moduleGate.js';
 import { LocalizedError } from '../../utils/userFacingError.js';
 import * as m from '../../lib/paraglide/messages.js';
 
@@ -485,10 +486,19 @@ function hashString(value: string): number {
  * aléatoire : sinon il suffisait de fermer puis rouvrir la vue Voyage pour retirer
  * un nouvel événement jusqu'à tomber sur le plus rentable.
  */
-function pickTravelEvent<T extends { id: string }>(events: T[], profileId: string, travelStartedAt: Date | null): T {
+function pickTravelEvent<T extends { id: string; choices: Array<{ minLevel?: number | null }> }>(
+  events: T[],
+  profile: { id: string; level: number; travelStartedAt: Date | null },
+): T | null {
   const ordered = [...events].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const seed = `${profileId}:${travelStartedAt?.getTime() ?? 0}`;
-  return ordered[hashString(seed) % ordered.length];
+  const start = hashString(`${profile.id}:${profile.travelStartedAt?.getTime() ?? 0}`);
+  // Un événement dont tous les choix demandent un niveau trop haut bloquerait le voyage :
+  // on passe au suivant.
+  for (let i = 0; i < ordered.length; i += 1) {
+    const event = ordered[(start + i) % ordered.length];
+    if (event.choices.some((choice) => !choice.minLevel || profile.level >= choice.minLevel)) return event;
+  }
+  return null;
 }
 
 /**
@@ -515,10 +525,10 @@ export async function resolveTravel(guildId: string, userId: string) {
 
   // Copies du serveur et événements retirés du tirage résolus ici : lire la table
   // directement ferait tomber sur un original que le serveur a remplacé ou désactivé.
-  const events = await listPlayableAdventureEvents(guildId);
+  const event = pickTravelEvent(await listPlayableAdventureEvents(guildId), profile);
 
-  if (events.length === 0) {
-    // End travel peacefully if no events configured
+  if (!event) {
+    // End travel peacefully if no playable event
     await prisma.rpgProfile.update({
       where: { id: profile.id },
       data: {
@@ -535,8 +545,6 @@ export async function resolveTravel(guildId: string, userId: string) {
       noEvent: true
     };
   }
-
-  const event = pickTravelEvent(events, profile.id, profile.travelStartedAt);
 
   await prisma.rpgProfile.update({
     where: { id: profile.id },
@@ -572,10 +580,7 @@ export async function chooseAdventureOutcome(guildId: string, userId: string, ev
 
   // …et il doit s'agir de l'événement réellement tiré pour CE voyage, sinon un bouton
   // d'un voyage précédent permettait de choisir l'événement le plus rentable.
-  const availableEvents = await listPlayableAdventureEvents(guildId);
-  const event = availableEvents.length > 0
-    ? pickTravelEvent(availableEvents, profile.id, profile.travelStartedAt)
-    : null;
+  const event = pickTravelEvent(await listPlayableAdventureEvents(guildId), profile);
   if (!event || event.id !== eventId) {
     throw new LocalizedError((locale) => m.rpg_err_travel_event_mismatch({}, { locale }));
   }
@@ -663,8 +668,9 @@ export async function chooseAdventureOutcome(guildId: string, userId: string, ev
     choiceText: choice.text,
     titleName: title?.name ?? null,
     hpEffect: finalHpEffect,
-    coinEffect: finalCoinEffect,
-    xpEffect: finalXpEffect,
+    // Ce qui a vraiment bougé : une perte ne dépasse pas ce que le joueur avait.
+    coinEffect: coinDelta,
+    xpEffect: xpDelta,
     newHp,
     newBalance,
     newXp,
@@ -680,14 +686,16 @@ export async function chooseAdventureOutcome(guildId: string, userId: string, ev
  * objets de la vente sans qu'on ait à toucher au catalogue.
  */
 export async function getShopModuleState(guildId: string): Promise<ShopModuleState> {
-  const [levelConfig, guild, economy] = await Promise.all([
+  const [levelConfig, guild, economy, levelingOn] = await Promise.all([
     prisma.levelConfig.findUnique({ where: { guildId }, select: { enabled: true } }),
     prisma.guild.findUnique({ where: { id: guildId }, select: { clansEnabled: true, clanPointsFromRpg: true } }),
     prisma.economyConfig.findUnique({ where: { guildId }, select: { enabled: true, raidEnabled: true } }),
+    // Le réglage ne dit pas tout : l'offre ou une pause peuvent couper le module.
+    isModuleEnabled(guildId, 'leveling'),
   ]);
 
   return {
-    levelingEnabled: levelConfig?.enabled ?? false,
+    levelingEnabled: levelingOn && (levelConfig?.enabled ?? false),
     clanPointsEnabled: Boolean(guild?.clansEnabled && guild.clanPointsFromRpg),
     raidEnabled: Boolean(economy?.enabled && economy.raidEnabled),
   };
@@ -716,6 +724,14 @@ async function restoreVitals(
 /**
  * Purchases an item from the shop.
  */
+/**
+ * Objet du catalogue commun ou de ce serveur. Filtré en base et non après lecture : en
+ * réseau, l'objet est rangé sous le serveur principal.
+ */
+function findGuildItem(guildId: string, itemId: string) {
+  return prisma.rpgItem.findFirst({ where: { id: itemId, OR: [{ guildId: null }, { guildId }] } });
+}
+
 /** Achat le plus gros que la boutique accepte en une fois. */
 export const MAX_SHOP_BUY_QUANTITY = 25;
 
@@ -733,11 +749,11 @@ export async function buyShopItem(guildId: string, userId: string, itemId: strin
 
   const profile = await getOrCreateRpgProfile(guildId, userId);
   const [item, modules] = await Promise.all([
-    prisma.rpgItem.findUnique({ where: { id: itemId } }),
+    findGuildItem(guildId, itemId),
     getShopModuleState(guildId),
   ]);
 
-  if (!isShopItemAvailable(item, guildId, modules)) {
+  if (!isShopItemAvailable(item, item?.guildId ?? guildId, modules)) {
     throw new LocalizedError((locale) => m.rpg_err_shop_item_unavailable({}, { locale }));
   }
 
@@ -1072,12 +1088,13 @@ export async function joinRpgGuild(guildId: string, userId: string, rpgGuildId: 
   return prisma.$transaction(async (tx) => {
     // Guilde verrouillée le temps de compter : deux arrivées simultanées ne prennent pas la même place.
     await tx.$queryRaw`SELECT 1 FROM "rpg_guilds" WHERE "id" = ${rpgGuildId} FOR UPDATE`;
-    const targetGuild = await tx.rpgGuild.findUnique({
-      where: { id: rpgGuildId },
+    // Serveur filtré en base : en réseau, la guilde est rangée sous le serveur principal.
+    const targetGuild = await tx.rpgGuild.findFirst({
+      where: { id: rpgGuildId, guildId },
       include: { _count: { select: { members: true } } }
     });
 
-    if (!targetGuild || targetGuild.guildId !== guildId) {
+    if (!targetGuild) {
       throw new LocalizedError((locale) => m.rpg_err_guild_missing({}, { locale }));
     }
 
@@ -1104,42 +1121,33 @@ export async function leaveRpgGuild(guildId: string, userId: string) {
   const profile = await getOrCreateRpgProfile(guildId, userId);
   if (!profile.rpgGuildId) throw new LocalizedError((locale) => m.rpg_err_guild_not_member({}, { locale }));
 
-  const rpgGuild = await prisma.rpgGuild.findUnique({
-    where: { id: profile.rpgGuildId },
-    include: { members: true }
-  });
+  const rpgGuildId = profile.rpgGuildId;
+  return prisma.$transaction(async (tx) => {
+    // Même verrou que pour rejoindre : ni arrivée pendant la dissolution, ni legs à un partant.
+    await tx.$queryRaw`SELECT 1 FROM "rpg_guilds" WHERE "id" = ${rpgGuildId} FOR UPDATE`;
+    const rpgGuild = await tx.rpgGuild.findUnique({
+      where: { id: rpgGuildId },
+      include: { members: { select: { userId: true } } }
+    });
+    if (!rpgGuild) throw new LocalizedError((locale) => m.rpg_err_guild_missing({}, { locale }));
 
-  if (!rpgGuild) throw new LocalizedError((locale) => m.rpg_err_guild_missing({}, { locale }));
+    const left = await tx.rpgProfile.updateMany({
+      where: { id: profile.id, rpgGuildId },
+      data: { rpgGuildId: null }
+    });
+    if (left.count === 0) throw new LocalizedError((locale) => m.rpg_err_guild_not_member({}, { locale }));
 
-  if (rpgGuild.ownerId === userId) {
-    // If owner leaves, pick another owner or dissolve
-    const otherMembers = rpgGuild.members.filter((m: { userId: string }) => m.userId !== userId);
-    if (otherMembers.length > 0) {
-      await prisma.rpgGuild.update({
-        where: { id: rpgGuild.id },
-        data: { ownerId: otherMembers[0].userId }
-      });
-    } else {
-      // Dissolve guild
-      await prisma.rpgGuild.delete({
-        where: { id: rpgGuild.id }
-      });
-      
-      await prisma.rpgProfile.update({
-        where: { id: profile.id },
-        data: { rpgGuildId: null }
-      });
-
-      return { dissolved: true };
+    if (rpgGuild.ownerId === userId) {
+      const heir = rpgGuild.members.find((member) => member.userId !== userId);
+      if (!heir) {
+        await tx.rpgGuild.delete({ where: { id: rpgGuildId } });
+        return { dissolved: true };
+      }
+      await tx.rpgGuild.update({ where: { id: rpgGuildId }, data: { ownerId: heir.userId } });
     }
-  }
 
-  await prisma.rpgProfile.update({
-    where: { id: profile.id },
-    data: { rpgGuildId: null }
+    return { dissolved: false, guildName: rpgGuild.name };
   });
-
-  return { dissolved: false, guildName: rpgGuild.name };
 }
 
 /**
@@ -1587,6 +1595,7 @@ export async function transferCoins(guildId: string, senderId: string, receiverI
   const now = new Date();
   const cooldownFloor = new Date(now.getTime() - config.transferCooldownMin * 60 * 1000);
   const transferred = await prisma.$transaction(async (tx) => {
+    await lockRpgProfiles(tx, [senderProfile.id, receiverProfile.id]);
     const debited = await tx.rpgProfile.updateMany({
       where: {
         id: senderProfile.id,
@@ -1595,13 +1604,15 @@ export async function transferCoins(guildId: string, senderId: string, receiverI
       },
       data: { balance: { decrement: amount }, lastTransferAt: now }
     });
-    if (debited.count === 0) return false;
+    if (debited.count === 0) return null;
 
-    await withoutCoinGain(() => tx.rpgProfile.update({
+    const receiver = await withoutCoinGain(() => tx.rpgProfile.update({
       where: { id: receiverProfile.id },
-      data: { balance: { increment: amount } }
+      data: { balance: { increment: amount } },
+      select: { balance: true },
     }));
-    return true;
+    const sender = await tx.rpgProfile.findUniqueOrThrow({ where: { id: senderProfile.id }, select: { balance: true } });
+    return { senderBalance: sender.balance, receiverBalance: receiver.balance };
   });
 
   if (!transferred) {
@@ -1612,63 +1623,52 @@ export async function transferCoins(guildId: string, senderId: string, receiverI
     throw new LocalizedError((locale) => m.eco_err_transfer_busy({}, { locale }));
   }
 
-  return {
-    senderBalance: senderProfile.balance - amount,
-    receiverBalance: receiverProfile.balance + amount
-  };
+  return transferred;
 }
 
 /**
- * Débite une mise si le solde la couvre encore, en une seule écriture conditionnelle.
+ * Règle une partie déjà jouée : mise et gain en une seule écriture, si le solde couvre
+ * encore la mise. Renvoie le nouveau solde, ou `null` si la partie n'est pas payable.
  *
- * Les jeux lisaient le solde au début puis réécrivaient « ancien solde + gain » à la fin :
- * tout ce qui bougeait entre-temps (un transfert, une vente, un daily) était effacé, et un
- * transfert envoyé pendant la partie revenait à dupliquer les pièces. La mise est désormais
- * prise d'avance, et le gain versé par incrément.
+ * Un incrément, jamais une réécriture : un transfert ou une vente passés pendant la partie
+ * ne sont pas effacés. Une seule écriture : un arrêt du bot ne garde pas la mise d'un gagnant.
  */
-export async function takeBet(profileId: string, bet: number): Promise<boolean> {
-  if (bet <= 0) return true;
-  const debited = await prisma.rpgProfile.updateMany({
+export async function settleBet(profileId: string, bet: number, payout: number): Promise<number | null> {
+  const settled = await prisma.rpgProfile.updateMany({
     where: { id: profileId, balance: { gte: bet } },
-    data: { balance: { decrement: bet } },
+    data: { balance: { increment: payout - bet } },
   });
-  return debited.count > 0;
+  if (settled.count === 0) return null;
+  const current = await prisma.rpgProfile.findUnique({ where: { id: profileId }, select: { balance: true } });
+  return current?.balance ?? 0;
 }
 
-/** Verse un gain par incrément et renvoie le nouveau solde. `stake` : part qui n'est que la mise rendue. */
-export async function creditBalance(profileId: string, amount: number, stake = 0): Promise<number> {
+/** Verse un gain par incrément et renvoie le nouveau solde. */
+export async function creditBalance(profileId: string, amount: number): Promise<number> {
   if (amount <= 0) {
     const current = await prisma.rpgProfile.findUnique({ where: { id: profileId }, select: { balance: true } });
     return current?.balance ?? 0;
   }
-  const updated = await withoutCoinGain(() => prisma.rpgProfile.update({
+  const updated = await prisma.rpgProfile.update({
     where: { id: profileId },
     data: { balance: { increment: amount } },
     select: { balance: true },
-  }), stake);
+  });
   return updated.balance;
 }
 
 /**
- * Retire des pièces sans jamais passer sous zéro, sans lecture préalable : un solde trop
- * court est ramené à zéro. La boucle couvre un solde qui franchit le seuil entre les deux
- * écritures. Renvoie le nouveau solde.
+ * Retire des pièces sans jamais passer sous zéro : un solde trop court est ramené à zéro.
+ * `removed` est ce qui a vraiment été retiré.
  */
-export async function removeBalanceFloored(profileId: string, amount: number): Promise<number> {
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const debited = await prisma.rpgProfile.updateMany({
-      where: { id: profileId, balance: { gte: amount } },
-      data: { balance: { decrement: amount } },
-    });
-    if (debited.count > 0) break;
-    const emptied = await prisma.rpgProfile.updateMany({
-      where: { id: profileId, balance: { lt: amount } },
-      data: { balance: 0 },
-    });
-    if (emptied.count > 0) break;
-  }
-  const current = await prisma.rpgProfile.findUnique({ where: { id: profileId }, select: { balance: true } });
-  return current?.balance ?? 0;
+export async function removeBalanceFloored(profileId: string, amount: number): Promise<{ newBalance: number; removed: number }> {
+  return prisma.$transaction(async (tx) => {
+    await lockRpgProfile(tx, profileId);
+    const { balance } = await tx.rpgProfile.findUniqueOrThrow({ where: { id: profileId }, select: { balance: true } });
+    const removed = Math.min(amount, Math.max(0, balance));
+    if (removed > 0) await tx.rpgProfile.update({ where: { id: profileId }, data: { balance: { decrement: removed } } });
+    return { newBalance: balance - removed, removed };
+  });
 }
 
 /**
@@ -1741,7 +1741,7 @@ export async function giveInventoryItem(guildId: string, senderId: string, recei
   const item = senderEntry.item;
 
   await prisma.$transaction(async (tx) => {
-    await lockRpgProfile(tx, senderProfile.id);
+    await lockRpgProfiles(tx, [senderProfile.id, receiverProfile.id]);
 
     const sender = await tx.rpgProfile.findUniqueOrThrow({ where: { id: senderProfile.id } });
     // Seuls des exemplaires ordinaires se donnent : ni celui qu'on porte, ni un exemplaire
@@ -1774,11 +1774,7 @@ export async function adminRemoveCoins(guildId: string, userId: string, amount: 
   if (amount <= 0) throw new LocalizedError((locale) => m.eco_err_amount_positive({}, { locale }));
 
   const profile = await getOrCreateRpgProfile(guildId, userId);
-  const newBalance = await removeBalanceFloored(profile.id, amount);
-
-  return {
-    newBalance
-  };
+  return removeBalanceFloored(profile.id, amount);
 }
 
 /**
@@ -1790,9 +1786,9 @@ export async function adminRemoveCoins(guildId: string, userId: string, amount: 
  * pointe vers un objet inexistant fausserait ensuite l'affichage et la forge.
  */
 export async function adminDeleteShopItem(guildId: string, itemId: string) {
-  const item = await prisma.rpgItem.findUnique({ where: { id: itemId } });
+  const item = await findGuildItem(guildId, itemId);
   if (!item) throw new LocalizedError((locale) => m.eco_err_item_missing({}, { locale }));
-  if (item.guildId !== guildId) {
+  if (item.guildId === null) {
     throw new LocalizedError((locale) => m.eco_err_delete_foreign_item({}, { locale }));
   }
 
@@ -1843,9 +1839,7 @@ export async function adminSpawnItem(guildId: string, userId: string, itemId: st
   if (quantity <= 0) throw new LocalizedError((locale) => m.eco_err_quantity_positive({}, { locale }));
 
   const profile = await getOrCreateRpgProfile(guildId, userId);
-  const item = await prisma.rpgItem.findUnique({
-    where: { id: itemId }
-  });
+  const item = await findGuildItem(guildId, itemId);
 
   if (!item) throw new LocalizedError((locale) => m.eco_err_item_missing({}, { locale }));
 

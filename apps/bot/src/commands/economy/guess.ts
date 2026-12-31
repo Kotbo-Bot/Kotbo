@@ -8,6 +8,12 @@ import { localizedErrorMessage } from '../../utils/publicError.js';
 
 const meta = getCommandMetadata('b3_guess');
 
+/** Proposition contenue dans un message, ou `null` : « 3 minutes svp » n'en est pas une. */
+export function parseGuess(content: string): number | null {
+  const value = /^\s*\d{1,3}\s*$/.test(content) ? Number(content) : 0;
+  return value >= 1 && value <= 100 ? value : null;
+}
+
 const data = new SlashCommandBuilder()
   .setName(meta.name)
   .setNameLocalizations(meta.nameLocalizations)
@@ -45,7 +51,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
 
     await interaction.reply({ embeds: [initialEmbed] });
 
-    const filter = (m: Message) => m.author.id === userId && !isNaN(parseInt(m.content, 10));
+    const filter = (msg: Message) => msg.author.id === userId && parseGuess(msg.content) !== null;
     const channel = interaction.channel;
     const collector = channel && 'createMessageCollector' in channel
       ? channel.createMessageCollector({
@@ -60,8 +66,11 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     }
 
     collector.on('collect', async (msg) => {
-      attempts++;
-      const guess = parseInt(msg.content, 10);
+      // Tout se décide avant la première attente : un message suivant ferait avancer le compteur.
+      const attempt = ++attempts;
+      const guess = parseGuess(msg.content)!;
+      const ended = guess === secret || attempt >= maxAttempts;
+      if (ended) collector.stop(guess === secret ? 'win' : 'loss');
 
       // Delete user's message to avoid cluttering if permissions allow, or just react / reply
       try {
@@ -69,17 +78,12 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       } catch {
         // Ignore delete errors
       }
+      if (ended) return;
 
-      if (guess === secret) {
-        collector.stop('win');
-      } else if (attempts >= maxAttempts) {
-        collector.stop('loss');
-      } else {
-        const hint = guess < secret ? m.b3_guess_hint_higher({}, { locale }) : m.b3_guess_hint_lower({}, { locale });
-        await interaction.followUp({
-          content: m.b3_guess_incorrect({ userId, guess, hint, attempts, maxAttempts }, { locale })
-        });
-      }
+      const hint = guess < secret ? m.b3_guess_hint_higher({}, { locale }) : m.b3_guess_hint_lower({}, { locale });
+      await interaction.followUp({
+        content: m.b3_guess_incorrect({ userId, guess, hint, attempts: attempt, maxAttempts }, { locale })
+      }).catch(() => null);
     });
 
     collector.on('end', async (_, reason) => {

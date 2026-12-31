@@ -1,6 +1,6 @@
 import type { SlashCommandDefinition } from '../../commands.js';
 import { SlashCommandBuilder, type ChatInputCommandInteraction, MessageFlags } from 'discord.js';
-import { getOrCreateRpgProfile, getOrCreateEconomyConfig, registerGambleAttempt, takeBet, creditBalance } from '../../services/features/economyService.js';
+import { getOrCreateRpgProfile, getOrCreateEconomyConfig, registerGambleAttempt, settleBet } from '../../services/features/economyService.js';
 import { COLORS_RAW, errorContainer, kotboContainer } from '../../utils/embeds.js';
 import { E } from '../../utils/emojis.js';
 import { separator, v2Message } from '@arcscord/components';
@@ -55,16 +55,6 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
 
     await registerGambleAttempt(guildId, userId, bet);
 
-    // Mise prise d'avance, par une écriture conditionnelle : le solde lu plus haut a pu
-    // bouger depuis, et le gain est ensuite versé par incrément.
-    if (!(await takeBet(profile.id, bet))) {
-      await interaction.reply(v2Message(
-        { flags: MessageFlags.Ephemeral },
-        errorContainer(m.b3_dice_insufficient_title({}, { locale }), m.b3_dice_insufficient_desc({ bet, balance: profile.balance, coins: E.coins }, { locale })),
-      ));
-      return;
-    }
-
     // Roll two dice (1 to 6)
     const d1 = Math.floor(Math.random() * 6) + 1;
     const d2 = Math.floor(Math.random() * 6) + 1;
@@ -103,7 +93,15 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
 
     const payout = Math.floor(bet * multiplier);
     const netGain = payout - bet;
-    const newBalance = await creditBalance(profile.id, payout, bet);
+    // Le solde lu plus haut a pu bouger depuis : la mise est revérifiée à l'écriture.
+    const newBalance = await settleBet(profile.id, bet, payout);
+    if (newBalance === null) {
+      await interaction.reply(v2Message(
+        { flags: MessageFlags.Ephemeral },
+        errorContainer(m.b3_dice_insufficient_title({}, { locale }), m.b3_dice_insufficient_desc({ bet, balance: profile.balance, coins: E.coins }, { locale })),
+      ));
+      return;
+    }
 
     let accentColor = COLORS_RAW.danger;
     if (isWin) accentColor = COLORS_RAW.success;

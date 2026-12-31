@@ -1,6 +1,6 @@
 import type { SlashCommandDefinition } from '../../commands.js';
 import { SlashCommandBuilder, type ChatInputCommandInteraction, EmbedBuilder, MessageFlags } from 'discord.js';
-import { getOrCreateRpgProfile, getOrCreateEconomyConfig, registerGambleAttempt, takeBet, creditBalance } from '../../services/features/economyService.js';
+import { getOrCreateRpgProfile, getOrCreateEconomyConfig, registerGambleAttempt, settleBet } from '../../services/features/economyService.js';
 import { errorEmbed, COLORS } from '../../utils/embeds.js';
 import { getEffectiveLocale, getCommandMetadata } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
@@ -82,15 +82,6 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
 
     await registerGambleAttempt(guildId, userId, bet);
 
-    // Mise prise d'avance par une écriture conditionnelle, gain versé par incrément : voir takeBet.
-    if (!(await takeBet(profile.id, bet))) {
-      await interaction.reply({
-        embeds: [errorEmbed(m.b2_insufficient_balance_title({}, { locale }), m.b2_rps_insufficient_desc({ bet, balance: profile.balance }, { locale }))],
-        flags: [MessageFlags.Ephemeral]
-      });
-      return;
-    }
-
     // Bot choice
     const botChoice = CHOICES[Math.floor(Math.random() * CHOICES.length)]!;
 
@@ -127,7 +118,15 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
 
     const payout = Math.floor(bet * multiplier);
     const netGain = payout - bet;
-    const newBalance = await creditBalance(profile.id, payout, bet);
+    // Le solde lu plus haut a pu bouger depuis : la mise est revérifiée à l'écriture.
+    const newBalance = await settleBet(profile.id, bet, payout);
+    if (newBalance === null) {
+      await interaction.reply({
+        embeds: [errorEmbed(m.b2_insufficient_balance_title({}, { locale }), m.b2_rps_insufficient_desc({ bet, balance: profile.balance }, { locale }))],
+        flags: [MessageFlags.Ephemeral]
+      });
+      return;
+    }
 
     const embed = new EmbedBuilder()
       .setTitle(m.b2_rps_embed_title({}, { locale }))

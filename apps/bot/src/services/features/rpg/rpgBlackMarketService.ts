@@ -21,6 +21,7 @@ import {
   planNextBlackMarketWindow,
 } from './rpgBlackMarketPolicy.js';
 import { LocalizedError } from '../../../utils/userFacingError.js';
+import { lookupNetworkLink, resolveDataGuild } from '../../network/networkScope.js';
 
 type EconomyConfig = Awaited<ReturnType<typeof getOrCreateEconomyConfig>>;
 
@@ -106,9 +107,8 @@ export async function ensureBlackMarketSchedule(guildId: string, config: Economy
 /**
  * Offres du membre pour la session en cours, tirées à la première visite puis figées.
  *
- * Le tirage est encadré par la contrainte d'unicité `(sessionId, userId, itemId)` :
- * deux ouvertures simultanées du panneau ne peuvent pas doubler la vitrine, la seconde
- * retombe simplement sur les offres déjà écrites.
+ * Le tirage se fait sous verrou : de deux ouvertures simultanées du panneau, la seconde
+ * retombe sur les offres déjà écrites au lieu de doubler la vitrine.
  */
 export async function getMemberBlackMarketOffers(
   guildId: string,
@@ -138,16 +138,19 @@ export async function getMemberBlackMarketOffers(
   if (items.length === 0) return [];
 
   const drawn = drawBlackMarketOffers(items, config);
-  await prisma.rpgBlackMarketOffer.createMany({
-    data: drawn.map((offer) => ({
-      sessionId: session.id,
-      userId,
-      itemId: offer.item.id,
-      price: offer.price,
-      discount: offer.discount,
-      stock: offer.stock,
-    })),
-    skipDuplicates: true,
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`black-market:${session.id}:${userId}`}))`;
+    if ((await tx.rpgBlackMarketOffer.count({ where: { sessionId: session.id, userId } })) > 0) return;
+    await tx.rpgBlackMarketOffer.createMany({
+      data: drawn.map((offer) => ({
+        sessionId: session.id,
+        userId,
+        itemId: offer.item.id,
+        price: offer.price,
+        discount: offer.discount,
+        stock: offer.stock,
+      })),
+    });
   });
 
   const created = await prisma.rpgBlackMarketOffer.findMany({
@@ -215,7 +218,7 @@ export async function buyBlackMarketOffer(guildId: string, userId: string, offer
     throw new LocalizedError((locale) => m.rpg_err_black_market_offer_invalid({}, { locale }));
   }
   const modules = await getShopModuleState(guildId);
-  if (!isShopItemAvailable(offer.item, guildId, modules) || !isBlackMarketEligible(offer.item, modules)) {
+  if (!isShopItemAvailable(offer.item, offer.item.guildId ?? guildId, modules) || !isBlackMarketEligible(offer.item, modules)) {
     throw new LocalizedError((locale) => m.rpg_err_item_unavailable({}, { locale }));
   }
 
@@ -274,6 +277,9 @@ export async function runBlackMarketCycle(client: Client): Promise<void> {
 
   for (const config of configs) {
     try {
+      // `{ in }` n'est pas redirigé : un serveur rattaché rend ses réglages d'avant le réseau.
+      const dataGuildId = await resolveDataGuild(config.guildId, 'EconomyConfig', (id) => lookupNetworkLink(prisma, id));
+      if (dataGuildId !== config.guildId) continue;
       await ensureBlackMarketSchedule(config.guildId, config);
       await announceOpenSession(client, config);
     } catch (error) {
@@ -288,6 +294,13 @@ async function announceOpenSession(client: Client, config: EconomyConfig): Promi
   const session = await getOpenBlackMarketSession(config.guildId);
   if (!session || session.announcedAt) return;
 
+  // Salon vérifié avant le marquage : injoignable, l'ouverture reste à annoncer.
+  const channel = await client.channels.fetch(config.blackMarketChannelId).catch(() => null);
+  if (!channel?.isTextBased() || !channel.isSendable()) {
+    logger.debug('BlackMarket', `Salon d'annonce injoignable pour ${config.guildId}.`);
+    return;
+  }
+
   // Marquage avant envoi : au pire l'annonce est perdue, jamais dupliquée à chaque tick
   // si l'envoi échoue en boucle.
   const marked = await prisma.rpgBlackMarketSession.updateMany({
@@ -295,12 +308,6 @@ async function announceOpenSession(client: Client, config: EconomyConfig): Promi
     data: { announcedAt: new Date() },
   });
   if (marked.count === 0) return;
-
-  const channel = await client.channels.fetch(config.blackMarketChannelId).catch(() => null);
-  if (!channel?.isTextBased() || !channel.isSendable()) {
-    logger.warn('BlackMarket', `Salon d'annonce injoignable pour ${config.guildId}.`);
-    return;
-  }
 
   const locale: BotLocale = await resolveGuildLocale(config.guildId);
   const closesAtUnix = Math.floor(session.closesAt.getTime() / 1000);

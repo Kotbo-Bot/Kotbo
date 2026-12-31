@@ -1,7 +1,7 @@
 import type { SlashCommandDefinition } from '../../commands.js';
 import { SlashCommandBuilder, type ChatInputCommandInteraction, EmbedBuilder, MessageFlags } from 'discord.js';
 import prisma from '../../utils/db.js';
-import { getOrCreateRpgProfile, getOrCreateEconomyConfig, registerGambleAttempt, takeBet, creditBalance } from '../../services/features/economyService.js';
+import { getOrCreateRpgProfile, getOrCreateEconomyConfig, registerGambleAttempt, settleBet } from '../../services/features/economyService.js';
 import { errorEmbed, COLORS } from '../../utils/embeds.js';
 import { getCommandMetadata, getEffectiveLocale } from '../../utils/i18n.js';
 import { E } from '../../utils/emojis.js';
@@ -60,15 +60,6 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
 
     await registerGambleAttempt(guildId, userId, bet);
 
-    // Mise prise d'avance par une écriture conditionnelle, gain versé par incrément : voir takeBet.
-    if (!(await takeBet(profile.id, bet))) {
-      await interaction.reply({
-        embeds: [errorEmbed(m.b3_dice_insufficient_title({}, { locale }), m.b3_roulette_insufficient_now_desc({ bet, coins: E.coins }, { locale }))],
-        flags: [MessageFlags.Ephemeral]
-      });
-      return;
-    }
-
     // Roll chamber (1 to 6)
     const firedChamber = 1;
     const rolledChamber = Math.floor(Math.random() * 6) + 1;
@@ -91,7 +82,15 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       embedColor = COLORS.success;
     }
 
-    const newBalance = await creditBalance(profile.id, bet + netGain, bet);
+    // Le solde lu plus haut a pu bouger depuis : la mise est revérifiée à l'écriture.
+    const newBalance = await settleBet(profile.id, bet, bet + netGain);
+    if (newBalance === null) {
+      await interaction.reply({
+        embeds: [errorEmbed(m.b3_dice_insufficient_title({}, { locale }), m.b3_roulette_insufficient_now_desc({ bet, coins: E.coins }, { locale }))],
+        flags: [MessageFlags.Ephemeral]
+      });
+      return;
+    }
 
     // Les PV aussi s'écrivent sans repartir d'une lecture périmée : une potion bue pendant
     // la partie n'est pas effacée. Un reste inférieur aux dégâts tombe à zéro.

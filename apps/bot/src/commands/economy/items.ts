@@ -1,7 +1,8 @@
 import type { SlashCommandDefinition } from '../../commands.js';
 import { SlashCommandBuilder, type ChatInputCommandInteraction, EmbedBuilder, MessageFlags } from 'discord.js';
 import { getOrCreateRpgProfile, getOrCreateEconomyConfig } from '../../services/features/economyService.js';
-import { errorEmbed, COLORS } from '../../utils/embeds.js';
+import { errorEmbed, joinFieldEntries, COLORS } from '../../utils/embeds.js';
+import { ACCESSORY_SLOTS, SLOT_ITEM_FIELD } from '../../services/features/rpg/rpgEquipment.js';
 import { getEffectiveLocale, getCommandMetadata } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
@@ -64,11 +65,14 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
         let desc = `${item.emoji} **${item.name}** (x${entry.quantity}) - *${item.type}*`;
         if (item.id === profile.weaponId) desc += m.b3_items_equipped_weapon({}, { locale });
         if (item.id === profile.armorId) desc += m.b3_items_equipped_armor({}, { locale });
+        if (ACCESSORY_SLOTS.some((slot) => profile[SLOT_ITEM_FIELD[slot]] === item.id)) desc += m.b3_items_equipped_accessory({}, { locale });
         return desc;
-      })
-      .join('\n');
+      });
 
-    embed.addFields({ name: m.b3_items_field_content({}, { locale }), value: list });
+    embed.addFields({
+      name: m.b3_items_field_content({}, { locale }),
+      value: joinFieldEntries(list, { more: (count) => m.b3_items_more({ count }, { locale }) }),
+    });
 
     await interaction.reply({ embeds: [embed] });
   } catch (err: unknown) {

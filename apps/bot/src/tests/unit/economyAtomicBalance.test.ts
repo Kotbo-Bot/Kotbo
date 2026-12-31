@@ -29,6 +29,7 @@ function applyData({ balance }: BalanceData): void {
 
 const rpgProfile = {
   findUnique: mock(async () => ({ ...profile, lastEnergyTick: new Date(), inventory: [] })),
+  findUniqueOrThrow: mock(async () => ({ ...profile })),
   create: mock(async () => ({ ...profile })),
   update: mock(async ({ data }: { data: BalanceData }) => { applyData(data); return { ...profile }; }),
   updateMany: mock(async ({ where, data }: { where: BalanceWhere; data: BalanceData }) => {
@@ -41,6 +42,7 @@ const rpgProfile = {
 };
 
 const tx = {
+  $queryRaw: mock(async () => []),
   rpgProfile,
   rpgGuild: {
     update: mock(async ({ data }: { data: { treasury: { increment: number } } }) => { treasury += data.treasury.increment; return { level: 1, xp: treasury }; }),
@@ -81,7 +83,7 @@ for (const file of ['../../utils/db.ts', '../../utils/db.js']) {
   mock.module(path.resolve(import.meta.dir, file), () => ({ default: mockDb, prisma: mockDb, prismaRead: mockDb, upsertRetryingRace: (upsert: () => Promise<unknown>) => upsert() }));
 }
 
-const { takeBet, creditBalance, removeBalanceFloored, depositToRpgGuildTreasury } = await import('../../services/features/economyService.js');
+const { settleBet, removeBalanceFloored, depositToRpgGuildTreasury } = await import('../../services/features/economyService.js');
 
 beforeEach(() => {
   profile = { id: 'p1', guildId: 'g1', userId: 'u1', balance: 100, rpgGuildId: 'rpg-guild' };
@@ -91,26 +93,25 @@ beforeEach(() => {
 
 describe('mises des jeux d\'argent', () => {
   test('deux mises simultanées ne passent que si le solde couvre les deux', async () => {
-    const results = await Promise.all([takeBet('p1', 80), takeBet('p1', 80)]);
-    expect(results.filter(Boolean)).toHaveLength(1);
+    const results = await Promise.all([settleBet('p1', 80, 0), settleBet('p1', 80, 0)]);
+    expect(results.filter((balance) => balance !== null)).toHaveLength(1);
     expect(profile.balance).toBe(20);
   });
 
-  test('le gain s\'ajoute au solde courant, sans effacer ce qui a bougé entre-temps', async () => {
-    await takeBet('p1', 50);
-    // Un transfert sortant pendant la partie :
+  test('mise et gain partent en une seule écriture, par incrément', async () => {
     profile.balance -= 30;
-    expect(await creditBalance('p1', 100)).toBe(120);
+    expect(await settleBet('p1', 50, 100)).toBe(120);
   });
 });
 
 describe('retrait borné à zéro', () => {
   test('retire le montant quand le solde le couvre', async () => {
-    expect(await removeBalanceFloored('p1', 40)).toBe(60);
+    expect(await removeBalanceFloored('p1', 40)).toEqual({ newBalance: 60, removed: 40 });
   });
 
   test('ramène à zéro un solde trop court, jamais en négatif', async () => {
-    expect(await removeBalanceFloored('p1', 500)).toBe(0);
+    expect(await removeBalanceFloored('p1', 500)).toEqual({ newBalance: 0, removed: 100 });
+    expect(profile.balance).toBe(0);
   });
 });
 
