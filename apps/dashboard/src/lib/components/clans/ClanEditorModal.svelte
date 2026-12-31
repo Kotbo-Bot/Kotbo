@@ -3,7 +3,7 @@
   import type { ClanEntry } from '../../api';
   import { m } from '../../i18n';
   import { seasonRoleRefusal } from '../seasons/seasonRoleBlockers';
-  import { Button, Field, Modal } from '../ui';
+  import { Button, Callout, Field, Modal } from '../ui';
   import ClanSelectField from './ClanSelectField.svelte';
   import { channelOptions, roleOptions, type ClanDiscord } from './clanOptions';
 
@@ -12,6 +12,7 @@
     takenRoleIds,
     discord,
     saving,
+    error,
     onclose,
     onsave,
   }: {
@@ -21,6 +22,8 @@
     takenRoleIds: string[];
     discord: ClanDiscord;
     saving: boolean;
+    /** Refus de l'enregistrement : la page l'afficherait derrière la fenêtre. */
+    error: string;
     onclose: () => void;
     onsave: (payload: { name: string; description?: string; roleId: string; generalChannelId: string | null; leaderRoleId: string | null }) => void;
   } = $props();
@@ -50,6 +53,7 @@
 
 <Modal open onClose={onclose} title={clan ? m.clan_modal_edit_title() : m.clan_modal_create_title()} subtitle={m.clan_modal_desc()} size="md" closeOnBackdropClick={false}>
   <form id="clan-form" onsubmit={submit} class="space-y-4">
+    {#if error}<Callout variant="danger">{error}</Callout>{/if}
     <Field id="clan-name" label={m.clan_name_label()} required>
       {#snippet children(id, describedBy)}
         <input {id} aria-describedby={describedBy} class="input" type="text" bind:value={name} placeholder={m.clan_name_placeholder()} required />

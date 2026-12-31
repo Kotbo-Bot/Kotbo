@@ -73,6 +73,11 @@
   let lastWinningClanId = $state<string | null>(null);
   let taskInProgress = $state<ClansDataResult['taskInProgress']>(null);
   let botRoleAccess = $state<BotRoleAccess | null>(null);
+  /**
+   * Une opération de masse peut recréer les rôles de clan : jusqu'au rechargement
+   * de la liste Discord, les nouveaux passeraient pour des rôles introuvables.
+   */
+  let rolesOutdated = $state(false);
   let channels = $state<ClanChannel[]>([]);
 
   let settings = $state<ClanSettingsForm>({ ...DEFAULT_CLAN_SETTINGS });
@@ -96,7 +101,7 @@
     // @everyone porte l'id du serveur : il ne peut être ni un clan ni un chef.
     roles: ((dashboardStore.state.discordRoles || []) as ClanRole[]).filter((role) => role.id !== authStore.selectedGuildId),
     channels,
-    botRoleAccess,
+    botRoleAccess: rolesOutdated ? null : botRoleAccess,
   });
 
   const publicUrl = $derived(
@@ -163,8 +168,10 @@
     // « Retirer à tous » recrée les rôles de clan : sans recharger la liste des
     // rôles Discord, la colonne Rôle afficherait un identifiant brut jusqu'au
     // prochain rafraîchissement de la page.
-    if (taskWasRunning && !taskInProgress) {
-      void dashboardStore.refresh();
+    if (taskInProgress) {
+      rolesOutdated = true;
+    } else if (taskWasRunning) {
+      void dashboardStore.refresh().finally(() => { rolesOutdated = !!taskInProgress; });
     }
     taskWasRunning = !!taskInProgress;
   });
@@ -175,11 +182,24 @@
     if (pollInterval) clearInterval(pollInterval);
   });
 
+  // Deux chargements peuvent se croiser, ou croiser un enregistrement : une réponse
+  // plus ancienne que ce qui est affiché remettrait les valeurs d'avant.
+  let lastRequest = 0;
+  let lastApplied = 0;
+
+  /** Après un enregistrement : les chargements déjà partis sont périmés, un nouveau les remplace. */
+  function reloadAfterSave() {
+    lastApplied = ++lastRequest;
+    void refreshData(true);
+  }
+
   async function refreshData(silent = false) {
+    const request = ++lastRequest;
     if (!silent) loading = true;
     try {
       const res = await fetchClansData();
-      if (res) {
+      if (res && request > lastApplied) {
+        lastApplied = request;
         clansEnabled = res.clansEnabled;
         clansLoaded = true;
         currentClanSeason = res.currentClanSeason;
@@ -233,6 +253,7 @@
       const stored = clanSettingsFrom(res);
       settings = keepEdits(settings, sent, stored);
       savedSettings = stored;
+      reloadAfterSave();
       success = true;
       return true;
     }, { successMessage: m.clan_success_settings_saved() });
@@ -245,6 +266,7 @@
     clanSeasonEndsAt = endsAt;
     savedPlanning = seasonPlanningFrom(startsAt, endsAt);
     planning = { ...savedPlanning };
+    reloadAfterSave();
   }
 
   async function handleSaveSeasonPlanning() {
@@ -288,6 +310,17 @@
       applySeasonDates(null, null);
       return true;
     }, { successMessage: m.clan_success_planning_reset() });
+  }
+
+  function openEditor(clan: ClanEntry | null) {
+    // La fenêtre montre l'erreur de son enregistrement, pas celle d'une action d'avant.
+    actionState.clearFeedback();
+    editor = { clan };
+  }
+
+  function closeEditor() {
+    actionState.clearFeedback();
+    editor = null;
   }
 
   async function handleSaveClan(payload: Parameters<typeof createClan>[0]) {
@@ -435,8 +468,8 @@
       {publicUrl}
       task={taskInProgress}
       {canManageSettings}
-      onCreate={() => (editor = { clan: null })}
-      onEdit={(clan) => (editor = { clan })}
+      onCreate={() => openEditor(null)}
+      onEdit={openEditor}
       onDelete={handleDeleteClan}
       onDistribute={() => openConfirmation('distribute')}
       onRebalance={() => (showRebalanceModal = true)}
@@ -478,7 +511,8 @@
     takenRoleIds={clans.filter((clan) => clan.id !== editor?.clan?.id).map((clan) => clan.roleId)}
     {discord}
     saving={actionState.state.loading}
-    onclose={() => (editor = null)}
+    error={actionState.state.error}
+    onclose={closeEditor}
     onsave={handleSaveClan}
   />
 {/if}

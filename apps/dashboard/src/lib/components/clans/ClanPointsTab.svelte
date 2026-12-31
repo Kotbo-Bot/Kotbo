@@ -73,6 +73,13 @@
       }));
   });
 
+  // Un champ vidé vaut `null` le temps de la saisie.
+  const referenceHint = $derived(
+    form.clanXpReferenceLevel && form.clanXpPerLevelUp
+      ? m.clan_reference_level_hint({ level: form.clanXpReferenceLevel, points: form.clanXpPerLevelUp })
+      : '',
+  );
+
   // La saisie reste un montant positif : c'est le bouton choisi qui donne le
   // sens, un champ signé se prête trop facilement à un retrait involontaire.
   async function adjust(direction: 1 | -1) {
@@ -120,7 +127,7 @@
           <ClanNumberField
             id="clan-xp-reference-level"
             label={m.clan_reference_level_label()}
-            hint={m.clan_reference_level_hint({ level: form.clanXpReferenceLevel, points: form.clanXpPerLevelUp })}
+            hint={referenceHint}
             min={MIN_CLAN_REFERENCE_LEVEL}
             max={1000}
             bind:value={form.clanXpReferenceLevel}
