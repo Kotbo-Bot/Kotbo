@@ -192,6 +192,8 @@ model RpgTowerRun {
   id        String @id @default(cuid())
   profileId String
   guildId   String
+  /// Serveur du réseau où la ligne a été créée (rempli par l'extension réseau).
+  originGuildId String?
   userId    String
 
   /// ACTIVE | DEAD | LEFT
@@ -240,6 +242,8 @@ model RpgTowerRun {
   @@index([guildId, mode, dailyKey])
   @@index([guildId, deathFloorKey])
   @@index([clanEventId, userId])
+  /// Balayage des parties inactives, chaque minute.
+  @@index([status, lastActionAt])
   @@map("rpg_tower_runs")
 }
 
@@ -294,6 +298,8 @@ model RpgClanTowerConfig {
 model RpgClanTowerEvent {
   id       String   @id @default(cuid())
   guildId  String
+  /// Serveur du réseau où la ligne a été créée (rempli par l'extension réseau).
+  originGuildId String?
   startsAt DateTime
   endsAt   DateTime
   seed     Int

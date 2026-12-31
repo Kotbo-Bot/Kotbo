@@ -1058,6 +1058,8 @@ model RpgRaidAssault {
   id         String @id @default(cuid())
   raidTeamId String
   guildId    String
+  /// Serveur du réseau où la ligne a été créée (rempli par l'extension réseau).
+  originGuildId String?
   userId     String
 
   damage      Int     @default(0)
