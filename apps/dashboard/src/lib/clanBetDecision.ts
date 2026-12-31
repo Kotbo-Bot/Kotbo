@@ -7,3 +7,11 @@ export function betActions(status: string): { resolve: boolean; void: boolean } 
 export function winnableSides<T extends { members: Array<{ status: string }> }>(sides: T[]): T[] {
   return sides.filter((side) => side.members.some((member) => member.status === 'JOINED'));
 }
+
+const OPEN_STATUSES = ['PENDING', 'LOCKED', 'ACTIVE'];
+
+/** Les paris encore en jeu d'un côté, l'historique de l'autre. */
+export function splitBets<T extends { status: string }>(bets: T[]): { open: T[]; past: T[] } {
+  const isOpen = (bet: T) => OPEN_STATUSES.includes(bet.status);
+  return { open: bets.filter(isOpen), past: bets.filter((bet) => !isOpen(bet)) };
+}

@@ -77,6 +77,11 @@ function betsSeed() {
           { id: 'side-3', position: 0, label: 'Oui', capacity: null, won: false, members: [member(9, 'Phénix', 50)] },
           { id: 'side-4', position: 1, label: 'Non', capacity: null, won: true, members: [member(10, 'Kraken', 50, 100), member(11, 'Hydre', 50, 100)] },
         ] },
+      ...Array.from({ length: 16 }, (_, i) => ({ id: `bet-old-${i}`, subject: `Manche ${16 - i} du tournoi interne`, stake: 20, stakeMode: 'PER_MEMBER', shape: 'DUEL', access: 'OPEN', season: 3, status: i % 5 === 3 ? 'REFUNDED' : 'RESOLVED', pot: 40, creditUsed: 0, winningSideId: `old-${i}-a`, resolvedById: p[1].id, resolvedAt: ago((19 + i) * DAY), createdAt: ago((20 + i) * DAY),
+        sides: [
+          { id: `old-${i}-a`, position: 0, label: 'Oui', capacity: 1, won: i % 5 !== 3, members: [member(i % 12, 'Phénix', 20, 40)] },
+          { id: `old-${i}-b`, position: 1, label: 'Non', capacity: 1, won: false, members: [member((i + 5) % 12, 'Kraken', 20)] },
+        ] })),
     ],
     debts: [{ userId: p[9].id, displayName: p[9].displayName, amount: 50, engaged: 0, firm: 50, source: 'BET', createdAt: ago(DAY) }],
   };

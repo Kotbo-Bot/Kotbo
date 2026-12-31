@@ -1060,21 +1060,30 @@ export function createClansRouter(client: Client) {
     }
   });
 
-  // Alimente l'onglet Paris : les paris récents et les dettes ouvertes. Les
+  // Alimente l'onglet Paris : les paris ouverts, les derniers paris terminés et les dettes. Les
   // dettes vivent hors saison, elles sont donc listées telles quelles et pas
   // filtrées sur la saison en cours.
   router.get(`${base}/clans/bets`, ...gate, async (c) => {
     const guildId = c.req.param('guildId');
     try {
+      const { getEngagedBetCredit, OPEN_STATUSES } = await import('../../../services/community/clanBetService.js');
+      const include = { sides: { orderBy: { position: 'asc' }, include: { participants: { orderBy: { joinedAt: 'asc' } } } } } as const;
+
       // Les totaux sont comptés par la base, pas déduits des lignes lues : celles-ci
       // s'arrêtent à 50, et l'onglet afficherait un historique tronqué sans que rien
       // ne le signale.
-      const [bets, debts, betCount, debtCount] = await Promise.all([
+      const [openBets, pastBets, debts, betCount, debtCount] = await Promise.all([
+        // Sans limite : un pari ouvert hors de la liste ne pourrait plus être tranché ici.
         prisma.clanBet.findMany({
-          where: { guildId },
+          where: { guildId, status: { in: OPEN_STATUSES } },
+          orderBy: { createdAt: 'desc' },
+          include,
+        }),
+        prisma.clanBet.findMany({
+          where: { guildId, status: { notIn: OPEN_STATUSES } },
           orderBy: { createdAt: 'desc' },
           take: 50,
-          include: { sides: { orderBy: { position: 'asc' }, include: { participants: { orderBy: { joinedAt: 'asc' } } } } },
+          include,
         }),
         // Plus large que les 50 lignes affichées : le classement se fait sur la
         // dette ferme, qui ne suit pas l'ordre des montants bruts.
@@ -1086,6 +1095,8 @@ export function createClansRouter(client: Client) {
         prisma.clanBet.count({ where: { guildId } }),
         prisma.clanPointDebt.count({ where: { guildId, amount: { gt: 0 } } }),
       ]);
+
+      const bets = [...openBets, ...pastBets];
 
       const joinedOf = (bet: (typeof bets)[number]) =>
         bet.sides.flatMap((side) => side.participants.filter((entry) => entry.status === 'JOINED'));
@@ -1106,7 +1117,6 @@ export function createClansRouter(client: Client) {
       // Une dette se lit en deux morceaux : ce qui est ferme, et ce qui n'est
       // encore qu'engagé dans des paris non tranchés. Le tri porte sur le
       // ferme, seul montant qui ne peut plus disparaître tout seul.
-      const { getEngagedBetCredit } = await import('../../../services/community/clanBetService.js');
       const engagedByUser = await getEngagedBetCredit(guildId, debts.map((debt) => debt.userId));
       const debtRows = debts
         .map((debt) => {

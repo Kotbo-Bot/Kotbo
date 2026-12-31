@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { clearClanPointDebt, fetchClanBets, type ClanBetEntry, type ClanPointDebtEntry } from '../../api';
-  import { betActions } from '../../clanBetDecision';
+  import { betActions, splitBets } from '../../clanBetDecision';
   import { createAsyncActionState } from '../../asyncAction.svelte';
   import { m, dateLocale } from '../../i18n';
   import { subscribeRealtime } from '../../stores/realtime.svelte';
@@ -16,11 +16,19 @@
   const action = createAsyncActionState();
   let bets = $state<ClanBetEntry[]>([]);
   let debts = $state<ClanPointDebtEntry[]>([]);
-  // Totaux en base : les deux listes s'arrêtent aux 50 premières lignes.
+  // Totaux en base : l'historique et les dettes s'arrêtent aux 50 premières lignes.
   let betCount = $state(0);
   let debtCount = $state(0);
   let loading = $state(true);
   let loaded = $state(false);
+
+  // Listes repliées : sinon un serveur qui parie beaucoup fait défiler toute la page.
+  const FIRST_ROWS = 5;
+  const MORE_ROWS = 10;
+  let pastShown = $state(FIRST_ROWS);
+  let debtsShown = $state(FIRST_ROWS);
+  const split = $derived(splitBets(bets));
+  const pastTotal = $derived(betCount - split.open.length);
 
   // Dérivé plutôt que constant : la langue peut changer sans rechargement.
   const statusLabels = $derived<Record<string, string>>({
@@ -96,6 +104,51 @@
   }
 </script>
 
+{#snippet betRow(bet: ClanBetEntry)}
+  {@const allowed = betActions(bet.status)}
+  <li class="space-y-1.5 py-3">
+    <div class="flex items-start justify-between gap-4">
+      <span class="text-sm font-medium text-on-surface">{bet.subject}</span>
+      <span class="shrink-0 rounded-full px-2 py-0.5 text-2xs font-bold {statusClass(bet.status)}">{statusLabels[bet.status] ?? bet.status}</span>
+    </div>
+    <div class="space-y-0.5 text-xs text-on-surface-variant">
+      {#each bet.sides as side (side.id)}
+        <p class:font-semibold={side.won} class:text-primary={side.won}>
+          {#if side.won}<Papicon icon="Crown" size={12} class="inline-block align-[-0.2em] mr-0.5" />{/if}{side.label}{side.capacity ? ` (${side.members.length}/${side.capacity})` : ''} ·
+          {side.members.length === 0
+            ? '-'
+            : side.members.map((entry) => (entry.displayName ?? entry.userId) + (entry.clanName ? ` (${entry.clanName})` : '')).join(', ')}
+        </p>
+      {/each}
+    </div>
+    <p class="text-2xs text-on-surface-variant">
+      {m.clan_bets_history_line({ stake: points(bet.stake), pot: points(bet.pot), season: bet.season })}
+      {#if bet.creditUsed > 0}· {m.clan_bets_history_credit({ amount: points(bet.creditUsed) })}{/if}
+    </p>
+    {#if canManageSettings && allowed.void}
+      <div class="flex flex-wrap gap-2 pt-1">
+        {#if allowed.resolve}
+          <Button size="sm" onclick={() => (decision = { bet, kind: 'resolve' })}>{m.clan_bets_resolve_btn()}</Button>
+        {/if}
+        <Button size="sm" variant="ghost" onclick={() => (decision = { bet, kind: 'void' })}>{m.clan_bets_void_btn()}</Button>
+      </div>
+    {/if}
+  </li>
+{/snippet}
+
+{#snippet more(total: number, shown: number, set: (count: number) => void)}
+  {#if total > FIRST_ROWS}
+    <div class="flex flex-wrap gap-2 pt-2">
+      {#if shown < total}
+        <Button size="sm" variant="ghost" iconRight="chevron-down" onclick={() => set(shown + MORE_ROWS)}>{m.clan_bets_show_more({ count: Math.min(MORE_ROWS, total - shown) })}</Button>
+      {/if}
+      {#if shown > FIRST_ROWS}
+        <Button size="sm" variant="ghost" onclick={() => set(FIRST_ROWS)}>{m.home_todo_show_less()}</Button>
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+
 {#if loading}
   <Skeleton height="240px" />
 {:else if !loaded}
@@ -104,46 +157,13 @@
   <div class="space-y-6">
     <InlineFeedback state={action} />
 
-    <SectionCard icon="Coins" title={m.clan_bets_history_heading()}>
-      {#if bets.length === 0}
-        <p class="text-xs text-on-surface-variant">{m.clan_bets_history_empty()}</p>
+    <SectionCard icon="Coins" title={m.clan_bets_open_heading()}>
+      {#if split.open.length === 0}
+        <p class="text-xs text-on-surface-variant">{m.clan_bets_open_empty()}</p>
       {:else}
         <ul class="divide-y divide-outline-variant/20">
-          {#each bets as bet (bet.id)}
-            {@const allowed = betActions(bet.status)}
-            <li class="space-y-1.5 py-3">
-              <div class="flex items-start justify-between gap-4">
-                <span class="text-sm font-medium text-on-surface">{bet.subject}</span>
-                <span class="shrink-0 rounded-full px-2 py-0.5 text-2xs font-bold {statusClass(bet.status)}">{statusLabels[bet.status] ?? bet.status}</span>
-              </div>
-              <div class="space-y-0.5 text-xs text-on-surface-variant">
-                {#each bet.sides as side (side.id)}
-                  <p class:font-semibold={side.won} class:text-primary={side.won}>
-                    {#if side.won}<Papicon icon="Crown" size={12} class="inline-block align-[-0.2em] mr-0.5" />{/if}{side.label}{side.capacity ? ` (${side.members.length}/${side.capacity})` : ''} ·
-                    {side.members.length === 0
-                      ? '-'
-                      : side.members.map((entry) => (entry.displayName ?? entry.userId) + (entry.clanName ? ` (${entry.clanName})` : '')).join(', ')}
-                  </p>
-                {/each}
-              </div>
-              <p class="text-2xs text-on-surface-variant">
-                {m.clan_bets_history_line({ stake: points(bet.stake), pot: points(bet.pot), season: bet.season })}
-                {#if bet.creditUsed > 0}· {m.clan_bets_history_credit({ amount: points(bet.creditUsed) })}{/if}
-              </p>
-              {#if canManageSettings && allowed.void}
-                <div class="flex flex-wrap gap-2 pt-1">
-                  {#if allowed.resolve}
-                    <Button size="sm" onclick={() => (decision = { bet, kind: 'resolve' })}>{m.clan_bets_resolve_btn()}</Button>
-                  {/if}
-                  <Button size="sm" variant="ghost" onclick={() => (decision = { bet, kind: 'void' })}>{m.clan_bets_void_btn()}</Button>
-                </div>
-              {/if}
-            </li>
-          {/each}
+          {#each split.open as bet (bet.id)}{@render betRow(bet)}{/each}
         </ul>
-        {#if betCount > bets.length}
-          <p class="pt-2 text-2xs text-on-surface-variant">{m.clan_bets_list_truncated({ shown: bets.length, total: betCount })}</p>
-        {/if}
       {/if}
     </SectionCard>
 
@@ -152,7 +172,7 @@
         <p class="text-xs text-on-surface-variant">{m.clan_bets_debt_empty()}</p>
       {:else}
         <ul class="divide-y divide-outline-variant/20">
-          {#each debts as debt (debt.userId)}
+          {#each debts.slice(0, debtsShown) as debt (debt.userId)}
             <li class="flex items-center justify-between gap-4 py-2.5">
               <span class="truncate text-sm text-on-surface">{debt.displayName ?? debt.userId}</span>
               <div class="flex shrink-0 items-center gap-3">
@@ -169,8 +189,23 @@
             </li>
           {/each}
         </ul>
-        {#if debtCount > debts.length}
+        {@render more(debts.length, debtsShown, (count) => (debtsShown = count))}
+        {#if debtsShown >= debts.length && debtCount > debts.length}
           <p class="pt-2 text-2xs text-on-surface-variant">{m.clan_bets_list_truncated({ shown: debts.length, total: debtCount })}</p>
+        {/if}
+      {/if}
+    </SectionCard>
+
+    <SectionCard icon="Clock" title={m.clan_bets_past_heading()}>
+      {#if split.past.length === 0}
+        <p class="text-xs text-on-surface-variant">{m.clan_bets_past_empty()}</p>
+      {:else}
+        <ul class="divide-y divide-outline-variant/20">
+          {#each split.past.slice(0, pastShown) as bet (bet.id)}{@render betRow(bet)}{/each}
+        </ul>
+        {@render more(split.past.length, pastShown, (count) => (pastShown = count))}
+        {#if pastShown >= split.past.length && pastTotal > split.past.length}
+          <p class="pt-2 text-2xs text-on-surface-variant">{m.clan_bets_list_truncated({ shown: split.past.length, total: pastTotal })}</p>
         {/if}
       {/if}
     </SectionCard>

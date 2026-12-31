@@ -96,7 +96,7 @@ export type BetStatus =
   | 'EXPIRED';
 
 /** États dans lesquels un pari occupe encore une place dans le quota d'un membre. */
-const OPEN_STATUSES: BetStatus[] = ['PENDING', 'LOCKED', 'ACTIVE'];
+export const OPEN_STATUSES: BetStatus[] = ['PENDING', 'LOCKED', 'ACTIVE'];
 
 /**
  * Prévient les tableaux de bord ouverts qu'un pari a bougé.
