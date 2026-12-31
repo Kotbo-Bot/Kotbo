@@ -126,6 +126,7 @@
   "nav_clans": "Clans",
   "clan_page_title": "Clans",
   "clan_page_desc": "Split your members into clans by role and follow the ranking.",
+  "clan_load_error": "Couldn't load the clans. Check your connection, then try again.",
   "clan_tab_clans": "Clans & Roles",
   "clan_tab_seasons": "Season Management",
   "clan_tab_points": "Points Management",

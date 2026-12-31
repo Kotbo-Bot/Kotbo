@@ -126,6 +126,7 @@
   "nav_clans": "Clans",
   "clan_page_title": "Clans",
   "clan_page_desc": "Répartis tes membres en clans selon leurs rôles et suis le classement.",
+  "clan_load_error": "Impossible de charger les clans. Vérifie ta connexion, puis réessaie.",
   "clan_tab_clans": "Clans et rôles",
   "clan_tab_seasons": "Gestion des saisons",
   "clan_tab_points": "Gestion des points",

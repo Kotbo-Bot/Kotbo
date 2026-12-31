@@ -5,7 +5,7 @@ import prisma from '../../../utils/db.js';
 import { upsertRetryingRace } from '../../../utils/upsertRetry.js';
 import { logger } from '../../../utils/logger.js';
 import { getGuildName, pushAudit, broadcastDashboardStateChange } from '../../shared.js';
-import { clanTasks, runDistribution, runClear, runClanArtifactCleanup, handleEndSeason, settleRaidBeforeSeasonEnd } from '../../../services/community/clanService.js';
+import { busyTaskError, clanTasks, runDistribution, runClear, runClanArtifactCleanup, handleEndSeason, settleRaidBeforeSeasonEnd } from '../../../services/community/clanService.js';
 import { previewRebalance, runRebalance, RebalanceInputError } from '../../../services/community/clanRebalanceService.js';
 import { REBALANCE_MODES } from '../../../services/community/clanRebalancePolicy.js';
 import { memberProfileIdentity } from '../../../services/moderation/memberIdentityService.js';
@@ -562,6 +562,7 @@ export function createClansRouter(client: Client) {
     if (RESERVED_SUBACTIONS.has(subAction)) return send(c, { error: 'Route introuvable' }, 404);
     try {
       const clanId = subAction;
+      if (clanTasks.has(guildId)) return send(c, { error: busyTaskError(guildId).message }, 409);
 
       // Une mise garde le clan du parieur : sans lui, gain et remboursement se perdent.
       const openBet = await prisma.clanBetParticipant.findFirst({
@@ -752,6 +753,10 @@ export function createClansRouter(client: Client) {
     const user = c.var.dashboardUser;
     const auditUser = `${user.username} (${user.userId})`;
     try {
+      // Une distribution ou un rééquilibrage continuerait à donner les rôles de clans
+      // que cette route vient de supprimer.
+      if (clanTasks.has(guildId)) return send(c, { error: busyTaskError(guildId).message }, 409);
+
       // 0. Le nettoyage des QG a besoin des clans avant que la base ne soit
       // vidée. Les rôles des membres ne sont pas touchés : un reset des données
       // ne défait pas l'appartenance des gens à leur clan.

@@ -12,6 +12,7 @@
   import SearchableSelect from '../lib/components/SearchableSelect.svelte';
   import MemberSearchSelect from '../lib/components/MemberSearchSelect.svelte';
   import Skeleton from '../lib/components/Skeleton.svelte';
+  import EmptyState from '../lib/components/EmptyState.svelte';
   import LoadingHint from '../lib/components/LoadingHint.svelte';
   import ModulePage from '../lib/components/ModulePage.svelte';
   import ToggleSwitch from '../lib/components/ToggleSwitch.svelte';
@@ -49,7 +50,6 @@
     normalizeLevelCurve,
     DEFAULT_LEVEL_CURVE,
     MIN_CLAN_REFERENCE_LEVEL,
-    DEFAULT_CLAN_BET_SETTINGS,
     BET_ACCEPT_WINDOW_HOURS_MAX,
     BET_ACCEPT_WINDOW_HOURS_MIN,
     BET_DEBT_CEILING,
@@ -61,12 +61,24 @@
     BET_SIDES_MIN,
     BET_STAKE_CEILING,
     BET_STAKE_FLOOR,
-    type ClanBetSettings,
     type LevelCurve,
   } from '@kotbo/shared';
+  import {
+    DEFAULT_CLAN_SETTINGS,
+    clanSettingsDirty,
+    clanSettingsFrom,
+    clanSettingsPayload,
+    keepEdits,
+    seasonPlanningFrom,
+    seasonPlanningIso,
+    type ClanSettingsForm,
+    type SeasonPlanning,
+  } from '../lib/clanSettingsForm';
 
   const actionState = createAsyncActionState();
-  let loading = $state(false);
+  let loading = $state(true);
+  /** Premier chargement raté : la page ne montre pas de réglages par défaut, qu'on enregistrerait par erreur. */
+  let loadFailed = $state(false);
   let showModal = $state(false);
   let editingClan = $state<ClanEntry | null>(null);
 
@@ -92,20 +104,17 @@
       return true;
     });
   }
-  let clanAutoAssignOnJoin = $state(false);
-  let clanWeeklyDigest = $state(false);
   let currentClanSeason = $state(1);
-  let clanXpFromLevelUp = $state(false);
-  let clanXpPerLevelUp = $state(50);
-  let clanXpLevelUpProportional = $state(false);
-  let clanXpReferenceLevel = $state(25);
+
+  let settings = $state<ClanSettingsForm>({ ...DEFAULT_CLAN_SETTINGS });
+  let savedSettings = $state<ClanSettingsForm>({ ...DEFAULT_CLAN_SETTINGS });
 
   // La courbe vient du module de progression : l'aperçu doit refléter le vrai
   // coût des niveaux du serveur, pas la courbe par défaut.
   let levelCurve = $state<LevelCurve>(DEFAULT_LEVEL_CURVE);
 
   const clanPointsPreview = $derived.by(() => {
-    const reference = Math.max(MIN_CLAN_REFERENCE_LEVEL, clanXpReferenceLevel || MIN_CLAN_REFERENCE_LEVEL);
+    const reference = Math.max(MIN_CLAN_REFERENCE_LEVEL, settings.clanXpReferenceLevel || MIN_CLAN_REFERENCE_LEVEL);
     const levels = [...new Set([2, 10, reference, 50, 100])]
       .filter((level) => level >= MIN_CLAN_REFERENCE_LEVEL && (levelCurve.maxLevel === 0 || level <= levelCurve.maxLevel))
       .sort((a, b) => a - b);
@@ -113,51 +122,25 @@
       level,
       isReference: level === reference,
       points: computeClanLevelUpPoints(level - 1, level, {
-        flatPerLevelUp: clanXpPerLevelUp,
+        flatPerLevelUp: settings.clanXpPerLevelUp,
         proportional: true,
         referenceLevel: reference,
       }, levelCurve),
     }));
   });
-  let clanXpFromBoost = $state(false);
-  let clanXpPerBoost = $state(100);
-  let clanAnnouncementChannelId = $state<string | null>(null);
-  let clanPointsFeedChannelId = $state<string | null>(null);
-  let clanRewardGiveaway = $state(false);
-  let clanRewardLeaderRole = $state(false);
-  let clanRewardXpBoost = $state(false); // needed for handleSaveSettings update
-  let clanRewardXpBoostRate = $state(1.2); // needed for handleSaveSettings update
   let clans = $state<ClanEntry[]>([]);
   let taskInProgress = $state<ClansDataResult['taskInProgress']>(null);
 
   // Season dates states
   let clanSeasonStartsAt = $state<string | null>(null);
   let clanSeasonEndsAt = $state<string | null>(null);
-  let startDate = $state('');
-  let startTime = $state('00:00');
-  let endDate = $state('');
-  let endTime = $state('00:00');
-
-  // Saved states (for dirty checking)
-  let savedClanAutoAssignOnJoin = $state(false);
-  let savedClanWeeklyDigest = $state(false);
+  let planning = $state<SeasonPlanning>(seasonPlanningFrom(null, null));
+  let savedPlanning = $state<SeasonPlanning>(seasonPlanningFrom(null, null));
 
   /** Clans sans QG : le bilan hebdomadaire n'a nulle part où être publié pour eux. */
   const clansWithoutHq = $derived(
     clans.filter((clan) => !clan.generalChannelId).map((clan) => clan.name),
   );
-  let savedClanXpFromLevelUp = $state(false);
-  let savedClanXpPerLevelUp = $state(50);
-  let savedClanXpLevelUpProportional = $state(false);
-  let savedClanXpReferenceLevel = $state(25);
-  let savedClanXpFromBoost = $state(false);
-  let savedClanXpPerBoost = $state(100);
-  let savedClanAnnouncementChannelId = $state<string | null>(null);
-  let savedClanPointsFeedChannelId = $state<string | null>(null);
-  let savedClanRewardGiveaway = $state(false);
-  let savedClanRewardLeaderRole = $state(false);
-  let savedClanSeasonStartsAt = $state<string | null>(null);
-  let savedClanSeasonEndsAt = $state<string | null>(null);
 
   // Tab routing
   let activeTab = $state<'clans' | 'seasons' | 'points' | 'bets' | 'admin'>('clans');
@@ -260,13 +243,6 @@
   }
 
   // ── Onglet Paris ────────────────────────────────────────────────────────────
-  // Les réglages voyagent en bloc : ils sont validés ensemble côté API (les
-  // mises mini et maxi sont réordonnées l'une par rapport à l'autre), les
-  // suivre champ par champ ferait diverger le formulaire de ce qui est réellement
-  // enregistré.
-  let betSettings = $state<ClanBetSettings>({ ...DEFAULT_CLAN_BET_SETTINGS });
-  let savedBetSettings = $state<ClanBetSettings>({ ...DEFAULT_CLAN_BET_SETTINGS });
-
   // Sélecteur d'ajout de rôle : le composant n'expose pas de callback de
   // changement, on réagit donc à la valeur puis on la vide pour qu'il redevienne
   // un bouton « ajouter » plutôt que d'afficher le dernier rôle choisi.
@@ -275,20 +251,20 @@
     const roleId = roleToAdd;
     if (!roleId) return;
     untrack(() => {
-      if (!betSettings.betResolverRoleIds.includes(roleId)) {
-        betSettings.betResolverRoleIds = [...betSettings.betResolverRoleIds, roleId];
+      if (!settings.betResolverRoleIds.includes(roleId)) {
+        settings.betResolverRoleIds = [...settings.betResolverRoleIds, roleId];
       }
       roleToAdd = '';
     });
   });
 
   const betManagerRoles = $derived(
-    betSettings.betResolverRoleIds
+    settings.betResolverRoleIds
       .map((id) => availableRoles.find((role: { id: string }) => role.id === id) ?? { id, name: id })
   );
 
   function removeBetManagerRole(roleId: string) {
-    betSettings.betResolverRoleIds = betSettings.betResolverRoleIds.filter((id) => id !== roleId);
+    settings.betResolverRoleIds = settings.betResolverRoleIds.filter((id) => id !== roleId);
   }
 
   let bets = $state<ClanBetEntry[]>([]);
@@ -385,63 +361,9 @@
 
   const availableRoles = $derived(dashboardStore.state.discordRoles || []);
 
-  function parseDateToIso(dateVal: string, timeVal: string): string | null {
-    if (!dateVal) return null;
-    const combined = `${dateVal}T${timeVal || '00:00'}`;
-    const d = new Date(combined);
-    if (isNaN(d.getTime())) return null;
-    return d.toISOString();
-  }
-
-  function setSeasonDates(startsAt: string | null, endsAt: string | null) {
-    if (startsAt) {
-      const d = new Date(startsAt);
-      if (!isNaN(d.getTime())) {
-        const tzOffset = d.getTimezoneOffset() * 60000;
-        const localIso = new Date(d.getTime() - tzOffset).toISOString();
-        startDate = localIso.slice(0, 10);
-        startTime = localIso.slice(11, 16);
-      } else {
-        startDate = '';
-        startTime = '00:00';
-      }
-    } else {
-      startDate = '';
-      startTime = '00:00';
-    }
-
-    if (endsAt) {
-      const d = new Date(endsAt);
-      if (!isNaN(d.getTime())) {
-        const tzOffset = d.getTimezoneOffset() * 60000;
-        const localIso = new Date(d.getTime() - tzOffset).toISOString();
-        endDate = localIso.slice(0, 10);
-        endTime = localIso.slice(11, 16);
-      } else {
-        endDate = '';
-        endTime = '00:00';
-      }
-    } else {
-      endDate = '';
-      endTime = '00:00';
-    }
-  }
-
   // Sync state changes with the unsaved changes bar
   $effect(() => {
-    const dirty = clanAutoAssignOnJoin !== savedClanAutoAssignOnJoin
-      || clanWeeklyDigest !== savedClanWeeklyDigest
-      || clanXpFromLevelUp !== savedClanXpFromLevelUp
-      || clanXpPerLevelUp !== savedClanXpPerLevelUp
-      || clanXpLevelUpProportional !== savedClanXpLevelUpProportional
-      || clanXpReferenceLevel !== savedClanXpReferenceLevel
-      || clanXpFromBoost !== savedClanXpFromBoost
-      || clanXpPerBoost !== savedClanXpPerBoost
-      || clanAnnouncementChannelId !== savedClanAnnouncementChannelId
-      || clanPointsFeedChannelId !== savedClanPointsFeedChannelId
-      || clanRewardGiveaway !== savedClanRewardGiveaway
-      || clanRewardLeaderRole !== savedClanRewardLeaderRole
-      || JSON.stringify(betSettings) !== JSON.stringify(savedBetSettings);
+    const dirty = clanSettingsDirty(settings, savedSettings);
 
     if (dirty && canManageSettings) {
       untrack(() => {
@@ -449,20 +371,7 @@
           id: 'clans',
           label: m.clan_unsaved_label(),
           onSave: () => handleSaveSettings(),
-          onReset: () => {
-            clanAutoAssignOnJoin = savedClanAutoAssignOnJoin;
-            clanWeeklyDigest = savedClanWeeklyDigest;
-            clanXpFromLevelUp = savedClanXpFromLevelUp;
-            clanXpPerLevelUp = savedClanXpPerLevelUp;
-            clanXpLevelUpProportional = savedClanXpLevelUpProportional;
-            clanXpReferenceLevel = savedClanXpReferenceLevel;
-            clanXpFromBoost = savedClanXpFromBoost;
-            clanXpPerBoost = savedClanXpPerBoost;
-            clanAnnouncementChannelId = savedClanAnnouncementChannelId;
-                  clanRewardGiveaway = savedClanRewardGiveaway;
-            clanRewardLeaderRole = savedClanRewardLeaderRole;
-            betSettings = { ...savedBetSettings, betResolverRoleIds: [...savedBetSettings.betResolverRoleIds] };
-          }
+          onReset: () => { settings = { ...savedSettings }; },
         });
       });
     } else if (!dirty) {
@@ -535,73 +444,24 @@
       if (res) {
         clansEnabled = res.clansEnabled;
         clansLoaded = true;
-        clanAutoAssignOnJoin = res.clanAutoAssignOnJoin;
-        clanWeeklyDigest = res.clanWeeklyDigest ?? false;
         currentClanSeason = res.currentClanSeason;
-        clanXpFromLevelUp = res.clanXpFromLevelUp;
-        clanXpPerLevelUp = res.clanXpPerLevelUp;
-        clanXpLevelUpProportional = res.clanXpLevelUpProportional ?? false;
-        clanXpReferenceLevel = res.clanXpReferenceLevel ?? 25;
-        clanXpFromBoost = res.clanXpFromBoost;
-        clanXpPerBoost = res.clanXpPerBoost;
-        clanAnnouncementChannelId = res.clanAnnouncementChannelId;
-        clanPointsFeedChannelId = res.clanPointsFeedChannelId ?? null;
-        clanRewardGiveaway = res.clanRewardGiveaway;
-        clanRewardLeaderRole = res.clanRewardLeaderRole;
-        clanRewardXpBoost = res.clanRewardXpBoost;
-        clanRewardXpBoostRate = res.clanRewardXpBoostRate;
         clanSeasonStartsAt = res.clanSeasonStartsAt;
         clanSeasonEndsAt = res.clanSeasonEndsAt;
         clans = res.clans;
         taskInProgress = res.taskInProgress;
 
-        // Formater les dates pour l'interface
-        setSeasonDates(res.clanSeasonStartsAt, res.clanSeasonEndsAt);
-        
-        savedClanAutoAssignOnJoin = res.clanAutoAssignOnJoin;
-        savedClanWeeklyDigest = res.clanWeeklyDigest ?? false;
-        savedClanXpFromLevelUp = res.clanXpFromLevelUp;
-        savedClanXpPerLevelUp = res.clanXpPerLevelUp;
-        savedClanXpLevelUpProportional = res.clanXpLevelUpProportional ?? false;
-        savedClanXpReferenceLevel = res.clanXpReferenceLevel ?? 25;
-        savedClanXpFromBoost = res.clanXpFromBoost;
-        savedClanXpPerBoost = res.clanXpPerBoost;
-        savedClanAnnouncementChannelId = res.clanAnnouncementChannelId;
-        savedClanPointsFeedChannelId = res.clanPointsFeedChannelId ?? null;
-        savedClanRewardGiveaway = res.clanRewardGiveaway;
-        savedClanRewardLeaderRole = res.clanRewardLeaderRole;
-        savedClanSeasonStartsAt = res.clanSeasonStartsAt;
-        savedClanSeasonEndsAt = res.clanSeasonEndsAt;
-        const loadedBets: ClanBetSettings = {
-          betsEnabled: res.betsEnabled ?? false,
-          betChannelId: res.betChannelId ?? null,
-          betAnnouncementChannelId: res.betAnnouncementChannelId ?? null,
-          betMinStake: res.betMinStake ?? DEFAULT_CLAN_BET_SETTINGS.betMinStake,
-          betMaxStake: res.betMaxStake ?? DEFAULT_CLAN_BET_SETTINGS.betMaxStake,
-          betMaxOpenPerMember: res.betMaxOpenPerMember ?? DEFAULT_CLAN_BET_SETTINGS.betMaxOpenPerMember,
-          betAcceptWindowHours: res.betAcceptWindowHours ?? DEFAULT_CLAN_BET_SETTINGS.betAcceptWindowHours,
-          betAllowDebt: res.betAllowDebt ?? false,
-          betMaxDebt: res.betMaxDebt ?? DEFAULT_CLAN_BET_SETTINGS.betMaxDebt,
-          betDebtResetOnSeason: res.betDebtResetOnSeason ?? false,
-          betResolverRoleIds: res.betResolverRoleIds ?? [],
-          betAllowPool: res.betAllowPool ?? false,
-          betAllowTeams: res.betAllowTeams ?? false,
-          betAllowOpen: res.betAllowOpen ?? false,
-          betStakeMode: res.betStakeMode ?? DEFAULT_CLAN_BET_SETTINGS.betStakeMode,
-          betMaxParticipants: res.betMaxParticipants ?? DEFAULT_CLAN_BET_SETTINGS.betMaxParticipants,
-          betMaxSides: res.betMaxSides ?? DEFAULT_CLAN_BET_SETTINGS.betMaxSides,
-          betSeasonRewardEnabled: res.betSeasonRewardEnabled ?? false,
-          betSeasonRewardRoleId: res.betSeasonRewardRoleId ?? null,
-          betRewardTop1: res.betRewardTop1 ?? DEFAULT_CLAN_BET_SETTINGS.betRewardTop1,
-          betRewardTop2: res.betRewardTop2 ?? DEFAULT_CLAN_BET_SETTINGS.betRewardTop2,
-          betRewardTop3: res.betRewardTop3 ?? DEFAULT_CLAN_BET_SETTINGS.betRewardTop3,
-        };
-        betSettings = { ...loadedBets, betResolverRoleIds: [...loadedBets.betResolverRoleIds] };
-        savedBetSettings = { ...loadedBets, betResolverRoleIds: [...loadedBets.betResolverRoleIds] };
+        const loadedSettings = clanSettingsFrom(res);
+        settings = keepEdits(settings, savedSettings, loadedSettings);
+        savedSettings = loadedSettings;
+
+        const loadedPlanning = seasonPlanningFrom(res.clanSeasonStartsAt, res.clanSeasonEndsAt);
+        planning = keepEdits(planning, savedPlanning, loadedPlanning);
+        savedPlanning = loadedPlanning;
       }
     } catch (err) {
       console.error(err);
     } finally {
+      loadFailed = !clansLoaded;
       if (!silent) loading = false;
     }
   }
@@ -656,77 +516,33 @@
     if (!canManageSettings) return false;
     let success = false;
     await actionState.run(async () => {
-      const res = await updateClanSettings({
-        clanAutoAssignOnJoin,
-        clanWeeklyDigest,
-        clanXpFromLevelUp,
-        clanXpPerLevelUp,
-        clanXpLevelUpProportional,
-        clanXpReferenceLevel,
-        clanXpFromBoost,
-        clanXpPerBoost,
-        clanAnnouncementChannelId: clanAnnouncementChannelId || null,
-        clanPointsFeedChannelId: clanPointsFeedChannelId || null,
-        clanRewardGiveaway,
-        clanRewardLeaderRole,
-        clanRewardXpBoost,
-        clanRewardXpBoostRate,
-        ...betSettings,
-        betChannelId: betSettings.betChannelId || null,
-        betAnnouncementChannelId: betSettings.betAnnouncementChannelId || null
-      });
+      const sent = clanSettingsPayload(settings);
+      const res = await updateClanSettings(sent);
       if (!res) throw new Error(m.clan_err_save());
 
-      savedClanAutoAssignOnJoin = res.clanAutoAssignOnJoin;
-      savedClanWeeklyDigest = res.clanWeeklyDigest ?? false;
-      savedClanXpFromLevelUp = res.clanXpFromLevelUp;
-      savedClanXpPerLevelUp = res.clanXpPerLevelUp;
-      savedClanXpLevelUpProportional = res.clanXpLevelUpProportional ?? false;
-      savedClanXpReferenceLevel = res.clanXpReferenceLevel ?? 25;
-      savedClanXpFromBoost = res.clanXpFromBoost;
-      savedClanXpPerBoost = res.clanXpPerBoost;
-savedBetSettings = {
-        betsEnabled: res.betsEnabled ?? false,
-        betChannelId: res.betChannelId ?? null,
-        betAnnouncementChannelId: res.betAnnouncementChannelId ?? null,
-        betMinStake: res.betMinStake ?? DEFAULT_CLAN_BET_SETTINGS.betMinStake,
-        betMaxStake: res.betMaxStake ?? DEFAULT_CLAN_BET_SETTINGS.betMaxStake,
-        betMaxOpenPerMember: res.betMaxOpenPerMember ?? DEFAULT_CLAN_BET_SETTINGS.betMaxOpenPerMember,
-        betAcceptWindowHours: res.betAcceptWindowHours ?? DEFAULT_CLAN_BET_SETTINGS.betAcceptWindowHours,
-        betAllowDebt: res.betAllowDebt ?? false,
-        betMaxDebt: res.betMaxDebt ?? DEFAULT_CLAN_BET_SETTINGS.betMaxDebt,
-        betDebtResetOnSeason: res.betDebtResetOnSeason ?? false,
-        betResolverRoleIds: res.betResolverRoleIds ?? [],
-        betAllowPool: res.betAllowPool ?? false,
-        betAllowTeams: res.betAllowTeams ?? false,
-        betAllowOpen: res.betAllowOpen ?? false,
-        betStakeMode: res.betStakeMode ?? DEFAULT_CLAN_BET_SETTINGS.betStakeMode,
-        betMaxParticipants: res.betMaxParticipants ?? DEFAULT_CLAN_BET_SETTINGS.betMaxParticipants,
-        betMaxSides: res.betMaxSides ?? DEFAULT_CLAN_BET_SETTINGS.betMaxSides,
-        betSeasonRewardEnabled: res.betSeasonRewardEnabled ?? false,
-        betSeasonRewardRoleId: res.betSeasonRewardRoleId ?? null,
-        betRewardTop1: res.betRewardTop1 ?? DEFAULT_CLAN_BET_SETTINGS.betRewardTop1,
-        betRewardTop2: res.betRewardTop2 ?? DEFAULT_CLAN_BET_SETTINGS.betRewardTop2,
-        betRewardTop3: res.betRewardTop3 ?? DEFAULT_CLAN_BET_SETTINGS.betRewardTop3,
-      };
-      // L'API réordonne les mises mini et maxi : le formulaire doit repartir de
-      // ce qui a réellement été enregistré, sinon il se croit encore modifié.
-      betSettings = { ...savedBetSettings, betResolverRoleIds: [...savedBetSettings.betResolverRoleIds] };
-            savedClanAnnouncementChannelId = res.clanAnnouncementChannelId;
-      savedClanPointsFeedChannelId = res.clanPointsFeedChannelId ?? null;
-      savedClanRewardGiveaway = res.clanRewardGiveaway;
-      savedClanRewardLeaderRole = res.clanRewardLeaderRole;
+      // L'API borne et réordonne certaines valeurs : le formulaire repart de ce qui a
+      // réellement été enregistré, sauf pour ce qui a été modifié pendant l'envoi.
+      const stored = clanSettingsFrom(res);
+      settings = keepEdits(settings, sent, stored);
+      savedSettings = stored;
       success = true;
       return true;
     }, { successMessage: m.clan_success_settings_saved() });
     return success;
   }
 
+  /** Dates tout juste enregistrées : les champs repartent d'elles. */
+  function applySeasonDates(startsAt: string | null, endsAt: string | null) {
+    clanSeasonStartsAt = startsAt;
+    clanSeasonEndsAt = endsAt;
+    savedPlanning = seasonPlanningFrom(startsAt, endsAt);
+    planning = { ...savedPlanning };
+  }
+
   async function handleSaveSeasonPlanning() {
     if (!canManageSettings) return;
     
-    const startsAtIso = parseDateToIso(startDate, startTime);
-    const endsAtIso = parseDateToIso(endDate, endTime);
+    const { startsAt: startsAtIso, endsAt: endsAtIso } = seasonPlanningIso(planning);
     
     if (!startsAtIso || !endsAtIso) {
       actionState.setError(m.clan_err_invalid_dates());
@@ -745,27 +561,14 @@ savedBetSettings = {
       });
       if (!res) throw new Error(m.clan_err_save_planning());
       
-      savedClanSeasonStartsAt = res.clanSeasonStartsAt;
-      savedClanSeasonEndsAt = res.clanSeasonEndsAt;
-      clanSeasonStartsAt = res.clanSeasonStartsAt;
-      clanSeasonEndsAt = res.clanSeasonEndsAt;
-      setSeasonDates(res.clanSeasonStartsAt, res.clanSeasonEndsAt);
+      applySeasonDates(res.clanSeasonStartsAt, res.clanSeasonEndsAt);
       return true;
     }, { successMessage: m.clan_success_planning_saved() });
   }
 
   // Remplit les champs date/heure à partir de deux objets Date (heure locale)
   function applyDateRange(start: Date, end: Date) {
-    const toLocal = (d: Date) => {
-      const tzOffset = d.getTimezoneOffset() * 60000;
-      return new Date(d.getTime() - tzOffset).toISOString();
-    };
-    const s = toLocal(start);
-    const e = toLocal(end);
-    startDate = s.slice(0, 10);
-    startTime = s.slice(11, 16);
-    endDate = e.slice(0, 10);
-    endTime = e.slice(11, 16);
+    planning = seasonPlanningFrom(start.toISOString(), end.toISOString());
   }
 
   // Presets de remplissage rapide : début = maintenant, fin = maintenant + N mois
@@ -778,13 +581,13 @@ savedBetSettings = {
 
   // Enchaîne la prochaine saison juste après la saison actuelle planifiée,
   // en conservant la même durée (fallback 3 mois si la durée est indéterminée).
-  const canChainNextSeason = $derived(!!savedClanSeasonEndsAt);
+  const canChainNextSeason = $derived(!!clanSeasonEndsAt);
   function applyChainAfterCurrent() {
-    if (!savedClanSeasonEndsAt) return;
-    const start = new Date(savedClanSeasonEndsAt);
+    if (!clanSeasonEndsAt) return;
+    const start = new Date(clanSeasonEndsAt);
     let durationMs = 1000 * 60 * 60 * 24 * 90; // ~3 mois par défaut
-    if (savedClanSeasonStartsAt) {
-      const d = new Date(savedClanSeasonEndsAt).getTime() - new Date(savedClanSeasonStartsAt).getTime();
+    if (clanSeasonStartsAt) {
+      const d = new Date(clanSeasonEndsAt).getTime() - new Date(clanSeasonStartsAt).getTime();
       if (d > 0) durationMs = d;
     }
     const end = new Date(start.getTime() + durationMs);
@@ -802,11 +605,7 @@ savedBetSettings = {
       });
       if (!res) throw new Error(m.clan_err_cancel_planning());
       
-      savedClanSeasonStartsAt = null;
-      savedClanSeasonEndsAt = null;
-      clanSeasonStartsAt = null;
-      clanSeasonEndsAt = null;
-      setSeasonDates(null, null);
+      applySeasonDates(null, null);
       return true;
     }, { successMessage: m.clan_success_planning_reset() });
   }
@@ -1023,6 +822,8 @@ savedBetSettings = {
     <div class="flex justify-center mt-4">
       <LoadingHint context="clans" />
     </div>
+  {:else if loadFailed}
+    <EmptyState icon="Shield" title={m.clan_load_error()} actionLabel={m.common_retry()} actionIcon="Refresh" onAction={() => void refreshData()} />
   {:else}
     {#if activeTab === 'clans'}
     <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-linear-to-r from-tertiary/10 to-secondary/10 border border-tertiary/20 rounded-xl p-6 px-8 shadow-xs relative overflow-hidden group mb-8">
@@ -1073,7 +874,7 @@ savedBetSettings = {
                 <span class="text-sm font-medium text-on-surface">{m.clan_autoassign_title()}</span>
                 <p class="text-xs text-on-surface-variant">{m.clan_autoassign_desc()}</p>
               </div>
-              <ToggleSwitch checked={clanAutoAssignOnJoin} onToggle={(v) => clanAutoAssignOnJoin = v} disabled={!canManageSettings} />
+              <ToggleSwitch checked={settings.clanAutoAssignOnJoin} onToggle={(v) => settings.clanAutoAssignOnJoin = v} disabled={!canManageSettings} />
             </div>
 
             <div class="flex items-center justify-between pt-4 border-t border-outline-variant/10">
@@ -1081,12 +882,12 @@ savedBetSettings = {
                 <span class="text-sm font-medium text-on-surface">{m.clan_digest_title()}</span>
                 <p class="text-xs text-on-surface-variant">{m.clan_digest_desc()}</p>
               </div>
-              <ToggleSwitch checked={clanWeeklyDigest} onToggle={(v) => clanWeeklyDigest = v} disabled={!canManageSettings} />
+              <ToggleSwitch checked={settings.clanWeeklyDigest} onToggle={(v) => settings.clanWeeklyDigest = v} disabled={!canManageSettings} />
             </div>
 
             <!-- Le bilan est publie dans le QG : sans salon, un clan n'en recevra jamais,
                  et rien ne le dirait sans ce rappel. -->
-            {#if clanWeeklyDigest && clansWithoutHq.length > 0}
+            {#if settings.clanWeeklyDigest && clansWithoutHq.length > 0}
               <div class="flex items-start gap-2.5 rounded-xl bg-warning/8 border border-warning/25 px-4 py-3">
                 <Papicon icon="Warning" size={14} class="text-warning shrink-0 mt-0.5" />
                 <p class="text-xs text-on-surface-variant leading-relaxed">
@@ -1100,7 +901,7 @@ savedBetSettings = {
               <p class="text-xs text-on-surface-variant">{m.clan_points_feed_desc()}</p>
               <SearchableSelect
                 id="clan-points-feed-channel"
-                bind:value={clanPointsFeedChannelId}
+                bind:value={settings.clanPointsFeedChannelId}
                 options={availableChannels
                   .filter((c) => c.type !== 'forum' && c.type !== 'media')
                   .map((c) => ({ id: c.id, name: `#${c.name}` }))}
@@ -1120,7 +921,7 @@ savedBetSettings = {
               <label for="clan-announcement-channel" class="text-xs font-semibold text-on-surface-variant ml-1">{m.clan_announcement_channel_label()}</label>
               <SearchableSelect
                 id="clan-announcement-channel"
-                bind:value={clanAnnouncementChannelId}
+                bind:value={settings.clanAnnouncementChannelId}
                 options={[{ id: '', name: m.clan_option_none_disabled() }, ...availableChannels.map(c => ({ id: c.id, name: `#${c.name}` }))]}
                 placeholder={m.clan_select_channel_placeholder()}
                 disabled={!canManageSettings}
@@ -1134,7 +935,7 @@ savedBetSettings = {
                   <span class="text-sm font-medium text-on-surface">{m.clan_boost_giveaways_title()}</span>
                   <p class="text-xs text-on-surface-variant">{m.clan_boost_giveaways_desc()}</p>
                 </div>
-                <ToggleSwitch checked={clanRewardGiveaway} onToggle={(v) => clanRewardGiveaway = v} disabled={!canManageSettings} />
+                <ToggleSwitch checked={settings.clanRewardGiveaway} onToggle={(v) => settings.clanRewardGiveaway = v} disabled={!canManageSettings} />
               </div>
 
               <div class="flex items-center justify-between">
@@ -1142,7 +943,7 @@ savedBetSettings = {
                   <span class="text-sm font-medium text-on-surface">{m.clan_leader_role_reward_title()}</span>
                   <p class="text-xs text-on-surface-variant">{m.clan_leader_role_reward_desc()}</p>
                 </div>
-                <ToggleSwitch checked={clanRewardLeaderRole} onToggle={(v) => clanRewardLeaderRole = v} disabled={!canManageSettings} />
+                <ToggleSwitch checked={settings.clanRewardLeaderRole} onToggle={(v) => settings.clanRewardLeaderRole = v} disabled={!canManageSettings} />
               </div>
             </div>
           </div>
@@ -1308,8 +1109,9 @@ savedBetSettings = {
                           </button>
                           <button
                             onclick={() => handleDeleteClan(clan)}
+                            disabled={!!taskInProgress}
                             class="p-1.5 hover:bg-error/10 text-error rounded-lg transition-colors cursor-pointer inline-flex"
-                            title={m.clan_delete_title()}
+                            title={taskInProgress ? m.clan_task_running_hint() : m.clan_delete_title()}
                           >
                             <Papicon icon="Trash" size={14} />
                           </button>
@@ -1401,13 +1203,13 @@ savedBetSettings = {
                 <div class="grid grid-cols-3 gap-2">
                   <input aria-label={m.clan_start_date_label()}
                     type="date"
-                    bind:value={startDate}
+                    bind:value={planning.startDate}
                     class="col-span-2 bg-surface-container-high/40 border border-field-border rounded-lg px-3 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all font-medium"
                     disabled={!canManageSettings}
                   />
                   <input aria-label={m.clan_start_time()}
                     type="time"
-                    bind:value={startTime}
+                    bind:value={planning.startTime}
                     class="col-span-1 bg-surface-container-high/40 border border-field-border rounded-lg px-3 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all font-medium"
                     disabled={!canManageSettings}
                   />
@@ -1420,13 +1222,13 @@ savedBetSettings = {
                 <div class="grid grid-cols-3 gap-2">
                   <input aria-label={m.clan_end_date_label()}
                     type="date"
-                    bind:value={endDate}
+                    bind:value={planning.endDate}
                     class="col-span-2 bg-surface-container-high/40 border border-field-border rounded-lg px-3 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all font-medium"
                     disabled={!canManageSettings}
                   />
                   <input aria-label={m.clan_end_time()}
                     type="time"
-                    bind:value={endTime}
+                    bind:value={planning.endTime}
                     class="col-span-1 bg-surface-container-high/40 border border-field-border rounded-lg px-3 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all font-medium"
                     disabled={!canManageSettings}
                   />
@@ -1437,7 +1239,7 @@ savedBetSettings = {
             <div class="p-4 bg-primary/5 border border-primary/20 rounded-xl text-xs text-primary leading-relaxed space-y-1">
               <p class="font-bold flex items-center gap-1.5"><Papicon icon="Lightbulb" size={13} /> {m.clan_auto_renew_title()}</p>
               <p>{m.clan_auto_renew_desc()}</p>
-              {#if savedClanSeasonStartsAt && savedClanSeasonEndsAt}
+              {#if clanSeasonStartsAt && clanSeasonEndsAt}
                 <p class="pt-1 flex items-center gap-1.5 text-primary/90">
                   <Papicon icon="Refresh" size={12} /> {m.clan_auto_renew_active()}
                 </p>
@@ -1452,7 +1254,7 @@ savedBetSettings = {
                   type="button"
                   onclick={handleClearSeasonPlanning}
                   class="px-4 py-2 border border-outline-variant/30 text-on-surface hover:bg-surface-container-high/40 font-semibold text-xs rounded-lg transition-colors cursor-pointer"
-                  disabled={!savedClanSeasonStartsAt && !savedClanSeasonEndsAt && !startDate && !endDate}
+                  disabled={!clanSeasonStartsAt && !clanSeasonEndsAt && !planning.startDate && !planning.endDate}
                 >
                   {m.clan_cancel_planning_btn()}
                 </button>
@@ -1460,7 +1262,7 @@ savedBetSettings = {
                   type="button"
                   onclick={handleSaveSeasonPlanning}
                   class="btn btn-primary btn-sm"
-                  use:explainDisabled={(!startDate) ? m.common_reason_fill_field() : (!endDate) ? m.common_reason_fill_field() : ''}
+                  use:explainDisabled={(!planning.startDate) ? m.common_reason_fill_field() : (!planning.endDate) ? m.common_reason_fill_field() : ''}
                 >
                   {m.clan_save_planning_btn()}
                 </button>
@@ -1488,17 +1290,17 @@ savedBetSettings = {
                   <span class="text-sm font-medium text-on-surface">{m.clan_levelup_gain_title()}</span>
                   <p class="text-xs text-on-surface-variant">{m.clan_levelup_gain_desc()}</p>
                 </div>
-                <ToggleSwitch checked={clanXpFromLevelUp} onToggle={(v) => clanXpFromLevelUp = v} disabled={!canManageSettings} />
+                <ToggleSwitch checked={settings.clanXpFromLevelUp} onToggle={(v) => settings.clanXpFromLevelUp = v} disabled={!canManageSettings} />
               </div>
 
-              {#if clanXpFromLevelUp}
+              {#if settings.clanXpFromLevelUp}
                 <div class="space-y-1.5 pt-2 border-t border-outline-variant/10 animate-in slide-in-from-top-2 duration-200">
                   <label for="clan-xp-levelup-amount" class="text-xs font-semibold text-on-surface-variant block ml-1">{m.clan_levelup_points_label()}</label>
                   <div class="flex items-center gap-2">
                     <input
                       id="clan-xp-levelup-amount"
                       type="number"
-                      bind:value={clanXpPerLevelUp}
+                      bind:value={settings.clanXpPerLevelUp}
                       min="0"
                       class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all font-bold"
                       disabled={!canManageSettings}
@@ -1512,23 +1314,23 @@ savedBetSettings = {
                     <span class="text-sm font-medium text-on-surface">{m.clan_proportional_title()}</span>
                     <p class="text-xs text-on-surface-variant">{m.clan_proportional_desc()}</p>
                   </div>
-                  <ToggleSwitch checked={clanXpLevelUpProportional} onToggle={(v) => clanXpLevelUpProportional = v} disabled={!canManageSettings} />
+                  <ToggleSwitch checked={settings.clanXpLevelUpProportional} onToggle={(v) => settings.clanXpLevelUpProportional = v} disabled={!canManageSettings} />
                 </div>
 
-                {#if clanXpLevelUpProportional}
+                {#if settings.clanXpLevelUpProportional}
                   <div class="space-y-3 pt-2 animate-in slide-in-from-top-2 duration-200">
                     <div class="space-y-1.5">
                       <label for="clan-xp-reference-level" class="text-xs font-semibold text-on-surface-variant block ml-1">{m.clan_reference_level_label()}</label>
                       <input
                         id="clan-xp-reference-level"
                         type="number"
-                        bind:value={clanXpReferenceLevel}
+                        bind:value={settings.clanXpReferenceLevel}
                         min={MIN_CLAN_REFERENCE_LEVEL}
                         max="1000"
                         class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all font-bold"
                         disabled={!canManageSettings}
                       />
-                      <p class="text-2xs text-on-surface-variant ml-1">{m.clan_reference_level_hint({ level: clanXpReferenceLevel, points: clanXpPerLevelUp })}</p>
+                      <p class="text-2xs text-on-surface-variant ml-1">{m.clan_reference_level_hint({ level: settings.clanXpReferenceLevel, points: settings.clanXpPerLevelUp })}</p>
                     </div>
 
                     <div class="rounded-lg border border-outline-variant/10 bg-surface-container-high/20 overflow-hidden">
@@ -1558,17 +1360,17 @@ savedBetSettings = {
                   <span class="text-sm font-medium text-on-surface">{m.clan_boost_gain_title()}</span>
                   <p class="text-xs text-on-surface-variant">{m.clan_boost_gain_desc()}</p>
                 </div>
-                <ToggleSwitch checked={clanXpFromBoost} onToggle={(v) => clanXpFromBoost = v} disabled={!canManageSettings} />
+                <ToggleSwitch checked={settings.clanXpFromBoost} onToggle={(v) => settings.clanXpFromBoost = v} disabled={!canManageSettings} />
               </div>
 
-              {#if clanXpFromBoost}
+              {#if settings.clanXpFromBoost}
                 <div class="space-y-1.5 pt-2 border-t border-outline-variant/10 animate-in slide-in-from-top-2 duration-200">
                   <label for="clan-xp-boost-amount" class="text-xs font-semibold text-on-surface-variant block ml-1">{m.clan_boost_points_label()}</label>
                   <div class="flex items-center gap-2">
                     <input
                       id="clan-xp-boost-amount"
                       type="number"
-                      bind:value={clanXpPerBoost}
+                      bind:value={settings.clanXpPerBoost}
                       min="0"
                       class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all font-bold"
                       disabled={!canManageSettings}
@@ -1708,7 +1510,7 @@ savedBetSettings = {
               <h3 class="text-lg font-semibold flex items-center gap-2"><Papicon icon="Coins" size={18} /> {m.clan_bets_heading()}</h3>
               <p class="text-xs text-on-surface-variant mt-1">{m.clan_bets_desc()}</p>
             </div>
-            <ToggleSwitch checked={betSettings.betsEnabled} onToggle={(v) => betSettings.betsEnabled = v} disabled={!canManageSettings} />
+            <ToggleSwitch checked={settings.betsEnabled} onToggle={(v) => settings.betsEnabled = v} disabled={!canManageSettings} />
           </div>
 
           {#if !clansEnabled}
@@ -1722,7 +1524,7 @@ savedBetSettings = {
               <label for="bet-channel" class="text-xs font-semibold text-on-surface-variant ml-1">{m.clan_bets_channel_label()}</label>
               <SearchableSelect
                 id="bet-channel"
-                bind:value={betSettings.betChannelId}
+                bind:value={settings.betChannelId}
                 options={[{ id: '', name: m.clan_option_none_disabled() }, ...availableChannels.map(c => ({ id: c.id, name: `#${c.name}` }))]}
                 placeholder={m.clan_select_channel_placeholder()}
                 disabled={!canManageSettings}
@@ -1734,7 +1536,7 @@ savedBetSettings = {
               <label for="bet-announcement-channel" class="text-xs font-semibold text-on-surface-variant ml-1">{m.clan_bets_announcement_label()}</label>
               <SearchableSelect
                 id="bet-announcement-channel"
-                bind:value={betSettings.betAnnouncementChannelId}
+                bind:value={settings.betAnnouncementChannelId}
                 options={[{ id: '', name: m.clan_option_none_disabled() }, ...availableChannels.map(c => ({ id: c.id, name: `#${c.name}` }))]}
                 placeholder={m.clan_select_channel_placeholder()}
                 disabled={!canManageSettings}
@@ -1749,7 +1551,7 @@ savedBetSettings = {
               <input
                 id="bet-min-stake"
                 type="number"
-                bind:value={betSettings.betMinStake}
+                bind:value={settings.betMinStake}
                 min={BET_STAKE_FLOOR}
                 max={BET_STAKE_CEILING}
                 class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all font-bold"
@@ -1761,7 +1563,7 @@ savedBetSettings = {
               <input
                 id="bet-max-stake"
                 type="number"
-                bind:value={betSettings.betMaxStake}
+                bind:value={settings.betMaxStake}
                 min={BET_STAKE_FLOOR}
                 max={BET_STAKE_CEILING}
                 class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all font-bold"
@@ -1773,7 +1575,7 @@ savedBetSettings = {
               <input
                 id="bet-max-open"
                 type="number"
-                bind:value={betSettings.betMaxOpenPerMember}
+                bind:value={settings.betMaxOpenPerMember}
                 min="1"
                 max={BET_OPEN_PER_MEMBER_CEILING}
                 class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all font-bold"
@@ -1785,7 +1587,7 @@ savedBetSettings = {
               <input
                 id="bet-window"
                 type="number"
-                bind:value={betSettings.betAcceptWindowHours}
+                bind:value={settings.betAcceptWindowHours}
                 min={BET_ACCEPT_WINDOW_HOURS_MIN}
                 max={BET_ACCEPT_WINDOW_HOURS_MAX}
                 class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all font-bold"
@@ -1836,7 +1638,7 @@ savedBetSettings = {
               id="bet-manager-add"
               bind:value={roleToAdd}
               options={availableRoles
-                .filter((role: { id: string }) => !betSettings.betResolverRoleIds.includes(role.id))
+                .filter((role: { id: string }) => !settings.betResolverRoleIds.includes(role.id))
                 .map((role: { id: string; name: string }) => ({ id: role.id, name: `@${role.name}` }))}
               placeholder={m.clan_bets_managers_add_placeholder()}
               disabled={!canManageSettings}
@@ -1857,7 +1659,7 @@ savedBetSettings = {
                 <span class="text-sm font-medium text-on-surface">{m.clan_bets_allow_pool_title()}</span>
                 <p class="text-xs text-on-surface-variant">{m.clan_bets_allow_pool_desc()}</p>
               </div>
-              <ToggleSwitch checked={betSettings.betAllowPool} onToggle={(v) => betSettings.betAllowPool = v} disabled={!canManageSettings} />
+              <ToggleSwitch checked={settings.betAllowPool} onToggle={(v) => settings.betAllowPool = v} disabled={!canManageSettings} />
             </div>
 
             <div class="flex items-center justify-between gap-4">
@@ -1865,7 +1667,7 @@ savedBetSettings = {
                 <span class="text-sm font-medium text-on-surface">{m.clan_bets_allow_teams_title()}</span>
                 <p class="text-xs text-on-surface-variant">{m.clan_bets_allow_teams_desc()}</p>
               </div>
-              <ToggleSwitch checked={betSettings.betAllowTeams} onToggle={(v) => betSettings.betAllowTeams = v} disabled={!canManageSettings} />
+              <ToggleSwitch checked={settings.betAllowTeams} onToggle={(v) => settings.betAllowTeams = v} disabled={!canManageSettings} />
             </div>
 
             <div class="flex items-center justify-between gap-4">
@@ -1873,7 +1675,7 @@ savedBetSettings = {
                 <span class="text-sm font-medium text-on-surface">{m.clan_bets_allow_open_title()}</span>
                 <p class="text-xs text-on-surface-variant">{m.clan_bets_allow_open_desc()}</p>
               </div>
-              <ToggleSwitch checked={betSettings.betAllowOpen} onToggle={(v) => betSettings.betAllowOpen = v} disabled={!canManageSettings} />
+              <ToggleSwitch checked={settings.betAllowOpen} onToggle={(v) => settings.betAllowOpen = v} disabled={!canManageSettings} />
             </div>
           </div>
 
@@ -1881,7 +1683,7 @@ savedBetSettings = {
             <label for="bet-stake-mode" class="text-xs font-semibold text-on-surface-variant ml-1">{m.clan_bets_stake_mode_label()}</label>
             <select
               id="bet-stake-mode"
-              bind:value={betSettings.betStakeMode}
+              bind:value={settings.betStakeMode}
               class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all"
               disabled={!canManageSettings}
             >
@@ -1897,7 +1699,7 @@ savedBetSettings = {
               <input
                 id="bet-max-participants"
                 type="number"
-                bind:value={betSettings.betMaxParticipants}
+                bind:value={settings.betMaxParticipants}
                 min={BET_PARTICIPANTS_MIN}
                 max={BET_PARTICIPANTS_CEILING}
                 class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all font-bold"
@@ -1911,11 +1713,11 @@ savedBetSettings = {
               <input
                 id="bet-max-sides"
                 type="number"
-                bind:value={betSettings.betMaxSides}
+                bind:value={settings.betMaxSides}
                 min={BET_SIDES_MIN}
                 max={BET_SIDES_CEILING}
                 class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all font-bold"
-                disabled={!canManageSettings || !betSettings.betAllowTeams}
+                disabled={!canManageSettings || !settings.betAllowTeams}
               />
               <p class="text-2xs text-on-surface-variant mt-1">{m.clan_bets_max_sides_desc()}</p>
             </div>
@@ -1928,17 +1730,17 @@ savedBetSettings = {
               <h3 class="text-lg font-semibold flex items-center gap-2"><Papicon icon="Trophy" size={18} /> {m.clan_bets_reward_heading()}</h3>
               <p class="text-xs text-on-surface-variant mt-1">{m.clan_bets_reward_desc()}</p>
             </div>
-            <ToggleSwitch checked={betSettings.betSeasonRewardEnabled} onToggle={(v) => betSettings.betSeasonRewardEnabled = v} disabled={!canManageSettings} />
+            <ToggleSwitch checked={settings.betSeasonRewardEnabled} onToggle={(v) => settings.betSeasonRewardEnabled = v} disabled={!canManageSettings} />
           </div>
 
           <div class="space-y-1.5">
             <label for="bet-reward-role" class="text-xs font-semibold text-on-surface-variant ml-1">{m.clan_bets_reward_role_label()}</label>
             <SearchableSelect
               id="bet-reward-role"
-              bind:value={betSettings.betSeasonRewardRoleId}
+              bind:value={settings.betSeasonRewardRoleId}
               options={availableRoles.map((role: { id: string; name: string }) => ({ id: role.id, name: `@${role.name}` }))}
               placeholder={m.clan_bets_reward_role_placeholder()}
-              disabled={!canManageSettings || !betSettings.betSeasonRewardEnabled}
+              disabled={!canManageSettings || !settings.betSeasonRewardEnabled}
             />
             <p class="text-2xs text-on-surface-variant mt-1">{m.clan_bets_reward_role_desc()}</p>
           </div>
@@ -1949,11 +1751,11 @@ savedBetSettings = {
               <input
                 id="bet-reward-1"
                 type="number"
-                bind:value={betSettings.betRewardTop1}
+                bind:value={settings.betRewardTop1}
                 min="0"
                 max={BET_SEASON_REWARD_CEILING}
                 class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all font-bold"
-                disabled={!canManageSettings || !betSettings.betSeasonRewardEnabled}
+                disabled={!canManageSettings || !settings.betSeasonRewardEnabled}
               />
             </div>
             <div class="space-y-1.5">
@@ -1961,11 +1763,11 @@ savedBetSettings = {
               <input
                 id="bet-reward-2"
                 type="number"
-                bind:value={betSettings.betRewardTop2}
+                bind:value={settings.betRewardTop2}
                 min="0"
                 max={BET_SEASON_REWARD_CEILING}
                 class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all font-bold"
-                disabled={!canManageSettings || !betSettings.betSeasonRewardEnabled}
+                disabled={!canManageSettings || !settings.betSeasonRewardEnabled}
               />
             </div>
             <div class="space-y-1.5">
@@ -1973,11 +1775,11 @@ savedBetSettings = {
               <input
                 id="bet-reward-3"
                 type="number"
-                bind:value={betSettings.betRewardTop3}
+                bind:value={settings.betRewardTop3}
                 min="0"
                 max={BET_SEASON_REWARD_CEILING}
                 class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all font-bold"
-                disabled={!canManageSettings || !betSettings.betSeasonRewardEnabled}
+                disabled={!canManageSettings || !settings.betSeasonRewardEnabled}
               />
             </div>
           </div>
@@ -1990,7 +1792,7 @@ savedBetSettings = {
               <h3 class="text-lg font-semibold flex items-center gap-2"><Papicon icon="AlertTriangle" size={18} class="text-warning" /> {m.clan_bets_debt_heading()}</h3>
               <p class="text-xs text-on-surface-variant mt-1">{m.clan_bets_debt_desc()}</p>
             </div>
-            <ToggleSwitch checked={betSettings.betAllowDebt} onToggle={(v) => betSettings.betAllowDebt = v} disabled={!canManageSettings} />
+            <ToggleSwitch checked={settings.betAllowDebt} onToggle={(v) => settings.betAllowDebt = v} disabled={!canManageSettings} />
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -1999,11 +1801,11 @@ savedBetSettings = {
               <input
                 id="bet-max-debt"
                 type="number"
-                bind:value={betSettings.betMaxDebt}
+                bind:value={settings.betMaxDebt}
                 min="0"
                 max={BET_DEBT_CEILING}
                 class="w-full bg-surface-container-high/40 border border-field-border rounded-lg px-4 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all font-bold"
-                disabled={!canManageSettings || !betSettings.betAllowDebt}
+                disabled={!canManageSettings || !settings.betAllowDebt}
               />
               <p class="text-2xs text-on-surface-variant mt-1">{m.clan_bets_max_debt_desc()}</p>
             </div>
@@ -2013,7 +1815,7 @@ savedBetSettings = {
                 <span class="text-sm font-medium text-on-surface">{m.clan_bets_debt_reset_title()}</span>
                 <p class="text-xs text-on-surface-variant">{m.clan_bets_debt_reset_desc()}</p>
               </div>
-              <ToggleSwitch checked={betSettings.betDebtResetOnSeason} onToggle={(v) => betSettings.betDebtResetOnSeason = v} disabled={!canManageSettings || !betSettings.betAllowDebt} />
+              <ToggleSwitch checked={settings.betDebtResetOnSeason} onToggle={(v) => settings.betDebtResetOnSeason = v} disabled={!canManageSettings || !settings.betAllowDebt} />
             </div>
           </div>
 
@@ -2129,6 +1931,8 @@ savedBetSettings = {
               <button
                 type="button"
                 onclick={() => openConfirmation('reset-all')}
+                disabled={!!taskInProgress}
+                title={taskInProgress ? m.clan_task_running_hint() : undefined}
                 class="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-rose-700 hover:bg-rose-800 text-white font-bold text-xs rounded-lg transition-colors cursor-pointer mt-4"
               >
                 <Papicon icon="Trash" size={14} /> {m.clan_reset_all_btn()}
