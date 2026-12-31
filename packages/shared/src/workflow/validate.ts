@@ -208,7 +208,7 @@ export function validateGraph(
         severity: 'error',
         code: 'EXEC_FORK',
         message: 'Une sortie d\'exécution ne peut être reliée qu\'à un seul nœud.',
-        nodeId: key.split(':')[0],
+        nodeId: key.slice(0, key.lastIndexOf(':')),
       });
     }
   }
@@ -220,7 +220,7 @@ export function validateGraph(
         severity: 'error',
         code: 'DATA_MERGE',
         message: 'Une entrée de données ne peut recevoir qu\'un seul fil.',
-        nodeId: key.split(':')[0],
+        nodeId: key.slice(0, key.lastIndexOf(':')),
       });
     }
   }

@@ -272,6 +272,37 @@ describe('runWorkflow - contrôle de flux', () => {
     expect(calls.map((c) => c.type)).toEqual(['KickMember']);
   });
 
+  test('un cas vide ne décale pas les sorties, numérotées sans lui', async () => {
+    const { effects, calls } = makeEffects();
+    await runWorkflow({
+      graph: graph(
+        [node('t', 'OnSanctionApplied'), node('sw', 'Switch', { cases: ['', 'ban'] }), node('aBan', 'KickMember')],
+        [
+          edge('t', 'next', 'sw', 'exec'),
+          edge('t', 'type', 'sw', 'value'),
+          edge('sw', 'case-0', 'aBan', 'exec'),
+          edge('t', 'member', 'aBan', 'member'),
+        ],
+      ),
+      effects,
+      triggerOutputs: { member, type: 'ban' },
+    });
+
+    expect(calls.map((c) => c.type)).toEqual(['KickMember']);
+  });
+
+  test('une attente démesurée est ramenée à 30 jours', async () => {
+    const { effects } = makeEffects();
+    const outcome = await runWorkflow({
+      graph: graph([node('t', 'OnMemberJoin'), node('d', 'Delay', { seconds: 1e18 })], [edge('t', 'next', 'd', 'exec')]),
+      effects,
+      triggerOutputs: { member },
+      now: () => 0,
+    });
+
+    expect(outcome.status === 'SUSPENDED' && outcome.resumeAt.getTime()).toBe(30 * 86_400_000);
+  });
+
   test('emprunte la sortie Sinon quand aucun cas ne correspond', async () => {
     const { effects, calls } = makeEffects();
     await runWorkflow({

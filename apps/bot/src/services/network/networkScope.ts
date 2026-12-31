@@ -70,6 +70,8 @@ export const LOCAL_MODELS: ReadonlySet<string> = new Set([
   'WellbeingDistressSignal',
   // Fiches confidentielles : comme les dossiers, leurs notes suivent par `profileId`.
   'WellbeingProfile',
+  // Rôle à retirer d'un membre : le retrait se fait sur le serveur du rôle.
+  'WorkflowTemporaryRole',
 ]);
 
 export function isSynced(model: string): boolean {
@@ -186,6 +188,26 @@ export async function lookupNetworkLink(client: Pick<PrismaClient, 'guildNetwork
   });
   const primary = row && row.role !== 'PRIMARY' ? row.network.members[0]?.guildId : undefined;
   return primary ? { primary, localGroups: row!.localGroups } : null;
+}
+
+/**
+ * Serveur principal de chaque serveur en réseau, principal compris. Un filtre
+ * `guildId: { in }` n'est pas redirigé : qui balaie ses serveurs doit y ajouter
+ * leurs principaux.
+ */
+export async function primaryGuilds(client: Pick<PrismaClient, 'guildNetworkMember'>, guildIds: string[]): Promise<Map<string, string>> {
+  const links = await client.guildNetworkMember.findMany({
+    where: { guildId: { in: guildIds } },
+    select: {
+      guildId: true,
+      network: { select: { members: { where: { role: 'PRIMARY' }, select: { guildId: true }, take: 1 } } },
+    },
+  });
+  const primaries = new Map<string, string>();
+  for (const { guildId, network } of links) {
+    if (network.members[0]) primaries.set(guildId, network.members[0].guildId);
+  }
+  return primaries;
 }
 
 /**

@@ -40,10 +40,13 @@ export function infoMenuRow(workflowId: string, nodeId: string, items: InfoMenuI
  * workflow, le nœud ou l'entrée n'existent plus (ou autre serveur).
  */
 export async function resolveInfoMenuAnswer(guildId: string, customId: string, value: string): Promise<string | null> {
-  const [, workflowId, nodeId] = customId.split(':');
+  // L'identifiant de nœud peut contenir « : ».
+  const [, workflowId, ...rest] = customId.split(':');
+  const nodeId = rest.join(':');
   if (!workflowId || !nodeId) return null;
-  const workflow = await prisma.workflow.findUnique({ where: { id: workflowId }, select: { guildId: true, graph: true } });
-  if (!workflow || workflow.guildId !== guildId) return null;
+  // Le serveur dans le filtre, et non comparé après coup : dans un réseau, il est redirigé vers le principal.
+  const workflow = await prisma.workflow.findFirst({ where: { id: workflowId, guildId }, select: { graph: true } });
+  if (!workflow) return null;
   const nodes = (workflow.graph as { nodes?: Array<{ id: string; type: string; config?: Record<string, unknown> }> } | null)?.nodes ?? [];
   const node = nodes.find((n) => n.id === nodeId && n.type === 'SendEmbed');
   const index = Number(value);

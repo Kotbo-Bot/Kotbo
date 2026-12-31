@@ -1,5 +1,5 @@
 import { isModulePaused } from '@kotbo/contracts';
-import { MEMBER_DAYS_TRIGGERS, isMemberDaysTrigger, readMemberDays, cronMatches, hasBlockingIssue, pausedModuleIssues, readTriggerChannelFilter, readTriggerRoleFilter, validateGraph, getNodeDef, wallClockMinuteKey, FUN_GAME_LABELS, SANCTION_TYPE_LABELS, STARBOARD_REMOVAL_LABELS, BAN_APPEAL_DECISION_LABELS, SUGGESTION_STATUS_LABELS, CHANNEL_HEALTH_STATUS_LABELS, FISH_RARITY_LABELS, DROP_REWARD_LABELS, TASK_PRIORITY_LABELS, type WorkflowGraph } from '@kotbo/shared';
+import { MEMBER_DAYS_TRIGGERS, isMemberDaysTrigger, readMemberDays, cronMatches, hasBlockingIssue, pausedModuleIssues, readTriggerChannelFilter, readTriggerRoleFilter, readTriggerThreshold, validateGraph, getNodeDef, wallClockMinuteKey, FUN_GAME_LABELS, SANCTION_TYPE_LABELS, STARBOARD_REMOVAL_LABELS, BAN_APPEAL_DECISION_LABELS, SUGGESTION_STATUS_LABELS, CHANNEL_HEALTH_STATUS_LABELS, FISH_RARITY_LABELS, DROP_REWARD_LABELS, TASK_PRIORITY_LABELS, type WorkflowGraph } from '@kotbo/shared';
 import { currentCascadeDepth, runWithCascadeDepth } from '@kotbo/core';
 import { ChannelType, type Client, type Guild } from 'discord.js';
 import type { Prisma } from '@prisma/client';
@@ -8,10 +8,11 @@ import { logger } from '../../../utils/logger.js';
 import { cache } from '../../../utils/cache.js';
 import { resolveGuildTimezone } from '../../../utils/timezone.js';
 import { isModuleEnabled } from '../../core/moduleGate.js';
+import { lookupNetworkLink, primaryGuilds, resolveDataGuild } from '../../network/networkScope.js';
 import { checkActionAhead, createWorkflowEffects, toChannelValue, toMemberValue, toMessageValue, toRoleValue } from './effects.js';
 import { fixedEntityInputs } from './staticChecks.js';
 import { failureAlertFor, failureAlertLink } from './failureAlert.js';
-import { pruneExpiredCooldowns } from './workflowStore.js';
+import { claimCooldown, pruneExpiredCooldowns } from './workflowStore.js';
 import { crossingRange, nextSweptUntil } from './memberDays.js';
 import { createDryRunEffects, dryRunWorkflow, resolveTestPlan, sampleTriggerOutputs, type DryRunResult, type DryRunSample } from './dryRun.js';
 import { RUN_INFO_KEY, runWorkflow, type ExecutionOutcome, type ExecutionState, type StepRecord } from './engine.js';
@@ -56,13 +57,18 @@ const MAX_CASCADE_DEPTH = 3;
  */
 const TRIGGER_EVENTS_TTL_SECONDS = 60;
 
-/** Préfixe `guild:` : `cache.invalidateGuild` balaie la clé avec le reste. */
-function triggerEventsKey(guildId: string): string {
-  return `guild:${guildId}:workflow-trigger-events`;
+/**
+ * Préfixe `guild:` : `cache.invalidateGuild` balaie la clé avec le reste. La clé
+ * est celle du serveur qui range les automatisations : tout un réseau partage
+ * la même liste, et une modification faite depuis l'un la périme pour tous.
+ */
+async function triggerEventsKey(guildId: string): Promise<string> {
+  const dataGuildId = await resolveDataGuild(guildId, 'Workflow', (id) => lookupNetworkLink(prisma, id));
+  return `guild:${dataGuildId}:workflow-trigger-events`;
 }
 
 async function invalidateTriggerEvents(guildId: string): Promise<void> {
-  await cache.delete(triggerEventsKey(guildId)).catch(() => null);
+  await cache.delete(await triggerEventsKey(guildId)).catch(() => null);
 }
 
 /**
@@ -74,7 +80,7 @@ async function invalidateTriggerEvents(guildId: string): Promise<void> {
  * niveau, et toute écriture sur un workflow la périme.
  */
 async function activeTriggerEvents(guildId: string): Promise<string[]> {
-  const key = triggerEventsKey(guildId);
+  const key = await triggerEventsKey(guildId);
 
   const cached = await cache.get<string[]>(key);
   if (cached) return cached;
@@ -1489,6 +1495,7 @@ async function runAndPersist(
   payload: Record<string, unknown>,
   source: string,
 ): Promise<WorkflowRunResult> {
+  let executionId: string | null = null;
   try {
     const triggerOutputs = await buildTriggerOutputs(guild, workflow.triggerType, payload);
     // Payload inexploitable pour ce déclencheur : rien à faire, ce n'est pas
@@ -1511,6 +1518,21 @@ async function runAndPersist(
     // cran plus loin dans la cascade, ce que `dispatchEvent` relit pour refuser
     // de repartir au-delà de `MAX_CASCADE_DEPTH`.
     const depth = currentCascadeDepth() + 1;
+
+    // Écrite avant d'agir : si le bot s'arrête en route, l'exécution reste
+    // visible, puis `closeInterruptedExecutions` la clôt en échec.
+    ({ id: executionId } = await prisma.workflowExecution.create({
+      data: {
+        workflowId: workflow.id,
+        guildId: guild.id,
+        triggerPayload: payload as never,
+        status: 'RUNNING',
+        context: { triggerOutputs } as never,
+        resumeAt: new Date(Date.now() + RUNNING_LEASE_MS),
+      },
+      select: { id: true },
+    }));
+
     const outcome = await runWithCascadeDepth(depth, () => runWorkflow({
       graph,
       effects: createWorkflowEffects(guild, workflow.id),
@@ -1521,11 +1543,13 @@ async function runAndPersist(
     // contexte : la profondeur voyage donc avec son état, sinon la reprise
     // relancerait la cascade depuis zéro.
     outcome.state.cascadeDepth = depth;
+    outcome.state.originGuildId = guild.id;
 
-    await persistOutcome(workflow.id, guild.id, outcome, payload);
+    await persistOutcome(workflow.id, guild.id, outcome, payload, executionId);
     return outcome.status === 'COMPLETED' ? 'completed' : outcome.status === 'SUSPENDED' ? 'suspended' : 'failed';
   } catch (error) {
     logger.error('Workflow', `Échec du workflow ${workflow.id} sur ${source}:`, error);
+    if (executionId) await failRunningExecution({ id: executionId, workflowId: workflow.id, guildId: guild.id }, String(error));
     return 'failed';
   }
 }
@@ -1576,7 +1600,33 @@ export async function dispatchEvent(
       && matchesTriggerThreshold(graph, payload);
   });
 
-  return Promise.all(eligible.map((workflow) => runAndPersist(guild, workflow, payload, busEvent)));
+  return Promise.all(eligible.map(async (workflow) => (
+    await claimReactionThreshold(workflow, busEvent, payload)
+      ? runAndPersist(guild, workflow, payload, busEvent)
+      : 'skipped'
+  )));
+}
+
+/** shortcut: au-delà, un palier peut repartir sur le même message ; à allonger si de vieux messages sont encore votés. */
+const REACTION_THRESHOLD_MEMORY_SECONDS = 90 * 86_400;
+
+/**
+ * Un palier de réactions ne part qu'une fois par message et par émoji : retirer
+ * puis remettre une réaction le ferait franchir de nouveau à volonté.
+ */
+async function claimReactionThreshold(
+  workflow: { id: string; graph: unknown },
+  busEvent: string,
+  payload: Record<string, unknown>,
+): Promise<boolean> {
+  const threshold = busEvent === 'reaction:add' ? readTriggerThreshold(workflow.graph as WorkflowGraph) : null;
+  if (threshold === null) return true;
+  return claimCooldown(
+    workflow.id,
+    `reaction-threshold:${threshold}`,
+    `${String(payload.messageId)}:${String(payload.emoji)}`,
+    REACTION_THRESHOLD_MEMORY_SECONDS,
+  );
 }
 
 // ============================================================================
@@ -1840,16 +1890,14 @@ export async function persistOutcome(
   guildId: string,
   outcome: ExecutionOutcome,
   triggerPayload: Record<string, unknown>,
-  existingExecutionId?: string,
-): Promise<string> {
+  executionId: string,
+): Promise<void> {
   const suspended = outcome.status === 'SUSPENDED';
 
   // Pour une exécution planifiée, `lastRunAt` est le repère de minute murale lu
-  // par la garde de l'heure d'hiver : l'instant de fin le décalerait. Sur une
-  // reprise, on n'y touche pas : la réservation l'a déjà posé, et l'heure de
-  // reprise (ou le `firedAt` d'origine, vieux de toute l'attente) le fausserait.
-  const firedAt = scheduledFiredAt(triggerPayload);
-  const lastRunAt = !firedAt ? new Date() : existingExecutionId ? undefined : firedAt;
+  // par la garde de l'heure d'hiver : la réservation l'a déjà posé, et
+  // l'instant de fin (ou de reprise) le décalerait.
+  const lastRunAt = scheduledFiredAt(triggerPayload) ? undefined : new Date();
   const failed = outcome.status === 'FAILED';
 
   const data = {
@@ -1862,40 +1910,62 @@ export async function persistOutcome(
     completedAt: suspended ? null : new Date(),
   };
 
-  const executionId = existingExecutionId
-    ? (await prisma.workflowExecution.update({ where: { id: existingExecutionId }, data })).id
-    : (await prisma.workflowExecution.create({
-      data: { workflowId, guildId, triggerPayload: triggerPayload as never, ...data },
-    })).id;
-
+  await prisma.workflowExecution.update({ where: { id: executionId }, data });
   await writeSteps(executionId, outcome.steps);
-
-  // Lu avant la mise à jour, qui l'efface ou le remplace : c'est lui qui dit
-  // si cet échec ouvre une série.
-  const previous = failed
-    ? await prisma.workflow.findUnique({ where: { id: workflowId }, select: { lastError: true, name: true, createdById: true } })
-    : null;
 
   // Les compteurs du workflow ne bougent qu'une fois l'exécution terminée :
   // une suspension n'est ni un succès ni un échec.
   if (!suspended) {
-    await prisma.workflow.update({
-      where: { id: workflowId },
-      data: {
-        runCount: { increment: 1 },
-        successCount: failed ? undefined : { increment: 1 },
-        failureCount: failed ? { increment: 1 } : undefined,
-        lastRunAt,
-        lastError: failed ? outcome.error.slice(0, 500) : null,
-      },
-    });
+    await countRun({ id: executionId, workflowId, guildId }, failed ? outcome.error : null, lastRunAt);
   }
+}
+
+interface ExecutionRef {
+  id: string;
+  workflowId: string;
+  guildId: string;
+}
+
+/** Compte une exécution terminée et, en échec, prévient le créateur. */
+async function countRun(execution: ExecutionRef, error: string | null, lastRunAt?: Date): Promise<void> {
+  const failed = error !== null;
+
+  // Lu avant la mise à jour, qui l'efface ou le remplace : c'est lui qui dit
+  // si cet échec ouvre une série.
+  const previous = failed
+    ? await prisma.workflow.findUnique({ where: { id: execution.workflowId }, select: { lastError: true, name: true, createdById: true } })
+    : null;
+
+  await prisma.workflow.update({
+    where: { id: execution.workflowId },
+    data: {
+      runCount: { increment: 1 },
+      successCount: failed ? undefined : { increment: 1 },
+      failureCount: failed ? { increment: 1 } : undefined,
+      lastRunAt,
+      lastError: failed ? error.slice(0, 500) : null,
+    },
+  });
 
   if (failed && previous) {
-    void alertWorkflowFailure(guildId, workflowId, executionId, previous, outcome.error);
+    void alertWorkflowFailure(execution.guildId, execution.workflowId, execution.id, previous, error);
   }
+}
 
-  return executionId;
+/**
+ * Clôt en échec une exécution encore « en cours », comptée et signalée comme
+ * les autres. `where` resserre la condition ; sans effet si elle n'est plus remplie.
+ */
+async function failRunningExecution(execution: ExecutionRef, error: string, where: Prisma.WorkflowExecutionWhereInput = {}): Promise<void> {
+  try {
+    const { count } = await prisma.workflowExecution.updateMany({
+      where: { ...where, id: execution.id, status: 'RUNNING' },
+      data: { status: 'FAILED', resumeAt: null, completedAt: new Date(), error: error.slice(0, 1000) },
+    });
+    if (count > 0) await countRun(execution, error);
+  } catch (err) {
+    logger.error('Workflow', `Clôture en échec impossible pour l'exécution ${execution.id} :`, err);
+  }
 }
 
 /**
@@ -1958,7 +2028,7 @@ const INTERRUPTED_ERROR =
 /**
  * Clôt les exécutions restées « en cours » au-delà de leur bail.
  *
- * Une reprise marque l'exécution en cours avant de la lancer ; si le bot
+ * L'exécution est marquée en cours avant d'être lancée ou reprise ; si le bot
  * s'arrête à ce moment, personne ne la terminait et elle restait affichée en
  * cours pour toujours. Elle est close en échec plutôt que relancée : une partie
  * de ses actions a pu s'exécuter, et les rejouer donnerait deux fois un rôle ou
@@ -1973,24 +2043,20 @@ async function closeInterruptedExecutions(guildIds: string[]): Promise<void> {
       guildId: { in: guildIds },
       OR: [{ resumeAt: null }, { resumeAt: { lte: now } }],
     },
-    select: { id: true, workflowId: true, resumeAt: true },
+    select: { id: true, workflowId: true, guildId: true, resumeAt: true },
     take: RESUME_BATCH_SIZE,
   });
 
   for (const execution of stale) {
     // Le bail relu fait partie du filtre : une exécution prolongée entre la
     // lecture et l'écriture n'est pas close.
-    const { count } = await prisma.workflowExecution.updateMany({
-      where: { id: execution.id, status: 'RUNNING', resumeAt: execution.resumeAt },
-      data: { status: 'FAILED', resumeAt: null, completedAt: now, error: INTERRUPTED_ERROR },
-    });
-    if (count === 0) continue;
-
-    await prisma.workflow.update({
-      where: { id: execution.workflowId },
-      data: { runCount: { increment: 1 }, failureCount: { increment: 1 }, lastError: INTERRUPTED_ERROR },
-    }).catch(() => null);
+    await failRunningExecution(execution, INTERRUPTED_ERROR, { resumeAt: execution.resumeAt });
   }
+}
+
+/** Serveur où reprendre l'exécution : dans un réseau, sa ligne est rangée sous le principal. */
+function executionGuildId(execution: { guildId: string; context: unknown }): string {
+  return (execution.context as ExecutionState | null)?.originGuildId ?? execution.guildId;
 }
 
 /**
@@ -2008,14 +2074,20 @@ export async function resumePendingExecutions(client: Client): Promise<void> {
   const guildIds = [...client.guilds.cache.keys()];
   if (guildIds.length === 0) return;
 
-  await closeInterruptedExecutions(guildIds);
+  const primaries = await primaryGuilds(prisma, guildIds);
+  const dataGuildIds = [...new Set([...guildIds, ...primaries.values()])];
 
-  const due = await prisma.workflowExecution.findMany({
-    where: { status: 'WAITING', resumeAt: { lte: new Date() }, guildId: { in: guildIds } },
+  await closeInterruptedExecutions(dataGuildIds);
+
+  // Le serveur d'origine n'est connu qu'une fois la ligne lue : on lit plus
+  // large, puis on ne garde que ceux de ce processus.
+  // shortcut: une origine quittée par le bot reste en tête du lot ; une colonne indexée s'impose si elles s'accumulent.
+  const due = (await prisma.workflowExecution.findMany({
+    where: { status: 'WAITING', resumeAt: { lte: new Date() }, guildId: { in: dataGuildIds } },
     include: { workflow: true },
     orderBy: { resumeAt: 'asc' },
-    take: RESUME_BATCH_SIZE,
-  });
+    take: RESUME_BATCH_SIZE * 4,
+  })).filter((execution) => client.guilds.cache.has(executionGuildId(execution))).slice(0, RESUME_BATCH_SIZE);
 
   for (const execution of due) {
     // Une erreur avant la réservation (base indisponible) ne doit pas clore une
@@ -2023,13 +2095,14 @@ export async function resumePendingExecutions(client: Client): Promise<void> {
     // passage suivant.
     let claimed = false;
     try {
-      const guild = client.guilds.cache.get(execution.guildId);
+      const guild = client.guilds.cache.get(executionGuildId(execution));
       if (!guild) continue;
 
-      if (!execution.workflow.enabled) {
+      const moduleOn = await isModuleEnabled(guild.id, 'workflows');
+      if (!execution.workflow.enabled || !moduleOn) {
         await prisma.workflowExecution.updateMany({
           where: { id: execution.id, status: 'WAITING' },
-          data: { status: 'CANCELLED', completedAt: new Date(), error: 'Workflow désactivé pendant l\'attente.' },
+          data: { status: 'CANCELLED', completedAt: new Date(), error: moduleOn ? 'Workflow désactivé pendant l\'attente.' : 'Automatisations désactivées sur le serveur pendant l\'attente.' },
         });
         continue;
       }
@@ -2061,6 +2134,7 @@ export async function resumePendingExecutions(client: Client): Promise<void> {
       // Un second « Attendre » repasse par ici : la profondeur doit survivre à
       // chaque reprise, pas seulement à la première.
       outcome.state.cascadeDepth = depth;
+      outcome.state.originGuildId = guild.id;
 
       await persistOutcome(
         execution.workflowId,
@@ -2072,10 +2146,7 @@ export async function resumePendingExecutions(client: Client): Promise<void> {
     } catch (error) {
       logger.error('Workflow', `Échec de la reprise de l'exécution ${execution.id}:`, error);
       if (!claimed) continue;
-      await prisma.workflowExecution.updateMany({
-        where: { id: execution.id, status: 'RUNNING' },
-        data: { status: 'FAILED', resumeAt: null, completedAt: new Date(), error: String(error).slice(0, 1000) },
-      }).catch(() => null);
+      await failRunningExecution(execution, String(error));
     }
   }
 }

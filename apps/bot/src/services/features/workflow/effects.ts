@@ -1,6 +1,4 @@
-import { resolveTicketRoles, roleMentions } from '../ticketRoles.js';
 import {
-  ChannelType,
   EmbedBuilder,
   PermissionFlagsBits,
   type Guild,
@@ -586,8 +584,11 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
           const member = await resolveMember(guild, inputs.member);
           const nickname = coerceToString(inputs.nickname).slice(0, 32) || null;
           // Annoncé avant l'appel : la mise à jour de Discord peut arriver
-          // avant que la requête ne rende la main.
-          const forget = expectBotNickname(guild.id, member.id, nickname);
+          // avant que la requête ne rende la main. Pas d'annonce sans
+          // changement : elle avalerait le prochain geste identique d'un humain.
+          const forget = (member.nickname ?? '') !== (nickname ?? '').trim()
+            ? expectBotNickname(guild.id, member.id, nickname)
+            : () => {};
           try {
             await member.setNickname(nickname, 'Workflow');
           } catch (error) {
@@ -761,7 +762,7 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
             typeRef: coerceToString(inputs.type),
             channelName: coerceToString(inputs.name),
           });
-          return { channel: toChannelValue(channel) };
+          return { channel };
         }
 
         case 'RenameChannel': {
@@ -907,29 +908,28 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
           const text = Array.from(coerceToString(inputs.text).replace(/\s+/g, ' ').trim()).slice(0, 300).join('');
           if (!text) throw new WorkflowActionError(action, 'la note est vide');
 
-          const where = { guildId_userId: { guildId: guild.id, userId: member.id } };
-          const profile = await prisma.memberProfile.findUnique({ where, select: { moderatorNote: true } });
+          const key = { guildId: guild.id, userId: member.id };
           const line = formatAutomaticNoteLine(text, new Date());
-          const note = appendAutomaticNoteLine(profile?.moderatorNote ?? null, line);
-          if (note === null) {
-            throw new WorkflowActionError(
-              action,
-              `la note de ${member.user.tag} est pleine (${MEMBER_NOTE_MAX_LENGTH} caractères) et ne contient aucune ligne automatique à retirer`,
-            );
+          // L'écriture ne passe que si la note est encore celle qu'on a lue :
+          // le staff ou une autre automatisation a pu y écrire entre-temps.
+          for (let attempt = 0; attempt < 5; attempt += 1) {
+            const { moderatorNote } = await prisma.memberProfile.upsert({
+              where: { guildId_userId: key },
+              update: {},
+              create: { ...key, ...memberProfileIdentity(member), lastSeenAt: new Date() },
+              select: { moderatorNote: true },
+            });
+            const note = appendAutomaticNoteLine(moderatorNote, line);
+            if (note === null) {
+              throw new WorkflowActionError(
+                action,
+                `la note de ${member.user.tag} est pleine (${MEMBER_NOTE_MAX_LENGTH} caractères) et ne contient aucune ligne automatique à retirer`,
+              );
+            }
+            const { count } = await prisma.memberProfile.updateMany({ where: { ...key, moderatorNote }, data: { moderatorNote: note } });
+            if (count > 0) return {};
           }
-
-          await prisma.memberProfile.upsert({
-            where,
-            update: { moderatorNote: note },
-            create: {
-              guildId: guild.id,
-              userId: member.id,
-              ...memberProfileIdentity(member),
-              moderatorNote: note,
-              lastSeenAt: new Date(),
-            },
-          });
-          return {};
+          throw new WorkflowActionError(action, 'la note est modifiée par ailleurs, la ligne n\'a pas pu être ajoutée');
         }
 
         case 'SendLogMessage': {
@@ -959,90 +959,48 @@ export function createWorkflowEffects(guild: Guild, workflowId?: string): Workfl
 }
 
 /**
- * Ouvre un salon de ticket au nom d'un membre.
+ * Ouvre un salon de ticket au nom d'un membre, par le service de tickets : le
+ * salon a ses boutons, l'ouverture est journalisée et annoncée aux abonnés.
  *
- * Le service de tickets historique part d'une interaction Discord, dont un
- * workflow ne dispose pas : on recrée donc ici le strict nécessaire, en
- * réutilisant la catégorie et le rôle staff configurés pour le serveur.
+ * Toujours un salon du serveur, quel que soit le mode du type : l'étape rend ce
+ * salon aux suivantes, qui y écrivent.
  */
 async function createTicketChannel(
   guild: Guild,
   member: GuildMember,
   subject: string,
   options: { typeRef: string; channelName: string },
-): Promise<TextChannel> {
-  const guildConfig = await prisma.guild.findUnique({
-    where: { id: guild.id },
-    select: {
-      ticketCategoryId: true,
-      ticketStaffRoleId: true,
-      ticketStaffRoleIds: true,
-      ticketSupervisorRoleIds: true,
-      ticketPingRoleIds: true,
-      ticketTypes: true,
-      ticketEmbedButtonText: true,
-      ticketEmbedDesc: true,
-    },
+): Promise<ChannelValue> {
+  const action = 'Ouvrir un ticket';
+  const guildConfig = await prisma.guild.findUnique({ where: { id: guild.id } });
+  if (!guildConfig) throw new WorkflowActionError(action, 'serveur non configuré');
+
+  // Import dynamique : le service de tickets est lourd, et peu d'automatisations s'en servent.
+  const { createTicketWorkspace, listTicketPanelTypes } = await import('../ticketService.js');
+  const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
+  const wanted = options.typeRef.trim();
+  // Sans type demandé : catégorie et rôles du serveur, sans rattacher le ticket à un type.
+  const type = wanted
+    ? findTicketType(listTicketPanelTypes(guildConfig, locale), wanted)
+    : { id: '', label: m.y3_ticket_standard_ticket({}, { locale }) };
+  if (!type) throw new WorkflowActionError(action, `type de ticket « ${wanted} » introuvable`);
+
+  const { ticketId } = await createTicketWorkspace(guild.client, {
+    guild,
+    user: { id: member.id, username: member.user.username },
+    ticketType: { ...type, mode: 'CHANNEL', staffServerChannel: false },
+    guildConfig,
+    reason: subject,
+    description: m.x6_wf_ticket_description({}, { locale }),
+    locale,
+    channelName: options.channelName.trim().slice(0, 100) || undefined,
+    // Les étapes suivantes ont besoin du salon tout de suite.
+    queueWhenFull: false,
   });
-
-  // Sans type demandé : catégorie et rôle staff du serveur, comme avant.
-  // Avec un type : ceux du type, qui retombent sur ceux du serveur s'il n'en a pas.
-  let ticketType: { id: string; label: string } | null = null;
-  let categoryId = guildConfig?.ticketCategoryId ?? null;
-  if (options.typeRef.trim()) {
-    const { listTicketPanelTypes } = await import('../ticketService.js');
-    const found = findTicketType(listTicketPanelTypes(guildConfig ?? {}), options.typeRef);
-    if (!found) throw new WorkflowActionError('Ouvrir un ticket', `type de ticket « ${options.typeRef.trim()} » introuvable`);
-    ticketType = { id: found.id, label: found.label };
-    categoryId = found.categoryId ?? categoryId;
-  }
-  const roles = resolveTicketRoles(guildConfig, { ticketTypeId: ticketType?.id });
-  const onGuild = (id: string) => guild.roles.cache.has(id);
-  const accessRoleIds = [...new Set([...roles.staff, ...roles.supervisors])].filter(onGuild);
-  const config = { ticketCategoryId: categoryId, ticketStaffRoleId: roles.staff.find(onGuild) ?? null };
-
-  const channel = await guild.channels.create({
-    name: (options.channelName.trim() || `ticket-${member.user.username}`).slice(0, 100),
-    type: ChannelType.GuildText,
-    parent: config.ticketCategoryId ?? undefined,
-    permissionOverwrites: [
-      { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
-      {
-        id: member.id,
-        allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
-      },
-      ...accessRoleIds.map((id) => ({
-        id,
-        allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
-      })),
-    ],
-  });
-
-  await prisma.ticket.create({
-    data: {
-      guildId: guild.id,
-      channelId: channel.id,
-      mode: 'CHANNEL',
-      userId: member.id,
-      username: member.user.username,
-      reason: subject,
-      description: m.x6_wf_ticket_description({}, { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) }),
-      staffRoleId: config.ticketStaffRoleId ?? null,
-      categoryId: config.ticketCategoryId ?? null,
-      ticketTypeId: ticketType?.id ?? null,
-      ticketTypeLabel: ticketType?.label ?? null,
-    },
-  });
-
-  await channel.send({
-    content: `${member} ${roleMentions(roles.ping.filter(onGuild)) ?? ''}`.trim(),
-    embeds: [
-      new EmbedBuilder()
-        .setColor(0x5865f2)
-        .setTitle('🎫 Ticket ouvert automatiquement')
-        .setDescription(subject),
-    ],
-  }).catch(() => null);
-
-  return channel;
+  const ticket = await prisma.ticket.findUnique({ where: { id: ticketId }, select: { channelId: true } });
+  const channel = ticket?.channelId
+    ? guild.channels.cache.get(ticket.channelId) ?? await guild.channels.fetch(ticket.channelId).catch(() => null)
+    : null;
+  if (!channel) throw new WorkflowActionError(action, 'le salon du ticket est introuvable');
+  return toChannelValue(channel);
 }

@@ -324,6 +324,38 @@ describe('moteur : variables', () => {
   });
 });
 
+describe('variable relue après écriture', () => {
+  test('une condition voit la valeur que l étape précédente vient d écrire', async () => {
+    const memory = memoryEffects();
+    const graph: WorkflowGraph = {
+      nodes: [
+        node('t', 'OnMemberJoin'),
+        node('get', 'GetVariable', { name: 'points' }),
+        node('if0', 'If'),
+        node('add', 'AddToVariable', { name: 'points', amount: 1 }),
+        node('if1', 'If'),
+        node('non', 'KickMember'),
+        node('oui', 'BanMember'),
+        node('bool', 'Compare', { operator: 'gte', b: 1 }),
+      ],
+      edges: [
+        edge('t', 'next', 'if0', 'exec'),
+        edge('get', 'value', 'bool', 'a'),
+        edge('bool', 'result', 'if0', 'condition'),
+        edge('if0', 'false', 'add', 'exec'),
+        edge('add', 'next', 'if1', 'exec'),
+        edge('bool', 'result', 'if1', 'condition'),
+        edge('if1', 'true', 'oui', 'exec'),
+        edge('if1', 'false', 'non', 'exec'),
+      ],
+    };
+
+    await runWorkflow({ graph, effects: memory.effects, triggerOutputs: { member: alice } });
+
+    expect(memory.actions).toEqual(['BanMember']);
+  });
+});
+
 describe('essai à blanc', () => {
   test('ne réserve aucun délai et n écrit aucune variable', async () => {
     const memory = memoryEffects();
@@ -337,6 +369,7 @@ describe('essai à blanc', () => {
     expect(await dry.updateVariable?.('points', 'u1', 'add', 3)).toBe(8);
     expect(await dry.updateVariable?.('points', 'u1', 'set', 1)).toBe(1);
     expect(memory.variables.get('points:u1')).toBe(5);
-    expect(await dry.getVariable?.('points', 'u1')).toBe(5);
+    // La suite de l'essai lit ce qu'il aurait écrit, comme la vraie exécution.
+    expect(await dry.getVariable?.('points', 'u1')).toBe(1);
   });
 });

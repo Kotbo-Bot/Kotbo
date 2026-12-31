@@ -94,6 +94,9 @@ export interface WorkflowEffects {
 
 export type VariableOperation = 'add' | 'set';
 
+/** Au-delà, l'échéance d'un « Attendre » n'a plus de sens, et finit par sortir des dates valides. */
+const MAX_DELAY_SECONDS = 30 * 86_400;
+
 /** Actions qui écrivent une variable, traitées par le moteur et non par `runAction`. */
 const VARIABLE_ACTIONS: Record<string, VariableOperation> = {
   AddToVariable: 'add',
@@ -148,6 +151,11 @@ export interface ExecutionState {
    * repartirait de zéro et sa borne ne l'arrêterait jamais.
    */
   cascadeDepth?: number;
+  /**
+   * Serveur où l'exécution a commencé. Dans un réseau, la ligne est rangée sous
+   * le principal : sans ce repère, la reprise agirait sur lui.
+   */
+  originGuildId?: string;
 }
 
 export type ExecutionOutcome =
@@ -212,6 +220,25 @@ export async function runWorkflow(options: RunOptions): Promise<ExecutionOutcome
   let generation = 0;
   const memo = new Map<string, unknown>();
   const resolving = new Set<string>();
+
+  /** Nœuds de données dont la valeur vient, de près ou de loin, d'une variable. */
+  const variableReaders = new Set(graph.nodes.filter((node) => node.type === 'GetVariable').map((node) => node.id));
+  // Un Set parcourt aussi ce qu'on lui ajoute en route : la boucle suit les fils jusqu'au bout.
+  for (const id of variableReaders) {
+    for (const edge of graph.edges) {
+      const target = edge.source === id ? nodeById.get(edge.target) : undefined;
+      if (target && !resolveNodeInputs(target).some((port) => port.type === 'Exec')) variableReaders.add(target.id);
+    }
+  }
+
+  /** Après une écriture, une variable déjà lue doit être relue, conditions comprises. */
+  function forgetVariables(): void {
+    for (const id of variableReaders) {
+      for (const key of memo.keys()) {
+        if (key.startsWith(`${generation}:${id}:`)) memo.delete(key);
+      }
+    }
+  }
 
   function checkBudget(): void {
     if (state.nodeVisits > budget.maxNodeVisits) {
@@ -398,8 +425,11 @@ export async function runWorkflow(options: RunOptions): Promise<ExecutionOutcome
 
       if (node.type === 'Switch') {
         const value = coerceToString(inputs.value);
-        const cases = Array.isArray(node.config?.cases) ? (node.config.cases as unknown[]) : [];
-        const matched = cases.findIndex((c) => typeof c === 'string' && c === value);
+        // Sans les cas vides, comme `resolveExecOutputs` qui numérote les sorties.
+        const cases = Array.isArray(node.config?.cases)
+          ? (node.config.cases as unknown[]).filter((c) => typeof c === 'string' && c.length > 0)
+          : [];
+        const matched = cases.indexOf(value);
         const handle = matched >= 0 ? `case-${matched}` : 'default';
         const target = execTarget(graph, node.id, handle);
         if (target) state.stack.push({ kind: 'node', nodeId: target });
@@ -434,7 +464,7 @@ export async function runWorkflow(options: RunOptions): Promise<ExecutionOutcome
       }
 
       if (node.type === 'Delay') {
-        const seconds = Math.max(1, coerceToNumber(inputs.seconds ?? node.config?.seconds ?? 60));
+        const seconds = Math.min(MAX_DELAY_SECONDS, Math.max(1, coerceToNumber(inputs.seconds ?? node.config?.seconds ?? 60)));
         const next = execTarget(graph, node.id, 'next');
         // La reprise repartira du nœud suivant : le Delay lui-même est consommé.
         if (next) state.stack.push({ kind: 'node', nodeId: next });
@@ -461,6 +491,7 @@ export async function runWorkflow(options: RunOptions): Promise<ExecutionOutcome
           });
           throw error;
         }
+        if (VARIABLE_ACTIONS[node.type]) forgetVariables();
         for (const [outId, outValue] of Object.entries(outputs)) {
           memo.set(`${generation}:${node.id}:${outId}`, outValue);
         }

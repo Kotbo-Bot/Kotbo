@@ -2104,6 +2104,8 @@ export type TicketWorkspaceParams = {
    * le ticket en file d'attente.
    */
   queueWhenFull?: boolean;
+  /** Nom du salon choisi par l'appelant ; sinon celui tiré du pseudo. Mode salon seulement. */
+  channelName?: string;
 };
 
 type TicketWorkspaceResult = {
@@ -2593,7 +2595,7 @@ async function buildTicketWorkspace(
       : null;
 
     const cleanedUsername = user.username.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || 'membre';
-    const channelName = `ticket-${cleanedUsername}`;
+    const channelName = params.channelName || `ticket-${cleanedUsername}`;
 
     // Verrouille, le salon reste visible pour l'auteur comme pour le staff :
     // seule l'ecriture est refusee, et il faut la refuser explicitement car
@@ -2643,7 +2645,7 @@ async function buildTicketWorkspace(
       guildId,
       channelId: ticketChannel.id,
       mode: 'CHANNEL',
-      ticketTypeId: ticketType.id,
+      ticketTypeId: ticketType.id || null,
       ticketTypeLabel: ticketType.label,
       staffRoleId: staffRoleForOverwrite,
       categoryId: ticketCategoryId,

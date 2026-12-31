@@ -64,6 +64,11 @@ const ENTITY_TYPES = new Set(['Member', 'Role', 'Channel', 'Message']);
  * l'essai doit montrer, et la validation du graphe ne peut pas le voir.
  */
 export function createDryRunEffects(real: WorkflowEffects, sample: DryRunSample): WorkflowEffects {
+  // Variables que l'essai aurait écrites : la suite doit les lire comme en vrai.
+  const written = new Map<string, number>();
+  const readVariable = async (name: string, subject: string): Promise<number> => (
+    written.get(`${name}:${subject}`) ?? (real.getVariable ? await real.getVariable(name, subject) : 0)
+  );
   return {
     getRole: (roleId) => real.getRole(roleId),
     getChannel: (channelId) => real.getChannel(channelId),
@@ -75,12 +80,12 @@ export function createDryRunEffects(real: WorkflowEffects, sample: DryRunSample)
     // Un essai ne réserve aucun délai : il passe toujours, sans gêner le
     // prochain vrai déclenchement.
     claimCooldown: async () => true,
-    getVariable: async (name, subject) => (real.getVariable ? real.getVariable(name, subject) : 0),
+    getVariable: readVariable,
     // Calcule la valeur qui serait écrite, à partir de la vraie, sans l'écrire.
     async updateVariable(name, subject, operation, amount) {
-      if (operation === 'set') return amount;
-      const current = real.getVariable ? await real.getVariable(name, subject) : 0;
-      return current + amount;
+      const value = operation === 'set' ? amount : (await readVariable(name, subject)) + amount;
+      written.set(`${name}:${subject}`, value);
+      return value;
     },
     async runAction(type, inputs) {
       const def = getNodeDef(type);

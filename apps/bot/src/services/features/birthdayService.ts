@@ -22,6 +22,7 @@ import {
 import { kotboEventBus } from '@kotbo/core';
 import type { BirthdayConfig, Prisma } from '@prisma/client';
 import prisma from '../../utils/db.js';
+import { primaryGuilds } from '../network/networkScope.js';
 import { logger } from '../../utils/logger.js';
 import { resolveGuildTimezone } from '../../utils/timezone.js';
 import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
@@ -599,26 +600,6 @@ async function fetchPresentMembers(guild: Guild, userIds: string[]): Promise<Map
 }
 
 /**
- * Serveur principal de chaque serveur en réseau, principal compris. Un filtre
- * `guildId: { in }` n'est pas redirigé (cf. `networkScope.ts`), or les dates
- * d'un réseau sont toutes rangées sous son principal.
- */
-async function primaryGuilds(guildIds: string[]): Promise<Map<string, string>> {
-  const links = await prisma.guildNetworkMember.findMany({
-    where: { guildId: { in: guildIds } },
-    select: {
-      guildId: true,
-      network: { select: { members: { where: { role: 'PRIMARY' }, select: { guildId: true }, take: 1 } } },
-    },
-  });
-  const primaries = new Map<string, string>();
-  for (const { guildId, network } of links) {
-    if (network.members[0]) primaries.set(guildId, network.members[0].guildId);
-  }
-  return primaries;
-}
-
-/**
  * Balayage périodique : fête les anniversaires du jour à l'heure choisie, dans
  * le fuseau de chaque serveur, prévient le staff la veille et tient le
  * calendrier à jour. Seuls les serveurs de ce processus sont traités, le rôle
@@ -628,7 +609,7 @@ export async function celebrateBirthdays(client: Client, now = new Date()): Prom
   const guildIds = [...client.guilds.cache.keys()];
   if (guildIds.length === 0) return;
 
-  const primaries = await primaryGuilds(guildIds);
+  const primaries = await primaryGuilds(prisma, guildIds);
   const dataGuildIds = [...new Set(guildIds.map((guildId) => primaries.get(guildId) ?? guildId))];
   const rows = await prisma.memberBirthday.findMany({
     where: { guildId: { in: dataGuildIds }, OR: candidateDates(now), ...notCelebratedYet(now) },

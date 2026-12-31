@@ -76,6 +76,9 @@ describe('LOCAL_MODELS', () => {
   test('la mémoire des salons reste à son serveur : la synchro y marque les absents', () => {
     expect(isSynced('GuildChannelRecord')).toBe(false);
   });
+  test('un rôle temporaire se retire sur le serveur qui l\'a donné', () => {
+    expect(isSynced('WorkflowTemporaryRole')).toBe(false);
+  });
   test('le message de bienvenue désigne un salon : il reste à son serveur', () => {
     expect(isSynced('WelcomeMessage')).toBe(false);
   });

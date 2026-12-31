@@ -68,8 +68,9 @@ export function buttonRow(workflowId: string, nodeId: string, buttons: WorkflowB
 export async function resolveWorkflowButton(guildId: string, customId: string): Promise<WorkflowButton | null> {
   const parsed = parseButtonCustomId(customId);
   if (!parsed) return null;
-  const workflow = await prisma.workflow.findUnique({ where: { id: parsed.workflowId }, select: { guildId: true, graph: true } });
-  if (!workflow || workflow.guildId !== guildId) return null;
+  // Le serveur dans le filtre, et non comparé après coup : dans un réseau, il est redirigé vers le principal.
+  const workflow = await prisma.workflow.findFirst({ where: { id: parsed.workflowId, guildId }, select: { graph: true } });
+  if (!workflow) return null;
   const nodes = (workflow.graph as { nodes?: Array<{ id: string; type: string; config?: Record<string, unknown> }> } | null)?.nodes ?? [];
   const node = nodes.find((n) => n.id === parsed.nodeId && SENDING_NODES.has(n.type));
   if (!node) return null;
