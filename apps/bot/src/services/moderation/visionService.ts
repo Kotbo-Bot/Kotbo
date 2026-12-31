@@ -785,13 +785,12 @@ export async function decideVisionReview(client: Client, reviewId: string, decid
 
   // Sanction tardive : l'image est confirmée, son auteur est traité comme s'il
   // avait été attrapé du premier coup.
-  const guild = client.guilds.cache.get(review.guildId);
+  // En réseau la fiche est rangée sous le serveur principal : le salon de l'image dit où agir.
+  const channel = await client.channels.fetch(review.channelId).catch(() => null);
+  const guild = channel && 'guild' in channel ? channel.guild : client.guilds.cache.get(review.guildId);
   if (!guild) return { ok: true, status: 'CONFIRMED' };
-  if (review.messageId) {
-    const channel = await guild.channels.fetch(review.channelId).catch(() => null);
-    if (channel?.isTextBased()) await channel.messages.delete(review.messageId).catch(() => null);
-  }
-  const config = await getRaidProtectionConfig(review.guildId);
+  if (review.messageId && channel?.isTextBased()) await channel.messages.delete(review.messageId).catch(() => null);
+  const config = await getRaidProtectionConfig(guild.id);
   const list = review.listId ? await prisma.visionList.findUnique({ where: { id: review.listId } }) : null;
   const { action, durationMin } = config ? sanctionFor(config, list ?? undefined) : { action: 'TIMEOUT' as AutoSanction, durationMin: 1440 };
   const user = await client.users.fetch(review.authorId).catch(() => null);
