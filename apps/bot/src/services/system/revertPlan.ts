@@ -53,7 +53,8 @@ export type MemberRole = { id: string; name: string };
 export type RevertAction =
   | { verb: 'unban'; userId: string; name: string }
   | { verb: 'delete_channel' | 'delete_role' | 'delete_webhook' | 'delete_emoji'; id: string; name: string }
-  | { verb: 'create_role' | 'create_channel'; oldId: string; name: string; body: Body; gaps: RevertGap[] }
+  | { verb: 'create_role'; oldId: string; name: string; body: Body; gaps: RevertGap[] }
+  | { verb: 'create_channel'; oldId: string; name: string; body: Body; gaps: RevertGap[] }
   | { verb: 'update_role' | 'update_channel' | 'move_channel'; id: string; name: string; patch: Body }
   /** `state` null : la surcharge n'existait pas. Un champ absent garde sa valeur actuelle. */
   | { verb: 'permissions'; channelId: string; targetId: string; targetType: 0 | 1; state: { allow?: string; deny?: string } | null; name: string }

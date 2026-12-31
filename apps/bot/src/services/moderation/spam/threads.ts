@@ -75,7 +75,7 @@ export async function handleThreadSpam(thread: AnyThreadChannel): Promise<void> 
   const deleted = results.filter((r) => !r.failure).map((r) => `• ${r.item.name}`);
   const failed = results.filter((r) => r.failure).map((r) => `• <#${r.item.id}> ${r.item.name} : ${r.failure}`);
 
-  let sanction = m.threadspam_delete_only({}, o);
+  let sanction: string = m.threadspam_delete_only({}, o);
   const action = normalizeAutoSanction(config.threadSpamAction, 'DELETE');
   const user = member?.user ?? (await client.users.fetch(ownerId).catch(() => null));
   if (burst && action !== 'DELETE' && user) {

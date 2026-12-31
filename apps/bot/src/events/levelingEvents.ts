@@ -19,7 +19,7 @@ export function registerLevelingListener(client: Client) {
   voiceXpInterval = setInterval(async () => {
     if (isInstanceBlocked()) return;
     try {
-      const xpPromises: Promise<void>[] = [];
+      const xpPromises: Promise<unknown>[] = [];
 
       for (const [guildId, guild] of client.guilds.cache) {
         const config = await getOrCreateLevelConfig(guildId).catch(() => null);
