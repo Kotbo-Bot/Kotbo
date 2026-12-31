@@ -1,5 +1,6 @@
 import * as m from '../lib/paraglide/messages.js';
 import { getCachedGuild } from './cache.js';
+import { getClient } from './client.js';
 
 export type BotLocale = 'fr' | 'en';
 
@@ -45,7 +46,17 @@ export async function resolveGuildLocale(
     );
     if (explicit) return explicit;
   }
-  return normalizeLocale(discordGuildLocale) ?? FALLBACK_LOCALE;
+  return normalizeLocale(discordGuildLocale ?? cachedDiscordLocale(guildId)) ?? FALLBACK_LOCALE;
+}
+
+/** Langue déclarée du serveur, pour les appelants qui n'ont que son identifiant. */
+function cachedDiscordLocale(guildId: string | null | undefined): string | null {
+  if (!guildId) return null;
+  try {
+    return getClient().guilds.cache.get(guildId)?.preferredLocale ?? null;
+  } catch {
+    return null; // Client pas encore prêt.
+  }
 }
 
 /**
