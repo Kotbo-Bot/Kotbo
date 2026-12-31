@@ -1108,16 +1108,6 @@ async function resolveRaid(
   await panel.publishRaidSummary(client, raid, await listRaidTeams(raid.id), earlyReason);
 }
 
-/** Raid en cours dont les points iront aux clans. */
-async function getOpenClanRaid(guildId: string) {
-  const open = await getOpenRaid(guildId);
-  return open && asRaidTeamMode(open.teamMode) === 'CLAN' ? open : null;
-}
-
-export async function hasOpenClanRaid(guildId: string): Promise<boolean> {
-  return (await getOpenClanRaid(guildId)) !== null;
-}
-
 /**
  * Solde le raid en cours avant l'heure, à la clôture d'une saison de clans.
  *
@@ -1132,8 +1122,8 @@ export async function hasOpenClanRaid(guildId: string): Promise<boolean> {
  * les saisons, et le fermer serait un dégât gratuit.
  */
 export async function settleRaidForSeasonEnd(client: Client, guildId: string): Promise<boolean> {
-  const open = await getOpenClanRaid(guildId);
-  if (!open) return false;
+  const open = await getOpenRaid(guildId);
+  if (!open || asRaidTeamMode(open.teamMode) !== 'CLAN') return false;
 
   const config = await getOrCreateEconomyConfig(guildId);
   await resolveRaid(client, open, config.raidAnnounce, 'SEASON');

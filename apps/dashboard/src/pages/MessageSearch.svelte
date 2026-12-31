@@ -2,9 +2,6 @@
   import AiAssist from '../lib/components/AiAssist.svelte';
   import ChannelSelect from '../lib/components/ChannelSelect.svelte';
   import { onMount, onDestroy } from "svelte";
-  import { router } from "tinro";
-  import { pageTabItems } from "../lib/config/pageTabs";
-  import { activePageTab, openPageTab } from "../lib/tabRouting";
   import { dashboardStore } from "../lib/stores/dashboard.svelte";
   import { toast } from "../lib/stores/toast.svelte";
   import {
@@ -57,6 +54,7 @@
   let includeDeleted = $state(false);
   let order = $state<"desc" | "asc">("desc");
   let showFilters = $state(false);
+  let tab = $state("search");
 
   // Config / stats
   let channels = $state<
@@ -88,8 +86,6 @@
   const isAdmin = $derived(
     dashboardStore.state.access?.canManageSettings === true,
   );
-  const tabItems = $derived(pageTabItems("/message-search", (id) => id !== "settings" || isAdmin));
-  const tab = $derived(activePageTab("/message-search", tabItems, $router.path));
 
   const activeFilters = $derived(
     [
@@ -327,9 +323,12 @@
       {#if isAdmin}
         <Tabs
           label={m.ms_page_title()}
-          tabs={tabItems}
+          tabs={[
+            { id: "search", label: m.ms_tab_search() },
+            { id: "settings", label: m.ms_tab_settings() },
+          ]}
           active={tab}
-          onchange={(id) => openPageTab("/message-search", tabItems, id)}
+          onchange={(id) => (tab = id)}
         />
       {/if}
 

@@ -2,8 +2,6 @@
   import { onDestroy, onMount, untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { router } from 'tinro';
-  import { pageTabItems } from '../lib/config/pageTabs';
-  import { activePageTab, openPageTab } from '../lib/tabRouting';
   import {
     REPUTATION_COINS_PER_REP,
     REPUTATION_DAILY_LIMIT,
@@ -54,13 +52,14 @@
   import Callout from '../lib/components/ui/Callout.svelte';
   import Button from '../lib/components/ui/Button.svelte';
   import Field from '../lib/components/ui/Field.svelte';
-  import Tabs from '../lib/components/ui/Tabs.svelte';
+  import Tabs, { type TabItem } from '../lib/components/ui/Tabs.svelte';
   import FilterPills from '../lib/components/ui/FilterPills.svelte';
   import { m, dateLocale } from '../lib/i18n';
   import { DEFAULT_REPUTATION_CONFIG } from '../lib/reputationData';
 
   type Tab = 'overview' | 'history' | 'tiers' | 'settings';
 
+  let activeTab = $state<Tab>('overview');
   let loading = $state(true);
   let data = $state<ReputationData | null>(null);
   let period = $state<ReputationPeriod>('all');
@@ -187,12 +186,12 @@
     [...config.tiers].filter((tier) => tier.roleId).sort((a, b) => b.threshold - a.threshold)[0] ?? null
   );
 
-  const tabItems = $derived(pageTabItems('/reputation', undefined, {
-    tiers: tiersError ? m.rep_tab_to_fix() : undefined,
-    settings: !settingsValid ? m.rep_tab_to_fix() : configDirty ? m.rep_tab_modified() : undefined,
-  }));
-  const activeTab = $derived(activePageTab('/reputation', tabItems, $router.path) as Tab);
-  const openTab = (id: Tab) => openPageTab('/reputation', tabItems, id);
+  const tabItems = $derived<TabItem[]>([
+    { id: 'overview', label: m.rep_tab_overview(), icon: 'Crown' },
+    { id: 'history', label: m.rep_tab_history(), icon: 'Clock' },
+    { id: 'tiers', label: m.rep_tab_tiers(), icon: 'Award', badge: tiersError ? m.rep_tab_to_fix() : undefined },
+    { id: 'settings', label: m.rep_tab_settings(), icon: 'Gears', badge: !settingsValid ? m.rep_tab_to_fix() : configDirty ? m.rep_tab_modified() : undefined },
+  ]);
 
   const periodOptions = $derived([
     { value: 'week' as const, label: m.rep_period_week() },
@@ -305,7 +304,7 @@
 
   function showMemberHistory(userId: string, name: string | null) {
     historyMember = { id: userId, name: name || userId };
-    openTab('history');
+    activeTab = 'history';
     void loadHistory(true);
   }
 
@@ -486,7 +485,7 @@
   <!-- Sur grand écran, l'état du module reste à côté du contenu, quel que soit l'onglet. -->
   <div class="lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-6">
     <div class="min-w-0">
-      <Tabs label={m.rep_tabs_label()} tabs={tabItems} active={activeTab} onchange={(id) => openTab(id as Tab)} class="mb-6" />
+      <Tabs label={m.rep_tabs_label()} tabs={tabItems} active={activeTab} onchange={(id) => activeTab = id as Tab} class="mb-6" />
 
       {#if loading}
         <div class="space-y-6">
@@ -507,7 +506,7 @@
             <Callout variant="info" title={m.rep_advice_no_tiers_title()}>
               <p>{m.rep_advice_no_tiers_desc()}</p>
               {#snippet actions()}
-                <Button size="sm" icon="Award" onclick={() => openTab('tiers')}>{m.rep_advice_no_tiers_action()}</Button>
+                <Button size="sm" icon="Award" onclick={() => activeTab = 'tiers'}>{m.rep_advice_no_tiers_action()}</Button>
               {/snippet}
             </Callout>
           {/if}

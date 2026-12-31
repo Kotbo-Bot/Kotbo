@@ -32,16 +32,6 @@ function homeTasks(): HomeTasksData {
   return {
     tasks: [
       {
-        key: 'broken_references',
-        severity: 'critical',
-        count: 2,
-        href: '/clans',
-        preview: [
-          { id: 'clan:clan-1:hq', label: 'Clan Phénix · QG', href: '/clans' },
-          { id: 'birthdays:channel', label: 'Anniversaires · salon des annonces', href: '/birthdays' },
-        ],
-      },
-      {
         key: 'tickets_unclaimed',
         severity: 'warning',
         count: 2,

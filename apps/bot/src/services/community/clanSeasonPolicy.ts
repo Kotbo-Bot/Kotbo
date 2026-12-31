@@ -15,16 +15,6 @@ export interface SeasonContribution {
   xp: number;
 }
 
-/** Points de la saison une fois les mises des paris ouverts rendues, comme la clôture le fait. */
-export function withRefunds(contributions: SeasonContribution[], refunds: SeasonContribution[]): SeasonContribution[] {
-  const merged = new Map<string, SeasonContribution>();
-  for (const { clanId, userId, xp } of [...contributions, ...refunds]) {
-    const key = `${clanId}:${userId}`;
-    merged.set(key, { clanId, userId, xp: (merged.get(key)?.xp ?? 0) + xp });
-  }
-  return [...merged.values()];
-}
-
 export interface ClanSeasonResults<T> {
   /** Clans au meilleur total : plusieurs en cas d'égalité, aucun si personne n'a marqué. */
   winners: T[];

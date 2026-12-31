@@ -45,7 +45,6 @@ import {
   type TextChannel,
 } from 'discord.js';
 import { Prisma } from '@prisma/client';
-import type { SeasonContribution } from './clanSeasonPolicy.js';
 import type { ClanBet, ClanBetParticipant } from '@prisma/client';
 import {
   BET_PARTICIPANTS_MIN,
@@ -96,7 +95,7 @@ export type BetStatus =
   | 'EXPIRED';
 
 /** États dans lesquels un pari occupe encore une place dans le quota d'un membre. */
-const OPEN_STATUSES: BetStatus[] = ['PENDING', 'LOCKED', 'ACTIVE'];
+export const OPEN_STATUSES: BetStatus[] = ['PENDING', 'LOCKED', 'ACTIVE'];
 
 /**
  * Prévient les tableaux de bord ouverts qu'un pari a bougé.
@@ -2237,37 +2236,6 @@ export async function getEngagedBetCreditTotal(guildId: string): Promise<number>
 // ─── Balayage ────────────────────────────────────────────────────────────────
 
 /**
- * Paris que la clôture d'une saison solde.
- *
- * Volontairement sans filtre de saison : un pari resté ouvert dont la saison
- * ne correspond plus survivrait à toutes les clôtures suivantes.
- */
-function betsSettledAtSeasonEnd(guildId: string): Prisma.ClanBetWhereInput {
-  return {
-    guildId,
-    OR: [
-      { status: { in: ['PENDING', 'ACTIVE'] } },
-      // Les verrous orphelins sont soldés ici aussi : les laisser passer la
-      // clôture reviendrait à perdre définitivement les points qu'ils tiennent.
-      { status: 'LOCKED', updatedAt: { lt: new Date(Date.now() - LOCKED_GRACE_MS) } },
-    ],
-  };
-}
-
-/** Ce que la clôture rendrait maintenant : paris ouverts et mises de la saison qui reviennent aux clans. */
-export async function previewSeasonRefunds(guildId: string, season: number): Promise<{ openBets: number; refunds: SeasonContribution[] }> {
-  const bet = betsSettledAtSeasonEnd(guildId);
-  const [openBets, stakes] = await Promise.all([
-    prisma.clanBet.count({ where: bet }),
-    prisma.clanBetParticipant.findMany({
-      where: { status: 'JOINED', escrow: { gt: 0 }, clanId: { not: null }, bet: { ...bet, season } },
-      select: { clanId: true, userKey: true, escrow: true },
-    }),
-  ]);
-  return { openBets, refunds: stakes.flatMap(({ clanId, userKey, escrow }) => (clanId ? [{ clanId, userId: userKey, xp: escrow }] : [])) };
-}
-
-/**
  * Solde tous les paris ouverts avant la clôture d'une saison.
  *
  * Un pari ne doit jamais enjamber une fin de saison. Les mises sont prélevées
@@ -2277,8 +2245,18 @@ export async function previewSeasonRefunds(guildId: string, season: number): Pro
  * pour que la saison se ferme avec les points rendus à leurs propriétaires.
  */
 export async function settleOpenBetsForSeason(client: Client, guildId: string, season: number): Promise<number> {
+  // Volontairement sans filtre de saison : un pari resté ouvert dont la saison
+  // ne correspond plus survivrait à toutes les clôtures suivantes.
   const open = await prisma.clanBet.findMany({
-    where: betsSettledAtSeasonEnd(guildId),
+    where: {
+      guildId,
+      OR: [
+        { status: { in: ['PENDING', 'ACTIVE'] } },
+        // Les verrous orphelins sont soldés ici aussi : les laisser passer la
+        // clôture reviendrait à perdre définitivement les points qu'ils tiennent.
+        { status: 'LOCKED', updatedAt: { lt: new Date(Date.now() - LOCKED_GRACE_MS) } },
+      ],
+    },
     select: { id: true, status: true },
   });
 

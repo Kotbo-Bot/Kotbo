@@ -1,7 +1,4 @@
 <script lang="ts">
-  import { router } from 'tinro';
-  import { pageTabItems } from '../lib/config/pageTabs';
-  import { activePageTab, openPageTab } from '../lib/tabRouting';
   import { userPrefs } from '../lib/stores/userPreferences.svelte';
   import { dateLocale, m } from '../lib/i18n';
   import { errorMessage } from '@kotbo/shared';
@@ -106,6 +103,9 @@
     { id: 'documents', label: m.wb_attachments_title(), icon: 'Paperclip', badge: (selectedCase.attachments ?? []).length || undefined },
   ] : []);
   type ListFilter = WbCaseFilter | 'trash';
+  let activeTab = $state<Tab>('cases');
+  /** L'onglet d'arrivée n'est choisi qu'au premier chargement : un rechargement ne déplace personne. */
+  let initialTabChosen = false;
   /** Fiche à ouvrir à l'arrivée sur l'onglet Fiches, depuis un lien. */
   let profileSubjectId = $state<string | null>(null);
   let caseFilter = $state<ListFilter>('active');
@@ -383,23 +383,24 @@
     event.preventDefault();
   }
 
-  /** Onglets ouverts selon la place dans la cellule ; module éteint, il ne reste que l'accueil et les réglages. */
-  function tabVisible(id: string): boolean {
-    if (!status) return false;
-    if (id === 'cases') return true;
-    if (id === 'settings') return status.canConfigure;
-    if (!status.enabled) return false;
-    return status.isTeamMember || ((id === 'stats' || id === 'access') && status.isDirector);
-  }
-  const tabItems = $derived(pageTabItems('/wellbeing', tabVisible, {
-    cases: status?.enabled && status.hasCaseAccess ? stats.active || undefined : undefined,
-    resources: resources.length || undefined,
-    access: pendingLogs.length || undefined,
-  }));
-  // Sans onglet dans l'adresse, on arrive sur le premier : les personnes suivies pour la
-  // cellule, les dossiers pour les autres. Un onglet retiré (droits changés, module éteint) y ramène.
-  const activeTab = $derived(activePageTab('/wellbeing', tabItems, $router.path) as Tab);
-  const openTab = (id: Tab) => openPageTab('/wellbeing', tabItems, id);
+  const tabItems = $derived.by<TabItem[]>(() => {
+    if (!status) return [];
+    const on = status.enabled;
+    return [
+      ...(on && status.isTeamMember ? [{ id: 'profiles', label: m.wb_tab_profiles(), icon: 'StickyNote' }] : []),
+      { id: 'cases', label: m.wb_tab_cases(), icon: 'folder', badge: on && status.hasCaseAccess ? stats.active || undefined : undefined },
+      ...(on && (status.isTeamMember || status.isDirector) ? [{ id: 'stats', label: m.wb_tab_stats(), icon: 'BarChart3' }] : []),
+      ...(on && status.isTeamMember ? [{ id: 'resources', label: m.wb_tab_resources(), icon: 'heart', badge: resources.length || undefined }] : []),
+      ...(on && status.isTeamMember ? [{ id: 'custom', label: m.wb_tab_custom(), icon: 'SlidersHorizontal' }] : []),
+      ...(on && (status.isDirector || status.isTeamMember) ? [{ id: 'access', label: m.wb_tab_access(), icon: 'eye', badge: pendingLogs.length || undefined }] : []),
+      ...(status.canConfigure ? [{ id: 'settings', label: m.wb_tab_settings(), icon: 'settings' }] : []),
+    ];
+  });
+
+  // Un onglet retiré (droits changés, module éteint) ramène aux dossiers.
+  $effect(() => {
+    if (tabItems.length > 0 && !tabItems.some((tab) => tab.id === activeTab)) activeTab = 'cases';
+  });
 
 
   // Bilan : relu à chaque ouverture de l'onglet, il ne coûte qu'une requête.
@@ -438,16 +439,17 @@
       status = await stRes.json();
       boardStages = status?.boardColumns ?? [];
       wbCustom.value = status?.customization ?? WB_EMPTY_CUSTOMIZATION;
-      // Lien direct (accueil, « Mes échéances ») : `?case=` ouvre ce dossier. Lu avant de
-      // changer d'onglet, qui remplace l'adresse.
-      const linked = new URLSearchParams(window.location.search).get('case');
-      if (linked) openTab('cases');
+      // La cellule arrive sur ses personnes suivies ; un lien vers un dossier ramène aux dossiers.
+      if (status?.isTeamMember && !new URLSearchParams(window.location.search).has('case') && activeTab === 'cases' && !initialTabChosen) {
+        activeTab = 'profiles';
+      }
+      initialTabChosen = true;
       // Lien direct (fiche membre) : `?profile=` ouvre la fiche de cette personne.
       const linkedProfile = new URLSearchParams(window.location.search).get('profile');
       if (linkedProfile) {
         history.replaceState(history.state, '', window.location.pathname);
         profileSubjectId = linkedProfile;
-        openTab('profiles');
+        activeTab = 'profiles';
       }
 
       if (status?.canWriteCases) {
@@ -463,6 +465,8 @@
           reauthRequired = false;
           const data = await casesRes.json();
           cases = data.cases ?? [];
+          // Lien direct (accueil, « Mes échéances ») : `?case=` ouvre ce dossier.
+          const linked = new URLSearchParams(window.location.search).get('case');
           // Lu une fois : un rechargement plus tard ne ramène pas à ce dossier.
           if (linked) history.replaceState(history.state, '', window.location.pathname);
           if (linked && cases.some((c) => c.id === linked)) {
@@ -1103,7 +1107,7 @@
       {#if status.accessReviewDue && activeTab !== 'settings'}
         <Callout variant="info" title={m.wb_review_due_title()} class="mb-4">
           {m.wb_review_due_desc()}
-          <div class="mt-3"><Button size="sm" variant="secondary" icon="settings" onclick={() => openTab('settings')}>{m.wb_review_open()}</Button></div>
+          <div class="mt-3"><Button size="sm" variant="secondary" icon="settings" onclick={() => (activeTab = 'settings')}>{m.wb_review_open()}</Button></div>
         </Callout>
       {/if}
       {#if pendingLogs.length > 0 && activeTab !== 'access'}
@@ -1112,7 +1116,7 @@
     {/if}
 
     {#if tabItems.length > 1}
-      <Tabs label={m.wb_tabs_label()} tabs={tabItems} active={activeTab} onchange={(id) => openTab(id as Tab)} class="mb-6" />
+      <Tabs label={m.wb_tabs_label()} tabs={tabItems} active={activeTab} onchange={(id) => (activeTab = id as Tab)} class="mb-6" />
     {/if}
 
     {#if activeTab === 'cases'}
@@ -1122,7 +1126,7 @@
           title={m.wb_disabled_title()}
           description={m.wb_disabled_desc()}
           actionLabel={status.canConfigure ? m.wb_configure() : undefined}
-          onAction={status.canConfigure ? () => openTab('settings') : undefined}
+          onAction={status.canConfigure ? () => (activeTab = 'settings') : undefined}
         />
       {:else if reauthRequired}
         <section class="bg-surface-container-low/40 border border-outline-variant/30 rounded-xl p-8 text-center space-y-3 max-w-xl mx-auto">
@@ -1208,7 +1212,7 @@
       {/if}
     {:else if activeTab === 'profiles'}
       <ProfilesPanel {cases} hidden={contentHidden} initialSubjectId={profileSubjectId}
-        checkReauth={async (res) => { const stale = await needsReauth(res); if (stale) openTab('cases'); return stale; }}
+        checkReauth={async (res) => { const stale = await needsReauth(res); if (stale) activeTab = 'cases'; return stale; }}
         {selectedCaseId} {caseDetail}
         onselectcase={(caseId) => { if (caseId) openCaseById(caseId); else { selectedCaseId = null; detail = null; } }}
         onnewcase={(prefill) => void openNewCase(prefill)} />
