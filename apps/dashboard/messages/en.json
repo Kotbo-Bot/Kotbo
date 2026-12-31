@@ -159,7 +159,7 @@
   "clan_tab_clans": "Clans",
   "clan_tab_seasons": "Season",
   "clan_tab_points": "Points",
-  "clan_tab_admin": "Sensitive actions",
+  "clan_tab_admin": "Administration",
   "clan_config_heading": "Automation",
   "clan_enable_title": "Enable clans",
   "clan_enable_desc": "Enables the /clan slash commands and safety checks.",
