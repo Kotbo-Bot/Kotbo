@@ -11,6 +11,7 @@ export interface DiscordAutomodEvent {
   channelId: string | null;
   keyword: string | null;
   content: string | null;
+  matchedContent: string | null;
   managed: boolean;
   createdAt: string;
   user: { userId: string; name: string; avatar: string | null };

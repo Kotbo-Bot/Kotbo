@@ -5,9 +5,11 @@
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { MessageList } from '@arcscord/discord-ui-svelte';
   import DiscordScope from '../discord/DiscordScope.svelte';
-  import { toAutomodMessageView } from '../../automodMessageView';
+  import { toAutomodAlert } from '../../automodMessageView';
+  import AutoModAlert from './AutoModAlert.svelte';
+  import { authStore } from '../../stores/auth.svelte';
+  import { memberCaseModal } from '../../stores/memberCaseModal.svelte';
   import { memberAvatarSrc } from '../../discordMedia';
   import { dashboardStore } from '../../stores/dashboard.svelte';
   import Skeleton from '../Skeleton.svelte';
@@ -30,20 +32,42 @@
     { value: '90', label: m.dam_period_90() },
   ]);
 
-  const actionLabel = (a: string) => (a === 'BLOCK' ? m.dam_action_block() : a === 'TIMEOUT' ? m.dam_action_timeout() : m.dam_action_alert());
+  const summaries = {
+    BLOCK: m.dam_alert_blocked,
+    ALERT: m.dam_alert_flagged,
+    TIMEOUT: m.dam_alert_timeout,
+  };
 
-  const messages = $derived(
-    (report?.events ?? []).map((event) =>
-      toAutomodMessageView(event, {
-        action: actionLabel(event.action),
-        rule: m.dam_col_rule(),
-        keyword: m.dam_col_match(),
+  const channels = $derived(
+    Object.fromEntries((dashboardStore.state.discordChannels ?? []).map((c: { id: string; name: string }) => [c.id, { name: c.name }])),
+  );
+
+  const alerts = $derived(
+    (report?.events ?? []).map((event) => ({
+      userId: event.user.userId,
+      userName: event.user.name,
+      channelId: event.channelId,
+      view: toAutomodAlert(event, {
+        badge: m.dam_official(),
+        summary: (action, channel) => summaries[action]({ channel }),
+        unknownChannel: m.dam_unknown_channel(),
+        keyword: (keyword) => m.dam_keyword({ keyword }),
+        rule: (rule) => m.dam_rule({ rule }),
+        timeout: m.dam_action_timeout(),
+        actions: [
+          ...(memberCaseModal.canOpen ? [{ id: 'member', label: m.dam_member_case() }] : []),
+          ...(event.channelId ? [{ id: 'channel', label: m.dam_nearby() }] : []),
+        ],
         memberAvatar: memberAvatarSrc(event.user.avatar, event.user.name, event.user.userId),
         botAvatar: memberAvatarSrc(null, 'AutoMod', '0'),
-        channelName: (dashboardStore.state.discordChannels ?? []).find((c: { id: string }) => c.id === event.channelId)?.name,
       }),
-    ),
+    })),
   );
+
+  function runAction(alert: (typeof alerts)[number], actionId: string) {
+    if (actionId === 'member') void memberCaseModal.show(alert.userId, alert.userName);
+    else window.open(`https://discord.com/channels/${authStore.selectedGuildId}/${alert.channelId}`, '_blank', 'noopener,noreferrer');
+  }
 
   async function load() {
     loading = true;
@@ -89,8 +113,10 @@
 
     {#if !compact}
       <SectionCard title={m.dam_events()} flush>
-        <DiscordScope class="automod-log" entities={{}}>
-          <MessageList {messages} />
+        <DiscordScope class="automod-log" entities={{ channels }}>
+          {#each alerts as alert (alert.view.id)}
+            <AutoModAlert alert={alert.view} onActionClick={(_, actionId) => runAction(alert, actionId)} />
+          {/each}
         </DiscordScope>
       </SectionCard>
     {/if}

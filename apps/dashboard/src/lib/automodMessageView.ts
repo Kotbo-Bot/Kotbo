@@ -1,39 +1,64 @@
 /**
  * Un déclenchement de l'AutoMod Discord, présenté comme l'alerte que Discord
- * poste lui-même : le bot AutoMod, puis le message retenu avec sa règle.
+ * poste lui-même : « a bloqué un message dans #salon », puis le message du
+ * membre avec le passage retenu.
  */
-import type { MessageView } from '@arcscord/discord-ui-svelte';
+import type { MessageAuthor } from '@arcscord/discord-ui-svelte';
 import type { DiscordAutomodEvent } from './api/discordAutomod';
 
-export interface AutomodMessageTexts {
-  /** « Message bloqué », « Membre exclu »… selon l'action. */
-  action: string;
-  rule: string;
-  keyword: string;
-  memberAvatar: string;
-  botAvatar: string;
-  channelName?: string;
+export interface AutomodAlertView {
+  id: string;
+  author: MessageAuthor;
+  badge: string;
+  timestamp: string;
+  summary: string;
+  member: MessageAuthor;
+  content: string;
+  matched?: string;
+  details: string[];
+  actions: { id: string; label: string }[];
 }
 
-const COLORS = { BLOCK: '#f23f43', ALERT: '#f0b232', TIMEOUT: '#5865f2' } as const;
+export interface AutomodAlertTexts {
+  badge: string;
+  /** La phrase selon l'action, autour de la mention du salon. */
+  summary: (action: DiscordAutomodEvent['action'], channel: string) => string;
+  unknownChannel: string;
+  keyword: (keyword: string) => string;
+  rule: (rule: string) => string;
+  timeout: string;
+  actions: { id: string; label: string }[];
+  memberAvatar: string;
+  botAvatar: string;
+}
 
-export function toAutomodMessageView(event: DiscordAutomodEvent, texts: AutomodMessageTexts): MessageView {
-  const content = event.content ?? event.keyword ?? '';
-  // Le mot qui a déclenché la règle ressort, comme le surlignage de Discord.
-  const marked = event.keyword && content.includes(event.keyword) ? content.split(event.keyword).join(`**${event.keyword}**`) : content;
+export function toAutomodAlert(event: DiscordAutomodEvent, texts: AutomodAlertTexts): AutomodAlertView {
+  const matched = event.matchedContent ?? event.keyword ?? undefined;
   return {
     id: event.id,
-    author: { id: 'automod', displayName: 'AutoMod', avatarUrl: texts.botAvatar, bot: true, verified: true },
+    author: { id: 'automod', displayName: 'AutoMod', avatarUrl: texts.botAvatar, color: '#8ea1e1' },
+    badge: texts.badge,
     timestamp: event.createdAt,
-    body: { kind: 'markdown', content: [texts.action, texts.channelName ? `#${texts.channelName}` : ''].filter(Boolean).join(' · ') },
-    embeds: [
-      {
-        id: `${event.id}-embed`,
-        color: COLORS[event.action],
-        author: { name: event.user.name, iconUrl: texts.memberAvatar },
-        ...(marked ? { description: marked } : {}),
-        footer: { text: [`${texts.rule} : ${event.ruleName}`, event.keyword ? `${texts.keyword} : ${event.keyword}` : ''].filter(Boolean).join(' • ') },
-      },
-    ],
-  } as MessageView;
+    summary: texts.summary(event.action, event.channelId ? `<#${event.channelId}>` : texts.unknownChannel),
+    member: { id: event.user.userId, displayName: event.user.name, avatarUrl: texts.memberAvatar },
+    content: event.content ?? matched ?? '',
+    matched,
+    details: [
+      event.keyword ? texts.keyword(event.keyword) : '',
+      texts.rule(event.ruleName),
+      event.action === 'TIMEOUT' ? texts.timeout : '',
+    ].filter(Boolean),
+    actions: texts.actions,
+  };
+}
+
+/** Découpe le message pour surligner ce qui a déclenché la règle, sans tenir compte de la casse. */
+export function splitAutomodMatch(content: string, matched: string | undefined): { text: string; matched: boolean }[] {
+  if (!matched) return content ? [{ text: content, matched: false }] : [];
+  const escaped = matched.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return content
+    .split(new RegExp(`(${escaped})`, 'giu'))
+    // Le groupe capturant place chaque occurrence à un rang impair.
+    .map((text, index) => ({ text, matched: index % 2 === 1 }))
+    .filter((part) => part.text !== '');
 }
