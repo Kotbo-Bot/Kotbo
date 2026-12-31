@@ -2559,8 +2559,8 @@ function raidViewerLine(viewer: RaidViewer, locale: Locale): string {
   return m.rpg_raid_panel_engaged({
     team: viewer.teamName,
     bar: healthBar(viewer.engaged.remainingHealth, viewer.engaged.totalHealth),
-    remaining: viewer.engaged.remainingHealth.toLocaleString('fr-FR'),
-    total: viewer.engaged.totalHealth.toLocaleString('fr-FR'),
+    remaining: viewer.engaged.remainingHealth.toLocaleString(locale),
+    total: viewer.engaged.totalHealth.toLocaleString(locale),
     left: viewer.assaultsLeft,
   }, { locale });
 }

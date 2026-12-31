@@ -17,6 +17,7 @@ import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
 import { servedGuildIds } from '../../../utils/servedGuilds.js';
 import { kotboEventBus } from '@kotbo/core';
+import { lookupNetworkLink, resolveDataGuild } from '../../network/networkScope.js';
 import { resolveGuildLocale } from '../../../utils/i18n.js';
 import * as m from '../../../lib/paraglide/messages.js';
 import { awardRpgGuildXp, checkLevelUp, getOrCreateEconomyConfig, getOrCreateRpgProfile, getRpgRules } from '../economyService.js';
@@ -700,7 +701,7 @@ export async function attackRaid(client: Client, guildId: string, userId: string
   // L'instance n'est créée qu'une fois tous les refus passés : un membre à court d'énergie
   // engagerait sinon son équipe dans le raid, avec une réserve pleine affichée à tout le
   // serveur et pas un seul coup porté.
-  let team = await prisma.rpgRaidTeam.findUnique({
+  const team = await prisma.rpgRaidTeam.findUnique({
     where: { raidId_teamKey: { raidId: raid.id, teamKey: identity.key } },
   });
 
@@ -721,6 +722,11 @@ export async function attackRaid(client: Client, guildId: string, userId: string
     }
   }
 
+  // Le profil d'abord : c'est sa lecture qui le crée et régénère l'énergie. Débitée avant, un
+  // nouveau joueur ou un joueur reposé se voyait refuser l'assaut faute d'énergie.
+  const profile = await getOrCreateRpgProfile(guildId, userId);
+  const [stats, playerSkills] = await Promise.all([loadEffectiveStats(profile), loadAvailableSkills(profile)]);
+
   const spent = await prisma.rpgProfile.updateMany({
     where: { guildId, userId, energy: { gte: raid.energyCost } },
     data: { energy: { decrement: raid.energyCost } },
@@ -732,56 +738,45 @@ export async function attackRaid(client: Client, guildId: string, userId: string
   // cette inscription reste couvert par le remboursement, l'engagement de l'équipe compris.
   let committed = false;
   try {
-    team = team ?? await getOrCreateTeam(raid, identity);
-    const profile = await getOrCreateRpgProfile(guildId, userId);
-    const stats = await loadEffectiveStats(profile);
+    const engaged = team ?? await getOrCreateTeam(raid, identity);
 
     // Chaque assaut part des PV max : il ne touche pas aux PV du profil, et un joueur
     // blessé ailleurs (bestiaire, donjon) n'a pas à se soigner pour frapper à pleine force.
     const result = runRaidAssault({
       stats,
       playerHealth: stats.maxHealth,
-      playerSkills: await loadAvailableSkills(profile),
+      playerSkills,
       boss: {
         attack: raid.bossAttack,
         defense: raid.bossDefense,
         speed: raid.bossSpeed,
         spells: parseRaidSpells(raid.bossSpells),
       },
-      remainingHealth: team.remainingHealth,
-      totalHealth: team.totalHealth,
+      remainingHealth: engaged.remainingHealth,
+      totalHealth: engaged.totalHealth,
     });
 
-    // La réserve est décrémentée en base et non écrasée avec la valeur calculée : deux
-    // assauts simultanés doivent se cumuler, pas s'écraser l'un l'autre.
-    const damage = Math.min(result.damageDealt, team.remainingHealth);
-    const after = await prisma.rpgRaidTeam.update({
-      where: { id: team.id },
-      data: { remainingHealth: { decrement: damage } },
-    });
-    if (after.remainingHealth < 0) {
-      await prisma.rpgRaidTeam.update({ where: { id: team.id }, data: { remainingHealth: 0 } });
-    }
+    // Le raid est verrouillé en partage et l'équipe pour elle seule : la clôture attend les
+    // assauts en cours, et aucun ne s'inscrit une fois l'équipe payée, ses dégâts seraient perdus.
+    const { damage, remainingHealth, killingBlow } = await prisma.$transaction(async (tx) => {
+      const [current] = await tx.$queryRaw<Array<{ status: string }>>`SELECT "status" FROM "rpg_raids" WHERE "id" = ${raid.id} FOR SHARE`;
+      if (current?.status !== 'OPEN') throw new RaidRefused({ kind: 'closed' }, 'Le raid vient de se terminer.', 409);
+      const [locked] = await tx.$queryRaw<Array<{ remainingHealth: number; rewardedAt: Date | null }>>`
+        SELECT "remainingHealth", "rewardedAt" FROM "rpg_raid_teams" WHERE "id" = ${engaged.id} FOR UPDATE`;
+      if (!locked || locked.rewardedAt || locked.remainingHealth <= 0) {
+        throw new RaidRefused({ kind: 'defeated' }, 'Votre équipe a déjà abattu son boss.', 409);
+      }
 
-    // Un seul assaut peut porter le coup de grâce, même si deux arrivent ensemble.
-    let killingBlow = false;
-    if (after.remainingHealth <= 0) {
-      const claimed = await prisma.rpgRaidTeam.updateMany({
-        where: { id: team.id, defeatedAt: null },
-        data: { defeatedAt: new Date() },
+      const dealt = Math.min(result.damageDealt, locked.remainingHealth);
+      const down = dealt >= locked.remainingHealth;
+      await tx.rpgRaidTeam.update({
+        where: { id: engaged.id },
+        data: { remainingHealth: { decrement: dealt }, ...(down ? { defeatedAt: new Date() } : {}) },
       });
-      killingBlow = claimed.count === 1;
-    }
-
-    await prisma.rpgRaidAssault.create({
-      data: {
-        raidTeamId: team.id,
-        guildId,
-        userId,
-        damage,
-        killingBlow,
-        survived: result.survived,
-      },
+      await tx.rpgRaidAssault.create({
+        data: { raidTeamId: engaged.id, guildId, userId, damage: dealt, killingBlow: down, survived: result.survived },
+      });
+      return { damage: dealt, remainingHealth: locked.remainingHealth - dealt, killingBlow: down };
     });
     committed = true;
 
@@ -795,17 +790,21 @@ export async function attackRaid(client: Client, guildId: string, userId: string
     await trackRpgObjective(client, guildId, userId, 'RAID_ASSAULTS');
     if (damage > 0) await trackRpgObjective(client, guildId, userId, 'RAID_DAMAGE', damage);
 
-    const rewards = after.remainingHealth <= 0
-      ? await rewardTeam(client, raid, team.id, { victory: true })
+    const rewards = killingBlow
+      ? await rewardTeam(client, raid, engaged.id, { victory: true }).catch((error: unknown) => {
+        // Le coup est porté : l'équipe reste à payer, la clôture du raid s'en charge.
+        logger.error('RpgRaid', `Victoire non payée sur ${guildId}:`, error);
+        return null;
+      })
       : null;
 
     return {
       raid,
       team: {
-        name: team.teamName,
-        remainingHealth: Math.max(0, after.remainingHealth),
-        totalHealth: team.totalHealth,
-        memberCount: team.memberCount,
+        name: engaged.teamName,
+        remainingHealth,
+        totalHealth: engaged.totalHealth,
+        memberCount: engaged.memberCount,
       },
       result,
       killingBlow,
@@ -860,17 +859,26 @@ async function rewardTeam(
   });
   if (!team) return rewards;
 
-  // Le marquage précède le versement : au pire une équipe n'est pas payée, jamais payée
-  // deux fois par deux assauts simultanés ou par une reprise du cycle.
-  const claimed = await prisma.rpgRaidTeam.updateMany({
-    where: { id: teamId, rewardedAt: null },
-    data: { rewardedAt: new Date() },
-  });
-  if (claimed.count === 0) return rewards;
+  // Part égale lue au versement, comme le reste du réglage de l'économie : elle ne change que
+  // la répartition entre les membres, pas ce que l'équipe touche en tout.
+  const equalShare = (await getRpgRules(raid.guildId)).raidEqualSharePct / 100;
+  // Le pont RPG vers les clans se coupe sans toucher aux primes réglées : un serveur qui l'a
+  // fermé ne reçoit plus rien du RPG, raid compris, et le bilan ne doit pas en annoncer.
+  const paysPoints = raid.teamMode !== 'CLAN' || shouldAwardClanPoints(await prisma.guild.findUnique({
+    where: { id: raid.guildId },
+    select: { clansEnabled: true, clanPointsFromRpg: true },
+  }), 1);
 
-  const assaults = await prisma.rpgRaidAssault.findMany({
-    where: { raidTeamId: teamId },
-    select: { userId: true, damage: true },
+  // Le marquage précède le versement : au pire une équipe n'est pas payée, jamais payée
+  // deux fois par deux assauts simultanés ou par une reprise du cycle. Les assauts se lisent
+  // dans la même transaction : une lecture en échec rend l'équipe au passage suivant.
+  const assaults = await prisma.$transaction(async (tx) => {
+    const claimed = await tx.rpgRaidTeam.updateMany({
+      where: { id: teamId, rewardedAt: null },
+      data: { rewardedAt: new Date() },
+    });
+    if (claimed.count === 0) return [];
+    return tx.rpgRaidAssault.findMany({ where: { raidTeamId: teamId }, select: { userId: true, damage: true } });
   });
   if (assaults.length === 0) return rewards;
 
@@ -887,17 +895,16 @@ async function rewardTeam(
     healthCap: raid.healthCap,
   }) * ratio);
 
-  // Part égale lue au versement, comme le reste du réglage de l'économie : elle ne change que
-  // la répartition entre les membres, pas ce que l'équipe touche en tout.
-  const equalShare = (await getRpgRules(raid.guildId)).raidEqualSharePct / 100;
   const xpShares = splitRaidRewards(assaults, envelope(raid.xpReward), equalShare);
   const coinShares = splitRaidRewards(assaults, envelope(raid.coinReward), equalShare);
   // Les points d'équipe vont au clan en mode clan, et à la guilde du jeu sinon : la même
   // enveloppe réglée sur le raid sert dans les deux cas, la seule différence étant qui est
   // crédité au bout.
-  const pointShares = splitRaidRewards(assaults, envelope(raid.clanPoints), equalShare);
+  const pointShares = paysPoints ? splitRaidRewards(assaults, envelope(raid.clanPoints), equalShare) : new Map<string, number>();
 
-  for (const [userId, xp] of xpShares) {
+  // Les participants, et non les parts d'XP : une XP réglée à 0 privait tout le monde des pièces.
+  for (const userId of new Set(assaults.map((assault) => assault.userId))) {
+    const xp = xpShares.get(userId) ?? 0;
     const coins = coinShares.get(userId) ?? 0;
     rewards.set(userId, { xp, coins, teamPoints: pointShares.get(userId) ?? 0 });
 
@@ -927,25 +934,16 @@ async function rewardTeam(
       // Les points de clan passent par le point d'entrée commun : c'est lui qui porte le
       // remboursement de dette, la saison en cours, le plafond et les comptes liés.
       const awards = [...pointShares.entries()].map(([userId, amount]) => ({ userId, amount }));
-      // Le pont RPG vers les clans se coupe sans toucher aux primes reglees : un serveur qui
-      // l'a ferme ne doit plus rien recevoir du RPG, raid compris, comme c'est deja le cas
-      // pour un monstre vaincu.
-      const guild = await prisma.guild.findUnique({
-        where: { id: raid.guildId },
-        select: { clansEnabled: true, clanPointsFromRpg: true },
+      const { awardClanPointsToMembers } = await import('../../community/clanService.js');
+      await awardClanPointsToMembers({
+        guildId: raid.guildId,
+        client,
+        source: 'RPG_RAID',
+        awards,
+        reason: 'Raid hebdomadaire',
+      }).catch((error: unknown) => {
+        logger.error('RpgRaid', `Points de clan non versés sur ${raid.guildId}:`, error);
       });
-      if (shouldAwardClanPoints(guild, 1)) {
-        const { awardClanPointsToMembers } = await import('../../community/clanService.js');
-        await awardClanPointsToMembers({
-          guildId: raid.guildId,
-          client,
-          source: 'RPG_RAID',
-          awards,
-          reason: 'Raid hebdomadaire',
-        }).catch((error: unknown) => {
-          logger.error('RpgRaid', `Points de clan non versés sur ${raid.guildId}:`, error);
-        });
-      }
     } else {
       // En mode guilde RPG, l'équipe est la guilde du jeu : c'est elle qui encaisse, en XP
       // de guilde. Sans ça, abattre le boss ne rapportait rien à l'équipe elle-même, qui ne
@@ -968,17 +966,65 @@ async function rewardTeam(
  * l'embed ; ce module ne décide que des transitions.
  */
 export async function runRaidCycle(client: Client): Promise<void> {
-  const configs = await prisma.economyConfig.findMany({ where: { guildId: { in: servedGuildIds(client) }, enabled: true, raidEnabled: true } });
+  const served = servedGuildIds(client);
+  await closeDueRaids(client, served);
+  const configs = await prisma.economyConfig.findMany({ where: { guildId: { in: served }, enabled: true, raidEnabled: true } });
 
   for (const config of configs) {
     try {
+      // Réglages d'avant l'entrée dans un réseau : ils mèneraient le raid du serveur principal.
+      const dataGuildId = await resolveDataGuild(config.guildId, 'EconomyConfig', (id) => lookupNetworkLink(prisma, id));
+      if (dataGuildId !== config.guildId) continue;
       await openDueRaid(config);
-      await closeDueRaid(client, config.guildId, config);
       await announceOrRefresh(client, config);
       await ensureRaidSchedule(config.guildId, config);
     } catch (error) {
       logger.error('RpgRaid', `Cycle en échec pour ${config.guildId}:`, error);
     }
+  }
+}
+
+/** Temps pendant lequel une équipe restée impayée d'un raid clos est encore rattrapée. */
+const UNPAID_RETRY_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Ferme les raids arrivés à leur terme, même là où l'économie ou les raids ont été coupés
+ * entre-temps : les équipes engagées restaient sinon impayées, et le raid ouvert pour toujours.
+ * Une équipe qu'un incident a laissée impayée à la clôture est payée au passage suivant.
+ */
+async function closeDueRaids(client: Client, served: string[]): Promise<void> {
+  const now = Date.now();
+  const due = await prisma.rpgRaid.findMany({
+    where: { guildId: { in: served }, status: 'OPEN', closesAt: { lte: new Date(now) } },
+  });
+  for (const raid of due) {
+    try {
+      await resolveRaid(client, raid, (await getOrCreateEconomyConfig(raid.guildId)).raidAnnounce);
+    } catch (error) {
+      logger.error('RpgRaid', `Clôture en échec pour ${raid.guildId}:`, error);
+    }
+  }
+
+  const unpaid = await prisma.rpgRaid.findMany({
+    where: {
+      guildId: { in: served },
+      status: 'RESOLVED',
+      resolvedAt: { gte: new Date(now - UNPAID_RETRY_MS) },
+      teams: { some: { rewardedAt: null } },
+    },
+  });
+  for (const raid of unpaid) await payPendingTeams(client, raid);
+}
+
+/** Paie les équipes encore impayées d'un raid qui n'accepte plus d'assaut. */
+async function payPendingTeams(client: Client, raid: NonNullable<Awaited<ReturnType<typeof getOpenRaid>>>): Promise<void> {
+  const pending = await prisma.rpgRaidTeam.findMany({
+    where: { raidId: raid.id, rewardedAt: null },
+    select: { id: true, remainingHealth: true },
+  });
+  for (const team of pending) {
+    await rewardTeam(client, raid, team.id, { victory: team.remainingHealth <= 0 })
+      .catch((error: unknown) => logger.error('RpgRaid', `Clôture d'équipe en échec sur ${raid.guildId}:`, error));
   }
 }
 
@@ -1030,7 +1076,7 @@ async function openDueRaid(config: EconomyConfig): Promise<void> {
 }
 
 /**
- * Paie les équipes engagées, ferme la fenêtre et publie le bilan.
+ * Ferme la fenêtre, paie les équipes engagées et publie le bilan.
  *
  * Sert à l'heure dite comme à une clôture anticipée : dans les deux cas, chaque équipe
  * touche ce qu'elle a mérité pour ce qu'elle a fait, victoire ou consolation.
@@ -1041,23 +1087,16 @@ async function resolveRaid(
   announce: string,
   earlyReason: 'SEASON' | null = null,
 ): Promise<void> {
-  const pending = await prisma.rpgRaidTeam.findMany({
-    where: { raidId: raid.id, rewardedAt: null },
-    select: { id: true, remainingHealth: true },
-  });
-
-  for (const team of pending) {
-    await rewardTeam(client, raid, team.id, { victory: team.remainingHealth <= 0 })
-      .catch((error: unknown) => logger.error('RpgRaid', `Clôture d'équipe en échec sur ${raid.guildId}:`, error));
-  }
-
-  // La clôture est actée avant le bilan : un salon devenu injoignable ne doit pas laisser
-  // un raid ouvert pour l'éternité, à accepter des assauts après l'heure.
+  // La fenêtre se ferme d'abord, une fois finis les assauts en cours : la liste des équipes à
+  // payer est alors définitive. Lue avant, elle oubliait celle qui s'engageait au même moment.
+  // Un salon devenu injoignable ne laisse pas non plus un raid ouvert pour l'éternité.
   const closed = await prisma.rpgRaid.updateMany({
     where: { id: raid.id, status: 'OPEN' },
     data: { status: 'RESOLVED', resolvedAt: new Date() },
   });
-  if (closed.count === 0 || announce === 'NONE') return;
+  if (closed.count === 0) return;
+  await payPendingTeams(client, raid);
+  if (announce === 'NONE') return;
 
   const panel = await import('./rpgRaidPanel.js');
   await panel.publishRaidSummary(client, raid, await listRaidTeams(raid.id), earlyReason);
@@ -1093,13 +1132,6 @@ export async function settleRaidForSeasonEnd(client: Client, guildId: string): P
   const config = await getOrCreateEconomyConfig(guildId);
   await resolveRaid(client, open, config.raidAnnounce, 'SEASON');
   return true;
-}
-
-async function closeDueRaid(client: Client, guildId: string, config: EconomyConfig): Promise<void> {
-  const open = await getOpenRaid(guildId);
-  if (!open || open.closesAt.getTime() > Date.now()) return;
-
-  await resolveRaid(client, open, config.raidAnnounce);
 }
 
 /** Durée pendant laquelle le bilan du dernier raid s'affiche sur la page publique. */

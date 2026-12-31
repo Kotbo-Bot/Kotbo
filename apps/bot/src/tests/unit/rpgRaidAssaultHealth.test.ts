@@ -33,7 +33,13 @@ const teamRow = { id: 'team-1', teamName: 'Aurore', remainingHealth: 1_000_000, 
 
 const profileUpdate = mock(async (_args: { data: Record<string, unknown> }) => ({}));
 
+let raidStatus = 'OPEN';
+
 const mockDb = {
+  $transaction: async (run: (tx: unknown) => Promise<unknown>): Promise<unknown> => run(mockDb),
+  $queryRaw: async (sql: TemplateStringsArray) => (sql.join('').includes('rpg_raids')
+    ? [{ status: raidStatus }]
+    : [{ remainingHealth: teamRow.remainingHealth, rewardedAt: null }]),
   rpgRaid: { findFirst: mock(async () => raidRow) },
   rpgRaidAssault: { count: mock(async () => 0), create: mock(async () => ({})) },
   rpgRaidBonus: { findUnique: mock(async () => null) },
@@ -90,6 +96,7 @@ function healthWrites() {
 }
 
 beforeEach(() => {
+  raidStatus = 'OPEN';
   profileHealth = 120;
   playerStats = { attack: 40, defense: 5, speed: 10, maxHealth: 3000, critChance: 0, armorPiercing: 0, damageReduction: 0, lifesteal: 0, thorns: 0 };
   profileUpdate.mockClear();
@@ -120,5 +127,15 @@ describe('attackRaid et points de vie du joueur', () => {
     await attackRaid({} as never, 'guild-1', 'user-1', null);
 
     expect(healthWrites()).toHaveLength(0);
+  });
+
+  test("un raid clos pendant l'assaut le refuse et rend l'énergie", async () => {
+    raidStatus = 'RESOLVED';
+    mockDb.rpgRaidAssault.create.mockClear();
+
+    await expect(attackRaid({} as never, 'guild-1', 'user-1', null)).rejects.toMatchObject({ refusal: { kind: 'closed' } });
+
+    expect(mockDb.rpgRaidAssault.create).not.toHaveBeenCalled();
+    expect(profileUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: { energy: { increment: raidRow.energyCost } } }));
   });
 });

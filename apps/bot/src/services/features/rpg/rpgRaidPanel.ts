@@ -73,8 +73,8 @@ function teamLines(teams: RpgRaidTeamLike[], locale: BotLocale): string {
     return m.rpg_raid_team_line({
       name: team.teamName,
       bar: healthBar(team.remainingHealth, team.totalHealth),
-      remaining: team.remainingHealth.toLocaleString('fr-FR'),
-      total: team.totalHealth.toLocaleString('fr-FR'),
+      remaining: team.remainingHealth.toLocaleString(locale),
+      total: team.totalHealth.toLocaleString(locale),
     }, { locale });
   });
 
@@ -296,12 +296,12 @@ export async function buildAssaultEmbed(guildId: string, outcome: RaidAttackOutc
   const embed = new EmbedBuilder()
     .setTitle(m.rpg_raid_assault_title({ emoji: raid?.bossEmoji ?? '🐲', boss: raid?.bossName ?? '' }, { locale }))
     .setDescription([
-      m.rpg_raid_assault_damage({ damage: outcome.result.damageDealt.toLocaleString('fr-FR') }, { locale }),
+      m.rpg_raid_assault_damage({ damage: outcome.result.damageDealt.toLocaleString(locale) }, { locale }),
       m.rpg_raid_assault_progress({
         team: team.name,
         bar: healthBar(team.remainingHealth, team.totalHealth),
-        remaining: team.remainingHealth.toLocaleString('fr-FR'),
-        total: team.totalHealth.toLocaleString('fr-FR'),
+        remaining: team.remainingHealth.toLocaleString(locale),
+        total: team.totalHealth.toLocaleString(locale),
       }, { locale }),
       outcome.result.survived ? '' : m.rpg_raid_assault_ko({}, { locale }),
     ].filter(Boolean).join('\n'))

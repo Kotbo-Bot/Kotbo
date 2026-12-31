@@ -10,7 +10,9 @@
  */
 
 import type { Client, GuildMember } from 'discord.js';
+import * as m from '../../../lib/paraglide/messages.js';
 import prisma from '../../../utils/db.js';
+import { LocalizedError } from '../../../utils/userFacingError.js';
 
 export const RPG_TEAM_MODES = ['CLAN', 'RPG_GUILD'] as const;
 export type RpgTeamMode = (typeof RPG_TEAM_MODES)[number];
@@ -53,7 +55,12 @@ export async function resolveRpgTeam(
       countMembers: async () => {
         // Sans `members.fetch()`, l'effectif d'un rôle est celui des membres déjà vus, et
         // une équipe entière peut compter pour une seule personne.
-        await member.guild.members.fetch().catch(() => null);
+        await member.guild.members.fetch().catch(() => {
+          // L'effectif est figé pour tout le raid : mieux vaut refuser que d'engager l'équipe à un seul membre.
+          if (member.guild.members.cache.size < member.guild.memberCount) {
+            throw new LocalizedError((locale) => m.rpg_team_count_failed({}, { locale }));
+          }
+        });
         return Math.max(1, member.guild.roles.cache.get(clan.roleId)?.members.size ?? 1);
       },
     };

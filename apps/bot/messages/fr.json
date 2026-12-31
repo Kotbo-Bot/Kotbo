@@ -11168,5 +11168,6 @@
   "b3_items_more": "*… et {count} autres objets, à voir dans* `/rpg`",
   "rpg_sell_ambiguous": "Plusieurs objets correspondent : {names}. Tapez le nom complet.",
   "rpg_hub_admin_member_placeholder": "@membre ou ID",
-  "tower_refused_no_team": "Cette récompense donne des points d'équipe : rejoignez d'abord un clan ou une guilde du serveur."
+  "tower_refused_no_team": "Cette récompense donne des points d'équipe : rejoignez d'abord un clan ou une guilde du serveur.",
+  "rpg_team_count_failed": "Discord n'a pas donné l'effectif de votre équipe. Réessayez dans un instant : votre énergie n'a pas été dépensée."
 }

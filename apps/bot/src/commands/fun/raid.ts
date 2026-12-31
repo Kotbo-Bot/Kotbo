@@ -55,7 +55,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     .setDescription(strikers.map((striker, index) => m.rpg_raid_top_striker({
       medal: medal(index),
       user: `<@${striker.userId}>`,
-      damage: striker.damage.toLocaleString('fr-FR'),
+      damage: striker.damage.toLocaleString(locale),
       assaults: striker.assaults,
       blows: striker.killingBlows > 0 ? m.rpg_raid_top_blows({ blows: striker.killingBlows }, { locale }) : '',
     }, { locale })).join('\n'))

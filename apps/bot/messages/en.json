@@ -11168,5 +11168,6 @@
   "b3_items_more": "*… and {count} more items, see* `/rpg`",
   "rpg_sell_ambiguous": "Several items match: {names}. Type the full name.",
   "rpg_hub_admin_member_placeholder": "@member or ID",
-  "tower_refused_no_team": "This reward gives team points: join one of the server's clans or guilds first."
+  "tower_refused_no_team": "This reward gives team points: join one of the server's clans or guilds first.",
+  "rpg_team_count_failed": "Discord did not return your team's headcount. Try again in a moment: your energy was not spent."
 }
