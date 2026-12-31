@@ -27,8 +27,6 @@
   import OriginBadge from '../lib/components/ui/OriginBadge.svelte';
   import Papicon from '../lib/components/Papicon.svelte';
   import FormInput from '../lib/components/FormInput.svelte';
-  import ReportRuleSelector from '../lib/components/sanctions/ReportRuleSelector.svelte';
-  import SelectedRuleChips from '../lib/components/sanctions/SelectedRuleChips.svelte';
   import SanctionDossier from '../lib/components/sanctions/SanctionDossier.svelte';
   import SanctionReportView from '../lib/components/sanctions/SanctionReportView.svelte';
   import ColumnSortFilter, { type ColumnFilterOption } from '../lib/components/sanctions/ColumnSortFilter.svelte';
@@ -50,6 +48,8 @@
   import { DEFAULT_TIER_DURATION_SECONDS, MAX_TIER_REPEAT, actionPatch, groupTiers, patchGroup, removeGroup, resizeGroup, type TierLike } from '../lib/sanctions/tierGroups';
   import { filterAndSortSanctions, type SanctionFilters, type SortField, type SortOption, type Sanction } from '../lib/sanctions/filterSort';
   import { collapseSanctionGroups } from '@kotbo/shared';
+  import { Timeline, type TimelineItem } from '@kotbo/ui';
+  import { liftSanction } from '../lib/api';
   import { toast } from '../lib/stores/toast.svelte';
   import { confirmDialog } from '../lib/stores/confirmDialog.svelte';
   import { downloadSingleSheetXlsx } from '../lib/xlsxExport';
@@ -503,6 +503,9 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
   let additionalNotes = $state('');
 
   let isEditing = $state(false);
+  // Date, durée et note viennent de la sanction : on ne les montre à la saisie que sur demande.
+  let editWhen = $state(false);
+  let showNotes = $state(false);
   let updateReportBusy = $state(false);
 
   // Fiche propre à la page : une sanction lancée depuis la fiche propose la raison par défaut
@@ -860,6 +863,14 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
   const canCreateSelectedReport = $derived(
     Boolean(canModerateSanctions && selectedSanction && !selectedReport && selectedSanction.moderatorUserId === authStore.user?.id && reportRuleOptions.length > 0)
   );
+  // Les trois étapes du rapport : une coche dès que l'étape est remplie.
+  const reportSteps = $derived([
+    { title: m.so_step_facts(), done: detailedReason.trim().length > 0 },
+    { title: m.so_step_rule(), done: selectedRuleIds.length > 0 },
+    { title: m.so_step_proof(), done: sanitizeEvidenceLinks(evidenceLinks).length > 0 },
+  ].map((step, index) => ({ id: String(index), title: step.title, done: step.done, marker: step.done ? '✓' : String(index + 1), tone: step.done ? 'primary' as const : 'neutral' as const })));
+  const missingSteps = $derived(reportSteps.filter((step) => !step.done).map((step) => step.title.toLowerCase()));
+  const nextToWrite = $derived(reportsToWrite.find((entry) => entry.id !== selectedSanctionId));
   const canEditSelectedReport = $derived(
     Boolean(canModerateSanctions && selectedReport && (selectedReport.createdByUserId === authStore.user?.id || authStore.isAdmin))
   );
@@ -921,6 +932,8 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
 
   function prepareDraftFromSanction(sanction: { id: string; createdAt: string; reason: string; durationSeconds: number | null }) {
     selectedSanctionId = sanction.id;
+    editWhen = false;
+    showNotes = false;
     incidentAt = toDateTimeLocal(sanction.createdAt);
     sanctionDurationLabel = durationLabel(sanction.durationSeconds);
     brokenRules = '';
@@ -962,6 +975,24 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
     }
   }
 
+  /** Sanction voisine dans la liste affichée, pour les flèches du panneau. */
+  function neighbour(step: 1 | -1): Sanction | undefined {
+    const index = filteredAndSortedSanctions.findIndex((entry) => entry.id === selectedSanctionId);
+    return index < 0 ? undefined : filteredAndSortedSanctions[index + step];
+  }
+
+  function liftFromDossier(entry: Sanction) {
+    const guildId = authStore.selectedGuildId;
+    if (!guildId) return;
+    closeModal();
+    toast.undoable(m.so_lift_toast({ name: entry.targetTag }), {
+      commit: async () => {
+        await liftSanction(entry.id, guildId);
+        await dashboardStore.refresh();
+      },
+    });
+  }
+
   function closeModal() {
     modalOpen = false;
     isEditing = false;
@@ -969,7 +1000,7 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
     reportMessageIsError = false;
   }
 
-  async function submitReport() {
+  async function submitReport(next?: Sanction) {
     reportMessage = '';
     reportMessageIsError = false;
 
@@ -1045,9 +1076,9 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
       }
 
       await dashboardStore.refresh();
-      modalMode = 'view';
-      reportMessage = '';
-      reportMessageIsError = false;
+      toast.success(m.so_report_saved());
+      if (next) openReportModal(next);
+      else closeModal();
     } finally {
       creatingReport = false;
     }
@@ -1090,9 +1121,8 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
       }
 
       await dashboardStore.refresh();
-      isEditing = false;
-      reportMessage = m.sc_report_updated();
-      reportMessageIsError = false;
+      toast.success(m.sc_report_updated());
+      closeModal();
     } catch (e) {
       reportMessage = m.sc_update_error_generic();
       reportMessageIsError = true;
@@ -1172,10 +1202,30 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
     <Button variant="primary" loading={updateReportBusy} onclick={handleUpdateReport}>{updateReportBusy ? m.sc_saving() : m.sc_update_report()}</Button>
     <Button variant="ghost" onclick={() => (isEditing = false)}>{m.common_cancel()}</Button>
   {:else}
-    <Button variant="primary" loading={creatingReport} disabled={!canCreateSelectedReport} disabledReason={m.sc_report_reserved_hint()} onclick={submitReport}>{creatingReport ? m.sc_creating() : m.sc_finalize_report()}</Button>
+    <div class="mr-auto min-w-44 space-y-1.5">
+      <p class="text-xs text-on-surface-variant">{missingSteps.length ? m.so_report_missing({ steps: missingSteps.join(', ') }) : m.so_report_complete()}</p>
+      <div class="h-1 w-44 overflow-hidden rounded-full bg-surface-container" aria-hidden="true">
+        <div class="h-full rounded-full bg-primary transition-[width] duration-300" style:width="{(3 - missingSteps.length) / 3 * 100}%"></div>
+      </div>
+    </div>
+    <Button variant={nextToWrite ? 'secondary' : 'primary'} loading={creatingReport} disabled={!canCreateSelectedReport} disabledReason={m.sc_report_reserved_hint()} onclick={() => submitReport()}>{creatingReport ? m.sc_creating() : m.common_save()}</Button>
+    {#if canCreateSelectedReport && nextToWrite}
+      <Button variant="primary" disabled={creatingReport} onclick={() => submitReport(nextToWrite)}>{m.so_report_next({ count: reportsToWrite.length - 1 })}</Button>
+    {/if}
   {/if}
-  {#if canDeleteSanctions && selectedSanction}
-    <Button variant="danger" icon="trash-2" onclick={() => { const target = selectedSanction!; closeModal(); openDeleteModal(target); }}>{m.fiche_sanction_delete()}</Button>
+{/snippet}
+
+{#snippet dossierSide()}
+  {#if selectedSanction}
+    {#if memberCase.canOpen}
+      <Button fullWidth icon="gavel" onclick={() => openCaseModal(selectedSanction!.targetUserId, selectedSanction!.targetTag)}>{m.so_sanction_again()}</Button>
+    {/if}
+    {#if canModerateSanctions && activeTemporary([selectedSanction]).length > 0}
+      <Button fullWidth icon="clock" onclick={() => liftFromDossier(selectedSanction!)}>{m.so_lift()}</Button>
+    {/if}
+    {#if canDeleteSanctions}
+      <Button fullWidth variant="danger" icon="trash-2" onclick={() => { const target = selectedSanction!; closeModal(); openDeleteModal(target); }}>{m.fiche_sanction_delete()}</Button>
+    {/if}
   {/if}
 {/snippet}
 
@@ -1799,7 +1849,11 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
     sanction={selectedSanction}
     onOpenMember={memberCase.canOpen ? openCaseModal : undefined}
     actions={dossierActions}
-    footer={dossierActions}
+    side={dossierSide}
+    history={sanctions.filter((entry) => entry.targetUserId === selectedSanction!.targetUserId && entry.id !== selectedSanction!.id)}
+    onOpenHistory={(entry) => openReportModal(entry as Sanction)}
+    onPrev={neighbour(-1) ? () => openReportModal(neighbour(-1)!) : undefined}
+    onNext={neighbour(1) ? () => openReportModal(neighbour(1)!) : undefined}
   >
     {#if modalMode === 'view' && selectedReport && !isEditing}
       <SanctionReportView report={selectedReport} rules={selectedReportRules} onOpenMember={memberCase.canOpen ? openCaseModal : undefined} />
@@ -1807,71 +1861,83 @@ import DiscordAutomodEvents from '../lib/components/automod/DiscordAutomodEvents
         <Callout variant={reportMessageIsError ? 'danger' : 'success'}>{reportMessage}</Callout>
       {/if}
     {:else}
-      <div class="section-card p-4">
+      <div class="space-y-4">
         {#if !canCreateSelectedReport && !isEditing}
-          <div class="mb-4"><Callout variant="warning" icon="lock">{m.sc_report_reserved_hint()}</Callout></div>
+          <Callout variant="warning" icon="lock">{m.sc_report_reserved_hint()}</Callout>
         {/if}
-          <div class="space-y-8 animate-in fade-in duration-300">
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div class="space-y-1.5">
-                <label for="report-incident-at" class="field-label">{m.sc_incident_datetime()}</label>
-                <input id="report-incident-at" type="datetime-local" bind:value={incidentAt} class="w-full rounded-lg bg-surface-container-high px-5 py-3 text-sm font-bold text-on-surface border border-field-border focus:border-primary/50 outline-hidden transition-all" />
-              </div>
-              <div class="space-y-1.5">
-                <label for="report-duration" class="field-label">{m.sc_applied_duration()}</label>
-                <input id="report-duration" type="text" bind:value={sanctionDurationLabel} placeholder={m.sc_duration_ph()} class="w-full rounded-lg bg-surface-container-high px-5 py-3 text-sm font-bold text-on-surface border border-field-border focus:border-primary/50 outline-hidden transition-all" />
-              </div>
+        <Timeline items={reportSteps}>
+          {#snippet children(_step: TimelineItem, index: number)}
+            <div class="mt-2 space-y-3 pb-4">
+              {#if index === 0}
+                <textarea aria-label={m.sc_detailed_reason()} bind:value={detailedReason} rows={4} placeholder={m.sc_describe_facts_ph()} class="w-full rounded-xl bg-surface-container-high px-4 py-3 text-sm text-on-surface border border-field-border focus:border-primary/50 outline-hidden resize-y"></textarea>
+                <div class="flex flex-wrap items-center gap-2">
+                  {#each [m.so_phrase_repeated(), m.so_phrase_warned(), m.so_phrase_reported()] as phrase (phrase)}
+                    <Button size="sm" variant="ghost" icon="plus" onclick={() => (detailedReason = [detailedReason.trim(), `${phrase}.`].filter(Boolean).join(' '))}>{phrase}</Button>
+                  {/each}
+                </div>
+                <AiAssist
+                  task="sanction_report"
+                  names={[selectedSanction?.targetTag ?? '', selectedSanction?.moderatorTag ?? '']}
+                  context={() => [
+                    selectedSanction && `Sanction : ${selectedSanction.type}, membre ${selectedSanction.targetTag}`,
+                    selectedDraftRules.length && m.sc_ai_targeted_rules({ rules: selectedDraftRules.map((rule) => rule.label).join(', ') }),
+                    detailedReason && `Brouillon : ${detailedReason}`,
+                    additionalNotes && `Contexte : ${additionalNotes}`,
+                  ].filter(Boolean).join('\n')}
+                  onuse={(text) => (detailedReason = text)}
+                />
+                <p class="flex flex-wrap items-center gap-2 text-xs text-on-surface-variant">
+                  {m.so_report_when({ date: incidentAt ? new Date(incidentAt).toLocaleString(dateLocale(), { dateStyle: 'medium', timeStyle: 'short' }) : '-', duration: sanctionDurationLabel || '-' })}
+                  <button type="button" class="font-semibold text-primary hover:underline" aria-expanded={editWhen} onclick={() => (editWhen = !editWhen)}>{m.so_edit()}</button>
+                </p>
+                {#if editWhen}
+                  <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <label class="space-y-1.5">
+                      <span class="field-label">{m.sc_incident_datetime()}</span>
+                      <input type="datetime-local" bind:value={incidentAt} class="w-full rounded-lg bg-surface-container-high px-4 py-2.5 text-sm text-on-surface border border-field-border focus:border-primary/50 outline-hidden" />
+                    </label>
+                    <label class="space-y-1.5">
+                      <span class="field-label">{m.sc_applied_duration()}</span>
+                      <input type="text" bind:value={sanctionDurationLabel} placeholder={m.sc_duration_ph()} class="w-full rounded-lg bg-surface-container-high px-4 py-2.5 text-sm text-on-surface border border-field-border focus:border-primary/50 outline-hidden" />
+                    </label>
+                  </div>
+                {/if}
+              {:else if index === 1}
+                <div class="flex max-h-56 flex-wrap gap-2 overflow-y-auto" role="group" aria-label={m.so_step_rule()}>
+                  {#each reportRuleOptions as rule (rule.id)}
+                    {@const on = selectedRuleIds.includes(rule.id)}
+                    <button type="button" aria-pressed={on} title={rule.details}
+                      class="rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors {on ? 'border-primary bg-primary/15 text-primary' : 'border-outline-variant text-on-surface-variant hover:bg-surface-container'}"
+                      onclick={() => toggleRuleSelection(rule.id, !on)}>{rule.label}</button>
+                  {:else}
+                    <p class="text-xs text-on-surface-variant">{m.sc_no_rules_configured()}</p>
+                  {/each}
+                </div>
+              {:else}
+                <p id="report-evidence-label" class="sr-only">{m.sc_evidence_urls()}</p>
+                <EvidenceInputList
+                  bind:links={evidenceLinks}
+                  labelId="report-evidence-label"
+                  inputIdPrefix="report-evidence"
+                  sanctionId={selectedSanctionId}
+                />
+              {/if}
             </div>
+          {/snippet}
+        </Timeline>
 
-            <div class="space-y-3">
-              <label for="report-rules" class="field-label">{m.sc_broken_rules()}</label>
-              <ReportRuleSelector
-                id="report-rules"
-                options={reportRuleOptions}
-                selectedIds={selectedRuleIds}
-                placeholder={m.sc_select_rules_ph()}
-                onToggle={toggleRuleSelection}
-              />
-              <SelectedRuleChips selectedRules={isEditing ? selectedDraftRules : selectedDraftRules} />
-            </div>
+        {#if showNotes || additionalNotes}
+          <label class="block space-y-1.5">
+            <span class="field-label">{m.sc_context_notes()}</span>
+            <textarea bind:value={additionalNotes} rows={2} placeholder={m.sc_context_ph()} class="w-full rounded-lg bg-surface-container-high px-4 py-2.5 text-sm text-on-surface border border-field-border focus:border-primary/50 outline-hidden resize-y"></textarea>
+          </label>
+        {:else}
+          <button type="button" class="text-xs font-semibold text-primary hover:underline" onclick={() => (showNotes = true)}>{m.so_add_note()}</button>
+        {/if}
 
-            <div class="space-y-1.5">
-              <label for="report-reason" class="field-label">{m.sc_detailed_reason()}</label>
-              <textarea id="report-reason" bind:value={detailedReason} rows={4} placeholder={m.sc_describe_facts_ph()} class="w-full rounded-xl bg-surface-container-high px-5 py-4 text-sm font-bold text-on-surface border border-field-border focus:border-primary/50 outline-hidden transition-all resize-none"></textarea>
-              <AiAssist
-                task="sanction_report"
-                names={[selectedSanction?.targetTag ?? '', selectedSanction?.moderatorTag ?? '']}
-                context={() => [
-                  selectedSanction && `Sanction : ${selectedSanction.type}, membre ${selectedSanction.targetTag}`,
-                  selectedDraftRules.length && m.sc_ai_targeted_rules({ rules: selectedDraftRules.map((rule) => rule.label).join(', ') }),
-                  detailedReason && `Brouillon : ${detailedReason}`,
-                  additionalNotes && `Contexte : ${additionalNotes}`,
-                ].filter(Boolean).join('\n')}
-                onuse={(text) => (detailedReason = text)}
-              />
-            </div>
-
-            <div class="space-y-3">
-              <p id="report-evidence-label" class="text-xs font-medium text-on-surface-variant px-1">{m.sc_evidence_urls()}</p>
-              <EvidenceInputList
-                bind:links={evidenceLinks}
-                labelId="report-evidence-label"
-                inputIdPrefix="report-evidence"
-                sanctionId={selectedSanctionId}
-              />
-            </div>
-
-            <div class="space-y-1.5">
-              <label for="report-notes" class="field-label">{m.sc_context_notes()}</label>
-              <textarea id="report-notes" bind:value={additionalNotes} rows={2} placeholder={m.sc_context_ph()} class="w-full rounded-lg bg-surface-container-high px-5 py-3 text-sm font-bold text-on-surface border border-field-border focus:border-primary/50 outline-hidden transition-all resize-none"></textarea>
-            </div>
-
-            {#if reportMessage}
-              <div class="rounded-xl p-4 text-body-sm font-medium {reportMessageIsError ? 'bg-error/10 text-error' : 'bg-success/10 text-success'}">
-                {reportMessage}
-              </div>
-            {/if}
-          </div>
+        {#if reportMessage}
+          <Callout variant={reportMessageIsError ? 'danger' : 'success'}>{reportMessage}</Callout>
+        {/if}
       </div>
     {/if}
   </SanctionDossier>

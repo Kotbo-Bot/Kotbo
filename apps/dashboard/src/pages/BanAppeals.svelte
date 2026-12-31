@@ -3,7 +3,7 @@
   import AiAssist from '../lib/components/AiAssist.svelte';
   import ChannelSelect from '../lib/components/ChannelSelect.svelte';
   import '../lib/styles/inbox.css';
-  import { Button, Menu, Segmented, Tabs, type MenuItem } from '../lib/components/ui';
+  import { Button, Callout, Menu, Segmented, Tabs, type MenuItem } from '../lib/components/ui';
   import { formatRelative } from '../lib/components/staff/format';
   import { pageTabItems } from '../lib/config/pageTabs';
   import { gotoTab } from '../lib/tabRouting';
@@ -190,8 +190,8 @@
     try {
       const [cfgRes, formsRes, staffServerRes] = await Promise.all([
         dashboardFetch(`/appeals/config`),
-        dashboardFetch(`/custom-forms`),
-        dashboardFetch(`/staff-server/channels`),
+        dashboardFetch(`/custom-forms`).catch(() => null),
+        dashboardFetch(`/staff-server/channels`).catch(() => null),
       ]);
       if (cfgRes.ok) {
         const fetched = (await cfgRes.json()).config;
@@ -219,8 +219,8 @@
         };
         savedConfig = snapshot(config);
       }
-      if (formsRes.ok) forms = ((await formsRes.json()).forms ?? []).map((f: { id: string; name: string }) => ({ id: f.id, name: f.name }));
-      if (staffServerRes.ok) {
+      if (formsRes?.ok) forms = ((await formsRes.json()).forms ?? []).map((f: { id: string; name: string }) => ({ id: f.id, name: f.name }));
+      if (staffServerRes?.ok) {
         const data = await staffServerRes.json();
         staffServerChannels = data.channels ?? [];
         staffServerName = data.staffGuildName ?? null;
@@ -739,7 +739,12 @@
     </div>
 
   {:else if tab === 'config'}
-    {#if config}
+    {#if !config}
+      <Callout variant="danger">
+        {m.ba_error()}
+        <Button size="sm" class="ml-2" onclick={loadConfig}>{m.common_retry()}</Button>
+      </Callout>
+    {:else}
       <div class="max-w-2xl space-y-5">
         <label class="flex items-center justify-between rounded-xl border border-outline-variant/20 bg-surface p-4 cursor-pointer">
           <div>
