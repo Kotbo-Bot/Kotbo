@@ -776,6 +776,7 @@
   "home_task_ban_appeals_pending": "Ban appeals to decide",
   "home_task_sanction_reports_missing": "Sanctions without a report",
   "home_task_admin_requests_pending": "Admin rights to approve",
+  "home_task_aegis_detections": "AegisAI detections to review",
   "home_task_alt_detections": "Suspicious accounts to check",
   "home_task_alt_links_pending": "Linked accounts to confirm",
   "home_task_absences_pending": "Absences to approve",

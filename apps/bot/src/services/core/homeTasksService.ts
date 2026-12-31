@@ -344,6 +344,16 @@ const GUILD_TASK_BUILDERS: Partial<Record<HomeTaskKey, GuildTaskBuilder>> = {
     }, '/security/sanctions/admin-approval', 'critical');
   },
 
+  async aegis_detections({ guildId }) {
+    // Pas d'apercu : l'extrait n'est montre qu'a qui peut trancher.
+    const where = { guildId, status: 'PENDING' as const };
+    const [count, oldest] = await Promise.all([
+      prisma.aegisDetection.count({ where }),
+      prisma.aegisDetection.findFirst({ where, orderBy: { createdAt: 'asc' }, select: { createdAt: true } }),
+    ]);
+    return task('aegis_detections', { count, oldestAt: iso(oldest?.createdAt), preview: [] }, '/security/aegis', 'warning');
+  },
+
   async alt_detections({ guildId }) {
     // Un suspect parti du serveur ne demande plus de decision.
     const where = { guildId, isSuspectedDC: true, guildLeftAt: null };
