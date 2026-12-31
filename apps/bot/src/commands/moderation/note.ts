@@ -17,6 +17,9 @@ import { logger } from '../../utils/logger.js';
 import { getCommandMetadata, getEffectiveLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 
+/** Longueur maximale d'un champ de fenêtre Discord. */
+export const NOTE_INPUT_MAX = 4000;
+
 const meta = getCommandMetadata('b1_note');
 const contextMeta = getCommandMetadata('b1_note_context');
 
@@ -68,7 +71,8 @@ export async function showModeratorNoteModal(
       select: { moderatorNote: true },
     });
 
-    const currentNote = profile?.moderatorNote ?? '';
+    // Le dashboard ne limite pas la note, Discord si : la fenêtre en montre le début.
+    const currentNote = (profile?.moderatorNote ?? '').slice(0, NOTE_INPUT_MAX);
 
     const modal = new ModalBuilder()
       .setCustomId(`modal:moderator-note:${targetUserId}`)
@@ -80,7 +84,7 @@ export async function showModeratorNoteModal(
       .setPlaceholder(m.x1_note_placeholder({}, { locale }))
       .setValue(currentNote)
       .setRequired(false)
-      .setMaxLength(1000);
+      .setMaxLength(Math.max(1000, currentNote.length));
 
     modal.addLabelComponents(new LabelBuilder().setLabel(m.x1_note_label({}, { locale })).setTextInputComponent(noteInput));
 

@@ -31,10 +31,11 @@ import { notifyMany } from '../services/notifications/notifyService.js';
 import { handleDCInteraction } from '../services/moderation/dcDetectionService.js';
 import { memberProfileIdentity } from '../services/moderation/memberIdentityService.js';
 import { handleVerifyButtonClick, handleVerificationStaffAction } from '../services/moderation/securityVerificationService.js';
-import { showModeratorNoteModal } from '../commands/moderation/note.js';
+import { NOTE_INPUT_MAX, showModeratorNoteModal } from '../commands/moderation/note.js';
 import { sendReportToAdmin } from '../commands/moderation/signal.js';
 import { parseDurationToMs, recordAppliedSanction, registerBanSanction, registerKickSanction, registerTimeoutSanction, registerWarnSanction, runGuildBan } from '../services/moderation/sanctionService.js';
-import { publicErrorMessage } from '../utils/publicError.js';
+import { localizedErrorMessage, publicErrorMessage } from '../utils/publicError.js';
+import { SanctionNotRecordedError } from '../services/moderation/sanctionErrors.js';
 import { freezeMessage } from '../utils/patchV2.js';
 import { runSanctionCleanup, type CleanupSanctionType } from '../services/moderation/sanctionCleanupService.js';
 import { APPROVAL_PREFIX, decideApproval } from '../api/mcp/staffApproval.js';
@@ -2217,7 +2218,10 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
         await interaction.editReply({ embeds: [embed] });
       }
     } catch (error) {
-      await interaction.editReply({ embeds: [errorEmbed(gvwMessages.b1_error({}, { locale }), publicErrorMessage(error, gvwMessages.b1_unknown_error({}, { locale })))] });
+      await interaction.editReply({ embeds: [errorEmbed(
+        error instanceof SanctionNotRecordedError ? gvwMessages.b1_record_failed_title({}, { locale }) : gvwMessages.b1_error({}, { locale }),
+        localizedErrorMessage(error, locale, gvwMessages.b1_unknown_error({}, { locale })),
+      )] });
     }
     return;
   }
@@ -2273,6 +2277,13 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
 
     if (!targetUserId) return;
 
+    // La fenêtre n'a montré que le début d'une note très longue : la suite est gardée, sauf si tout est effacé.
+    const previousNote = (await prisma.memberProfile.findUnique({
+      where: { guildId_userId: { guildId, userId: targetUserId } },
+      select: { moderatorNote: true },
+    }))?.moderatorNote ?? '';
+    const moderatorNote = noteContent ? noteContent + previousNote.slice(NOTE_INPUT_MAX) : noteContent;
+
     // Le profil peut ne pas exister encore : on lui pose son identité Discord
     // plutôt que de créer une ligne anonyme, illisible dans la liste des membres.
     const noteMember = interaction.guild
@@ -2287,12 +2298,12 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
           userId: targetUserId,
         },
       },
-      update: { moderatorNote: noteContent },
+      update: { moderatorNote },
       create: {
         guildId,
         userId: targetUserId,
         ...(noteMember ? memberProfileIdentity(noteMember) : {}),
-        moderatorNote: noteContent,
+        moderatorNote,
       },
     });
 

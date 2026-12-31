@@ -3,12 +3,14 @@ import { SanctionType } from '@prisma/client';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import {
+  recordOrThrow,
   registerWarnSanction,
   registerTimeoutSanction,
   registerKickSanction,
   registerBanSanction,
   registerSoftbanSanction,
 } from './sanctionService.js';
+import { LocalizedError } from '../../utils/userFacingError.js';
 import { archiveScoreFilter } from './sanctionArchiveService.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { resolveGuildLocale } from '../../utils/i18n.js';
@@ -136,6 +138,12 @@ export async function getNextTierInfo(params: {
   };
 }
 
+/** Rattache la sanction à son tableau. Elle est déjà appliquée : un échec ne doit pas la dire ratée. */
+async function linkToTable(sanctionId: string, sanctionTableId: string): Promise<void> {
+  await prisma.sanction.update({ where: { id: sanctionId }, data: { sanctionTableId } })
+    .catch((err) => logger.error('Sanctions', `Sanction ${sanctionId} non rattachée au tableau ${sanctionTableId}:`, err));
+}
+
 /**
  * Applies a progressive sanction from a specific table to a member.
  */
@@ -175,10 +183,7 @@ export async function applyProgressiveSanction(params: {
       client: params.client,
     });
 
-    await prisma.sanction.update({
-      where: { id: sanction.id },
-      data: { sanctionTableId: table.id },
-    });
+    await linkToTable(sanction.id, table.id);
 
     return { sanction, action: SanctionType.WARN, level: targetLevel, table };
   }
@@ -224,13 +229,13 @@ export async function applyProgressiveSanction(params: {
         throw new Error(m.x8_sanctiontable_cannot_kick({}, { locale }));
       }
       await params.member.kick(`${customReason} | ${m.x8_sanctiontable_moderator({ tag: params.moderator.tag }, { locale })}`);
-      sanction = await registerKickSanction({
+      sanction = await recordOrThrow(params.guildId, 'Kick', () => registerKickSanction({
         guildId: params.guildId,
         target: params.target,
         moderator: params.moderator,
         reason: customReason,
         client: params.client,
-      });
+      }));
       break;
     }
     case SanctionType.TEMP_BAN: {
@@ -241,14 +246,14 @@ export async function applyProgressiveSanction(params: {
       await params.guild.members.ban(params.target.id, {
         reason: `${customReason} | ${m.x8_sanctiontable_moderator({ tag: params.moderator.tag }, { locale })}`,
       });
-      sanction = await registerBanSanction({
+      sanction = await recordOrThrow(params.guildId, 'Tempban', () => registerBanSanction({
         guildId: params.guildId,
         target: params.target,
         moderator: params.moderator,
         reason: customReason,
         temporaryDurationMs: durationMs,
         client: params.client,
-      });
+      }), true);
       break;
     }
     case SanctionType.BAN: {
@@ -258,13 +263,13 @@ export async function applyProgressiveSanction(params: {
       await params.guild.members.ban(params.target.id, {
         reason: `${customReason} | ${m.x8_sanctiontable_moderator({ tag: params.moderator.tag }, { locale })}`,
       });
-      sanction = await registerBanSanction({
+      sanction = await recordOrThrow(params.guildId, 'Ban', () => registerBanSanction({
         guildId: params.guildId,
         target: params.target,
         moderator: params.moderator,
         reason: customReason,
         client: params.client,
-      });
+      }));
       break;
     }
     case SanctionType.SOFTBAN: {
@@ -276,15 +281,20 @@ export async function applyProgressiveSanction(params: {
         deleteMessageSeconds: 7 * 24 * 60 * 60,
         reason: `${customReason} | ${m.x8_sanctiontable_softban_by({ tag: params.moderator.tag }, { locale })}`,
       });
-      // Unban immediately
-      await params.guild.members.unban(params.target.id, `${m.x8_sanctiontable_softban_unban({}, { locale })} | ${m.x8_sanctiontable_moderator({ tag: params.moderator.tag }, { locale })}`);
-      sanction = await registerSoftbanSanction({
+      // Unban immediately. S'il reste banni, le modérateur doit le savoir.
+      try {
+        await params.guild.members.unban(params.target.id, `${m.x8_sanctiontable_softban_unban({}, { locale })} | ${m.x8_sanctiontable_moderator({ tag: params.moderator.tag }, { locale })}`);
+      } catch (err) {
+        logger.error('Sanctions', `Softban sur ${params.guildId} : débannissement en échec:`, err);
+        throw new LocalizedError((lang) => m.b1_softban_unban_failed_desc({ user: params.target.tag }, { locale: lang }));
+      }
+      sanction = await recordOrThrow(params.guildId, 'Softban', () => registerSoftbanSanction({
         guildId: params.guildId,
         target: params.target,
         moderator: params.moderator,
         reason: customReason,
         client: params.client,
-      });
+      }));
       break;
     }
     default: {
@@ -292,11 +302,7 @@ export async function applyProgressiveSanction(params: {
     }
   }
 
-  // Update sanction record with the sanction table link
-  await prisma.sanction.update({
-    where: { id: sanction.id },
-    data: { sanctionTableId: table.id },
-  });
+  await linkToTable(sanction.id, table.id);
 
   return { sanction, action: tier.action, level: targetLevel, table };
 }

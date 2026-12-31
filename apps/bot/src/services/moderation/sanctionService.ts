@@ -19,6 +19,7 @@ import { LocalizedError } from '../../utils/userFacingError.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { attachSanctionToJail, imprison, processJailReleases, type JailSource } from './jailService.js';
 import { fetchPresentMember, liftBan } from './sanctionLift.js';
+import { SanctionNotRecordedError } from './sanctionErrors.js';
 import { REMINDER_WEIGHT, normalizeWarnWeight } from './warnWeight.js';
 import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 
@@ -173,6 +174,15 @@ async function applyTimeoutChunk(member: GuildMember, durationMs: number, reason
   await member.timeout(safeMs, reason);
 }
 
+/** Serveur Discord où la sanction a été posée : en réseau, la ligne est rangée sur le serveur principal. */
+const sanctionServerId = (sanction: Pick<Sanction, 'guildId' | 'originGuildId'>): string =>
+  sanction.originGuildId ?? sanction.guildId;
+
+/** Sanctions posées sur ce serveur-là, sans celles des autres serveurs de son réseau. */
+function onServer(guildId: string) {
+  return { guildId, AND: [{ OR: [{ originGuildId: guildId }, { originGuildId: null }] }] };
+}
+
 async function findRecentSanction(params: {
   guildId: string;
   type: SanctionType;
@@ -181,7 +191,7 @@ async function findRecentSanction(params: {
 }) {
   return prisma.sanction.findFirst({
     where: {
-      guildId: params.guildId,
+      ...onServer(params.guildId),
       type: params.type,
       targetUserId: params.targetUserId,
       moderatorUserId: params.moderatorUserId,
@@ -808,7 +818,7 @@ export async function registerBanSanction(params: {
   // doit pas débannir un membre rebanni depuis.
   await prisma.sanction.updateMany({
     where: {
-      guildId: params.guildId,
+      ...onServer(params.guildId),
       targetUserId: params.target.id,
       type: SanctionType.TEMP_BAN,
       status: SanctionStatus.ACTIVE,
@@ -970,7 +980,11 @@ export async function registerTimeoutSanction(params: {
     moderatorUserId: params.moderator.id,
   });
 
-  if (existing) return existing;
+  const durationSeconds = Math.floor(params.durationMs / 1000);
+  // Levé entre-temps, le silence précédent ne compte plus : celui-ci s'applique.
+  const current = existing?.status === SanctionStatus.ACTIVE ? existing : null;
+  // Les filtres du bot sanctionnent en rafale : leur première durée tient.
+  if (current && (current.durationSeconds === durationSeconds || params.moderator.id === params.member.guild.members.me?.id)) return current;
   // Permission Exclure temporairement et hiérarchie vérifiées avant l'appel à Discord.
   if (!params.member.moderatable) throw new LocalizedError((locale) => m.b1_cannot_timeout_member({}, { locale }));
 
@@ -980,7 +994,17 @@ export async function registerTimeoutSanction(params: {
 
   await applyTimeoutChunk(params.member, chunkMs, buildActionReason(params.reason, params.moderator.tag, await resolveGuildLocale(params.guildId, params.member.guild.preferredLocale)));
 
-  const sanction = await prisma.sanction.create({
+  if (current) {
+    // shortcut: les copies sur les comptes liés gardent la première durée, à propager si le besoin se présente.
+    const updated = await recordOrThrow(params.guildId, 'Timeout', () => prisma.sanction.update({
+      where: { id: current.id },
+      data: { reason: params.reason, durationSeconds, expiresAt, nextActionAt: nextRenewalAt(now, chunkMs) },
+    }));
+    broadcastDashboardStateChange(params.guildId, 'sanctions_updated');
+    return updated;
+  }
+
+  const sanction = await recordOrThrow(params.guildId, 'Timeout', () => prisma.sanction.create({
     data: {
       guildId: params.guildId,
       type: SanctionType.TIMEOUT,
@@ -991,12 +1015,13 @@ export async function registerTimeoutSanction(params: {
       moderatorTag: params.moderator.tag,
       reason: params.reason,
       groupId: params.groupId,
-      durationSeconds: Math.floor(params.durationMs / 1000),
+      durationSeconds,
       expiresAt,
       nextActionAt: nextRenewalAt(now, chunkMs),
       resolutionNote: 'Timeout actif.'
     }
-  });
+  }));
+  await closeReplacedTimeouts(sanction);
 
   queueAuditLog({
     guildId: params.guildId,
@@ -1075,30 +1100,33 @@ export async function registerJailSanction(params: {
     auditReason: buildActionReason(params.reason, params.moderator.tag, await resolveGuildLocale(params.guildId)),
   });
 
-  // Une quarantaine qui remplace la précédente clôt l'ancienne sanction : un
-  // membre n'a qu'une ligne MemberJail, il ne doit avoir qu'un jail actif.
-  await prisma.sanction.updateMany({
-    where: { guildId: params.guildId, targetUserId: params.target.id, type: SanctionType.JAIL, status: SanctionStatus.ACTIVE },
-    data: { status: SanctionStatus.RESOLVED, resolvedAt: now, resolutionNote: 'Remplacée par une nouvelle quarantaine.' },
-  });
+  const sanction = await recordOrThrow(params.guildId, 'Jail', async () => {
+    // Une quarantaine qui remplace la précédente clôt l'ancienne sanction : un
+    // membre n'a qu'une ligne MemberJail, il ne doit avoir qu'un jail actif.
+    await prisma.sanction.updateMany({
+      where: { guildId: params.guildId, targetUserId: params.target.id, type: SanctionType.JAIL, status: SanctionStatus.ACTIVE },
+      data: { status: SanctionStatus.RESOLVED, resolvedAt: now, resolutionNote: 'Remplacée par une nouvelle quarantaine.' },
+    });
 
-  const sanction = await prisma.sanction.create({
-    data: {
-      guildId: params.guildId,
-      type: SanctionType.JAIL,
-      status: SanctionStatus.ACTIVE,
-      targetUserId: params.target.id,
-      targetTag: params.target.tag,
-      moderatorUserId: params.moderator.id,
-      moderatorTag: params.moderator.tag,
-      reason: params.reason,
-      groupId: params.groupId,
-      durationSeconds: params.durationMs ? Math.floor(params.durationMs / 1000) : null,
-      expiresAt,
-      resolutionNote: expiresAt ? 'Quarantaine active.' : 'Quarantaine permanente.',
-    },
+    const created = await prisma.sanction.create({
+      data: {
+        guildId: params.guildId,
+        type: SanctionType.JAIL,
+        status: SanctionStatus.ACTIVE,
+        targetUserId: params.target.id,
+        targetTag: params.target.tag,
+        moderatorUserId: params.moderator.id,
+        moderatorTag: params.moderator.tag,
+        reason: params.reason,
+        groupId: params.groupId,
+        durationSeconds: params.durationMs ? Math.floor(params.durationMs / 1000) : null,
+        expiresAt,
+        resolutionNote: expiresAt ? 'Quarantaine active.' : 'Quarantaine permanente.',
+      },
+    });
+    await attachSanctionToJail(params.guildId, params.target.id, created.id);
+    return created;
   });
-  await attachSanctionToJail(params.guildId, params.target.id, sanction.id);
 
   queueAuditLog({
     guildId: params.guildId,
@@ -1149,11 +1177,24 @@ export async function registerObservedTimeoutSanction(params: {
     moderatorUserId: params.moderator.id,
   });
 
-  if (existing) return existing;
-
   const now = new Date();
   const remainingMs = Math.max(1000, params.expiresAt.getTime() - now.getTime());
   const chunkMs = Math.min(remainingMs, MAX_DISCORD_TIMEOUT_MS);
+
+  if (existing?.status === SanctionStatus.ACTIVE) {
+    // Le modérateur vient de changer la durée : la ligne suit, sinon le bot lèverait le silence trop tôt.
+    const updated = await prisma.sanction.update({
+      where: { id: existing.id },
+      data: {
+        reason: params.reason,
+        durationSeconds: Math.floor(remainingMs / 1000),
+        expiresAt: params.expiresAt,
+        nextActionAt: nextRenewalAt(now, chunkMs),
+      },
+    });
+    broadcastDashboardStateChange(params.guildId, 'sanctions_updated');
+    return updated;
+  }
 
   const sanction = await prisma.sanction.create({
     data: {
@@ -1171,6 +1212,7 @@ export async function registerObservedTimeoutSanction(params: {
       resolutionNote: 'Timeout observé et synchronisé.'
     }
   });
+  await closeReplacedTimeouts(sanction);
 
   publishSanctionApplied(sanction);
 
@@ -1249,6 +1291,30 @@ export async function registerImportedSanction(params: {
   return sanction;
 }
 
+/**
+ * Discord ne garde qu'un silence par membre : le nouveau remplace l'ancien, dont
+ * l'échéance lèverait ou raccourcirait celui qui court.
+ */
+async function closeReplacedTimeouts(sanction: Sanction): Promise<void> {
+  await prisma.sanction.updateMany({
+    where: {
+      ...onServer(sanctionServerId(sanction)),
+      guildId: sanction.guildId,
+      id: { not: sanction.id },
+      targetUserId: sanction.targetUserId,
+      type: SanctionType.TIMEOUT,
+      status: SanctionStatus.ACTIVE,
+    },
+    data: {
+      status: SanctionStatus.RESOLVED,
+      resolvedAt: new Date(),
+      nextActionAt: null,
+      resolutionNote: 'Remplacé par un nouveau timeout.',
+    },
+  }).catch(logFailure('Clôture du timeout remplacé', sanction.id));
+}
+
+/** `guildId` : serveur où le silence a été levé. Ceux des autres serveurs du réseau courent toujours. */
 export async function resolveActiveTimeoutSanction(params: {
   guildId: string;
   targetUserId: string;
@@ -1257,7 +1323,7 @@ export async function resolveActiveTimeoutSanction(params: {
   const now = new Date();
   const activeTimeouts = await prisma.sanction.findMany({
     where: {
-      guildId: params.guildId,
+      ...onServer(params.guildId),
       targetUserId: params.targetUserId,
       type: SanctionType.TIMEOUT,
       status: SanctionStatus.ACTIVE,
@@ -1308,10 +1374,11 @@ export async function processScheduledSanctions(client: Client): Promise<void> {
  * Le planificateur tourne sur chaque shard et chaque instance : chacun ne traite
  * que ses serveurs, sinon l'un conclurait à tort qu'un serveur n'existe plus.
  * Un serveur momentanément indisponible attend : en tête du tri, ses sanctions
- * bloqueraient le lot.
+ * bloqueraient le lot. C'est le serveur où la sanction a été posée qui compte.
  */
 function reachableGuildsFilter(client: Client) {
-  return { guildId: { in: reachableGuildIds(client) } };
+  const ids = reachableGuildIds(client);
+  return { OR: [{ originGuildId: { in: ids } }, { originGuildId: null, guildId: { in: ids } }] };
 }
 
 async function processTimeoutRenewals(client: Client): Promise<void> {
@@ -1334,7 +1401,7 @@ async function processTimeoutRenewals(client: Client): Promise<void> {
     if (!expiresAt) continue;
 
     try {
-      const guild = client.guilds.cache.get(sanction.guildId);
+      const guild = client.guilds.cache.get(sanctionServerId(sanction));
       if (!guild) continue;
 
       const member = await fetchPresentMember(guild, sanction.targetUserId);
@@ -1350,7 +1417,7 @@ async function processTimeoutRenewals(client: Client): Promise<void> {
         continue;
       }
 
-      const o = { locale: await resolveGuildLocale(sanction.guildId, guild.preferredLocale) };
+      const o = { locale: await resolveGuildLocale(guild.id, guild.preferredLocale) };
       const remainingMs = expiresAt.getTime() - now.getTime();
       if (remainingMs <= 0) {
         // Discord laisse expirer le timeout de lui-même : un refus ici ne change rien pour le membre.
@@ -1372,7 +1439,7 @@ async function processTimeoutRenewals(client: Client): Promise<void> {
       // levé l'exclusion sans que le journal d'audit nous le dise. On clôt, sans réexclure.
       const chunkRunning = !!sanction.nextActionAt && sanction.nextActionAt.getTime() + RENEWAL_BUFFER_MS > now.getTime();
       if (chunkRunning && !member.isCommunicationDisabled()) {
-        await resolveActiveTimeoutSanction({ guildId: sanction.guildId, targetUserId: sanction.targetUserId });
+        await resolveActiveTimeoutSanction({ guildId: guild.id, targetUserId: sanction.targetUserId });
         continue;
       }
 
@@ -1429,13 +1496,14 @@ async function processTempBans(client: Client): Promise<void> {
 
   for (const sanction of sanctions) {
     try {
-      const guild = client.guilds.cache.get(sanction.guildId);
+      const guild = client.guilds.cache.get(sanctionServerId(sanction));
       if (!guild) continue;
 
       // Filet de sécurité (ban arrivé par un autre chemin) : ne pas débannir si un ban
       // définitif postérieur ou un TEMP_BAN actif plus long couvre encore ce membre.
       const covering = await prisma.sanction.findFirst({
         where: {
+          ...onServer(guild.id),
           guildId: sanction.guildId,
           targetUserId: sanction.targetUserId,
           OR: [
@@ -1463,7 +1531,7 @@ async function processTempBans(client: Client): Promise<void> {
         continue;
       }
 
-      const locale = await resolveGuildLocale(sanction.guildId, guild.preferredLocale);
+      const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
       await liftBan(guild, sanction.targetUserId, m.y5_sanctionService_audit_tempban_expired({}, { locale }));
 
       await prisma.sanction.update({
@@ -1807,6 +1875,13 @@ export async function recordAppliedSanction<T>(guildId: string, action: string, 
     logger.error('Sanction', `${action} appliqué sur ${guildId} mais non inscrit au casier:`, err);
     return null;
   }
+}
+
+/** Comme `recordAppliedSanction`, quand la suite a besoin de la sanction : l'échec lève une erreur qui la dit appliquée. */
+export async function recordOrThrow<T>(guildId: string, action: string, register: () => Promise<T>, temporaryBan = false): Promise<T> {
+  const recorded = await recordAppliedSanction(guildId, action, register);
+  if (recorded === null) throw new SanctionNotRecordedError(temporaryBan);
+  return recorded;
 }
 
 export async function runGuildBan(guild: Guild, userId: string, reason: string): Promise<void> {

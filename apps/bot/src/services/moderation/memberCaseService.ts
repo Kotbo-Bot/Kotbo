@@ -34,6 +34,7 @@ export type MemberCasePanel = {
 
 type MemberCaseContext = {
   guild: Guild;
+  userId: string;
   user: User | null;
   member: GuildMember | null;
   profile: MemberProfile | null;
@@ -263,6 +264,7 @@ async function fetchGuildUserContext(guild: Guild, userId: string, locale: BotLo
 
   return {
     guild,
+    userId,
     user,
     member,
     profile,
@@ -309,7 +311,7 @@ function buildCrossServerFieldValue(crossServer: CrossServerSanctionSummary, loc
     .map(([type, count]) => `${CROSS_SERVER_TYPE_LABELS[type as SanctionType]} ×${count}`)
     .join(' · ');
 
-  const extra = crossServer.total > 5 ? m.y4_memberCase_cross_more({ count: crossServer.total - 5 }, { locale }) : '';
+  const extra = crossServer.total > 5 ? `\n${m.y4_memberCase_cross_more({ count: crossServer.total - 5 }, { locale })}` : '';
   const footer = breakdown ? `\n\`${breakdown}\`` : '';
 
   return `${lines.join('\n')}${extra}${footer}`;
@@ -459,8 +461,7 @@ type CaseIdentity = {
 };
 
 function getCaseIdentity(context: MemberCaseContext): CaseIdentity {
-  const { profile, user, member } = context;
-  const userId = user?.id ?? profile?.userId ?? member?.id ?? m.y4_memberCase_unknown_lc({}, { locale: context.locale });
+  const { userId, profile, user, member } = context;
   const username = user?.username ?? profile?.username ?? member?.user.username ?? m.y4_memberCase_unknown_lc({}, { locale: context.locale });
   const globalName = user?.globalName ?? profile?.globalName ?? member?.user.globalName ?? username;
 
@@ -585,7 +586,7 @@ function buildSummaryContainer(context: MemberCaseContext): ContainerBuilder {
     .setEmoji('📝')
     .setStyle(ButtonStyle.Primary);
   container.addSectionComponents(
-    sectionOld(m.y4_memberCase_note_block({ note: profile?.moderatorNote ? `> ${profile.moderatorNote.replace(/\n/g, '\n> ')}` : m.y4_memberCase_note_none({}, { locale }) }, { locale }), noteButton),
+    sectionOld(m.y4_memberCase_note_block({ note: profile?.moderatorNote ? `> ${truncate(profile.moderatorNote, 1500).replace(/\n/g, '\n> ')}` : m.y4_memberCase_note_none({}, { locale }) }, { locale }), noteButton),
   );
 
   container.addSeparatorComponents(separatorOld(true, SeparatorSpacingSize.Small));
@@ -600,7 +601,7 @@ function buildSummaryContainer(context: MemberCaseContext): ContainerBuilder {
     ? m.y4_memberCase_cross_line({ sanctions: crossSanctionsLabel(context.crossServer.total, locale), servers: crossServersLabel(context.crossServer.serverCount, locale) }, { locale })
     : '';
   container.addTextDisplayComponents(
-    text(m.y4_memberCase_recent_title({ emoji: E.moderation, shown: context.sanctions.length, total: context.sanctionsTotal, list: recentSanctions, cross: crossServerLine }, { locale })),
+    text(m.y4_memberCase_recent_title({ emoji: E.moderation, shown: Math.min(3, context.sanctions.length), total: context.sanctionsTotal, list: recentSanctions, cross: crossServerLine }, { locale })),
   );
 
   if (context.linkedUserIds.length > 0) {
@@ -1100,7 +1101,8 @@ export async function buildMemberCasePanel(
     try {
       const periodDays = 14;
       const sinceDate = new Date();
-      sinceDate.setDate(sinceDate.getDate() - periodDays);
+      // Aujourd'hui compte parmi les quatorze jours.
+      sinceDate.setDate(sinceDate.getDate() - (periodDays - 1));
       const startDateKey = `${sinceDate.getFullYear()}-${String(sinceDate.getMonth() + 1).padStart(2, '0')}-${String(sinceDate.getDate()).padStart(2, '0')}`;
 
       const [dailyStats, serverAvg] = await Promise.all([

@@ -46,7 +46,8 @@ import { buildMemberCaseActionRow } from '../../services/moderation/memberCaseSe
 import { extractTrackingInfo, resolveModuleFromCommand, wrapModuleTracking } from '../../utils/moduleTracking.js';
 import { getEffectiveLocale, getCommandMetadata, localized, plainMessage, type PlainMessageKey } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
-import { publicErrorMessage } from '../../utils/publicError.js';
+import { localizedErrorMessage } from '../../utils/publicError.js';
+import { SanctionNotRecordedError } from '../../services/moderation/sanctionErrors.js';
 import { logger } from '../../utils/logger.js';
 
 type Locale = 'fr' | 'en';
@@ -327,6 +328,8 @@ function sanctionTypeLabel(type: SanctionType, locale: Locale = 'fr', weight?: n
       return m.b1_sanction_label_ban({}, { locale });
     case SanctionType.SOFTBAN:
       return m.b1_sanction_label_softban({}, { locale });
+    case SanctionType.JAIL:
+      return m.y5_sanctionService_type_jail({}, { locale });
     default:
       return type;
   }
@@ -346,6 +349,8 @@ function sanctionTypeEmoji(type: SanctionType): string {
       return '⛔';
     case SanctionType.SOFTBAN:
       return '🧼';
+    case SanctionType.JAIL:
+      return '🔒';
     default:
       return '📌';
   }
@@ -924,7 +929,10 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
           client: interaction.client,
         });
       } catch (err: unknown) {
-        const embed = errorEmbed(m.b1_progressive_error_title({}, { locale }), publicErrorMessage(err, m.b1_progressive_error_fallback({}, { locale })));
+        const embed = errorEmbed(
+          err instanceof SanctionNotRecordedError ? m.b1_record_failed_title({}, { locale }) : m.b1_progressive_error_title({}, { locale }),
+          localizedErrorMessage(err, locale, m.b1_progressive_error_fallback({}, { locale })),
+        );
         await interaction.editReply({ embeds: [embed] });
         return;
       }
@@ -967,7 +975,10 @@ async function executeInternal(interaction: ChatInputCommandInteraction | UserCo
     });
   } catch (error) {
     await interaction.editReply({
-      embeds: [errorEmbed(m.b1_error({}, { locale }), publicErrorMessage(error, m.b1_unknown_error({}, { locale })))],
+      embeds: [errorEmbed(
+        error instanceof SanctionNotRecordedError ? m.b1_record_failed_title({}, { locale }) : m.b1_error({}, { locale }),
+        localizedErrorMessage(error, locale, m.b1_unknown_error({}, { locale })),
+      )],
     });
   }
 }

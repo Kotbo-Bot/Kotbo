@@ -13,6 +13,7 @@ const T0 = new Date('2026-11-20T12:00:00.000Z').getTime();
 type SanctionRow = {
   id: string;
   guildId: string;
+  originGuildId: string | null;
   type: string;
   status: string;
   targetUserId: string;
@@ -64,6 +65,7 @@ function seed(row: Partial<SanctionRow> & Pick<SanctionRow, 'type' | 'status' | 
   const full: SanctionRow = {
     id: `sanction-${nextId++}`,
     guildId: GUILD_ID,
+    originGuildId: null,
     targetUserId: TARGET.id,
     targetTag: TARGET.tag,
     moderatorUserId: MODERATOR.id,
@@ -278,6 +280,17 @@ describe('échec de la levée automatique d\'un tempban', () => {
 
     await processScheduledSanctions(fakeClient());
 
+    expect(tempBan.status).toBe('RESOLVED');
+  });
+
+  test('en réseau, le tempban se lève sur le serveur où il a été posé, même banni ailleurs', async () => {
+    const tempBan = tempBanEchu('111111111111111111');
+    tempBan.originGuildId = GUILD_ID;
+    seed({ guildId: '111111111111111111', originGuildId: '111111111111111111', type: 'BAN', status: 'RESOLVED', createdAt: new Date(T0) });
+
+    await processScheduledSanctions(fakeClient());
+
+    expect(unban).toHaveBeenCalledTimes(1);
     expect(tempBan.status).toBe('RESOLVED');
   });
 

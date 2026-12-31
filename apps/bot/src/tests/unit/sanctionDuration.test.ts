@@ -22,6 +22,18 @@ describe('parseDurationToMs', () => {
     expect(parseDurationToMs('1y')).toBe(365 * DAY_MS);
   });
 
+  test('accepte les unités anglaises proposées par l’aide', () => {
+    expect(parseDurationToMs('30 seconds')).toBe(30_000);
+    expect(parseDurationToMs('2 hours')).toBe(2 * 60 * 60 * 1000);
+    expect(parseDurationToMs('1 day')).toBe(DAY_MS);
+    expect(parseDurationToMs('2 weeks')).toBe(14 * DAY_MS);
+  });
+
+  test('refuse une durée que le casier ne peut pas garder', () => {
+    expect(parseDurationToMs('68 ans')).toBe(68 * 365 * DAY_MS);
+    expect(parseDurationToMs('69 ans')).toBeNull();
+  });
+
   test('« m » reste des minutes, pas des mois', () => {
     expect(parseDurationToMs('6m')).toBe(6 * 60 * 1000);
   });

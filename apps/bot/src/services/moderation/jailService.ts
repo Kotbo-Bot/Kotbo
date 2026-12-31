@@ -280,11 +280,16 @@ export async function releaseJail(
   if (!jail) return false;
   if (opts.onlySource && jail.source !== opts.onlySource) return false;
 
-  const guild = client.guilds.cache.get(guildId) ?? (await client.guilds.fetch(guildId).catch(() => null));
+  // En réseau, la ligne est rangée sur le serveur principal : la sanction dit où sont les rôles à rendre.
+  const origin = jail.sanctionId
+    ? await prisma.sanction.findUnique({ where: { id: jail.sanctionId }, select: { originGuildId: true } })
+    : null;
+  const serverId = origin?.originGuildId ?? guildId;
+  const guild = client.guilds.cache.get(serverId) ?? (await client.guilds.fetch(serverId).catch(() => null));
   if (guild) {
     const member = await guild.members.fetch(userId).catch(() => null);
     if (member) {
-      const config = await getRaidProtectionConfig(guildId);
+      const config = await getRaidProtectionConfig(serverId);
       const ceiling = guild.members.me?.roles.highest.position ?? 0;
       const restorable = jail.roleIds.filter((id) => {
         const role = guild.roles.cache.get(id);

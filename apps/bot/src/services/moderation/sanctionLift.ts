@@ -39,13 +39,19 @@ export async function liftBan(guild: Guild, userId: string, reason: string): Pro
   }
 }
 
-/** Lève la sanction sur Discord. Rend `false` quand il n'y avait rien à lever. */
+/**
+ * Lève la sanction sur Discord, sur le serveur où elle a été posée : `guild` est
+ * celui de la demande, qui peut être un autre serveur du réseau. Rend `false` quand il n'y
+ * avait rien à lever.
+ */
 export async function liftOnDiscord(
   client: Client,
-  guild: Guild,
-  sanction: Pick<Sanction, 'id' | 'type' | 'targetUserId'>,
+  requestGuild: Guild,
+  sanction: Pick<Sanction, 'id' | 'type' | 'targetUserId'> & Partial<Pick<Sanction, 'originGuildId'>>,
   note: string,
 ): Promise<boolean> {
+  const { originGuildId } = sanction;
+  const guild = originGuildId && originGuildId !== requestGuild.id ? await client.guilds.fetch(originGuildId) : requestGuild;
   const { id, type, targetUserId } = sanction;
   switch (type) {
     case SanctionType.BAN:

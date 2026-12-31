@@ -6,6 +6,8 @@ const YEAR_MS = 365 * DAY_MS;
 const DURATION_UNITS_MS: Record<string, number> = {
   s: 1000,
   sec: 1000,
+  second: 1000,
+  seconds: 1000,
   secs: 1000,
   seconde: 1000,
   secondes: 1000,
@@ -15,13 +17,19 @@ const DURATION_UNITS_MS: Record<string, number> = {
   minute: 60 * 1000,
   minutes: 60 * 1000,
   h: 60 * 60 * 1000,
+  hour: 60 * 60 * 1000,
+  hours: 60 * 60 * 1000,
   heure: 60 * 60 * 1000,
   heures: 60 * 60 * 1000,
   d: 24 * 60 * 60 * 1000,
+  day: 24 * 60 * 60 * 1000,
+  days: 24 * 60 * 60 * 1000,
   j: 24 * 60 * 60 * 1000,
   jour: 24 * 60 * 60 * 1000,
   jours: 24 * 60 * 60 * 1000,
   w: 7 * 24 * 60 * 60 * 1000,
+  week: 7 * 24 * 60 * 60 * 1000,
+  weeks: 7 * 24 * 60 * 60 * 1000,
   semaine: 7 * 24 * 60 * 60 * 1000,
   semaines: 7 * 24 * 60 * 60 * 1000,
   mo: MONTH_MS,
@@ -34,6 +42,9 @@ const DURATION_UNITS_MS: Record<string, number> = {
   year: YEAR_MS,
   years: YEAR_MS,
 };
+
+// `Sanction.durationSeconds` est un entier 32 bits : au-delà, la sanction serait posée sans pouvoir être inscrite.
+const MAX_DURATION_MS = 2_147_483_647 * 1000;
 
 function normalizeDurationInput(input: string): string {
   return input
@@ -69,6 +80,6 @@ export function parseDurationToMs(input: string): number | null {
   }
 
   if (!matched) return null;
-  if (total < 1000) return null;
+  if (total < 1000 || total > MAX_DURATION_MS) return null;
   return total;
 }

@@ -41,6 +41,12 @@ import { ackLine, expiryNotice, type ExpiryAction } from './convocationRules.js'
 import * as m from '../../lib/paraglide/messages.js';
 import { getEffectiveLocale, resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 
+/** Serveur du salon de la convocation : en réseau, la ligne est rangée sur le serveur principal. */
+function convocationServerId(c: Convocation): string {
+  const channel = getClient().channels.cache.get(c.channelId);
+  return channel && !channel.isDMBased() ? channel.guildId : c.guildId;
+}
+
 function convocationLocale(guildId: string): Promise<BotLocale> {
   return resolveGuildLocale(guildId, getClient().guilds.cache.get(guildId)?.preferredLocale);
 }
@@ -103,7 +109,7 @@ function buildThreadIntro(c: Convocation, locale: BotLocale) {
       .setStyle(ButtonStyle.Link)
       .setLabel(m.x7_convocation_button_waiting({}, o))
       .setEmoji('🔊')
-      .setURL(`https://discord.com/channels/${c.guildId}/${c.waitingChannelId}`));
+      .setURL(`https://discord.com/channels/${convocationServerId(c)}/${c.waitingChannelId}`));
   }
   const staffRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder().setCustomId(`convoc:close:${c.id}`).setLabel(m.x7_convocation_button_close({}, o)).setStyle(ButtonStyle.Secondary).setEmoji('🔒'),
@@ -174,8 +180,16 @@ async function refreshConvocationMessage(conv: Convocation): Promise<void> {
   if (!channel?.isTextBased()) return;
   const message = await channel.messages.fetch(conv.messageId).catch(() => null);
   if (!message) return;
-  const locale = await convocationLocale(conv.guildId);
-  await message.edit({ embeds: [buildConvocationEmbed(conv, message.embeds[0]?.thumbnail?.url ?? null, locale)] }).catch(() => null);
+  const [locale, target] = await Promise.all([
+    convocationLocale(convocationServerId(conv)),
+    getClient().users.fetch(conv.userId).catch(() => null),
+  ]);
+  // L'édition remplace tout le message : la mention du dessus et la photo sont à redonner.
+  await message.edit({
+    content: `<@${conv.userId}>`,
+    embeds: [buildConvocationEmbed(conv, target?.displayAvatarURL() ?? null, locale)],
+    allowedMentions: { parse: [] },
+  }).catch(() => null);
 }
 
 async function markAnswered(convocationId: string): Promise<void> {
@@ -325,7 +339,8 @@ export async function processExpiredConvocations(): Promise<void> {
 
 async function applyExpiry(conv: Convocation): Promise<void> {
   const client = getClient();
-  const locale = await convocationLocale(conv.guildId);
+  const serverId = convocationServerId(conv);
+  const locale = await convocationLocale(serverId);
   const o = { locale };
   const thread = conv.threadId ? await client.channels.fetch(conv.threadId).catch(() => null) : null;
   const say = async (content: string) => {
@@ -337,7 +352,7 @@ async function applyExpiry(conv: Convocation): Promise<void> {
     client.users.fetch(conv.staffId).catch(() => null),
   ]);
   const sanction = {
-    guildId: conv.guildId,
+    guildId: serverId,
     target: { id: conv.userId, tag: target?.tag ?? conv.userId },
     moderator: { id: conv.staffId, tag: staff?.tag ?? conv.staffId },
     reason: m.x7_convocation_sanction_reason({ reason: conv.reason }, o).slice(0, 500),
@@ -348,7 +363,7 @@ async function applyExpiry(conv: Convocation): Promise<void> {
     await registerWarnSanction(sanction);
     await say(m.x7_convocation_expired_warn({ user: conv.userId, staff: conv.staffId }, o));
   } else if (conv.expiryAction === 'TIMEOUT') {
-    const member = await client.guilds.cache.get(conv.guildId)?.members.fetch(conv.userId).catch(() => null);
+    const member = await client.guilds.cache.get(serverId)?.members.fetch(conv.userId).catch(() => null);
     if (member) {
       await registerTimeoutSanction({ ...sanction, member, durationMs: EXPIRY_TIMEOUT_MS });
       await say(m.x7_convocation_expired_timeout({ user: conv.userId, staff: conv.staffId }, o));
