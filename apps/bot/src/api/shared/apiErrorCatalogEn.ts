@@ -1572,6 +1572,16 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
   'Ce code de parrainage n\'existe pas. Vérifie la saisie : les codes ne contiennent ni O, ni I, ni S': 'This referral code doesn\'t exist. Check what you typed: codes never contain O, I or S',
   'Seul le serveur principal peut modifier le réseau': 'Only the main server can change the network',
   'Code refusé': 'Code refused',
+  'Lecture des mots bloqués impossible': 'Couldn\'t read the blocked words',
+  'Kotbo n\'a pas la permission de voir le journal d\'audit': 'Kotbo doesn\'t have permission to view the audit log',
+  'Le propriétaire du serveur n\'a pas ouvert l\'annulation aux administrateurs': 'The server owner hasn\'t allowed administrators to revert changes',
+  'Une annulation ou une restauration est déjà en cours sur ce serveur': 'A revert or restore is already running on this server',
+  'Rien à annuler dans cette sélection': 'There is nothing to revert in this selection',
+  'Impossible de lire les changements récents': 'Couldn\'t read the recent changes',
+  'Impossible de calculer l\'aperçu': 'Couldn\'t build the preview',
+  'Impossible de lancer l\'annulation': 'Couldn\'t start the revert',
+  'Impossible d\'enregistrer le réglage': 'Couldn\'t save the setting',
+  'Impossible de charger vos sanctions': 'Couldn\'t load your sanctions',
   'Cette sanction n\'est pas en cours.': 'This sanction isn\'t ongoing.',
   'Tu ne peux pas lever ta propre sanction.': 'You can\'t lift your own sanction.',
   'Impossible de lever la sanction': 'Couldn\'t lift the sanction',
@@ -1579,6 +1589,7 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
 
 /** Textes à variables : `{0}` et suivants reprennent les valeurs dans l'ordre du français. */
 export const API_ERROR_PATTERNS_EN: Readonly<Record<string, string>> = {
+  'Le seuil de fils doit valoir {0}.': 'The thread threshold must be one of {0}.',
   'HelloAsso ne répond pas ({0}).': "HelloAsso isn't responding ({0}).",
   'Un texte du panneau est vide ou trop long pour Discord ({0})': 'A panel text is empty or too long for Discord ({0})',
   'Discord refuse un élément du panneau ({0}, {1})': 'Discord refused a panel item ({0}, {1})',
