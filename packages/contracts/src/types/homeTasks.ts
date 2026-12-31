@@ -42,8 +42,6 @@ export type HomeTaskPreviewItem = {
   label: string;
   /** Date utile a l'element : depot, echeance, debut de reunion. */
   at?: string | null;
-  /** Page de cet element, quand elle differe de celle du sujet. */
-  href?: string;
 };
 
 export type HomeTask = {

@@ -1,7 +1,4 @@
 <script lang="ts">
-  import { router } from 'tinro';
-  import { pageTabItems } from '../lib/config/pageTabs';
-  import { activePageTab, openPageTab } from '../lib/tabRouting';
   import { m } from '../lib/i18n';
   import { channelDisplayName } from '../lib/channelUtils';
   import { onMount, onDestroy, untrack } from 'svelte';
@@ -22,7 +19,7 @@
   import MemberName from '../lib/components/MemberName.svelte';
   import Button from '../lib/components/ui/Button.svelte';
   import Field from '../lib/components/ui/Field.svelte';
-  import Tabs from '../lib/components/ui/Tabs.svelte';
+  import Tabs, { type TabItem } from '../lib/components/ui/Tabs.svelte';
   import Modal from '../lib/components/Modal.svelte';
   import Callout from '../lib/components/ui/Callout.svelte';
   import EmojiRiddleEditor from '../lib/components/fun/EmojiRiddleEditor.svelte';
@@ -249,6 +246,7 @@
   });
 
   type Tab = 'overview' | 'riddles' | 'settings';
+  let activeTab = $state<Tab>('overview');
 
   /** Sur grand écran, l'état du module reste à côté du contenu ; sinon il s'ouvre en fenêtre. */
   const wide = new MediaQuery('min-width: 64rem');
@@ -271,12 +269,11 @@
     return channelOptions.find((channel) => channel.id === channelId)?.name ?? m.fun_channel_gone();
   }
 
-  const tabItems = $derived(pageTabItems('/fun', undefined, {
-    riddles: riddlesDirty ? m.fun_tab_modified() : undefined,
-    settings: settingsDirty ? m.fun_tab_modified() : undefined,
-  }));
-  const activeTab = $derived(activePageTab('/fun', tabItems, $router.path) as Tab);
-  const openTab = (id: Tab) => openPageTab('/fun', tabItems, id);
+  const tabItems = $derived<TabItem[]>([
+    { id: 'overview', label: m.fun_tab_overview(), icon: 'Gamepad2' },
+    { id: 'riddles', label: m.fun_tab_riddles(), icon: 'Puzzle', badge: riddlesDirty ? m.fun_tab_modified() : undefined },
+    { id: 'settings', label: m.fun_tab_settings(), icon: 'Gears', badge: settingsDirty ? m.fun_tab_modified() : undefined },
+  ]);
 
   const gameTexts = $derived<Record<FunGameId, { title: string; subtitle: string; rule?: string }>>({
     counting: { title: m.fun_counting_title(), subtitle: m.fun_counting_subtitle() },
@@ -429,7 +426,7 @@
   <!-- Sur grand écran, l'état du module reste à côté du contenu, quel que soit l'onglet. -->
   <div class="lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-6">
     <div class="min-w-0">
-      <Tabs label={m.fun_tabs_label()} tabs={tabItems} active={activeTab} onchange={(id) => openTab(id as Tab)} class="mb-6" />
+      <Tabs label={m.fun_tabs_label()} tabs={tabItems} active={activeTab} onchange={(id) => (activeTab = id as Tab)} class="mb-6" />
 
       {#if loading}
         <div class="space-y-6">
@@ -451,7 +448,7 @@
             <Callout variant="info" title={m.fun_empty_title()}>
               <p>{m.fun_empty_desc()}</p>
               {#snippet actions()}
-                <Button size="sm" icon="Gears" onclick={() => openTab('settings')}>{m.fun_empty_action()}</Button>
+                <Button size="sm" icon="Gears" onclick={() => (activeTab = 'settings')}>{m.fun_empty_action()}</Button>
               {/snippet}
             </Callout>
           {:else}
@@ -461,7 +458,7 @@
                   <Papicon icon="Gamepad2" size={16} />
                   {m.fun_running_title()}
                 </h3>
-                <Button variant="ghost" size="sm" icon="Gears" onclick={() => openTab('settings')}>{m.fun_running_edit()}</Button>
+                <Button variant="ghost" size="sm" icon="Gears" onclick={() => (activeTab = 'settings')}>{m.fun_running_edit()}</Button>
               </div>
               <ul class="space-y-3">
                 {#each running as game (game.id)}

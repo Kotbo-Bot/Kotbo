@@ -1,7 +1,4 @@
 <script lang="ts">
-  import { router } from 'tinro';
-  import { pageTabItems } from '../lib/config/pageTabs';
-  import { activePageTab, openPageTab } from '../lib/tabRouting';
   import { onDestroy, onMount, untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import {
@@ -56,7 +53,7 @@
   import Callout from '../lib/components/ui/Callout.svelte';
   import Button from '../lib/components/ui/Button.svelte';
   import Field from '../lib/components/ui/Field.svelte';
-  import Tabs from '../lib/components/ui/Tabs.svelte';
+  import Tabs, { type TabItem } from '../lib/components/ui/Tabs.svelte';
   import FilterPills from '../lib/components/ui/FilterPills.svelte';
   import { m, dateLocale } from '../lib/i18n';
   import {
@@ -69,6 +66,7 @@
   type Tab = 'queue' | 'all' | 'settings';
   type HistoryStatus = SuggestionStatus | 'ALL';
 
+  let activeTab = $state<Tab>('queue');
   let loading = $state(true);
   let data = $state<SuggestionsOverview | null>(null);
   let queueSort = $state<SuggestionQueueSort>('score');
@@ -242,12 +240,11 @@
   /** Repère de « en souffrance » : l'heure d'ouverture de la page suffit. */
   const now = new Date();
 
-  const tabItems = $derived(pageTabItems('/suggestions', undefined, {
-    queue: data && data.stats.pending > 0 ? String(data.stats.pending) : undefined,
-    settings: !settingsValid ? m.suggestions_tab_to_fix() : configDirty ? m.suggestions_tab_modified() : undefined,
-  }));
-  const activeTab = $derived(activePageTab('/suggestions', tabItems, $router.path) as Tab);
-  const openTab = (id: Tab) => openPageTab('/suggestions', tabItems, id);
+  const tabItems = $derived<TabItem[]>([
+    { id: 'queue', label: m.suggestions_tab_queue(), icon: 'Inbox', badge: data && data.stats.pending > 0 ? String(data.stats.pending) : undefined },
+    { id: 'all', label: m.suggestions_tab_all(), icon: 'List' },
+    { id: 'settings', label: m.suggestions_tab_settings(), icon: 'Gears', badge: !settingsValid ? m.suggestions_tab_to_fix() : configDirty ? m.suggestions_tab_modified() : undefined },
+  ]);
 
   const sortOptions = $derived([
     { value: 'score' as const, label: m.suggestions_sort_score() },
@@ -333,7 +330,7 @@
   function showCategory(category: string | null) {
     historyCategory = category === null ? NO_CATEGORY : category;
     historyStatus = 'ALL';
-    openTab('all');
+    activeTab = 'all';
     void loadHistory(true);
   }
 
@@ -345,7 +342,7 @@
   function showMemberHistory(suggestion: SuggestionItem) {
     historyMember = { id: suggestion.userId, name: suggestion.username || suggestion.userId };
     historyStatus = 'ALL';
-    openTab('all');
+    activeTab = 'all';
     void loadHistory(true);
   }
 
@@ -606,7 +603,7 @@
   <!-- Sur grand écran, l'état du module reste à côté du contenu, quel que soit l'onglet. -->
   <div class="lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-6">
     <div class="min-w-0">
-      <Tabs label={m.suggestions_tabs_label()} tabs={tabItems} active={activeTab} onchange={(id) => openTab(id as Tab)} class="mb-6" />
+      <Tabs label={m.suggestions_tabs_label()} tabs={tabItems} active={activeTab} onchange={(id) => activeTab = id as Tab} class="mb-6" />
 
       {#if loading}
         <div class="space-y-6">
@@ -628,7 +625,7 @@
             <Callout variant="info" title={m.suggestions_advice_channel_title()}>
               <p>{m.suggestions_advice_channel_desc()}</p>
               {#snippet actions()}
-                <Button size="sm" icon="Gears" onclick={() => openTab('settings')}>{m.suggestions_advice_channel_action()}</Button>
+                <Button size="sm" icon="Gears" onclick={() => activeTab = 'settings'}>{m.suggestions_advice_channel_action()}</Button>
               {/snippet}
             </Callout>
           {/if}
