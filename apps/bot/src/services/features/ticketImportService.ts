@@ -10,6 +10,7 @@ import {
 import prisma from '../../utils/db.js';
 import { COLORS } from '../../utils/embeds.js';
 import { logger } from '../../utils/logger.js';
+import { forgetNonTicketChannel } from './ticketChannelLookup.js';
 import { detectTicket, looksLikeTicket, type DetectedTicket, type ScannedMessage } from './ticketImportDetect.js';
 import { buildClosedTicketButtons, listTicketPanelTypes } from './ticketService.js';
 import * as m from '../../lib/paraglide/messages.js';
@@ -256,6 +257,7 @@ export async function importForeignTickets(client: Client, guildId: string, opti
           tags: ['import'],
         },
       });
+      forgetNonTicketChannel(channel.id);
       imported += 1;
 
       // Écrire dans un fil archivé le rouvrirait.

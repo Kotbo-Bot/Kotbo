@@ -133,15 +133,17 @@ export type PendingArchive = { upload: (transcriptId: string, payload: unknown, 
  * quoi l'envoyer. À appeler AVANT que le ticket perde son salon : l'identification
  * se fait par le salon, que la fermeture vide aussitôt après.
  */
-export async function beginTicketArchive(guildId: string, channelId: string): Promise<PendingArchive | null> {
+export async function beginTicketArchive(channelId: string): Promise<PendingArchive | null> {
+  // Le stockage est celui du serveur du ticket : un salon relayé vit sur le serveur du staff, qui n'en a pas.
+  const ticket = await prisma.ticket.findFirst({
+    where: { OR: [{ channelId }, { threadId: channelId }] },
+    select: { id: true, guildId: true },
+  });
+  if (!ticket) return null;
+  const { guildId } = ticket;
   const storage = await prisma.ticketTranscriptStorage.findUnique({ where: { guildId } });
   if (!storage?.enabled) return null;
   if ((await getGuildPlan(guildId)) === 'FREE') return null;
-  const ticket = await prisma.ticket.findFirst({
-    where: { guildId, OR: [{ channelId }, { threadId: channelId }] },
-    select: { id: true },
-  });
-  if (!ticket) return null;
 
   return {
     async upload(transcriptId, payload, createdAt) {

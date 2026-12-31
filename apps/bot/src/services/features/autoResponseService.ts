@@ -543,8 +543,8 @@ export async function handleAutoResponse(message: Message) {
         // 4. Fermeture du ticket si requis
         if (item.closeTicket) {
           const ticket = await prisma.ticket.findFirst({
+            // Sans filtre de serveur : un ticket relayé vit sur le serveur du staff.
             where: {
-              guildId: message.guildId,
               status: { in: ['OPEN', 'CLAIMED'] },
               OR: [
                 { channelId: message.channelId },

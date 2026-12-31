@@ -89,6 +89,14 @@ Promise<{ ok: true; isPrivate: boolean; issuesEnabled: boolean } | { ok: false; 
   }
 }
 
+/** Une réservation laissée par un arrêt en plein appel se reprend après ce délai. */
+const PENDING_TTL_MS = 2 * 60_000;
+
+/** Vrai si une création est en cours. Une réservation sans date (ancien format) est échue. */
+export function issueCreationPending(url: string | null, now = Date.now()): boolean {
+  return url?.startsWith('pending') === true && now - Number(url.slice('pending:'.length)) < PENDING_TTL_MS;
+}
+
 export async function createTicketIssue(params: {
   ticket: Ticket;
   title: string;
@@ -99,13 +107,14 @@ export async function createTicketIssue(params: {
   if ((await getGuildPlan(ticket.guildId)) === 'FREE') throw new UserFacingError(m.tkg_err_plan({}, { locale }));
   const integration = await prisma.ticketGithubIntegration.findUnique({ where: { guildId: ticket.guildId } });
   if (!integration) throw new UserFacingError(m.tkg_err_not_configured({}, { locale }));
-  if (ticket.githubIssueUrl === 'pending') throw new UserFacingError(m.tkg_err_busy({}, { locale }));
-  if (ticket.githubIssueUrl) throw new UserFacingError(m.tkg_err_exists({ url: ticket.githubIssueUrl }, { locale }));
+  if (issueCreationPending(ticket.githubIssueUrl)) throw new UserFacingError(m.tkg_err_busy({}, { locale }));
+  if (ticket.githubIssueUrl && !ticket.githubIssueUrl.startsWith('pending')) throw new UserFacingError(m.tkg_err_exists({ url: ticket.githubIssueUrl }, { locale }));
   const token = openSecret(integration.tokenEnc);
   if (!token) throw new UserFacingError(m.tkg_err_token({}, { locale }));
 
   // La place est prise avant l'appel : deux clics ne créent pas deux issues.
-  const claimed = await prisma.ticket.updateMany({ where: { id: ticket.id, githubIssueUrl: null }, data: { githubIssueUrl: 'pending' } });
+  const pending = `pending:${Date.now()}`;
+  const claimed = await prisma.ticket.updateMany({ where: { id: ticket.id, githubIssueUrl: ticket.githubIssueUrl }, data: { githubIssueUrl: pending } });
   if (claimed.count === 0) throw new UserFacingError(m.tkg_err_busy({}, { locale }));
 
   try {
@@ -123,7 +132,7 @@ export async function createTicketIssue(params: {
     });
     return { number: issue.number, url: issue.html_url };
   } catch (err) {
-    await prisma.ticket.updateMany({ where: { id: ticket.id, githubIssueUrl: 'pending' }, data: { githubIssueUrl: null } });
+    await prisma.ticket.updateMany({ where: { id: ticket.id, githubIssueUrl: pending }, data: { githubIssueUrl: null } });
     const message = err instanceof Error ? err.message.slice(0, 200) : 'Échec.';
     logger.warn('TicketGithub', `Issue non créée (${ticket.id}) : ${message}`);
     await prisma.ticketGithubIntegration

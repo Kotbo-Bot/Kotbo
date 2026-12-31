@@ -13,6 +13,7 @@ import type { Ticket } from '@prisma/client';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { UserFacingError } from '../../utils/userFacingError.js';
+import { ticketServerId } from './ticketGuildChannel.js';
 import { resolveAiAccess, type AiAccess } from '../ai/aiAccess.js';
 import { AiProviderError, generateText } from '../ai/providers.js';
 import type { BotLocale } from '../../utils/i18n.js';
@@ -30,6 +31,18 @@ const PROMPTS: Record<TicketAiTask, string> = {
   summarize: `${COMMON}\n\nRésume le ticket pour un membre du staff qui le découvre : la demande, ce qui a déjà été fait ou répondu, et ce qui reste à faire. Au plus 8 lignes, en listes courtes.`,
   draft: `${COMMON}\n\nRédige la prochaine réponse du staff au demandeur, dans la langue du demandeur, avec un ton poli et direct. Si une information manque pour répondre, pose la question au lieu de supposer. Rends seulement le texte du message, sans préambule, sans signature, en moins de 1500 caractères.`,
 };
+
+/** Retire des balises jusqu'à ce qu'il n'en reste plus : `<tic<ticket>ket>` en refait une au premier passage. */
+export function stripTagsFully(text: string, tags: RegExp): string {
+  let previous: string;
+  do {
+    previous = text;
+    text = text.replace(tags, '');
+  } while (text !== previous);
+  return text;
+}
+
+const TICKET_TAGS = /<\/?ticket\b[^>]*>/gi;
 
 type TranscriptMessage = Pick<Message, 'content' | 'webhookId'> & {
   author: { id: string; bot: boolean };
@@ -55,7 +68,7 @@ export function buildTicketTranscript(
       if (!staff.has(msg.author.id)) staff.set(msg.author.id, `Staff ${staff.size + 1}`);
       speaker = staff.get(msg.author.id)!;
     }
-    content = content.replace(/<@[!&]?\d+>/g, '@membre').replace(/<\/?ticket>/gi, '').trim();
+    content = stripTagsFully(content.replace(/<@[!&]?\d+>/g, '@membre'), TICKET_TAGS).trim();
     return content ? [`${speaker} : ${content}`] : [];
   });
 
@@ -109,7 +122,7 @@ export async function runTicketAi(
   task: TicketAiTask,
   locale: BotLocale,
 ): Promise<{ text: string; truncated: boolean }> {
-  const access = await resolveTicketAiAccess(ticket.guildId, locale);
+  const access = await resolveTicketAiAccess(ticketServerId(ticket), locale);
   const fetched = await fetchTicketMessages(client, ticket, locale);
   const { text, truncated } = buildTicketTranscript(ticket, [...fetched.values()].reverse());
   const language = locale === 'fr' ? 'français' : 'anglais';
@@ -117,7 +130,7 @@ export async function runTicketAi(
     access,
     ticket.id,
     `${PROMPTS[task]}${task === 'summarize' ? `\n\nRéponds en ${language}.` : ''}`,
-    `<ticket>\nSujet : ${ticket.reason}\nDescription : ${ticket.description}\n${text}\n</ticket>`,
+    `<ticket>\nSujet : ${stripTagsFully(ticket.reason, TICKET_TAGS)}\nDescription : ${stripTagsFully(ticket.description, TICKET_TAGS)}\n${text}\n</ticket>`,
     locale,
   );
   return { text: answer, truncated: truncated || fetched.size === TICKET_AI_MAX_MESSAGES };
@@ -150,7 +163,7 @@ export async function translateForTicket(
 ): Promise<{ text: string; source: 'given' | 'opener' }> {
   const language = TRANSLATE_LANGUAGES[input.target];
   if (!language) throw new UserFacingError(m.tkai_err_language({}, { locale }));
-  const access = await resolveTicketAiAccess(ticket.guildId, locale);
+  const access = await resolveTicketAiAccess(ticketServerId(ticket), locale);
 
   let source = input.text?.trim() || null;
   const given = source !== null;
@@ -165,7 +178,7 @@ export async function translateForTicket(
     access,
     ticket.id,
     `${TRANSLATE_PROMPT}\n\nTraduis vers : ${language}.`,
-    `<texte>\n${source.replace(/<\/?texte>/gi, '')}\n</texte>`,
+    `<texte>\n${stripTagsFully(source, /<\/?texte\b[^>]*>/gi)}\n</texte>`,
     locale,
   );
   return { text: answer, source: given ? 'given' : 'opener' };

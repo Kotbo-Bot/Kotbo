@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { openSecret } from '../../utils/secretBox.js';
-import { buildIssueBody, parseGithubInput } from '../../services/features/ticketGithubService.js';
+import { buildIssueBody, issueCreationPending, parseGithubInput } from '../../services/features/ticketGithubService.js';
 
 const existing = { tokenEnc: 'sealed:existant' };
 const token = `ghp_${'a'.repeat(36)}`;
@@ -9,6 +9,15 @@ const token = `ghp_${'a'.repeat(36)}`;
 const saved = process.env.CUSTOM_BOT_ENCRYPTION_KEY;
 beforeAll(() => { process.env.CUSTOM_BOT_ENCRYPTION_KEY = 'cle-de-test'; });
 afterAll(() => { if (saved === undefined) delete process.env.CUSTOM_BOT_ENCRYPTION_KEY; else process.env.CUSTOM_BOT_ENCRYPTION_KEY = saved; });
+
+describe('création en cours', () => {
+  it('se libère après deux minutes, et aussitôt pour l\'ancien format', () => {
+    expect(issueCreationPending('pending:1000', 60_000)).toBe(true);
+    expect(issueCreationPending('pending:1000', 200_000)).toBe(false);
+    expect(issueCreationPending('pending', 1_800_000_000_000)).toBe(false);
+    expect(issueCreationPending(null)).toBe(false);
+  });
+});
 
 describe('réglage GitHub', () => {
   it('garde le jeton enregistré quand aucun nouveau n\'est envoyé', () => {

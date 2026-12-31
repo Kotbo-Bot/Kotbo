@@ -21,10 +21,10 @@ import { COLORS } from '../../utils/embeds.js';
 import { UserFacingError } from '../../utils/userFacingError.js';
 import { resolveGuildLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
-import { resolveTicketAiAccess } from './ticketAiService.js';
+import { resolveTicketAiAccess, stripTagsFully } from './ticketAiService.js';
 import { askAiJson } from '../ai/aiAccess.js';
 import { resolveTicketRoles, roleMentions } from './ticketRoles.js';
-import { ticketGuildChannelId } from './ticketGuildChannel.js';
+import { ticketGuildChannelId, ticketServerId } from './ticketGuildChannel.js';
 
 export const AUTO_REPLY_MAX_ARTICLES = 20;
 const MAX_ARTICLES_CHARS = 30_000;
@@ -44,7 +44,7 @@ Réponds seulement si les articles répondent à la demande. Dans ce cas : answe
 Si les articles ne répondent pas, ou seulement en partie, ou si la demande est une plainte, un litige, une sanction, un paiement ou un cas personnel : answerable = false, answer = "" et article_ids = [].`;
 
 /** Une balise du gabarit glissée dans un texte pourrait refermer son bloc de données. */
-export const stripTags = (text: string) => text.replace(/<\/?(articles?|ticket)\b[^>]*>/gi, '');
+export const stripTags = (text: string) => stripTagsFully(text, /<\/?(articles?|ticket)\b[^>]*>/gi);
 
 const URL_PATTERN = /https?:\/\/[^\s<>()]+/gi;
 
@@ -91,21 +91,22 @@ export async function autoReplyToTicket(client: Client, ticketId: string): Promi
     const channelId = ticketGuildChannelId(ticket);
     if (!channelId) return;
 
-    const guildConfig = await prisma.guild.findUnique({ where: { id: ticket.guildId }, select: { ticketAiAutoReplyEnabled: true } });
+    const serverId = ticketServerId(ticket);
+    const guildConfig = await prisma.guild.findUnique({ where: { id: serverId }, select: { ticketAiAutoReplyEnabled: true } });
     if (!guildConfig?.ticketAiAutoReplyEnabled) return;
 
     // La demande est « prise » avant l'appel : deux événements d'ouverture ne produisent qu'une réponse.
     const claimed = await prisma.ticket.updateMany({ where: { id: ticket.id, aiAutoReplyAt: null }, data: { aiAutoReplyAt: new Date() } });
     if (claimed.count === 0) return;
 
-    const locale = await resolveGuildLocale(ticket.guildId, client.guilds.cache.get(ticket.guildId)?.preferredLocale ?? null);
+    const locale = await resolveGuildLocale(serverId, client.guilds.cache.get(serverId)?.preferredLocale ?? null);
     const articles = selectArticlesForAi(
       await prisma.ticketKbArticle.findMany({ where: { guildId: ticket.guildId, enabled: true }, orderBy: [{ position: 'asc' }, { title: 'asc' }] }),
       ticket.ticketTypeId,
     );
     if (articles.length === 0) return;
 
-    const access = await resolveTicketAiAccess(ticket.guildId, locale, 'auto').catch((err: unknown) => {
+    const access = await resolveTicketAiAccess(serverId, locale, 'auto').catch((err: unknown) => {
       if (!(err instanceof UserFacingError)) throw err;
       return null;
     });
@@ -159,7 +160,7 @@ export async function handleAutoReplyButton(
   guildConfig: Record<string, unknown>,
   isStaff: boolean,
 ): Promise<void> {
-  const locale = await resolveGuildLocale(ticket.guildId, interaction.guild?.preferredLocale ?? null);
+  const locale = await resolveGuildLocale(ticketServerId(ticket), client.guilds.cache.get(ticketServerId(ticket))?.preferredLocale ?? null);
   if (interaction.user.id !== ticket.userId && !isStaff) {
     await interaction.reply({ content: m.tkai_auto_not_opener({}, { locale }), flags: [MessageFlags.Ephemeral] });
     return;
@@ -171,7 +172,7 @@ export async function handleAutoReplyButton(
     const mentions = roleMentions(roles.ping.length > 0 ? roles.ping : roles.staff) ?? '';
     await interaction.followUp({
       content: `${mentions} ${m.tkai_auto_human({ user: `<@${ticket.userId}>` }, { locale })}`.trim(),
-      allowedMentions: { roles: [...roles.ping, ...roles.staff] },
+      allowedMentions: { roles: [...new Set([...roles.ping, ...roles.staff])] },
     });
     return;
   }

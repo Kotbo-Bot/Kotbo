@@ -311,7 +311,7 @@ export async function generateTranscriptFromMessages(
   });
 
   // Copie chez le serveur : le ticket s'identifie par son salon, que la fermeture vide dès le retour d'ici.
-  const archive = await beginTicketArchive(channel.guild.id, channel.id).catch(() => null);
+  const archive = await beginTicketArchive(channel.id).catch(() => null);
   if (archive) void archive.upload(transcript.id, data, transcript.createdAt);
 
   logger.success('Transcript', `Transcription générée pour #${channel.name} (${totalCount} messages) : ID ${transcript.id}`);
