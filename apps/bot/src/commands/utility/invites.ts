@@ -108,7 +108,11 @@ async function handleCreate(interaction: ChatInputCommandInteraction, locale: Bo
       if (file.size > MAX_FILE_BYTES || (file.contentType && !file.contentType.startsWith('text/'))) {
         throw new LocalizedError((l) => m.inv_err_file({}, { locale: l }));
       }
-      idsText += `\n${await (await fetch(file.url)).text()}`;
+      const response = await fetch(file.url).catch(() => null);
+      const text = response?.ok ? (await response.text()).trim() : '';
+      // Fichier joint mais illisible ou vide : sans liste, l'invitation serait ouverte à tous.
+      if (!text) throw new LocalizedError((l) => m.inv_err_file_unreadable({}, { locale: l }));
+      idsText += `\n${text}`;
     }
 
     const roleIds = ['role', 'role2', 'role3']
@@ -122,7 +126,7 @@ async function handleCreate(interaction: ChatInputCommandInteraction, locale: Bo
     const temporary = interaction.options.getBoolean('temporary') ?? false;
     const allowedUserIds = parseUserIdList(idsText);
     const invite = await createAdvancedInvite(guild, {
-      channelId: interaction.options.getChannel('channel')?.id ?? interaction.channelId,
+      channelId: interaction.options.getChannel('channel')?.id ?? null,
       maxAgeSec,
       maxUses,
       temporary,

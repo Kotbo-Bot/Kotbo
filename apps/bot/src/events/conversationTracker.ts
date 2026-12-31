@@ -30,7 +30,10 @@ async function handleMessage(message: Message): Promise<void> {
   // Les annonces des bots et webhooks mentionnent aussi : leur effet compte.
   const { everyone, roles } = message.mentions;
   if (!human && !everyone && roles.size === 0) return;
-  if (!(await isAnalyticsCollectionEnabled(guild.id))) return;
+  if (!(await isAnalyticsCollectionEnabled(guild.id))) {
+    massPingTracker.markUnseen(guild.id, message.createdTimestamp);
+    return;
+  }
 
   const channel = message.channel;
   const statsChannelId = channel.isThread() && channel.parentId ? channel.parentId : message.channelId;
@@ -69,6 +72,7 @@ export function registerConversationTracker(client: Client): void {
   client.on(Events.ChannelDelete, (channel) => {
     responseTracker.forget((turn) => turn.statsChannelId === channel.id);
   });
+  client.on(Events.GuildCreate, (guild) => massPingTracker.markUnseen(guild.id, Date.now()));
   client.on(Events.GuildDelete, (guild) => {
     responseTracker.forget((turn) => turn.guildId === guild.id);
     massPingTracker.forget(guild.id);

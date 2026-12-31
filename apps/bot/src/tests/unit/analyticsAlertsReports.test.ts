@@ -7,9 +7,10 @@ type AlertRuleUpdateArgs = { where: { id: string }; data: Record<string, unknown
 
 const alertRules: Array<Record<string, unknown>> = [];
 const ruleUpdate = mock(async (_args: AlertRuleUpdateArgs) => ({}));
+const ruleClaim = mock(async (_args: AlertRuleUpdateArgs) => ({ count: 1 }));
 const eventCreate = mock(async (_args: AlertEventArgs) => ({}));
 const mockDb = {
-  analyticsAlertRule: { findMany: mock(async () => alertRules), update: ruleUpdate },
+  analyticsAlertRule: { findMany: mock(async () => alertRules), update: ruleUpdate, updateMany: ruleClaim },
   analyticsAlertEvent: { create: eventCreate },
   $transaction: mock(async (ops: Promise<unknown>[]) => Promise.all(ops)),
   guild: { findUnique: mock(async ({ where }: { where: { id: string } }) => ({ id: where.id, analyticsEnabled: true, language: 'fr' })) },
@@ -19,7 +20,7 @@ const dbJsPath = path.resolve(import.meta.dir, '../../utils/db.js');
 mock.module(dbPath, () => ({ default: mockDb, prisma: mockDb, prismaRead: mockDb, upsertRetryingRace: (upsert: () => Promise<unknown>) => upsert() }));
 mock.module(dbJsPath, () => ({ default: mockDb, prisma: mockDb, prismaRead: mockDb, upsertRetryingRace: (upsert: () => Promise<unknown>) => upsert() }));
 
-const { periodKeyOf, evaluateCondition, inCooldown, validateAlertRule, supportsWindow, runAnalyticsAlerts } = await import('../../services/analytics/analyticsAlertsService');
+const { periodKeyOf, evaluateCondition, inCooldown, validateAlertRule, settledAt, supportsWindow, runAnalyticsAlerts } = await import('../../services/analytics/analyticsAlertsService');
 const { liveMessage } = await import('../../services/analytics/analyticsLiveService');
 // La fenêtre temps réel compte son âge depuis le chargement de son module.
 const DEMARRAGE = Date.now();
@@ -32,6 +33,15 @@ describe('alertes', () => {
     expect(periodKeyOf('hour', 'messages', NOW)).toBe('2026-10-03T09');
     expect(periodKeyOf('day', 'messages', NOW)).toBe('2026-10-02');
     expect(periodKeyOf('week', 'messages', NOW)).toBe('2026-10-02:w');
+  });
+
+  test('une période attend ses derniers compteurs, le taux sans réponse attend 6 h de plus', () => {
+    const minuit = Date.parse('2026-10-03T00:00:00Z');
+    const evaluee = (metric: 'messages' | 'unansweredRate', now: number) => periodKeyOf('day', metric, settledAt(metric, now));
+    expect(evaluee('messages', minuit)).toBe('2026-10-01');
+    expect(evaluee('messages', minuit + 5 * 60_000)).toBe('2026-10-02');
+    expect(evaluee('unansweredRate', minuit + 6 * 3600_000)).toBe('2026-10-01');
+    expect(evaluee('unansweredRate', minuit + 6 * 3600_000 + 10 * 60_000)).toBe('2026-10-02');
   });
 
   test('conditions relatives et absolues', () => {
@@ -81,12 +91,13 @@ describe('alertes sur le rythme d’un salon', () => {
     notifyChannelId: NOTIFY, notifyUserIds: [], enabled: true, cooldownHours: 1, lastPeriodKey: null, lastTriggeredAt: null,
   });
   const declenchees = () => eventCreate.mock.calls.map(([args]) => args.data.ruleId);
-  const periodesEvaluees = () => ruleUpdate.mock.calls.filter(([args]) => 'lastPeriodKey' in args.data).map(([args]) => args.where.id);
+  const periodesEvaluees = () => ruleClaim.mock.calls.map(([args]) => args.where.id);
 
   beforeEach(() => {
     alertRules.length = 0;
     send.mockClear();
     ruleUpdate.mockClear();
+    ruleClaim.mockClear();
     eventCreate.mockClear();
   });
 
@@ -108,6 +119,16 @@ describe('alertes sur le rythme d’un salon', () => {
     expect(declenchees()).toEqual(['au-dessus-de-8']);
     expect(eventCreate.mock.calls[0]![0].data.value).toBe(10);
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  test('une période déjà prise par un autre bot n\'est pas renvoyée', async () => {
+    alertRules.push(rule('deja-prise', '400000000000000300', 'below', 4));
+    ruleClaim.mockImplementationOnce(async () => ({ count: 0 }));
+
+    await runAnalyticsAlerts(client, DEMARRAGE + 31 * 60_000);
+
+    expect(send).not.toHaveBeenCalled();
+    expect(declenchees()).toEqual([]);
   });
 
   test('juste après un démarrage, la fenêtre vide ne déclenche rien et la période reste à évaluer', async () => {

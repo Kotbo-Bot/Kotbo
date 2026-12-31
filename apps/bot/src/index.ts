@@ -96,6 +96,7 @@ import { claimTick } from './infra/singleRun.js';
 import { startBackgroundQueueWorker } from './infra/queues/backgroundQueue.js';
 import botPackageJson from '../package.json';
 import { registerLevelingListener } from './events/levelingEvents.js';
+import { syncGuildChannels } from './services/analytics/channelRegistryService.js';
 import { startVoiceCoPresenceSampling } from './services/analytics/voiceCoPresenceService.js';
 import { registerSecurityVerificationListener } from './events/securityVerificationEvents.js';
 import { registerAutoResponseListener } from './events/autoResponseEvents.js';
@@ -719,6 +720,7 @@ client.on(Events.GuildCreate, async (guild) => {
     logger.error('System', `Arrivée non enregistrée pour ${guild.id}:`, err);
     return false;
   });
+  void syncGuildChannels(guild).catch((err) => logger.warn('ChannelRegistry', `Synchro de ${guild.id} impossible :`, err));
 
   const { syncGuildCommands } = await import('./services/core/commandDeployment.js');
   void syncGuildCommands(client, guild.id, { force: true }).catch((err) =>

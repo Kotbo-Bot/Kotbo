@@ -12,6 +12,8 @@
 import type { Client } from 'discord.js';
 import prisma, { prismaRead } from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
+import { classifyFailure } from '../../utils/failureKind.js';
+import { guildsWithoutAnalytics } from './analyticsConsent.js';
 import { fillForgottenNames } from './channelRegistryService.js';
 import type { AnalyticsScope, DateRange } from './contentAnalyticsService.js';
 
@@ -61,6 +63,7 @@ type SavedPing = Omit<PendingPing, 'authors'> & { authors: string[] };
 export class MassPingTracker {
   private minutes = new Map<string, Map<number, Minute>>();
   private pending: PendingPing[] = [];
+  private unseenAt = new Map<string, number>();
 
   constructor(private readonly startedAt = Date.now()) {}
 
@@ -75,6 +78,11 @@ export class MassPingTracker {
 
   private openFor(guildId: string, at: number): PendingPing[] {
     return this.pending.filter((p) => p.ping.guildId === guildId && at >= p.ping.at && at - p.ping.at <= HOUR_MS);
+  }
+
+  /** Serveur non suivi à cet instant (tout juste rejoint, collecte coupée) : l'heure qui suit n'a pas de « avant » complet. */
+  markUnseen(guildId: string, at: number): void {
+    this.unseenAt.set(guildId, at);
   }
 
   onMessage(guildId: string, authorId: string, at: number): void {
@@ -95,7 +103,7 @@ export class MassPingTracker {
   /** À appeler après `onMessage` : le message qui mentionne ne compte pas. */
   onPing(ping: Ping): void {
     let before: PendingPing['before'] = null;
-    if (ping.at - this.startedAt >= HOUR_MS) {
+    if (ping.at - Math.max(this.startedAt, this.unseenAt.get(ping.guildId) ?? 0) >= HOUR_MS) {
       const now = Math.floor(ping.at / MINUTE_MS);
       const authors = new Set<string>();
       let messages = 0;
@@ -134,6 +142,7 @@ export class MassPingTracker {
       for (const key of guild.keys()) if (key < oldest) guild.delete(key);
       if (guild.size === 0) this.minutes.delete(guildId);
     }
+    for (const [guildId, at] of this.unseenAt) if (now - at > HOUR_MS) this.unseenAt.delete(guildId);
     return done;
   }
 
@@ -156,13 +165,28 @@ export const massPingTracker = new MassPingTracker();
 
 let timer: ReturnType<typeof setInterval> | null = null;
 
+const MAX_UNWRITTEN_PINGS = 5000;
+/** Mesures refusées parce que la base était injoignable, réécrites à la minute suivante. */
+let unwritten: MeasuredPing[] = [];
+
+async function flushMassPings(): Promise<void> {
+  const due = [...unwritten, ...massPingTracker.sweep(Date.now())];
+  if (due.length === 0) return;
+  unwritten = [];
+  try {
+    // La collecte a pu être coupée pendant l'heure de mesure.
+    const refused = await guildsWithoutAnalytics(due.map((p) => p.guildId));
+    const data = due.filter((p) => !refused.has(p.guildId));
+    if (data.length > 0) await prisma.massPingStat.createMany({ data });
+  } catch (err) {
+    logger.error('MassPingStats', 'Écriture impossible :', err);
+    if (classifyFailure(err).code === 'database_unavailable') unwritten = [...unwritten, ...due].slice(-MAX_UNWRITTEN_PINGS);
+  }
+}
+
 export function startMassPingFlusher(): void {
   if (timer) return;
-  timer = setInterval(() => {
-    const data = massPingTracker.sweep(Date.now());
-    if (data.length === 0) return;
-    prisma.massPingStat.createMany({ data }).catch((err) => logger.error('MassPingStats', 'Écriture impossible :', err));
-  }, MINUTE_MS);
+  timer = setInterval(() => void flushMassPings(), MINUTE_MS);
   timer.unref?.();
 }
 

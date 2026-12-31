@@ -79,7 +79,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
 
   const activeMembersAgg = await prisma.memberDailyStat.groupBy({
     by: ['userId'],
-    where: { guildId, dateKey: { gte: startDateKey } },
+    where: { guildId, dateKey: { gte: startDateKey }, OR: [{ messagesCount: { gt: 0 } }, { voiceMinutes: { gt: 0 } }] },
   });
   const activeMembers = activeMembersAgg.length;
 

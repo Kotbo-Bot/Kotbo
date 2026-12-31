@@ -14,6 +14,7 @@
  * (modération, tickets, niveaux…), qui gardent leurs propres réglages.
  */
 
+import prisma from '../../utils/db.js';
 import { getCachedGuild } from '../../utils/cache.js';
 
 /**
@@ -28,4 +29,13 @@ export async function isAnalyticsCollectionEnabled(guildId: string): Promise<boo
   const guild = await getCachedGuild(guildId);
   if (!guild) return false;
   return guild.analyticsEnabled !== false;
+}
+
+/** Serveurs qui ont coupé la collecte. Lève si la base ne répond pas, pour que l'appelant garde ses mesures. */
+export async function guildsWithoutAnalytics(guildIds: string[]): Promise<Set<string>> {
+  const rows = await prisma.guild.findMany({
+    where: { id: { in: [...new Set(guildIds)] }, analyticsEnabled: false },
+    select: { id: true },
+  });
+  return new Set(rows.map((row) => row.id));
 }

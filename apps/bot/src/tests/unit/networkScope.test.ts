@@ -73,6 +73,9 @@ describe('LOCAL_MODELS', () => {
     expect(isSynced('BirthdayAnnouncement')).toBe(false);
     expect(isSynced('MemberBirthday')).toBe(true);
   });
+  test('la mémoire des salons reste à son serveur : la synchro y marque les absents', () => {
+    expect(isSynced('GuildChannelRecord')).toBe(false);
+  });
   test('le message de bienvenue désigne un salon : il reste à son serveur', () => {
     expect(isSynced('WelcomeMessage')).toBe(false);
   });

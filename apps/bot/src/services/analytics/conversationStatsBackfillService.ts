@@ -10,18 +10,27 @@
  * lit que les messages antérieurs, le suivi en direct compte tout ce qui suit.
  *
  * Les tours de parole se rejouent dans l'ordre chronologique : le curseur est
- * donc (createdAt, id), pas l'id seul. Un redémarrage au milieu perd les tours
- * en attente à cet instant, ce qui décale au plus un tour par salon. Les tours
- * encore ouverts au `cutoff` ne sont pas comptés : leur réponse a pu arriver
- * après, côté suivi en direct.
+ * donc (createdAt, id), pas l'id seul. Il est enregistré dans la même
+ * transaction que les compteurs du lot, et une reprise relit les messages juste
+ * avant lui pour retrouver les tours restés ouverts. Les tours encore
+ * ouverts au `cutoff` ne sont pas comptés : leur réponse a pu arriver après, côté
+ * suivi en direct.
  */
 
 import type { Guild } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { getClient } from '../../utils/client.js';
-import { flushConversationStats, queueInteraction, queueTurnEvents, ResponseTracker } from './conversationStatsService.js';
+import {
+  newConversationBuffers,
+  queueInteraction,
+  queueTurnEvents,
+  RESPONSE_WINDOW_MS,
+  ResponseTracker,
+  writeConversationBuffers,
+} from './conversationStatsService.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
+import { isTransientFailure } from '../../utils/failureKind.js';
 
 const BATCH_SIZE = 1000;
 const PAUSE_BETWEEN_BATCHES_MS = 250;
@@ -52,6 +61,29 @@ function statsChannelOf(guild: Guild, channelId: string): string {
   return channel?.isThread() && channel.parentId ? channel.parentId : channelId;
 }
 
+/** Bots connus du serveur : leur répondre ou les mentionner ne compte pas, comme en direct. */
+async function knownBots(guild: Guild): Promise<Set<string>> {
+  const logged = await prisma.messageLog.groupBy({ by: ['authorId'], where: { guildId: guild.id, isBot: true } });
+  return new Set([
+    ...logged.map((row) => row.authorId),
+    ...guild.members.cache.filter((member) => member.user.bot).keys(),
+  ]);
+}
+
+/** Tours encore ouverts au curseur : ils étaient en mémoire quand le rattrapage s'est arrêté. */
+async function reopenTurns(guild: Guild, tracker: ResponseTracker, cursorAt: Date, cursorId: string): Promise<void> {
+  const previous = await prisma.messageLog.findMany({
+    where: { guildId: guild.id, isBot: false, createdAt: { gte: new Date(cursorAt.getTime() - 2 * RESPONSE_WINDOW_MS), lte: cursorAt } },
+    select: { id: true, channelId: true, authorId: true, createdAt: true },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+  });
+  for (const msg of previous) {
+    if (msg.createdAt.getTime() === cursorAt.getTime() && msg.id > cursorId) continue;
+    tracker.onMessage(guild.id, msg.channelId, statsChannelOf(guild, msg.channelId), msg.authorId, msg.createdAt.getTime());
+  }
+  tracker.sweep(cursorAt.getTime());
+}
+
 async function runGuildBackfill(guild: Guild, initial: ConversationBackfillStatus): Promise<void> {
   const guildId = guild.id;
   const cutoff = new Date(initial.cutoff);
@@ -62,6 +94,8 @@ async function runGuildBackfill(guild: Guild, initial: ConversationBackfillStatu
   let processed = initial.processedMessages ?? 0;
   const startedAt = initial.startedAt ?? new Date().toISOString();
   const tracker = new ResponseTracker();
+  const bots = await knownBots(guild);
+  if (cursorAt && cursorId) await reopenTurns(guild, tracker, cursorAt, cursorId);
 
   await setStatus(guildId, { ...initial, status: 'IN_PROGRESS', totalMessages, startedAt });
   logger.info('ConversationBackfill', `Rattrapage de ${totalMessages} message(s) pour ${guildId}${cursorAt ? ' (reprise)' : ''}.`);
@@ -78,27 +112,28 @@ async function runGuildBackfill(guild: Guild, initial: ConversationBackfillStatu
     });
     if (batch.length === 0) break;
 
+    const buffers = newConversationBuffers();
     for (const msg of batch) {
-      queueTurnEvents(tracker.onMessage(guildId, msg.channelId, statsChannelOf(guild, msg.channelId), msg.authorId, msg.createdAt.getTime()));
+      queueTurnEvents(tracker.onMessage(guildId, msg.channelId, statsChannelOf(guild, msg.channelId), msg.authorId, msg.createdAt.getTime()), buffers);
       const dateKey = msg.createdAt.toISOString().slice(0, 10);
       const repliedTo = msg.repliedToAuthorId;
-      if (repliedTo) queueInteraction(guildId, dateKey, msg.authorId, repliedTo, { replies: 1 });
+      if (repliedTo && !bots.has(repliedTo)) queueInteraction(guildId, dateKey, msg.authorId, repliedTo, { replies: 1 }, buffers);
       for (const userId of msg.mentionedUserIds) {
-        if (userId !== repliedTo) queueInteraction(guildId, dateKey, msg.authorId, userId, { mentions: 1 });
+        if (userId !== repliedTo && !bots.has(userId)) queueInteraction(guildId, dateKey, msg.authorId, userId, { mentions: 1 }, buffers);
       }
     }
     // Les tours vieux de plus de 6 h au fil de l'historique sont clos au passage.
-    queueTurnEvents(tracker.sweep(batch[batch.length - 1]!.createdAt.getTime()));
-
-    // Le second appel garantit que ce lot est écrit (cf. rattrapage du contenu).
-    await flushConversationStats();
-    await flushConversationStats();
+    queueTurnEvents(tracker.sweep(batch[batch.length - 1]!.createdAt.getTime()), buffers);
 
     const last = batch[batch.length - 1]!;
     cursorAt = last.createdAt;
     cursorId = last.id;
     processed += batch.length;
-    await setStatus(guildId, { ...initial, status: 'IN_PROGRESS', cursorAt: cursorAt.toISOString(), cursorId, processedMessages: processed, totalMessages, startedAt });
+    const progress: ConversationBackfillStatus = { ...initial, status: 'IN_PROGRESS', cursorAt: cursorAt.toISOString(), cursorId, processedMessages: processed, totalMessages, startedAt };
+    await prisma.$transaction(async (tx) => {
+      await writeConversationBuffers(tx, buffers);
+      await tx.guild.update({ where: { id: guildId }, data: { conversationStatsBackfillStatus: progress as never } });
+    }, { timeout: 60_000 });
 
     if (batch.length < BATCH_SIZE) break;
     await sleep(PAUSE_BETWEEN_BATCHES_MS);
@@ -143,8 +178,13 @@ export async function runPendingConversationBackfills(): Promise<void> {
       await runGuildBackfill(guild, status);
     } catch (err) {
       logger.error('ConversationBackfill', `Échec du rattrapage pour ${row.id} :`, err);
+      // Base absente un moment : il reste « en cours », le prochain démarrage reprend au dernier lot écrit.
+      if (isTransientFailure(err)) continue;
+      const latest = await prisma.guild
+        .findUnique({ where: { id: row.id }, select: { conversationStatsBackfillStatus: true } })
+        .catch(() => null);
       await setStatus(row.id, {
-        ...status,
+        ...((latest?.conversationStatsBackfillStatus as ConversationBackfillStatus | null | undefined) ?? status),
         status: 'FAILED',
         error: publicErrorMessage(err).slice(0, 500),
         completedAt: new Date().toISOString(),

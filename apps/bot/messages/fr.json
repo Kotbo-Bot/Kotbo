@@ -11144,5 +11144,7 @@
   "y1_adminlock_approved_not_applied": "Demande approuvée, mais pas appliquée : {error}",
   "panel_tempvoice_err_untrust_banned": "❌ **{name}** est banni du salon : il n'y a pas d'accès à retirer.",
   "panel_tempvoice_err_already_owner": "❌ **{name}** est déjà propriétaire du salon.",
-  "panel_tempvoice_reservation_cleared_unsaved": "Le salon est rouvert, mais la levée n'a pas pu être enregistrée : le panneau affiche encore la réservation. Réessaie dans un instant."
+  "panel_tempvoice_reservation_cleared_unsaved": "Le salon est rouvert, mais la levée n'a pas pu être enregistrée : le panneau affiche encore la réservation. Réessaie dans un instant.",
+  "inv_err_no_ids": "La liste d'accès ne contient aucun identifiant Discord : l'invitation n'a pas été créée.",
+  "inv_err_file_unreadable": "Le fichier de la liste d'accès est vide ou n'a pas pu être téléchargé : l'invitation n'a pas été créée. Réessaie."
 }

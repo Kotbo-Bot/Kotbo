@@ -11144,5 +11144,7 @@
   "y1_adminlock_approved_not_applied": "Request approved but not applied: {error}",
   "panel_tempvoice_err_untrust_banned": "❌ **{name}** is banned from the channel: there is no access to remove.",
   "panel_tempvoice_err_already_owner": "❌ **{name}** already owns the channel.",
-  "panel_tempvoice_reservation_cleared_unsaved": "The channel is open again, but this couldn't be saved: the panel still shows the reservation. Try again in a moment."
+  "panel_tempvoice_reservation_cleared_unsaved": "The channel is open again, but this couldn't be saved: the panel still shows the reservation. Try again in a moment.",
+  "inv_err_no_ids": "The access list contains no Discord ID, so the invite was not created.",
+  "inv_err_file_unreadable": "The access list file is empty or could not be downloaded, so the invite was not created. Try again."
 }

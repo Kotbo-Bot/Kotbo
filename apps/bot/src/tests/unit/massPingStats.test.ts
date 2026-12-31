@@ -36,6 +36,14 @@ describe('MassPingTracker', () => {
     expect(after.sweep(71 * MIN)[0]).toMatchObject({ messagesAfter: 3, activeAfter: 2 });
   });
 
+  test("serveur suivi depuis moins d'une heure : pas de comparaison", () => {
+    const tracker = new MassPingTracker(0);
+    tracker.markUnseen('g', 100 * MIN);
+    tracker.onPing(ping(120 * MIN));
+    tracker.onPing(ping(161 * MIN));
+    expect(tracker.sweep(300 * MIN).map((p) => p.messagesBefore)).toEqual([null, 0]);
+  });
+
   test("sans heure d'observation avant, pas de comparaison", () => {
     const tracker = new MassPingTracker(0);
     tracker.onPing(ping(10 * MIN));

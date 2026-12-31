@@ -39,6 +39,7 @@ import {
   type PulseReference,
   type PulseScoreInput,
 } from './pulseScoring.js';
+import { guildsWithoutAnalytics } from './analyticsConsent.js';
 import { getBumpStatus, type BumpStatus } from '../integrations/bumpDetectionService.js';
 
 /** Fenêtre de référence servant à calculer les médianes du serveur. */
@@ -510,7 +511,11 @@ function snapshotWriteData(snap: ComputedSnapshot) {
   };
 }
 
-async function persistSnapshots(snapshots: ComputedSnapshot[]): Promise<void> {
+/** Écrit les snapshots des serveurs qui acceptent la collecte, et rend leur nombre. */
+async function persistSnapshots(computed: ComputedSnapshot[]): Promise<number> {
+  if (computed.length === 0) return 0;
+  const refused = await guildsWithoutAnalytics(computed.map((snap) => snap.guildId));
+  const snapshots = computed.filter((snap) => !refused.has(snap.guildId));
   for (let i = 0; i < snapshots.length; i += WRITE_CHUNK) {
     const chunk = snapshots.slice(i, i + WRITE_CHUNK);
     try {
@@ -541,6 +546,7 @@ async function persistSnapshots(snapshots: ComputedSnapshot[]): Promise<void> {
       }
     }
   }
+  return snapshots.length;
 }
 
 // ---------------------------------------------------------------------------
@@ -604,8 +610,7 @@ export async function backfillPulseHistory(
       const contexts = await loadPulseContexts(client, [guildId], dateKey);
       const ctx = contexts.get(guildId);
       if (!ctx) continue;
-      await persistSnapshots([buildSnapshot(guildId, dateKey, ctx)]);
-      written++;
+      written += await persistSnapshots([buildSnapshot(guildId, dateKey, ctx)]);
     } catch (error) {
       logger.error('Pulse', `Backfill ${guildId}/${dateKey} en échec:`, error);
     }
@@ -623,8 +628,7 @@ async function computeForGuilds(client: Client, guildIds: string[], dateKey: str
       return ctx ? buildSnapshot(guildId, dateKey, ctx) : null;
     })
     .filter((s): s is ComputedSnapshot => s !== null);
-  await persistSnapshots(snapshots);
-  return snapshots.length;
+  return persistSnapshots(snapshots);
 }
 
 /**

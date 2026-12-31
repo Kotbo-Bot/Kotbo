@@ -222,13 +222,21 @@ async function sendReport(client: Client, schedule: { guildId: string; frequency
 }
 
 export async function runAnalyticsReports(client: Client, now = new Date()): Promise<void> {
-  const due = await prisma.analyticsReportSchedule.findMany({ where: { enabled: true, nextRunAt: { lte: now } }, take: 200 });
+  const due = await prisma.analyticsReportSchedule.findMany({
+    where: { enabled: true, nextRunAt: { lte: now }, guildId: { in: [...client.guilds.cache.keys()] } },
+    orderBy: { nextRunAt: 'asc' },
+    take: 200,
+  });
   for (const schedule of due) {
-    if (!client.guilds.cache.has(schedule.guildId)) continue;
     try {
       const timezone = await resolveGuildTimezone(schedule.guildId);
       // La date suivante est posée avant l'envoi : un échec ne renvoie pas le rapport en boucle.
-      await prisma.analyticsReportSchedule.update({ where: { id: schedule.id }, data: { nextRunAt: computeNextRun(schedule, timezone, now) } });
+      // Filtrer sur la date lue réserve le rapport : un second bot qui passe en même temps ne l'envoie pas.
+      const claimed = await prisma.analyticsReportSchedule.updateMany({
+        where: { id: schedule.id, nextRunAt: schedule.nextRunAt },
+        data: { nextRunAt: computeNextRun(schedule, timezone, now) },
+      });
+      if (claimed.count === 0) continue;
       if (!(await isAnalyticsCollectionEnabled(schedule.guildId))) continue;
       if (await sendReport(client, schedule)) {
         await prisma.analyticsReportSchedule.update({ where: { id: schedule.id }, data: { lastSentAt: now } });

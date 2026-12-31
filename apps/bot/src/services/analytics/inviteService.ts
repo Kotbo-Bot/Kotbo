@@ -293,40 +293,30 @@ async function getGenuineLeaderboard(guildId: string, limit: number): Promise<In
 export async function getInviteLeaderboard(guildId: string, limit = 10, excludeSuspicious = false): Promise<InviteStats[]> {
   if (excludeSuspicious) return getGenuineLeaderboard(guildId, limit);
   const stats = await prisma.memberInvite.groupBy({
-    by: ['inviterId', 'inviterTag'],
-    where: {
-      guildId,
-      inviterId: { not: null },
-    },
-    _count: {
-      id: true,
-    },
-  });
-
-  const leaveStats = await prisma.memberInvite.groupBy({
     by: ['inviterId'],
-    where: {
-      guildId,
-      inviterId: { not: null },
-      leftAt: { not: null },
-    },
-    _count: {
-      id: true,
-    },
+    where: { guildId, inviterId: { not: null } },
+    _count: { _all: true, leftAt: true },
   });
 
-  const leaveMap = new Map(leaveStats.map(s => [s.inviterId, s._count.id]));
-
-  return stats
+  const top = stats
     .map(s => ({
       inviterId: s.inviterId!,
-      inviterTag: s.inviterTag ?? 'Inconnu',
-      totalJoined: s._count.id,
-      totalLeft: leaveMap.get(s.inviterId!) ?? 0,
-      totalStayed: s._count.id - (leaveMap.get(s.inviterId!) ?? 0),
+      totalJoined: s._count._all,
+      totalLeft: s._count.leftAt,
+      totalStayed: s._count._all - s._count.leftAt,
     }))
     .sort((a, b) => b.totalStayed - a.totalStayed)
     .slice(0, limit);
+
+  // Un inviteur a pu changer de nom : on affiche le dernier connu.
+  return Promise.all(top.map(async (s) => {
+    const last = await prisma.memberInvite.findFirst({
+      where: { guildId, inviterId: s.inviterId, inviterTag: { not: null } },
+      orderBy: { joinedAt: 'desc' },
+      select: { inviterTag: true },
+    });
+    return { ...s, inviterTag: last?.inviterTag ?? 'Inconnu' };
+  }));
 }
 
 /**

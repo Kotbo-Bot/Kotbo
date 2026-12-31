@@ -22,6 +22,7 @@ import { logger } from '../../utils/logger.js';
 import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { isAnalyticsCollectionEnabled } from './analyticsConsent.js';
+import { RESPONSE_WINDOW_MS } from './conversationStatsService.js';
 import { peekChannelCount, isLiveWindowWarm } from './analyticsLiveService.js';
 
 export const ALERT_METRICS = ['messages', 'voiceMinutes', 'activeMembers', 'joins', 'leaves', 'netJoins', 'sanctions', 'channelRate', 'unansweredRate', 'pulseScore'] as const;
@@ -36,6 +37,19 @@ const DAY_MS = 24 * HOUR_MS;
 const keyOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 // ── Règles pures ───────────────────────────────────────────────────────────
+
+// shortcut: délai fixe, à relever si ANALYTICS_FLUSH_INTERVAL_MS dépasse deux minutes.
+const SETTLE_MS = 3 * 60 * 1000;
+
+/**
+ * Instant jusqu'où une mesure est complète. Les compteurs sont écrits par
+ * minute, et un tour n'est « sans réponse » qu'après sa fenêtre de 6 h (plus
+ * les 5 minutes du balayage) : une période se lit donc avec ce retard.
+ */
+export function settledAt(metric: AlertMetric, now: number): number {
+  if (metric === 'channelRate') return now;
+  return now - SETTLE_MS - (metric === 'unansweredRate' ? RESPONSE_WINDOW_MS + 5 * 60 * 1000 : 0);
+}
 
 /** Période à évaluer : la dernière heure ou le dernier jour complet (UTC). */
 export function periodKeyOf(window: AlertWindow, metric: AlertMetric, now: number): string {
@@ -286,19 +300,24 @@ async function deliver(client: Client, rule: { guildId: string; name: string; no
 // ── Évaluation ─────────────────────────────────────────────────────────────
 
 export async function runAnalyticsAlerts(client: Client, now = Date.now()): Promise<void> {
-  const rules = await prisma.analyticsAlertRule.findMany({ where: { enabled: true }, take: 5000 });
+  const rules = await prisma.analyticsAlertRule.findMany({ where: { enabled: true, guildId: { in: [...client.guilds.cache.keys()] } } });
   for (const rule of rules) {
-    if (!client.guilds.cache.has(rule.guildId)) continue;
     const metric = rule.metric as AlertMetric;
     const window = rule.window as AlertWindow;
     if (!ALERT_METRICS.includes(metric) || !ALERT_WINDOWS.includes(window) || !supportsWindow(metric, window)) continue;
-    const periodKey = periodKeyOf(window, metric, now);
+    const settled = settledAt(metric, now);
+    const periodKey = periodKeyOf(window, metric, settled);
     if (rule.lastPeriodKey === periodKey) continue;
     try {
       if (!(await isAnalyticsCollectionEnabled(rule.guildId))) continue;
-      const reading = await readMetric(client, rule, now);
+      const reading = await readMetric(client, rule, settled);
       if (reading === undefined) continue;
-      await prisma.analyticsAlertRule.update({ where: { id: rule.id }, data: { lastPeriodKey: periodKey } });
+      // Prise et lecture en une écriture : un second bot qui passe en même temps ne prend rien.
+      const claimed = await prisma.analyticsAlertRule.updateMany({
+        where: { id: rule.id, lastPeriodKey: rule.lastPeriodKey },
+        data: { lastPeriodKey: periodKey },
+      });
+      if (claimed.count === 0) continue;
       if (!reading) continue;
       if (!evaluateCondition(rule.condition as AlertCondition, rule.threshold, reading.value, reading.baseline)) continue;
       if (inCooldown(rule.lastTriggeredAt, rule.cooldownHours, now)) continue;

@@ -1,6 +1,7 @@
 import type { SlashCommandDefinition } from '../../commands.js';
 import { MessageFlags, SlashCommandBuilder, AttachmentBuilder, type ChatInputCommandInteraction } from 'discord.js';
 import prisma from '../../utils/db.js';
+import { shiftDateKey } from '../../services/analytics/dateKeys.js';
 import { generateMemberStatsImage } from '../../services/core/imageService.js';
 import { kotboContainer } from '../../utils/embeds.js';
 import { E } from '../../utils/emojis.js';
@@ -63,10 +64,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
   const targetUser = interaction.options.getUser('membre') ?? interaction.user;
   const periodDays = interaction.options.getInteger('periode') ?? 30;
 
-  const now = new Date();
-  const startDate = new Date();
-  startDate.setDate(now.getDate() - periodDays);
-  const startDateKey = `${startDate.getFullYear()}-${String(startDate.getMonth() + 1).padStart(2, '0')}-${String(startDate.getDate()).padStart(2, '0')}`;
+  const startDateKey = shiftDateKey(-(periodDays - 1));
 
   const dailyStats = await prisma.memberDailyStat.findMany({
     where: { guildId, userId: targetUser.id, dateKey: { gte: startDateKey } },
@@ -76,7 +74,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
 
   const totalMessages = dailyStats.reduce((sum, d) => sum + d.messagesCount, 0);
   const totalVoice = dailyStats.reduce((sum, d) => sum + d.voiceMinutes, 0);
-  const activeDays = dailyStats.length;
+  const activeDays = dailyStats.filter((d) => d.messagesCount > 0 || d.voiceMinutes > 0).length;
   const peakDayMessages = Math.max(0, ...dailyStats.map(d => d.messagesCount));
 
   const imageBuffer = await generateMemberStatsImage(

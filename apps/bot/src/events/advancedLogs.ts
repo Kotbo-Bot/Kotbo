@@ -28,6 +28,7 @@ import { queueAuditLog } from '../utils/auditLogger.js';
 import { prendreIntentionVocale } from '../services/moderation/voiceIntentRegistry.js';
 import { recordStaffActivity, syncStaffHierarchyMembership } from '../services/staff/staffManagementService.js';
 import { resolveOnlineMembersCount } from '../services/core/presenceDetectionService.js';
+import { isAnalyticsCollectionEnabled } from '../services/analytics/analyticsConsent.js';
 import { syncGuildInvites, syncInvite, markInviteAsDeleted, recordInvitedMemberLeave } from '../services/analytics/inviteService.js';
 import { applyInviteRulesOnJoin } from '../services/moderation/inviteControlService.js';
 import { inheritSharedProfileFields } from '../services/progression/memberProfileSync.js';
@@ -132,6 +133,7 @@ function getDateKey(date = new Date()): string {
 
 
 async function incrementGuildDailyJoin(guildId: string): Promise<void> {
+  if (!(await isAnalyticsCollectionEnabled(guildId))) return;
   const dateKey = getDateKey();
   await prisma.guildDailyStat.upsert({
     where: { guildId_dateKey: { guildId, dateKey } },
@@ -143,6 +145,7 @@ async function incrementGuildDailyJoin(guildId: string): Promise<void> {
 }
 
 async function incrementGuildDailyLeave(guildId: string): Promise<void> {
+  if (!(await isAnalyticsCollectionEnabled(guildId))) return;
   const dateKey = getDateKey();
   await prisma.guildDailyStat.upsert({
     where: { guildId_dateKey: { guildId, dateKey } },
@@ -168,9 +171,10 @@ async function persistMemberInvite(guildId: string, userId: string, invite: Invi
 }
 
 async function incrementGuildHourlyStat(guildId: string, type: 'voice' | 'join' | 'leave' | 'reaction' | 'thread', value = 1): Promise<void> {
+  if (!(await isAnalyticsCollectionEnabled(guildId))) return;
   const now = new Date();
   const dateKey = getDateKey(now);
-  const hour = now.getHours();
+  const hour = now.getUTCHours();
 
   await prisma.guildHourlyStat.upsert({
     where: { guildId_dateKey_hour: { guildId, dateKey, hour } },
@@ -260,7 +264,7 @@ function collectPresenceBreakdown(guild: Guild): PresenceBreakdown {
 export async function runActivitySnapshot(client: Client): Promise<void> {
   const now = new Date();
   const dateKey = getDateKey(now);
-  const hour = now.getHours();
+  const hour = now.getUTCHours();
 
   const guilds = [...client.guilds.cache.values()];
   if (guilds.length === 0) return;
@@ -292,6 +296,7 @@ async function processSingleGuildSnapshot(guild: Guild, dateKey: string, hour: n
       update: {},
       create: { id: guild.id }
     }));
+    if (!(await isAnalyticsCollectionEnabled(guild.id))) return;
 
     // 1. Gather counts
     const totalMembers = guild.memberCount;
@@ -334,6 +339,7 @@ async function processSingleGuildSnapshot(guild: Guild, dateKey: string, hour: n
              COUNT(*) FILTER (WHERE "voiceMinutes" > 0) AS "activeVoice"
       FROM member_daily_stats
       WHERE "guildId" = ${guild.id} AND "dateKey" = ${dateKey}
+        AND ("messagesCount" > 0 OR "voiceMinutes" > 0)
     `;
     const activeMembersCount = Number(activity?.active ?? 0);
     const activeVoiceMembersCount = Number(activity?.activeVoice ?? 0);

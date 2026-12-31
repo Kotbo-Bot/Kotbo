@@ -46,6 +46,11 @@ describe('parseUserIdList', () => {
     const text = '<@123456789012345678>\n123456789012345678, 987654321098765432;abc 12';
     expect(parseUserIdList(text)).toEqual(['123456789012345678', '987654321098765432']);
   });
+
+  test('sans liste, tout le monde ; liste sans aucun identifiant, refus', () => {
+    expect(parseUserIdList(' \n')).toEqual([]);
+    expect(() => parseUserIdList('Alice, Bob')).toThrow();
+  });
 });
 
 describe('buildDailyInviteSeries', () => {

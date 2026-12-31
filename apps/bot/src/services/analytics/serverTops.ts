@@ -1,5 +1,5 @@
 /** Classements de l'image de statistiques du serveur (façon « Top Statistics »). */
-import { OverwriteType, PermissionFlagsBits, type Guild, type GuildBasedChannel } from 'discord.js';
+import { ChannelType, OverwriteType, PermissionFlagsBits, type Guild, type GuildBasedChannel } from 'discord.js';
 import prisma from '../../utils/db.js';
 import { getMemberIdentities } from '../moderation/memberIdentityService.js';
 import { formatVoice, type ServerTops, type StatImageLocale } from '../core/imageService.js';
@@ -20,10 +20,15 @@ function viewSignature(channel: GuildBasedChannel): string {
  * même audience que celui où la commande est lancée (pas de fuite d'un salon staff).
  */
 function isListable(guild: Guild, channelId: string, currentChannelId: string): boolean {
-  const channel = guild.channels.cache.get(channelId);
+  const listed = guild.channels.cache.get(channelId);
+  if (!listed) return false;
+  if (listed.type === ChannelType.PrivateThread) return channelId === currentChannelId;
+  // Un fil n'a pas de règles à lui : son audience est celle de son salon.
+  const audienceOf = (channel: GuildBasedChannel | undefined) => (channel?.isThread() ? channel.parent : channel);
+  const channel = audienceOf(listed);
   if (!channel) return false;
   if (channel.permissionsFor(guild.roles.everyone)?.has(PermissionFlagsBits.ViewChannel)) return true;
-  const current = guild.channels.cache.get(currentChannelId);
+  const current = audienceOf(guild.channels.cache.get(currentChannelId));
   return Boolean(current) && viewSignature(channel) === viewSignature(current!);
 }
 
@@ -36,7 +41,8 @@ export async function getServerTops(guild: Guild, sinceKey: string, currentChann
     prisma.channelDailyStat.groupBy({ by: ['channelId'], where, _sum: { voiceMinutes: true }, orderBy: { _sum: { voiceMinutes: 'desc' } } }),
     prisma.contentItemDailyStat.groupBy({
       by: ['key'],
-      where: { ...where, kind: { in: ['emoji_guild', 'reaction_guild'] } },
+      // Chaque usage est écrit deux fois, par salon et par membre : on ne lit que les lignes par salon.
+      where: { ...where, userId: '', kind: { in: ['emoji_guild', 'reaction_guild'] } },
       _sum: { count: true },
       orderBy: { _sum: { count: 'desc' } },
       take: 20,

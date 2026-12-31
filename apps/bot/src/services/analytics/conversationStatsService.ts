@@ -17,7 +17,8 @@
  */
 
 import { logger } from '../../utils/logger.js';
-import { buildBulkRow, flushBulk, type BulkRow, type BulkTarget } from './analyticsBulkFlush.js';
+import { guildsWithoutAnalytics } from './analyticsConsent.js';
+import { buildBulkRow, flushBulk, writeBulk, type BulkRow, type BulkTarget } from './analyticsBulkFlush.js';
 
 export const RESPONSE_WINDOW_MS = 6 * 3600 * 1000;
 
@@ -110,8 +111,17 @@ const INTERACTION_COLUMNS = ['replies', 'mentions'] as const;
 type ResponseCounters = Partial<Record<(typeof RESPONSE_COLUMNS)[number], number>>;
 type InteractionCounters = Partial<Record<(typeof INTERACTION_COLUMNS)[number], number>>;
 
-const responseBuffer = new Map<string, ResponseCounters>();
-const interactionBuffer = new Map<string, InteractionCounters>();
+interface ConversationBuffers {
+  responses: Map<string, ResponseCounters>;
+  interactions: Map<string, InteractionCounters>;
+}
+
+/** Tampon à part, pour un rattrapage qui écrit lui-même ses compteurs (`writeConversationBuffers`). */
+export function newConversationBuffers(): ConversationBuffers {
+  return { responses: new Map(), interactions: new Map() };
+}
+
+const live = newConversationBuffers();
 export const responseTracker = new ResponseTracker();
 
 function add<T extends Record<string, number | undefined>>(buffer: Map<string, T>, key: string, counters: T): void {
@@ -120,20 +130,32 @@ function add<T extends Record<string, number | undefined>>(buffer: Map<string, T
     if (value) current[col] = (current[col] ?? 0) + value;
   }
   buffer.set(key, current as T);
-  if (responseBuffer.size + interactionBuffer.size >= MAX_BUFFERED_KEYS) void flushConversationStats();
 }
 
-export function queueTurnEvents(events: TurnEvent[]): void {
+function maybeFlushEarly(): void {
+  if (live.responses.size + live.interactions.size >= MAX_BUFFERED_KEYS) void flushConversationStats();
+}
+
+export function queueTurnEvents(events: TurnEvent[], into: ConversationBuffers = live): void {
   for (const e of events) {
     const key = [e.guildId, e.dateKey, e.statsChannelId].join(SEP);
-    if (e.kind === 'answered') add(responseBuffer, key, { answered: 1, delaySumSec: e.delaySec, [delayBucket(e.delaySec)]: 1 });
-    else add(responseBuffer, key, { unanswered: 1 });
+    if (e.kind === 'answered') add(into.responses, key, { answered: 1, delaySumSec: e.delaySec, [delayBucket(e.delaySec)]: 1 });
+    else add(into.responses, key, { unanswered: 1 });
   }
+  if (into === live) maybeFlushEarly();
 }
 
-export function queueInteraction(guildId: string, dateKey: string, userId: string, targetUserId: string, counters: InteractionCounters): void {
+export function queueInteraction(
+  guildId: string,
+  dateKey: string,
+  userId: string,
+  targetUserId: string,
+  counters: InteractionCounters,
+  into: ConversationBuffers = live,
+): void {
   if (userId === targetUserId) return;
-  add(interactionBuffer, [guildId, dateKey, userId, targetUserId].join(SEP), counters);
+  add(into.interactions, [guildId, dateKey, userId, targetUserId].join(SEP), counters);
+  if (into === live) maybeFlushEarly();
 }
 
 const RESPONSE_TARGET: BulkTarget = {
@@ -159,22 +181,32 @@ const INTERACTION_TARGET: BulkTarget = {
   counterColumns: INTERACTION_COLUMNS,
 };
 
-async function runFlush(): Promise<void> {
-  const responses = [...responseBuffer.entries()];
-  responseBuffer.clear();
-  const interactions = [...interactionBuffer.entries()];
-  interactionBuffer.clear();
-
+/** Vide les tampons et rend leurs lignes. */
+function drain(buffers: ConversationBuffers): { responseRows: BulkRow[]; interactionRows: BulkRow[] } {
   const responseRows: BulkRow[] = [];
-  for (const [key, data] of responses) {
+  for (const [key, data] of buffers.responses) {
     const row = buildBulkRow(key.split(SEP), RESPONSE_COLUMNS, data);
     if (row) responseRows.push(row);
   }
   const interactionRows: BulkRow[] = [];
-  for (const [key, data] of interactions) {
+  for (const [key, data] of buffers.interactions) {
     const row = buildBulkRow(key.split(SEP), INTERACTION_COLUMNS, data);
     if (row) interactionRows.push(row);
   }
+  buffers.responses.clear();
+  buffers.interactions.clear();
+  return { responseRows, interactionRows };
+}
+
+/** Écrit tout ou lève, dans la transaction de l'appelant. */
+export async function writeConversationBuffers(db: Parameters<typeof writeBulk>[0], buffers: ConversationBuffers): Promise<void> {
+  const { responseRows, interactionRows } = drain(buffers);
+  await writeBulk(db, RESPONSE_TARGET, responseRows);
+  await writeBulk(db, INTERACTION_TARGET, interactionRows);
+}
+
+async function runFlush(): Promise<void> {
+  const { responseRows, interactionRows } = drain(live);
   await flushBulk(RESPONSE_TARGET, responseRows);
   await flushBulk(INTERACTION_TARGET, interactionRows);
 }
@@ -191,13 +223,26 @@ export async function flushConversationStats(): Promise<void> {
   return flushInFlight;
 }
 
+/** Clôt les tours échus, sauf ceux d'un serveur qui a coupé la collecte entre-temps. */
+async function sweepTurns(): Promise<void> {
+  const now = Date.now();
+  const due = responseTracker.snapshot().filter(([, turn]) => now - turn.at > RESPONSE_WINDOW_MS);
+  if (due.length === 0) return;
+  const refused = await guildsWithoutAnalytics(due.map(([, turn]) => turn.guildId));
+  responseTracker.forget((turn) => refused.has(turn.guildId));
+  queueTurnEvents(responseTracker.sweep(now));
+}
+
 let timers: Array<ReturnType<typeof setInterval>> = [];
 
 export function startConversationStatsFlusher(): void {
   if (timers.length > 0) return;
   timers = [
     setInterval(() => setTimeout(() => void flushConversationStats(), 20_000), FLUSH_INTERVAL_MS),
-    setInterval(() => queueTurnEvents(responseTracker.sweep(Date.now())), SWEEP_INTERVAL_MS),
+    setInterval(() => {
+      // Accord illisible : les tours restent ouverts jusqu'au passage suivant.
+      void sweepTurns().catch((err) => logger.warn('ConversationStats', 'Clôture des tours reportée :', err));
+    }, SWEEP_INTERVAL_MS),
   ];
   for (const timer of timers) if (typeof timer.unref === 'function') timer.unref();
   process.on('beforeExit', () => void flushConversationStats());
@@ -205,5 +250,5 @@ export function startConversationStatsFlusher(): void {
 
 /** Taille des tampons, pour les tests. */
 export function conversationBufferSizes(): { responses: number; interactions: number } {
-  return { responses: responseBuffer.size, interactions: interactionBuffer.size };
+  return { responses: live.responses.size, interactions: live.interactions.size };
 }

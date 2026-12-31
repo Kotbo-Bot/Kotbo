@@ -1276,8 +1276,9 @@ export function createMembersRouter(client: Client) {
             joinedAt: true,
           },
         });
+        // Groupé par compte seul : un inviteur qui a changé de nom sortait en double.
         const inviterUsage = await prisma.memberInvite.groupBy({
-          by: ['inviterId', 'inviterTag'],
+          by: ['inviterId'],
           where: { guildId, inviterId: { not: null } },
           _count: {
             _all: true,
@@ -1285,9 +1286,10 @@ export function createMembersRouter(client: Client) {
           },
           _max: {
             joinedAt: true,
+            inviterTag: true,
           },
         });
-        const enrichedInviterUsage = await withInviterAvatars(client, guildId, inviterUsage);
+        const enrichedInviterUsage = await withInviterAvatars(client, guildId, inviterUsage.map((row) => ({ ...row, inviterTag: row._max.inviterTag })));
         const totalJoined = await prisma.memberInvite.count({
           where: { guildId },
         });

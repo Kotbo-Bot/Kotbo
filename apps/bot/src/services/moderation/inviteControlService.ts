@@ -20,7 +20,10 @@ const DAY_MS = 24 * 3600 * 1000;
 
 /** Identifiants Discord uniques lus dans un texte libre (mentions, CSV, une ligne par ID…). */
 export function parseUserIdList(text: string): string[] {
-  return [...new Set(text.match(/\d{17,20}/g) ?? [])];
+  const ids = [...new Set(text.match(/\d{17,20}/g) ?? [])];
+  // Une liste illisible ne doit pas ouvrir à tous une invitation voulue restreinte.
+  if (ids.length === 0 && text.trim()) throw new LocalizedError((locale) => m.inv_err_no_ids({}, { locale }));
+  return ids;
 }
 
 /**

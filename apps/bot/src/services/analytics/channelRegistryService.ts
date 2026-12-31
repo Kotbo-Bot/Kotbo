@@ -10,7 +10,7 @@
  */
 
 import type { Client, Guild, GuildBasedChannel } from 'discord.js';
-import { Events } from 'discord.js';
+import { ChannelType, Events } from 'discord.js';
 import { prisma, prismaRead } from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 
@@ -51,11 +51,13 @@ export async function markChannelDeleted(guildId: string, channelId: string): Pr
     .catch((err: unknown) => logger.warn('ChannelRegistry', `Suppression de ${channelId} non notée :`, err));
 }
 
+const THREAD_TYPES: readonly number[] = [ChannelType.PublicThread, ChannelType.PrivateThread, ChannelType.AnnouncementThread];
+
 /** Aligne la table sur l'état actuel d'un serveur : nouveaux salons ajoutés, absents marqués supprimés. */
 export async function syncGuildChannels(guild: Guild): Promise<void> {
   const live = [...guild.channels.cache.values()];
   const known = await prisma.guildChannelRecord
-    .findMany({ where: { guildId: guild.id }, select: { channelId: true, name: true, parentId: true, deletedAt: true } })
+    .findMany({ where: { guildId: guild.id }, select: { channelId: true, type: true, name: true, parentId: true, deletedAt: true } })
     .catch(() => null);
   if (!known) return;
   const byId = new Map(known.map((r) => [r.channelId, r]));
@@ -64,7 +66,10 @@ export async function syncGuildChannels(guild: Guild): Promise<void> {
     if (!row || row.name !== channel.name || row.parentId !== (channel.parentId ?? null) || row.deletedAt) await recordChannel(channel);
   }
   const liveIds = new Set(live.map((c) => c.id));
-  const gone = known.filter((r) => !r.deletedAt && !liveIds.has(r.channelId)).map((r) => r.channelId);
+  // Discord ne donne pas les fils archivés au démarrage : un fil n'est parti que si son salon l'est.
+  const exists = (r: (typeof known)[number]) =>
+    liveIds.has(r.channelId) || (THREAD_TYPES.includes(r.type) && !!r.parentId && liveIds.has(r.parentId));
+  const gone = known.filter((r) => !r.deletedAt && !exists(r)).map((r) => r.channelId);
   if (gone.length > 0) {
     await prisma.guildChannelRecord
       .updateMany({ where: { guildId: guild.id, channelId: { in: gone } }, data: { deletedAt: new Date() } })
@@ -128,7 +133,7 @@ export function registerChannelRegistry(client: Client): void {
   if (client.isReady()) sync();
   else client.once(Events.ClientReady, sync);
 
-  client.on(Events.GuildCreate, (guild) => void syncGuildChannels(guild));
+  // Un serveur rejoint est synchronisé par `index.ts`, une fois sa ligne `guilds` écrite.
   client.on(Events.ChannelCreate, (channel) => void recordChannel(channel));
   client.on(Events.ThreadCreate, (thread) => void recordChannel(thread));
   client.on(Events.ChannelUpdate, (_old, channel) => {
