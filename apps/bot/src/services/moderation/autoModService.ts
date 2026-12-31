@@ -1,4 +1,5 @@
 import { staffOnly } from '../staff/staffScope.js';
+import { joinFieldEntries } from '../../utils/embeds.js';
 import { type AutoModerationActionExecution, type AutoModerationActionOptions, Message, PermissionFlagsBits, EmbedBuilder, Client, PartialMessage, User, Role, Collection, AuditLogEvent, AutoModerationRuleTriggerType, AutoModerationRuleEventType, AutoModerationActionType, AutoModerationRuleKeywordPresetType, GuildMember, type TextChannel } from 'discord.js';
 import { markDiscordAutoMod } from './discordAutoModMarks.js';
 import type { AutoModConfig } from '@prisma/client';
@@ -1300,7 +1301,7 @@ export async function handleGhostPingUpdate(
       (guildDb?.testStaffRoleId && r.id === guildDb.testStaffRoleId)
     );
     const isStaffDb = await prisma.staffMember.findUnique({
-      where: { guildId_userId: { guildId, userId: oldMessage.author.id } }
+      where: { guildId_userId: { guildId, userId: oldMessage.author.id }, ...(await staffOnly(guildId)) }
     });
     if (isStaffRole || !!isStaffDb) return;
 
@@ -1362,7 +1363,7 @@ async function triggerGhostPingAlert(
   targetRoles.forEach(r => targetsList.push(`**@${r.name}**`));
   if (hasEveryone) targetsList.push('**@everyone / @here**');
 
-  const targetsString = targetsList.join(', ');
+  const targetsString = joinFieldEntries(targetsList, { separator: ', ', more: (count) => `+${count}` });
   const locale = await resolveGuildLocale(guildId, message.guild!.preferredLocale);
   const reason = isEdit
     ? m.y2_am_ghost_reason_edit({}, { locale })
@@ -1374,7 +1375,7 @@ async function triggerGhostPingAlert(
     : m.y2_am_ghost_alert_delete({ userId: author.id, targets: targetsString }, { locale });
 
   if (message.channel.isSendable()) {
-    await message.channel.send(alertText).catch(() => null);
+    await message.channel.send({ content: alertText, allowedMentions: { parse: [], users: [author.id] } }).catch(() => null);
   }
 
   // 3. Notifier dans le salon de log si configuré
