@@ -258,7 +258,7 @@ const dbJsPath = path.resolve(import.meta.dir, '../../utils/db.js');
 mock.module(dbPath, () => ({ default: mockDb, prisma: mockDb, prismaRead: mockDb, upsertRetryingRace: (upsert: () => Promise<unknown>) => upsert() }));
 mock.module(dbJsPath, () => ({ default: mockDb, prisma: mockDb, prismaRead: mockDb, upsertRetryingRace: (upsert: () => Promise<unknown>) => upsert() }));
 
-const { checkLevelUp, equipInventoryItem, resolveTravel } = await import('../../services/features/economyService.js');
+const { checkLevelUp, equipInventoryItem, regenPoints, resolveTravel } = await import('../../services/features/economyService.js');
 const { allocateStatPoint, chooseRpgClass, upgradeEquipment } = await import('../../services/features/rpg/rpgProgressionService.js');
 const { localizedErrorMessage } = await import('../../utils/publicError.js');
 
@@ -296,6 +296,15 @@ beforeEach(() => {
     updatedAt: now,
     inventory: [],
   };
+});
+
+describe('regenPoints', () => {
+  test('la fraction de point devient une chance au lieu d être perdue', () => {
+    // 6 min à 5 PV/h : un demi-PV, gagné une fois sur deux.
+    expect(regenPoints(0.1, 5, 0.49)).toBe(0);
+    expect(regenPoints(0.1, 5, 0.5)).toBe(1);
+    expect(regenPoints(2, 5, 0.99)).toBe(10);
+  });
 });
 
 describe('checkLevelUp', () => {

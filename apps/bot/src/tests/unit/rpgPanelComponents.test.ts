@@ -19,7 +19,7 @@ for (const ext of ['ts', 'js']) {
   mock.module(target, () => ({ default: mockDb, prisma: mockDb, prismaRead: mockDb, upsertRetryingRace: (upsert: () => Promise<unknown>) => upsert() }));
 }
 
-const { countComponents, MAX_MESSAGE_COMPONENTS } = await import('../../services/features/rpgPanelService.js');
+const { bagItemId, countComponents, MAX_MESSAGE_COMPONENTS, parseBagState } = await import('../../services/features/rpgPanelService.js');
 
 /** Reproduit la façon dont le panneau assemble un écran, sans toucher à la base. */
 function screen(options: { texts?: number; separators?: number; sections?: number; rows?: number[] }): unknown {
@@ -118,5 +118,16 @@ describe('budget des écrans du panneau', () => {
     // Cinq sections d'équipement plus six d'objets : 46 composants, refusés par Discord.
     expect(countComponents(screen({ texts: 3, separators: 2, sections: 11, rows: [1, 4] })))
       .toBeGreaterThan(MAX_MESSAGE_COMPONENTS);
+  });
+});
+
+describe('identifiants du sac', () => {
+  test('tiennent dans les 100 caractères de Discord et se relisent', () => {
+    const id = bagItemId('invsalvage', '1'.repeat(20), 'i'.repeat(25), { category: 'ACCESSORY', page: 99 }, 'c'.repeat(25));
+
+    expect(id.length).toBeLessThanOrEqual(100);
+    expect(parseBagState(id.split(':').slice(4))).toEqual({ category: 'ACCESSORY', page: 99 });
+    // Les messages déjà publiés portent encore le nom de la catégorie.
+    expect(parseBagState(['POTION', '2'])).toEqual({ category: 'POTION', page: 2 });
   });
 });

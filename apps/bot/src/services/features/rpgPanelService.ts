@@ -947,11 +947,16 @@ export function bagCategoryLabel(category: BagCategory, locale: Locale): string 
 
 type BagState = { category: BagCategory; page: number };
 
-/** `rest` porte la catégorie puis la page, comme pour la boutique. */
-function parseBagState(rest: string[]): BagState {
-  const category = BAG_CATEGORIES.includes(rest[0] as BagCategory) ? (rest[0] as BagCategory) : 'all';
+/** `rest` porte la catégorie (nom, ou rang quand l'identifiant est long) puis la page. */
+export function parseBagState(rest: string[]): BagState {
+  const category = BAG_CATEGORIES.find((name, rank) => name === rest[0] || String(rank) === rest[0]) ?? 'all';
   const page = Math.max(0, Number.parseInt(rest[1] ?? '0', 10) || 0);
   return { category, page };
+}
+
+/** Bouton visant un exemplaire du sac : la catégorie y va par son rang, Discord refusant plus de 100 caractères. */
+export function bagItemId(action: string, ownerId: string, itemId: string, state: BagState, copyId?: string): string {
+  return `rpg:${action}:${ownerId}:${itemId}:${BAG_CATEGORIES.indexOf(state.category)}:${state.page}${copyId ? `:${copyId}` : ''}`;
 }
 
 function bagNavId(ownerId: string, state: BagState): string {
@@ -1253,7 +1258,7 @@ async function buildInventoryView(
         ))
         .setButtonAccessory(
           new ButtonBuilder()
-            .setCustomId(`rpg:invopen:${ownerId}:${bag.entry.item.id}:${state.category}:${page}${bag.copy ? `:${bag.copy.id}` : ''}`)
+            .setCustomId(bagItemId('invopen', ownerId, bag.entry.item.id, { category: state.category, page }, bag.copy?.id))
             .setLabel(m.rpg_inventory_open_btn({}, { locale }))
             .setStyle(ButtonStyle.Primary),
         ),
@@ -1441,11 +1446,10 @@ async function buildInventoryItemView(
 
   // Vendre, ici, sur l'exemplaire qu'on regarde. L'exemplaire porté doit d'abord être
   // retiré : le refus vient de `sellShopItem`, on grise plutôt que de le laisser échouer.
-  const copySuffix = copy ? `:${copy.id}` : '';
   const onlyWornCopy = copy ? equipped : freePlain < 1;
   row.addComponents(
     new ButtonBuilder()
-      .setCustomId(`rpg:invsell:${ownerId}:${item.id}:${back.category}:${back.page}${copySuffix}`)
+      .setCustomId(bagItemId('invsell', ownerId, item.id, back, copy?.id))
       .setLabel(m.rpg_inventory_sell_btn({ price: sellPrice }, { locale }))
       .setEmoji(icon('rpgSell'))
       .setStyle(ButtonStyle.Danger)
@@ -1454,7 +1458,7 @@ async function buildInventoryItemView(
   if (salvage) {
     row.addComponents(
       new ButtonBuilder()
-        .setCustomId(`rpg:invsalvage:${ownerId}:${item.id}:${back.category}:${back.page}${copySuffix}`)
+        .setCustomId(bagItemId('invsalvage', ownerId, item.id, back, copy?.id))
         .setLabel(m.rpg_inventory_salvage_btn({}, { locale }))
         .setEmoji(icon('rpgCraft'))
         .setStyle(ButtonStyle.Secondary)
@@ -1464,7 +1468,7 @@ async function buildInventoryItemView(
   const favorite = profile.favoriteItemIds.includes(item.id);
   row.addComponents(
     new ButtonBuilder()
-      .setCustomId(`rpg:invfav:${ownerId}:${item.id}:${back.category}:${back.page}${copySuffix}`)
+      .setCustomId(bagItemId('invfav', ownerId, item.id, back, copy?.id))
       .setLabel(favorite ? m.rpg_inventory_unfavorite_btn({}, { locale }) : m.rpg_inventory_favorite_btn({}, { locale }))
       .setEmoji('⭐')
       .setStyle(favorite ? ButtonStyle.Primary : ButtonStyle.Secondary),
@@ -5453,8 +5457,6 @@ async function startFightSession(
         const drops = (Array.isArray(monster.drops) ? monster.drops : JSON.parse(String(monster.drops || '[]'))) as { itemName: string; chance: number; emoji?: string; coinBonus?: number }[];
         for (const drop of drops) {
           if (Math.random() < drop.chance) {
-            itemDropped = drop.itemName;
-            itemDropEmoji = drop.emoji || null;
             if (drop.coinBonus) coinsEarned += drop.coinBonus;
 
             const dropItem = await findGuildItem(prisma, guildId, drop.itemName);
@@ -5464,6 +5466,11 @@ async function startFightSession(
                 update: { quantity: { increment: 1 } },
                 create: { rpgProfileId: profile.id, itemId: dropItem.id, quantity: 1 },
               });
+              // Annoncé seulement une fois versé : un nom absent du catalogue ne donne rien.
+              itemDropped = drop.itemName;
+              itemDropEmoji = drop.emoji || null;
+            } else {
+              logger.warn('RpgPanel', `Butin « ${drop.itemName} » absent du catalogue de ${guildId} : rien n'est versé.`);
             }
             break;
           }

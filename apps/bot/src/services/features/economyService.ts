@@ -133,6 +133,15 @@ const RPG_PROFILE_INCLUDE = {
 } satisfies Prisma.RpgProfileInclude;
 
 /**
+ * Points rendus par le temps écoulé, la fraction servant de chance d'en gagner un de plus.
+ * Les PV et l'énergie partagent un seul compteur : l'arrondi inférieur perdait à chaque
+ * lecture la fraction du plus lent des deux, et un joueur actif ne regagnait aucun PV.
+ */
+export function regenPoints(hours: number, perHour: number, roll = Math.random()): number {
+  return Math.floor(hours * perHour + roll);
+}
+
+/**
  * Gets or creates the RPG and economy profile for a user.
  */
 export async function getOrCreateRpgProfile(guildId: string, userId: string) {
@@ -174,37 +183,32 @@ export async function getOrCreateRpgProfile(guildId: string, userId: string) {
   const lastTick = (profile.lastEnergyTick ?? profile.updatedAt).getTime();
   const diffHours = (now - lastTick) / (1000 * 60 * 60);
 
-  // Defensive clamp: energy should never be negative (guarded atomically at the source now),
-  // but repair any pre-existing corrupted rows so regen math behaves.
-  const safeEnergy = Math.max(0, profile.energy);
-
   if (diffHours >= 0.1) {
     const config = await getOrCreateEconomyConfig(guildId);
 
     // Recover health (e.g. 5 HP per hour) and energy
-    const hpToRecover = Math.floor(diffHours * 5);
-    const energyToRecover = Math.floor(diffHours * config.energyRecoveryPerHour);
+    const hpToRecover = regenPoints(diffHours, 5);
+    const energyToRecover = regenPoints(diffHours, config.energyRecoveryPerHour);
 
-    if (hpToRecover > 0 || energyToRecover > 0 || safeEnergy !== profile.energy) {
-      // Gain relatif et conditionné au tick lu : une écriture absolue écrasait une potion
-      // bue ou un combat lancé depuis une autre fenêtre entre la lecture et l'écriture.
-      const regenerated = await prisma.$executeRaw`
-        UPDATE "rpg_profiles"
-        SET "health" = GREATEST("health", LEAST("maxHealth", "health" + ${hpToRecover})),
-            "energy" = GREATEST(0, LEAST(${config.maxEnergy} + GREATEST(0, "bonusMaxEnergy"), GREATEST(0, "energy") + ${energyToRecover})),
-            "lastEnergyTick" = ${new Date(now)}
-        WHERE "id" = ${profile.id}
-          AND ${profile.lastEnergyTick === null
-            ? Prisma.sql`"lastEnergyTick" IS NULL`
-            : Prisma.sql`"lastEnergyTick" = ${profile.lastEnergyTick}`}
-      `;
+    // Le compteur avance même sans gain, sinon relire le profil retenterait le tirage.
+    // Gain relatif et conditionné au tick lu : une écriture absolue écrasait une potion
+    // bue ou un combat lancé depuis une autre fenêtre entre la lecture et l'écriture.
+    const regenerated = await prisma.$executeRaw`
+      UPDATE "rpg_profiles"
+      SET "health" = GREATEST("health", LEAST("maxHealth", "health" + ${hpToRecover})),
+          "energy" = GREATEST(0, LEAST(${config.maxEnergy} + GREATEST(0, "bonusMaxEnergy"), GREATEST(0, "energy") + ${energyToRecover})),
+          "lastEnergyTick" = ${new Date(now)}
+      WHERE "id" = ${profile.id}
+        AND ${profile.lastEnergyTick === null
+          ? Prisma.sql`"lastEnergyTick" IS NULL`
+          : Prisma.sql`"lastEnergyTick" = ${profile.lastEnergyTick}`}
+    `;
 
-      if (regenerated > 0) {
-        profile = await prisma.rpgProfile.findUniqueOrThrow({
-          where: { id: profile.id },
-          include: RPG_PROFILE_INCLUDE
-        });
-      }
+    if (regenerated > 0) {
+      profile = await prisma.rpgProfile.findUniqueOrThrow({
+        where: { id: profile.id },
+        include: RPG_PROFILE_INCLUDE
+      });
     }
   }
 

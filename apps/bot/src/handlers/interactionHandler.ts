@@ -494,6 +494,12 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
         return { drop };
       });
 
+      if (result.drop.type !== 'COINS') {
+        const { checkLevelUp } = await import('../services/features/economyService.js');
+        // L'XP est déjà versée : un échec ici ne doit pas annoncer un drop raté.
+        await checkLevelUp(guildId!, user.id).catch((err) => logger.error('InteractionHandler', 'Montée de niveau en échec après un drop RPG :', err));
+      }
+
       const resourceName = result.drop.type === 'COINS' ? 'KotboCoins 🪙' : 'XP RPG ⭐';
       // Le message du drop est en Components V2 (voir utils/patchV2.ts) :
       // `interaction.message.embeds` est vide, on reconstruit donc l'embed.

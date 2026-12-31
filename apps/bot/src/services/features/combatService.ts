@@ -339,9 +339,6 @@ export async function simulateBattle(
     coinsEarned = loot.coins;
 
     if (loot.drop) {
-      itemDropped = loot.drop.itemName;
-      itemDropEmoji = loot.drop.emoji ?? null;
-
       // Le butin était annoncé dans l'embed mais jamais versé : les boss, qui passent
       // tous par cette simulation, ne rapportaient donc aucun objet.
       const dropItem = await findGuildItem(prisma, profile.guildId, loot.drop.itemName);
@@ -351,6 +348,10 @@ export async function simulateBattle(
           update: { quantity: { increment: 1 } },
           create: { rpgProfileId: profile.id, itemId: dropItem.id, quantity: 1 },
         });
+        itemDropped = loot.drop.itemName;
+        itemDropEmoji = loot.drop.emoji ?? null;
+      } else {
+        logger.warn('CombatService', `Butin « ${loot.drop.itemName} » absent du catalogue de ${profile.guildId} : rien n'est versé.`);
       }
     }
   } else {
