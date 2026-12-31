@@ -2,6 +2,7 @@
   import { seasonPlanningFrom, type ClanSettingsForm, type SeasonPlanning } from '../../clanSettingsForm';
   import { m, dateLocale } from '../../i18n';
   import { Button, Field, SectionCard } from '../ui';
+  import ClanSeasonHistory from './ClanSeasonHistory.svelte';
   import ClanSelectField from './ClanSelectField.svelte';
   import ClanSwitchRow from './ClanSwitchRow.svelte';
   import { channelOptions, type ClanDiscord } from './clanOptions';
@@ -175,4 +176,8 @@
       </div>
     </div>
   </SectionCard>
+
+  {#if season > 1}
+    <ClanSeasonHistory currentSeason={season} />
+  {/if}
 </div>

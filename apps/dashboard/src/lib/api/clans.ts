@@ -339,6 +339,29 @@ export async function adjustClanPoints(
   });
 }
 
+export interface ClanSeasonRank {
+  id: string;
+  name: string;
+  total: number;
+  /** Plusieurs clans en cas d'égalité. */
+  won: boolean;
+  /** Meilleurs contributeurs : plusieurs en cas d'ex æquo, `null` si personne n'a marqué. */
+  best: { xp: number; members: Array<{ userId: string; displayName: string | null }> } | null;
+}
+
+/** Résultats d'une saison terminée. */
+export async function fetchClanSeason(
+  season: number,
+  guildId = authStore.selectedGuildId,
+): Promise<{ season: number; ranking: ClanSeasonRank[] } | null> {
+  return dashboardRequest(`/clans/seasons/${season}`, {
+    method: 'GET',
+    guildId,
+    errorContext: 'API Error (Fetch Clan Season):',
+    silent: true,
+  });
+}
+
 export interface ClanBetMember {
   userId: string;
   displayName: string | null;

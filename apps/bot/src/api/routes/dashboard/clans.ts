@@ -7,7 +7,7 @@ import { upsertRetryingRace } from '../../../utils/upsertRetry.js';
 import { logger } from '../../../utils/logger.js';
 import { getGuildName, pushAudit, broadcastDashboardStateChange } from '../../shared.js';
 import { busyTaskError, clanTasks, runDistribution, runClear, runClanArtifactCleanup, handleEndSeason, settleRaidBeforeSeasonEnd } from '../../../services/community/clanService.js';
-import { presentSeasonResults, readSeasonContributions, replaceLeaderRoles } from '../../../services/community/clanSeasonLeaders.js';
+import { contributorName, presentSeasonResults, readSeasonContributions, replaceLeaderRoles } from '../../../services/community/clanSeasonLeaders.js';
 import { clanSeasonResults } from '../../../services/community/clanSeasonPolicy.js';
 import type { BetSettlement, FullBet } from '../../../services/community/clanBetService.js';
 import { previewRebalance, runRebalance, RebalanceInputError } from '../../../services/community/clanRebalanceService.js';
@@ -977,6 +977,40 @@ export function createClansRouter(client: Client) {
   });
 
   //
+  // Une saison terminée, avec les résultats que donne aussi `/clan historique` : le meilleur
+  // contributeur y reste nommé même parti, pour que le passé ne change pas.
+  router.get(`${base}/clans/seasons/:season`, ...gate, async (c) => {
+    const guildId = c.req.param('guildId');
+    const season = Number(c.req.param('season'));
+    try {
+      const settings = await prisma.guild.findUnique({ where: { id: guildId }, select: { currentClanSeason: true } });
+      if (!Number.isInteger(season) || season < 1 || season >= (settings?.currentClanSeason ?? 1)) {
+        return send(c, { error: 'Cette saison n\'est pas terminée ou n\'existe pas.' }, 404);
+      }
+      const clans = await prisma.clan.findMany({ where: { guildId }, select: { id: true, name: true } });
+      const { ranking, winners, leaders } = clanSeasonResults(clans, await readSeasonContributions(guildId, season));
+
+      const discordGuild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
+      const nameOf = async (userId: string) => ({ userId, displayName: discordGuild ? await contributorName(discordGuild, userId) : null });
+      return send(c, {
+        season,
+        ranking: await Promise.all(ranking.map(async ({ clan, total }) => {
+          const best = leaders.get(clan.id);
+          return {
+            id: clan.id,
+            name: clan.name,
+            total,
+            won: winners.includes(clan),
+            best: best ? { xp: best.xp, members: await Promise.all(best.userIds.map(nameOf)) } : null,
+          };
+        })),
+      });
+    } catch (err) {
+      logger.error('ClansAPI', 'Error fetching clan season:', err);
+      return fail(c, err, 'Erreur lors de la lecture de la saison.', 'ClansAPI');
+    }
+  });
+
   // Alimente l'onglet Paris : les paris récents et les dettes ouvertes. Les
   // dettes vivent hors saison, elles sont donc listées telles quelles et pas
   // filtrées sur la saison en cours.

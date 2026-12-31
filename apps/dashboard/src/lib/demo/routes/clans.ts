@@ -103,6 +103,23 @@ export function registerClanRoutes(): void {
     before: CLANS.map((c) => ({ clanId: c.id, members: c.memberCount })),
     after: CLANS.map((c, i) => ({ clanId: c.id, members: 30 + (i % 2) })),
   }));
+  // La saison 2 finit à égalité, pour montrer deux vainqueurs.
+  route('GET', `${G}/clans/seasons/:season`, ({ params }) => {
+    const season = Number(params.season);
+    const crew = people();
+    const totals = [[31_200, 38_450, 27_900, 24_300], [29_800, 29_800, 21_450, 0], [18_600, 12_300, 20_150, 9_700]][3 - season] ?? [];
+    const best = CLANS.map((clan, i) => ({ clan, total: totals[i] ?? 0, member: crew[(i * 3 + season) % crew.length] })).sort((a, b) => b.total - a.total);
+    return {
+      season,
+      ranking: best.map(({ clan, total, member }) => ({
+        id: clan.id,
+        name: clan.name,
+        total,
+        won: total > 0 && total === best[0].total,
+        best: total > 0 ? { xp: Math.round(total / 9), members: [{ userId: member.id, displayName: member.displayName }] } : null,
+      })),
+    };
+  });
   route('GET', `${G}/clans/bets`, () => {
     const data = demoDb.get('clans/bets', betsSeed);
     return { ...data, betCount: data.bets.length, debtCount: data.debts.length };

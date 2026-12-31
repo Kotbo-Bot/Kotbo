@@ -21,6 +21,7 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
   'Entrée d’ancrage introuvable dans cette transcription': 'Anchor entry not found in this transcript',
   'Date de fenêtre invalide': 'Invalid window date',
   'Ce clan a des paris ouverts : tranchez-les ou annulez-les avant de le supprimer': 'This clan has open bets: settle or void them before deleting it',
+  'Cette saison n\'est pas terminée ou n\'existe pas': 'This season isn\'t over or doesn\'t exist',
   'Choisissez le camp gagnant': 'Choose the winning side',
   'La dette vient de changer, réessayez': 'The debt just changed, please try again',
   'Port invalide': 'Invalid port',
