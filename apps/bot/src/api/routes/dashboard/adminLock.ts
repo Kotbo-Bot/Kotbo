@@ -66,7 +66,7 @@ export function createAdminLockRouter(client: Client) {
       const guild = client.guilds.cache.get(guildId) || (await client.guilds.fetch(guildId).catch(() => null));
       if (!guild) return send(c, { error: 'Serveur Discord introuvable' }, 404);
       const config = await getOrCreateAutoModConfig(guildId);
-      if (!isAdminLockBypassed(guild, user.userId, config.adminLockSecurityRoleIds)) {
+      if (!await isAdminLockBypassed(guild, user.userId, config.adminLockSecurityRoleIds)) {
         return send(c, { error: 'Seul le propriétaire du serveur ou un rôle sécurité peut traiter cette demande.' }, 403);
       }
 
@@ -85,6 +85,7 @@ export function createAdminLockRouter(client: Client) {
       });
 
       if (!result.ok) return send(c, { error: result.error }, 409);
+      if (result.applyError) return send(c, { error: result.applyError }, 502);
       return send(c, { request: result.request });
     } catch (err) {
       logger.error('AdminLockAPI', 'Error deciding request:', err);

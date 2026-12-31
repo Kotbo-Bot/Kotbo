@@ -140,7 +140,7 @@ async function prepare(guild: Guild, userId: string, entryIds: string[]) {
     isOwner: who.isOwner,
     permissions: who.member.permissions.bitfield,
     topPosition: who.member.roles.highest.position,
-    canGrantAdmin: !config.adminLockEnabled || isAdminLockBypassed(guild, userId, config.adminLockSecurityRoleIds),
+    canGrantAdmin: !config.adminLockEnabled || await isAdminLockBypassed(guild, userId, config.adminLockSecurityRoleIds),
   };
   const guard = {
     roles: new Map(guild.roles.cache.map((r) => [r.id, { position: r.position, permissions: r.permissions.bitfield }])),

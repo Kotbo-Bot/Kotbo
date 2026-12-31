@@ -11138,5 +11138,8 @@
   "revert_blocked_admin_lock": "Bloqué par Admin Lock",
   "x9_reminder_err_not_found": "Rappel introuvable ou accès non autorisé.",
   "c6_rappel_list_more": "… et {count} de plus.",
-  "conf_err_reason_empty": "Indique un motif pour signaler ce message."
+  "conf_err_reason_empty": "Indique un motif pour signaler ce message.",
+  "y1_adminlock_apply_target_gone": "le rôle ou le membre visé n'existe plus.",
+  "y1_adminlock_apply_failed": "Discord a refusé la modification.",
+  "y1_adminlock_approved_not_applied": "Demande approuvée, mais pas appliquée : {error}"
 }

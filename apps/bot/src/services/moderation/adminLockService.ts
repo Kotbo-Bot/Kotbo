@@ -37,7 +37,9 @@ import type { AdminPermissionRequest, AdminPermissionRequestType } from '@prisma
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { notify } from '../notifications/notifyService.js';
-import { publicErrorMessage } from '../../utils/publicError.js';
+import { localizedErrorMessage } from '../../utils/publicError.js';
+import { fetchOrGone } from '../../utils/fetchOrGone.js';
+import { truncate, EMBED_FIELD_VALUE_MAX } from '../../utils/embeds.js';
 import { getOrCreateAutoModConfig, handleAntiBotAdd } from './autoModService.js';
 import { mirrorModlogToStaffServer } from '../staff/staffServerService.js';
 import { recordAndCheckBurst, type BurstWindow } from '../../utils/burstTracker.js';
@@ -54,10 +56,11 @@ export { roleGrantsAdministrator, isAdminLockBypassedCore };
  * Résout le bypass à partir d'un objet Guild réel. Un `actorId` null (ex:
  * appel MCP sans identité Discord fiable) n'est jamais bypassé.
  */
-export function isAdminLockBypassed(guild: Guild, actorId: string | null, securityRoleIds: string[]): boolean {
+export async function isAdminLockBypassed(guild: Guild, actorId: string | null, securityRoleIds: string[]): Promise<boolean> {
   if (!actorId) return false;
   if (actorId === guild.ownerId) return true;
-  const member = guild.members.cache.get(actorId);
+  // Hors cache, il serait jugé sans rôle ; en cas de panne on lève plutôt que de trancher.
+  const member = await fetchOrGone(guild.members.fetch(actorId));
   const actorRoleIds = member ? [...member.roles.cache.keys()] : [];
   return isAdminLockBypassedCore(actorId, guild.ownerId, actorRoleIds, securityRoleIds);
 }
@@ -100,7 +103,7 @@ export async function guardAdminGrant(params: GuardAdminGrantParams): Promise<Gu
 
   // Un appel MCP n'a pas d'identité Discord fiable : jamais de bypass.
   const bypassed =
-    params.requestedVia !== 'MCP' && isAdminLockBypassed(params.guild, params.actorId, config.adminLockSecurityRoleIds);
+    params.requestedVia !== 'MCP' && await isAdminLockBypassed(params.guild, params.actorId, config.adminLockSecurityRoleIds);
   if (bypassed) return { blocked: false };
 
   const request = await prisma.adminPermissionRequest.create({
@@ -260,21 +263,22 @@ async function refreshAdminLockSurfaces(client: Client, guild: Guild, request: A
 
 export type AdminLockDecision = 'APPROVED' | 'REJECTED';
 
-async function applyApprovedRequest(guild: Guild, request: AdminPermissionRequest): Promise<string | null> {
+async function applyApprovedRequest(guild: Guild, request: AdminPermissionRequest, replyLocale: BotLocale): Promise<string | null> {
+  const targetGone = m.y1_adminlock_apply_target_gone({}, { locale: replyLocale });
   try {
     const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
     const approvedReason = m.y1_adminlock_reason_approved({}, { locale });
     const bits = BigInt(request.requestedPermissionBits);
 
     if (request.type === 'MEMBER_ROLE_GRANT') {
-      if (!request.targetRoleId || !request.targetMemberId) return 'Cible manquante';
-      const member = await guild.members.fetch(request.targetMemberId).catch(() => null);
-      if (!member) return 'Membre introuvable';
+      if (!request.targetRoleId || !request.targetMemberId) return targetGone;
+      const member = await fetchOrGone(guild.members.fetch(request.targetMemberId));
+      if (!member) return targetGone;
       await member.roles.add(request.targetRoleId, approvedReason);
     } else if (request.type === 'ROLE_PERMISSION_EDIT') {
-      if (!request.targetRoleId) return 'Rôle cible manquant';
-      const role = await guild.roles.fetch(request.targetRoleId).catch(() => null);
-      if (!role) return 'Rôle introuvable';
+      if (!request.targetRoleId) return targetGone;
+      const role = await fetchOrGone(guild.roles.fetch(request.targetRoleId));
+      if (!role) return targetGone;
       await role.setPermissions(bits, approvedReason);
     } else if (request.type === 'ROLE_CREATE') {
       const payload = (request.pendingRoleCreatePayload ?? {}) as Record<string, unknown>;
@@ -283,7 +287,7 @@ async function applyApprovedRequest(guild: Guild, request: AdminPermissionReques
 
     return null;
   } catch (e) {
-    return publicErrorMessage(e, "La demande n'a pas pu être appliquée.", 'AdminLock');
+    return localizedErrorMessage(e, replyLocale, m.y1_adminlock_apply_failed({}, { locale: replyLocale }), 'AdminLock');
   }
 }
 
@@ -298,7 +302,7 @@ export async function decideAdminLockRequest(
     reason?: string;
     locale?: BotLocale;
   }
-): Promise<{ ok: true; request: AdminPermissionRequest } | { ok: false; error: string }> {
+): Promise<{ ok: true; request: AdminPermissionRequest; applyError?: string } | { ok: false; error: string }> {
   const guardResult = await prisma.adminPermissionRequest.updateMany({
     where: { id: params.requestId, guildId: params.guildId, status: 'PENDING' },
     data: {
@@ -310,28 +314,31 @@ export async function decideAdminLockRequest(
     },
   });
 
+  const locale = params.locale ?? (await resolveGuildLocale(params.guildId));
   if (guardResult.count === 0) {
-    const locale = params.locale ?? (await resolveGuildLocale(params.guildId));
     return { ok: false, error: m.y1_adminlock_already_handled({}, { locale }) };
   }
 
   const request = await prisma.adminPermissionRequest.findUniqueOrThrow({ where: { id: params.requestId } });
 
   const guild = client.guilds.cache.get(params.guildId) ?? (await client.guilds.fetch(params.guildId).catch(() => null));
-  if (!guild) return { ok: true, request };
 
+  let applyError: string | undefined;
   if (params.decision === 'APPROVED') {
-    const applyError = await applyApprovedRequest(guild, request);
-    if (applyError) {
-      logger.error('AdminLockService', `Demande ${request.id} approuvée mais application échouée: ${applyError}`);
+    const cause = guild ? await applyApprovedRequest(guild, request, locale) : m.y1_adminlock_apply_failed({}, { locale });
+    if (cause) {
+      applyError = m.y1_adminlock_approved_not_applied({ error: cause }, { locale });
+      logger.error('AdminLockService', `Demande ${request.id} approuvée mais application échouée: ${cause}`);
     }
   }
+  if (!guild) return { ok: true, request, applyError };
 
-  await refreshAdminLockSurfaces(client, guild, request).catch((err) => {
+  const shown = applyError ? { ...request, decisionReason: [request.decisionReason, applyError].filter(Boolean).join(' - ') } : request;
+  await refreshAdminLockSurfaces(client, guild, shown).catch((err) => {
     logger.warn('AdminLockService', 'Erreur lors du rafraîchissement des surfaces admin-lock:', err);
   });
 
-  return { ok: true, request };
+  return { ok: true, request, applyError };
 }
 
 // ============================================================================
@@ -356,7 +363,7 @@ export async function handleAdminLockButton(client: Client, customId: string, in
   }
 
   const config = await getOrCreateAutoModConfig(guild.id);
-  if (!isAdminLockBypassed(guild, interaction.user.id, config.adminLockSecurityRoleIds)) {
+  if (!await isAdminLockBypassed(guild, interaction.user.id, config.adminLockSecurityRoleIds)) {
     await interaction.reply({ content: m.y1_adminlock_not_allowed({}, { locale }), flags: [MessageFlags.Ephemeral] });
     return;
   }
@@ -398,7 +405,7 @@ export async function handleAdminLockModalSubmit(client: Client, customId: strin
   }
 
   const config = await getOrCreateAutoModConfig(guild.id);
-  if (!isAdminLockBypassed(guild, interaction.user.id, config.adminLockSecurityRoleIds)) {
+  if (!await isAdminLockBypassed(guild, interaction.user.id, config.adminLockSecurityRoleIds)) {
     await interaction.reply({ content: m.y1_adminlock_forbidden({}, { locale }), flags: [MessageFlags.Ephemeral] });
     return;
   }
@@ -422,7 +429,7 @@ export async function handleAdminLockModalSubmit(client: Client, customId: strin
   }
 
   await interaction.editReply({
-    content: action === 'approve' ? m.y1_adminlock_approved_reply({}, { locale }) : m.y1_adminlock_rejected_reply({}, { locale }),
+    content: result.applyError ? `⚠️ ${result.applyError}` : action === 'approve' ? m.y1_adminlock_approved_reply({}, { locale }) : m.y1_adminlock_rejected_reply({}, { locale }),
   });
 }
 
@@ -455,7 +462,7 @@ async function notifyNativeRevert(
     .addFields(
       { name: m.y1_adminlock_field_executor({}, { locale }), value: `<@${params.executorId}>`, inline: true },
       { name: m.y1_adminlock_field_action({}, { locale }), value: params.failed ? m.y1_adminlock_field_failed({}, { locale }) : m.y1_adminlock_field_reverted({}, { locale }), inline: true },
-      { name: m.y1_adminlock_field_details({}, { locale }), value: params.details, inline: false },
+      { name: m.y1_adminlock_field_details({}, { locale }), value: truncate(params.details, EMBED_FIELD_VALUE_MAX), inline: false },
     )
     .setTimestamp();
 
@@ -511,7 +518,8 @@ async function handleNativeAdminChange(
   const addedChange = entry.action === AuditLogEvent.MemberRoleUpdate ? findChange(entry, '$add') : undefined;
   const addedRoles = Array.isArray(addedChange?.new) ? (addedChange.new as { id: string; name: string }[]) : [];
   // Au rejeu l'exécutant n'est pas forcément en cache : ses rôles décident du bypass.
-  const executor = await guild.members.fetch(executorId).catch(() => null);
+  // Une panne de Discord lève : le changement est rejugé au recontrôle au lieu d'être tranché à l'aveugle.
+  const executor = await fetchOrGone(guild.members.fetch(executorId));
   if (isTrustedGrant({
     executorId,
     targetId: typeof entry.targetId === 'string' ? entry.targetId : null,
@@ -530,7 +538,7 @@ async function handleNativeAdminChange(
     const newBits = permsChange?.new != null ? BigInt(String(permsChange.new)) : null;
     if (newBits === null || !roleGrantsAdministrator(newBits)) return true;
 
-    const role = await guild.roles.fetch(roleId).catch(() => null);
+    const role = await fetchOrGone(guild.roles.fetch(roleId));
     if (!role || !roleGrantsAdministrator(role.permissions.bitfield)) return true;
 
     let failed = false;
@@ -564,7 +572,7 @@ async function handleNativeAdminChange(
     // Seul un octroi NOUVEAU d'Administrator déclenche le revert (pas déjà admin avant).
     if (roleGrantsAdministrator(oldBits) || !roleGrantsAdministrator(newBits)) return true;
 
-    const role = await guild.roles.fetch(roleId).catch(() => null);
+    const role = await fetchOrGone(guild.roles.fetch(roleId));
     // Déjà annulé (en direct ou à un passage précédent) : rien à refaire.
     if (!role || !roleGrantsAdministrator(role.permissions.bitfield)) return true;
 
@@ -596,7 +604,7 @@ async function handleNativeAdminChange(
     });
     if (adminRoles.length === 0) return true;
 
-    const member = await guild.members.fetch(memberId).catch(() => null);
+    const member = await fetchOrGone(guild.members.fetch(memberId));
     if (!member) return true;
 
     const revertedRoleNames: string[] = [];
@@ -647,7 +655,7 @@ async function handleBurstSuspendCheck(
     burstSuspendSlowWindowSec: number;
   }
 ): Promise<void> {
-  if (isAdminLockBypassed(guild, executorId, config.adminLockSecurityRoleIds)) return;
+  if (await isAdminLockBypassed(guild, executorId, config.adminLockSecurityRoleIds)) return;
 
   const windows: BurstWindow[] = [
     { limit: config.burstSuspendFastLimit, windowMs: config.burstSuspendFastWindowSec * 1000 },
@@ -662,26 +670,31 @@ async function handleBurstSuspendCheck(
   burstSuspendCooldown.set(cooldownKey, Date.now() + 5 * 60 * 1000);
 
   const member = await guild.members.fetch(executorId).catch(() => null);
-  if (!member) return;
-
-  const adminRoles = [...member.roles.cache.filter((r) => roleGrantsAdministrator(r.permissions.bitfield)).values()];
-  if (adminRoles.length === 0) return;
+  const adminRoles = member ? [...member.roles.cache.filter((r) => roleGrantsAdministrator(r.permissions.bitfield)).values()] : [];
+  if (!member || adminRoles.length === 0) {
+    // Rien n'a été retiré : la rafale reste surveillée.
+    burstSuspendCooldown.delete(cooldownKey);
+    return;
+  }
 
   const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
-  let failed = false;
+  let failures = 0;
   for (const role of adminRoles) {
     await member.roles.remove(role.id, m.y1_adminlock_reason_burst({}, { locale })).catch((err) => {
-      failed = true;
+      failures++;
       logger.warn('AdminLockService', `Impossible de retirer le rôle ${role.id} de ${executorId} (anti-rafale):`, err);
     });
   }
+  const failed = failures > 0;
+  // Aucun rôle retiré : on retente vite, sans pour autant alerter à chaque action de la rafale.
+  if (failures === adminRoles.length) burstSuspendCooldown.set(cooldownKey, Date.now() + 15_000);
 
   const embed = new EmbedBuilder()
     .setTitle(failed ? m.y1_adminlock_failed_title({}, { locale }) : m.y1_adminlock_burst_title({}, { locale }))
     .setColor(0xed4245)
     .addFields(
       { name: m.y1_adminlock_burst_field_member({}, { locale }), value: `<@${executorId}>`, inline: true },
-      { name: m.y1_adminlock_burst_field_roles({}, { locale }), value: adminRoles.map((r) => r.name).join(', '), inline: true },
+      { name: m.y1_adminlock_burst_field_roles({}, { locale }), value: truncate(adminRoles.map((r) => r.name).join(', '), EMBED_FIELD_VALUE_MAX), inline: true },
     )
     .setDescription(failed ? m.y1_adminlock_field_failed({}, { locale }) : m.y1_adminlock_burst_desc({}, { locale }))
     .setTimestamp();
@@ -751,13 +764,18 @@ export async function recheckGuildSecurity(client: Client, guild: Guild): Promis
       for (const entry of await entriesSince(guild, BigInt(config.adminLockAuditCursor))) {
         if (entry.executorId === client.user?.id) continue;
         let done = true;
-        if (entry.action === AuditLogEvent.BotAdd) {
-          if (config.antiBotEnabled && typeof entry.targetId === 'string') {
-            const bot = await guild.members.fetch(entry.targetId).catch(() => null);
-            if (bot) done = await handleAntiBotAdd(bot, client, entry.executorId);
+        try {
+          if (entry.action === AuditLogEvent.BotAdd) {
+            if (config.antiBotEnabled && typeof entry.targetId === 'string') {
+              const bot = await fetchOrGone(guild.members.fetch(entry.targetId));
+              if (bot) done = await handleAntiBotAdd(bot, client, entry.executorId);
+            }
+          } else if (config.adminLockEnabled) {
+            done = await handleNativeAdminChange(client, guild, entry, config);
           }
-        } else if (config.adminLockEnabled) {
-          done = await handleNativeAdminChange(client, guild, entry, config);
+        } catch (err) {
+          done = false;
+          logger.warn('AdminLockService', `Entrée d'audit ${entry.id} non traitée sur ${guild.id}, retentée au prochain passage:`, err);
         }
         if (!done) retryFrom ??= BigInt(entry.id) - 1n;
       }
