@@ -78,11 +78,14 @@ async function linkedAccounts(guildId: string, userId: string): Promise<string[]
 
 const findMember = async (guild: Guild, userId: string) => guild.members.cache.get(userId) ?? await fetchOrGone(guild.members.fetch(userId));
 
-/** Compte à sacrer pour ce contributeur, `null` s'il a quitté le serveur avec tous ses comptes. */
-async function leadingAccount(guild: Guild, userId: string, accountsOf: (userId: string) => Promise<string[]>): Promise<string | null> {
+/** Compte à sacrer pour ce contributeur, `null` si aucun des siens n'est encore dans le clan. */
+async function leadingAccount(guild: Guild, clanRoleId: string, userId: string, accountsOf: (userId: string) => Promise<string[]>): Promise<string | null> {
+  // Rôle du clan supprimé : plus personne ne le porte, il ne dit donc rien de l'appartenance.
+  const roleExists = guild.roles.cache.has(clanRoleId);
   try {
     for (const id of await accountsOf(userId)) {
-      if (await findMember(guild, id)) return id;
+      const member = await findMember(guild, id);
+      if (member && (!roleExists || member.roles.cache.has(clanRoleId))) return id;
     }
     return null;
   } catch {
@@ -91,8 +94,8 @@ async function leadingAccount(guild: Guild, userId: string, accountsOf: (userId:
   }
 }
 
-/** Résultats d'une saison dont les chefs sont encore sur le serveur. */
-export async function presentSeasonResults<T extends { id: string }>({ guild, clans, contributions, accountsOf = (userId) => linkedAccounts(guild.id, userId) }: {
+/** Résultats d'une saison dont les chefs sont encore dans leur clan. */
+export async function presentSeasonResults<T extends { id: string; roleId: string }>({ guild, clans, contributions, accountsOf = (userId) => linkedAccounts(guild.id, userId) }: {
   guild: Guild;
   clans: T[];
   contributions: SeasonContribution[];
@@ -100,6 +103,7 @@ export async function presentSeasonResults<T extends { id: string }>({ guild, cl
 }): Promise<ClanSeasonResults<T>> {
   // Compte à sacrer par clan et contributeur ; `null` écarte la personne de la place de chef.
   const accounts = new Map(clans.map((clan) => [clan.id, new Map<string, string | null>()]));
+  const roleOf = new Map(clans.map((clan) => [clan.id, clan.roleId]));
   for (;;) {
     const results = clanSeasonResults(clans, contributions, (clanId, userId) => accounts.get(clanId)?.get(userId) !== null);
     const unchecked = [...results.leaders].flatMap(([clanId, best]) =>
@@ -109,7 +113,7 @@ export async function presentSeasonResults<T extends { id: string }>({ guild, cl
       return results;
     }
     await Promise.all(unchecked.map(async ({ clanId, userId }) => {
-      accounts.get(clanId)?.set(userId, await leadingAccount(guild, userId, accountsOf));
+      accounts.get(clanId)?.set(userId, await leadingAccount(guild, roleOf.get(clanId) ?? '', userId, accountsOf));
     }));
   }
 }

@@ -66,19 +66,21 @@ describe('annonce des chefs de clan dans les QG', () => {
 });
 
 describe('chefs encore présents sur le serveur', () => {
-  const guildWhere = (answers: Record<string, 'present' | 'gone' | 'outage'>) => ({
+  type Answer = 'present' | 'other-clan' | 'gone' | 'outage';
+  const guildWhere = (answers: Record<string, Answer>, clanRoleExists = true) => ({
+    roles: { cache: new Set(clanRoleExists ? ['role-a'] : []) },
     members: {
       cache: new Map(),
-      fetch: (id: string) => answers[id] === 'present'
-        ? Promise.resolve({ id })
+      fetch: (id: string) => answers[id] === 'present' || answers[id] === 'other-clan'
+        ? Promise.resolve({ id, roles: { cache: new Set(answers[id] === 'present' ? ['role-a'] : ['role-b']) } })
         : Promise.reject(Object.assign(new Error(answers[id]), { code: answers[id] === 'gone' ? 10007 : 500 })),
     },
   }) as unknown as Guild;
   const contributions = [['1', 90], ['2', 60], ['3', 30]].map(([userId, xp]) => ({ clanId: 'a', userId: String(userId), xp: Number(xp) }));
-  const chiefs = async (answers: Record<string, 'present' | 'gone' | 'outage'>, linked: Record<string, string[]> = {}) =>
+  const chiefs = async (answers: Record<string, Answer>, linked: Record<string, string[]> = {}, clanRoleExists = true) =>
     (await presentSeasonResults({
-      guild: guildWhere(answers),
-      clans: [{ id: 'a' }],
+      guild: guildWhere(answers, clanRoleExists),
+      clans: [{ id: 'a', roleId: 'role-a' }],
       contributions,
       accountsOf: async (id) => [id, ...(linked[id] ?? [])],
     })).leaders.get('a')?.userIds;
@@ -91,6 +93,15 @@ describe('chefs encore présents sur le serveur', () => {
 
   test('un compte lié encore là garde la place, et c\'est lui qui est sacré', async () => {
     expect(await chiefs({ 1: 'gone', 9: 'present', 2: 'present' }, { 1: ['9'] })).toEqual(['9']);
+  });
+
+  test('qui a changé de clan ne devient pas chef de l\'ancien', async () => {
+    expect(await chiefs({ 1: 'other-clan', 2: 'present' })).toEqual(['2']);
+    expect(await chiefs({ 1: 'other-clan', 9: 'present', 2: 'present' }, { 1: ['9'] })).toEqual(['9']);
+  });
+
+  test('un rôle de clan supprimé n\'écarte personne', async () => {
+    expect(await chiefs({ 1: 'other-clan', 2: 'present' }, {}, false)).toEqual(['1']);
   });
 
   test('une panne de Discord ne détrône personne', async () => {
