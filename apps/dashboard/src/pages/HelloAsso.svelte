@@ -169,7 +169,7 @@
           <p class="flex items-center gap-2.5 text-2xl font-semibold tracking-tight text-on-surface">
             <span aria-hidden="true">{m.ha_title()}</span>
             {#if connection && !wizard}
-              <span class="rounded-full bg-success/15 px-2.5 py-0.5 text-2xs font-semibold text-success">{m.ha_active()}</span>
+              <span class="rounded-full bg-success/15 px-2.5 py-0.5 text-2xs font-semibold text-on-success-container">{m.ha_active()}</span>
             {/if}
           </p>
           <p class="mt-1 text-sm text-on-surface-variant">
