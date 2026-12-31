@@ -1,5 +1,6 @@
 <!--
-  Zone d'écriture d'un ticket : une seule ligne. À gauche l'identité de la
+  Zone d'écriture d'un ticket : une seule ligne. `plain` (contestation de ban) : champ et envoi seuls.
+  À gauche l'identité de la
   réponse (toi, ou un profil d'équipe), au milieu le champ, à droite les macros
   et l'envoi. Dès que l'on tape, l'identité se réduit à son rond (et sa flèche,
   toujours cliquable) et les macros s'effacent : tout l'espace va au texte.
@@ -20,15 +21,19 @@
     value = $bindable(''),
     profileId = $bindable(''),
     profiles = [],
-    variables,
+    variables = {},
+    plain = false,
+    placeholder = m.e1_tickets_message_ph(),
     onsend,
   }: {
     value: string;
     /** Profil d'équipe choisi pour répondre ; vide = à mon nom. */
-    profileId: string;
+    profileId?: string;
     profiles?: Profile[];
+    plain?: boolean;
+    placeholder?: string;
     /** Valeurs des variables de macro résolubles côté tableau de bord. */
-    variables: Record<string, string>;
+    variables?: Record<string, string>;
     onsend: () => void;
   } = $props();
 
@@ -106,6 +111,7 @@
 <svelte:window onpointerdown={onWindowPointer} />
 
 <div bind:this={root} class="composer" class:composer--typing={typing}>
+  {#if !plain}
   <div class="relative shrink-0">
     <button
       type="button"
@@ -147,17 +153,19 @@
       </div>
     {/if}
   </div>
+  {/if}
 
   <textarea
     bind:this={field}
     bind:value
     rows="1"
     class="composer__field"
-    aria-label={m.e1_tickets_message_ph()}
-    placeholder={m.e1_tickets_message_ph()}
+    aria-label={placeholder}
+    {placeholder}
     onkeydown={onKey}
   ></textarea>
 
+  {#if !plain}
   <div class="relative composer__collapse composer__macros shrink-0">
     <Button variant="ghost" size="sm" aria-haspopup="menu" aria-expanded={macroOpen} onclick={toggleMacros}>{m.tkt2_macros()}</Button>
     {#if macroOpen}
@@ -178,6 +186,7 @@
       </div>
     {/if}
   </div>
+  {/if}
 
   <Button variant="primary" size="sm" icon="send" disabled={!typing} disabledReason={m.common_reason_fill_field()} aria-label={m.tkt2_send()} onclick={onsend} class="shrink-0 !px-0 w-9 h-9" />
 </div>
@@ -244,6 +253,9 @@
     opacity: 0;
     overflow: hidden;
     pointer-events: none;
+  }
+  .composer__field:first-child {
+    padding-left: 0.875rem;
   }
   .composer__field {
     flex: 1;

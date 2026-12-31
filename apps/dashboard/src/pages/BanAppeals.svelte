@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TicketComposer from '../lib/components/tickets/TicketComposer.svelte';
   import AiAssist from '../lib/components/AiAssist.svelte';
   import ChannelSelect from '../lib/components/ChannelSelect.svelte';
   import '../lib/styles/inbox.css';
@@ -344,10 +345,7 @@
   }
 
   async function requestInfo() {
-    if (!detail || !actionReason.trim()) {
-      toast.error(m.ba_ask_question());
-      return;
-    }
+    if (!detail || actionInProgress || !actionReason.trim()) return;
     actionInProgress = true;
     try {
       const res = await dashboardFetch(`/appeals/${detail.appeal.id}/request-info`, {
@@ -355,10 +353,11 @@
         body: JSON.stringify({ question: actionReason.trim() }),
       });
       if (res.ok) {
-        toast.success(m.ba_info_sent());
+        // Comme un ticket : on reste sur la conversation, le message apparaît.
+        const appealId = detail.appeal.id;
+        actionReason = '';
         detail = null;
-        pane = 'list';
-        await loadAppeals();
+        await Promise.all([loadAppeals(), openDetail(appealId)]);
       } else {
         toast.error((await res.json()).error || m.ba_error());
       }
@@ -527,7 +526,14 @@
               </button>
               <h3 class="text-base font-semibold text-on-surface break-words">{detail.appeal.userTag || detail.appeal.userId}</h3>
               <span class="px-2 py-0.5 rounded-full text-xs font-semibold border {meta.classes}">{meta.label}</span>
-              <span class="ml-auto"><Button size="sm" class="tk-infos" icon="sliders" onclick={() => (pane = 'info')}>{m.tkt2_infos()}</Button></span>
+              <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
+                {#if detail.appeal.status === 'PENDING' || detail.appeal.status === 'NEEDS_INFO'}
+                  <Button size="sm" variant="primary" icon="check" disabled={actionInProgress} onclick={() => decide('ACCEPTED')}>{m.ba_accept_unban()}</Button>
+                  <Button size="sm" variant="danger" icon="x" disabled={actionInProgress} onclick={() => decide('DENIED')}>{m.ba_deny()}</Button>
+                  <Button size="sm" variant="ghost" icon="block" disabled={actionInProgress} onclick={() => decide('DENIED_PERMANENT')}>{m.ba_deny_permanent()}</Button>
+                {/if}
+                <Button size="sm" class="tk-infos" icon="sliders" onclick={() => (pane = 'info')}>{m.tkt2_infos()}</Button>
+              </div>
             </div>
             <div class="flex-1 overflow-y-auto p-4 space-y-5">
                   <!-- Sanctions contestées : un verdict par ligne -->
@@ -645,35 +651,13 @@
                     </div>
                   {/if}
             </div>
-            <div class="shrink-0 max-h-[55%] overflow-y-auto border-t border-outline-variant/40 p-4">
+            <div class="shrink-0 max-h-[55%] overflow-y-auto border-t border-outline-variant/40 px-1 py-1">
                   <!-- Décision -->
                   {#if detail.appeal.status === 'PENDING' || detail.appeal.status === 'NEEDS_INFO'}
-                    <div class="space-y-3 ">
-                      <textarea aria-label={m.ba_decision_placeholder()} bind:value={actionReason} rows="2"
-                        placeholder={m.ba_decision_placeholder()}
-                        class="w-full bg-surface rounded-xl px-4 py-3 text-sm outline-none border border-field-border focus:border-primary transition-colors resize-y"></textarea>
-                      <AiAssist task="ban_appeal_reply" context={() => appealText(detail!)} names={appealNames(detail!)} onuse={(text) => (actionReason = text)} />
-                      <div class="flex flex-wrap gap-2">
-                        <button onclick={() => decide('ACCEPTED')} disabled={actionInProgress}
-                          class="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors disabled:opacity-50 flex items-center gap-1.5">
-                          <Papicon icon="check" size={14} /> {m.ba_accept_unban()}
-                        </button>
-                        <button onclick={() => decide('DENIED')} disabled={actionInProgress}
-                          class="px-4 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold transition-colors disabled:opacity-50 flex items-center gap-1.5">
-                          <Papicon icon="x" size={14} /> {m.ba_deny()}
-                        </button>
-                        <button onclick={() => decide('DENIED_PERMANENT')} disabled={actionInProgress}
-                          class="px-4 py-2 rounded-xl bg-rose-950 hover:bg-rose-900 text-rose-200 text-xs font-bold transition-colors disabled:opacity-50 flex items-center gap-1.5">
-                          <Papicon icon="block" size={14} /> {m.ba_deny_permanent()}
-                        </button>
-                        <button onclick={requestInfo} disabled={actionInProgress}
-                          class="btn btn-primary btn-sm">
-                          <Papicon icon="message-square" size={14} /> {m.ba_request_info()}
-                        </button>
-                      </div>
-                    </div>
+                    <div class="px-3 pt-1"><AiAssist task="ban_appeal_reply" context={() => appealText(detail!)} names={appealNames(detail!)} onuse={(text) => (actionReason = text)} /></div>
+                    <TicketComposer plain bind:value={actionReason} placeholder={m.ba_decision_placeholder()} onsend={requestInfo} />
                   {:else}
-                    <div class="rounded-lg bg-surface border border-outline-variant/15 p-3 text-sm">
+                    <div class="m-2 rounded-lg bg-surface border border-outline-variant/15 p-3 text-sm">
                       <p class="font-semibold text-on-surface">
                         {m.ba_decision_label({ status: STATUS_META[detail.appeal.status]?.label })}
                         {#if detail.appeal.decidedByTag}<span class="text-on-surface-variant font-normal">{m.ba_decided_by({ tag: detail.appeal.decidedByTag })}</span>{/if}
