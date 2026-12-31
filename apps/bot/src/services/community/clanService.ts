@@ -7,6 +7,7 @@ import type { ClanMemberContribution } from '@prisma/client';
 import { MAX_CLAN_SEASON_POINTS } from '@kotbo/shared';
 import { isModuleEnabled } from '../core/moduleGate.js';
 import { queueClanPointsFeed, type ClanPointsFeedGroup } from './clanPointsFeedService.js';
+import { announceClanLeaders, sendToClanHeadquarters, type ClanLeaders } from './clanSeasonLeaders.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { resolveGuildLocale } from '../../utils/i18n.js';
 
@@ -1356,7 +1357,7 @@ export async function handleEndSeason(
     }
 
     // Map pour stocker les chefs (éventuellement multiples par clan en cas d'ex æquo)
-    const clanLeadersMap = new Map<string, { userIds: string[]; xp: number }>();
+    const clanLeadersMap = new Map<string, ClanLeaders>();
 
     // 3. Traiter le(s) vainqueur(s)
     if (winningClans.length > 0) {
@@ -1508,47 +1509,44 @@ export async function handleEndSeason(
 
     // 6. Envoyer l'annonce interne dans le QG de CHAQUE clan gagnant (ex æquo pris en compte)
     for (const winningClan of winningClans) {
-      if (!winningClan.generalChannelId) continue;
-      try {
-        const qgChannel = discordGuild.channels.cache.get(winningClan.generalChannelId)
-          || await discordGuild.channels.fetch(winningClan.generalChannelId).catch(() => null);
+      const isTie = winningClans.length > 1;
+      const otherWinners = winningClans.filter((c) => c.id !== winningClan.id).map((c) => `**${c.name}**`).join(m.x3_clan_and({}, { locale }));
 
-        if (qgChannel && qgChannel.isTextBased()) {
-          const isTie = winningClans.length > 1;
-          const otherWinners = winningClans.filter((c) => c.id !== winningClan.id).map((c) => `**${c.name}**`).join(m.x3_clan_and({}, { locale }));
+      const title = isTie
+        ? m.x3_clan_local_title_tie({ clan: winningClan.name }, { locale })
+        : m.x3_clan_local_title({ clan: winningClan.name }, { locale });
 
-          const title = isTie
-            ? m.x3_clan_local_title_tie({ clan: winningClan.name }, { locale })
-            : m.x3_clan_local_title({ clan: winningClan.name }, { locale });
+      const leaderData = clanLeadersMap.get(winningClan.id);
+      const leaderMentions = leaderData ? leaderData.userIds.map((u) => `<@${u}>`).join(', ') : '';
+      const leaderXpText = leaderData ? `${leaderData.xp.toLocaleString(numberLocale)} XP` : '';
 
-          const leaderData = clanLeadersMap.get(winningClan.id);
-          const leaderMentions = leaderData ? leaderData.userIds.map((u) => `<@${u}>`).join(', ') : '';
-          const leaderXpText = leaderData ? `${leaderData.xp.toLocaleString(numberLocale)} XP` : '';
+      let description: string = isTie
+        ? m.x3_clan_local_desc_tie({ season: currentSeason, others: otherWinners, xp: maxClanXp.toLocaleString(numberLocale) }, { locale })
+        : m.x3_clan_local_desc({ season: currentSeason }, { locale });
 
-          let description: string = isTie
-            ? m.x3_clan_local_desc_tie({ season: currentSeason, others: otherWinners, xp: maxClanXp.toLocaleString(numberLocale) }, { locale })
-            : m.x3_clan_local_desc({ season: currentSeason }, { locale });
-
-          description += m.x3_clan_local_rewards({ season: nextSeason }, { locale });
-          if (leaderMentions) {
-            const chefLabel = leaderData && leaderData.userIds.length > 1 ? m.x3_clan_local_chiefs_many({}, { locale }) : m.x3_clan_local_chiefs_one({}, { locale });
-            description += m.x3_clan_local_chief_greeting({ label: chefLabel, mentions: leaderMentions, xp: leaderXpText }, { locale });
-          }
-
-          const localEmbed = new EmbedBuilder()
-            .setTitle(title)
-            .setDescription(description)
-            .setColor(0x10B981) // Green
-            .setTimestamp();
-
-          await qgChannel.send({ embeds: [localEmbed] }).catch((err) => {
-            logger.warn('ClanService', `Impossible d'envoyer l'annonce locale de victoire dans le QG de ${winningClan.name}:`, err);
-          });
-        }
-      } catch (err) {
-        logger.error('ClanService', `Erreur lors de l'envoi de l'annonce locale QG pour le clan ${winningClan.name}:`, err);
+      description += m.x3_clan_local_rewards({ season: nextSeason }, { locale });
+      if (leaderMentions) {
+        const chefLabel = leaderData && leaderData.userIds.length > 1 ? m.x3_clan_local_chiefs_many({}, { locale }) : m.x3_clan_local_chiefs_one({}, { locale });
+        description += m.x3_clan_local_chief_greeting({ label: chefLabel, mentions: leaderMentions, xp: leaderXpText }, { locale });
       }
+
+      const localEmbed = new EmbedBuilder()
+        .setTitle(title)
+        .setDescription(description)
+        .setColor(0x10B981) // Green
+        .setTimestamp();
+
+      await sendToClanHeadquarters(discordGuild, winningClan, localEmbed);
     }
+
+    // 7. Les autres clans apprennent eux aussi qui devient chef ; les gagnants viennent de le lire.
+    await announceClanLeaders({
+      guild: discordGuild,
+      clans: clans.filter((clan) => !winningClans.includes(clan)),
+      leaders: clanLeadersMap,
+      season: currentSeason,
+      locale,
+    });
   } catch (err) {
     logger.error('ClanService', `Erreur critique lors de la fin de saison de clans pour le serveur ${guildId}:`, err);
   }
