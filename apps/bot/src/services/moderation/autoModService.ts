@@ -1,6 +1,6 @@
 import { staffOnly } from '../staff/staffScope.js';
 import { joinFieldEntries } from '../../utils/embeds.js';
-import { type AutoModerationActionExecution, type AutoModerationActionOptions, Message, PermissionFlagsBits, EmbedBuilder, Client, PartialMessage, User, Role, Collection, AuditLogEvent, AutoModerationRuleTriggerType, AutoModerationRuleEventType, AutoModerationActionType, AutoModerationRuleKeywordPresetType, GuildMember, type TextChannel } from 'discord.js';
+import { type AutoModerationActionExecution, type AutoModerationActionOptions, Message, PermissionFlagsBits, EmbedBuilder, Client, PartialMessage, User, Role, Collection, AuditLogEvent, AutoModerationRuleTriggerType, AutoModerationRuleEventType, AutoModerationActionType, AutoModerationRuleKeywordPresetType, GuildMember, type Guild, type TextChannel } from 'discord.js';
 import { markDiscordAutoMod } from './discordAutoModMarks.js';
 import type { AutoModConfig } from '@prisma/client';
 import { kotboEventBus } from '@kotbo/core';
@@ -9,6 +9,7 @@ import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
 import { isChannelExempt } from '../../utils/channelExemption.js';
 import { cache } from '../../utils/cache.js';
+import { withLock } from '../../utils/keyedLock.js';
 import { getAutomodWarnWeight, registerWarnSanction, registerTimeoutSanction } from './sanctionService.js';
 import { loadSelectedWords } from './bannedWordsService.js';
 import { isReservedByNicknameModeration } from './nicknameModerationService.js';
@@ -210,9 +211,49 @@ export function findNativeRule<T extends { name: string; triggerType: AutoModera
 }
 
 /**
- * Synchronise les configurations AutoMod avec les règles natives de Discord
+ * Le salon des alertes natives, s'il est utilisable.
+ *
+ * Discord refuse la regle entiere - 50035
+ * INVALID_AUTO_MODERATION_CHANNEL_FLAG_ACTION_ACCESS - quand le bot n'a pas
+ * « Voir le salon » et « Envoyer des messages » sur le salon d'alerte. Le
+ * salon de logs pose par la mise en place est reserve au staff : sur un
+ * serveur qui vient d'etre monte, aucune regle native ne se creait, et
+ * l'AutoMod entier restait muet a cause d'une action accessoire.
+ *
+ * On retombe donc sur les seules actions qui bloquent. L'alerte revient
+ * d'elle-meme a la prochaine synchronisation, le jour ou le salon s'ouvre.
  */
-export async function syncDiscordAutoModRules(client: Client, guildId: string, config: AutoModConfig) {
+async function usableNativeAlertChannelId(guild: Guild): Promise<string | null> {
+  const channelId = await resolveEventLogChannelId(guild.id, 'automod_native_alert');
+  const me = guild.members.me;
+  if (!channelId || !me) return null;
+
+  const channel = guild.channels.cache.get(channelId)
+    ?? await guild.channels.fetch(channelId).catch(() => null);
+  if (!channel || !channel.isTextBased()) return null;
+
+  if (channel.permissionsFor(me)?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages])) return channelId;
+  logger.warn(
+    'AutoModService',
+    `Salon d'alerte AutoMod ${channelId} inaccessible au bot sur ${guild.name} (${guild.id}) : `
+    + `les regles natives sont creees sans action d'alerte.`,
+  );
+  return null;
+}
+
+/**
+ * Synchronise les configurations AutoMod avec les règles natives de Discord.
+ * Une à la fois par serveur : deux passages simultanés créaient chaque règle en double.
+ */
+export function syncDiscordAutoModRules(client: Client, guildId: string, config: AutoModConfig): Promise<void> {
+  return withLock(`automod-native:${guildId}`, async () => {
+    // Relus à son tour : des réglages plus récents ont pu être enregistrés pendant l'attente.
+    const latest = await prisma.autoModConfig.findUnique({ where: { guildId } });
+    await applyDiscordAutoModRules(client, guildId, latest ?? config);
+  });
+}
+
+async function applyDiscordAutoModRules(client: Client, guildId: string, config: AutoModConfig): Promise<void> {
   const guild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
   if (!guild) {
     throw new Error(`Serveur ${guildId} introuvable ou inaccessible par le bot.`);
@@ -234,47 +275,7 @@ export async function syncDiscordAutoModRules(client: Client, guildId: string, c
 
     // Salon où Discord poste ses alertes : routé comme les autres journaux,
     // pour que la page Journaux puisse les couper ou les envoyer ailleurs.
-    const rawLogChannelId = await resolveEventLogChannelId(guildId, 'automod_native_alert');
-
-    /**
-     * Le salon d'alerte, s'il est utilisable.
-     *
-     * Discord refuse la regle entiere - 50035
-     * INVALID_AUTO_MODERATION_CHANNEL_FLAG_ACTION_ACCESS - quand le bot n'a pas
-     * « Voir le salon » et « Envoyer des messages » sur le salon d'alerte. Le
-     * salon de logs pose par la mise en place est reserve au staff : sur un
-     * serveur qui vient d'etre monte, aucune regle native ne se creait, et
-     * l'AutoMod entier restait muet a cause d'une action accessoire.
-     *
-     * On retombe donc sur les seules actions qui bloquent. L'alerte revient
-     * d'elle-meme a la prochaine synchronisation, le jour ou le salon s'ouvre.
-     */
-    const logChannelId = await (async () => {
-      if (!rawLogChannelId) return null;
-
-      const me = guild.members.me;
-      if (!me) return null;
-
-      const channel = guild.channels.cache.get(rawLogChannelId)
-        ?? await guild.channels.fetch(rawLogChannelId).catch(() => null);
-      if (!channel || !channel.isTextBased()) return null;
-
-      const permissions = channel.permissionsFor(me);
-      const usable = !!permissions?.has([
-        PermissionFlagsBits.ViewChannel,
-        PermissionFlagsBits.SendMessages,
-      ]);
-
-      if (!usable) {
-        logger.warn(
-          'AutoModService',
-          `Salon d'alerte AutoMod ${rawLogChannelId} inaccessible au bot sur ${guild.name} (${guildId}) : `
-          + `les regles natives sont creees sans action d'alerte.`,
-        );
-      }
-
-      return usable ? rawLogChannelId : null;
-    })();
+    const logChannelId = await usableNativeAlertChannelId(guild);
 
     // Définir les rôles et salons exemptés (limités par Discord : max 20 rôles, max 50 salons)
     // Un rôle ou salon supprimé depuis fait refuser toute la règle.
@@ -603,7 +604,11 @@ export async function syncDiscordAutoModRules(client: Client, guildId: string, c
 /**
  * Synchronise la règle native d'AutoMod de Discord pour les pseudos de profil de membre (MEMBER_PROFILE)
  */
-export async function syncDiscordAutoModProfileRule(client: Client, guildId: string) {
+export function syncDiscordAutoModProfileRule(client: Client, guildId: string): Promise<void> {
+  return withLock(`automod-native-profile:${guildId}`, () => applyDiscordAutoModProfileRule(client, guildId));
+}
+
+async function applyDiscordAutoModProfileRule(client: Client, guildId: string): Promise<void> {
   try {
     const guild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
     if (!guild) {
@@ -649,12 +654,12 @@ export async function syncDiscordAutoModProfileRule(client: Client, guildId: str
       return;
     }
 
-    // Charger les mots bannis
+    // Charger les mots bannis. Une lecture ratée lève : prise pour une liste vide, elle supprimerait la règle.
     const bannedWords = await loadSelectedWords(guildId, {
       checkGlobal: guildDb.nickModCheckGlobal,
       checkCustom: guildDb.nickModCheckCustom,
       disabledCategories: guildDb.nickModDisabledCategories,
-    });
+    }, { throwOnError: true });
 
     // Limites de Discord: mots clés <= 60 caractères, max 1000 mots
     const keywords = bannedWords
@@ -681,7 +686,7 @@ export async function syncDiscordAutoModProfileRule(client: Client, guildId: str
       }
     ];
 
-    const alertChannelId = await resolveEventLogChannelId(guildId, 'automod_native_alert');
+    const alertChannelId = await usableNativeAlertChannelId(guild);
     if (alertChannelId) {
       actions.push({
         type: 2 as AutoModerationActionType, // SEND_ALERT_MESSAGE
@@ -1446,12 +1451,16 @@ async function readBotBypasses(guildId: string): Promise<BotBypasses> {
   return Object.fromEntries(Object.entries(all).filter(([, v]) => v.expiresAt > now));
 }
 
-export async function grantBotBypass(guildId: string, botId: string, byUserId: string): Promise<Date> {
-  const all = await readBotBypasses(guildId);
-  const expiresAt = Date.now() + BOT_BYPASS_TTL_SEC * 1000;
-  all[botId] = { by: byUserId, expiresAt };
-  await cache.set(`antibot:bypass:${guildId}`, all, BOT_BYPASS_TTL_SEC);
-  return new Date(expiresAt);
+const withBypassLock = <T>(guildId: string, task: () => Promise<T>) => withLock(`antibot:bypass:${guildId}`, task);
+
+export function grantBotBypass(guildId: string, botId: string, byUserId: string): Promise<Date> {
+  return withBypassLock(guildId, async () => {
+    const all = await readBotBypasses(guildId);
+    const expiresAt = Date.now() + BOT_BYPASS_TTL_SEC * 1000;
+    all[botId] = { by: byUserId, expiresAt };
+    await cache.set(`antibot:bypass:${guildId}`, all, BOT_BYPASS_TTL_SEC);
+    return new Date(expiresAt);
+  });
 }
 
 export async function listBotBypasses(guildId: string): Promise<BotBypasses> {
@@ -1459,13 +1468,15 @@ export async function listBotBypasses(guildId: string): Promise<BotBypasses> {
 }
 
 /** Consomme l'autorisation d'un bot : valable une seule arrivée. */
-async function consumeBotBypass(guildId: string, botId: string): Promise<{ by: string } | null> {
-  const all = await readBotBypasses(guildId);
-  const grant = all[botId];
-  if (!grant) return null;
-  delete all[botId];
-  await cache.set(`antibot:bypass:${guildId}`, all, BOT_BYPASS_TTL_SEC);
-  return { by: grant.by };
+function consumeBotBypass(guildId: string, botId: string): Promise<{ by: string } | null> {
+  return withBypassLock(guildId, async () => {
+    const all = await readBotBypasses(guildId);
+    const grant = all[botId];
+    if (!grant) return null;
+    delete all[botId];
+    await cache.set(`antibot:bypass:${guildId}`, all, BOT_BYPASS_TTL_SEC);
+    return { by: grant.by };
+  });
 }
 
 /**
@@ -1501,7 +1512,9 @@ export async function handleAntiBotAdd(member: GuildMember, client: Client, audi
 
     // Chercher qui a ajouté le bot via l'audit log
     let addedById: string | null = auditAddedBy ?? null;
-    if (!addedById) try {
+    // Discord écrit parfois l'entrée un peu après l'arrivée : seconde lecture avant de juger.
+    for (let attempt = 0; !addedById && attempt < 2; attempt++) try {
+      if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 500));
       const auditLogs = await member.guild.fetchAuditLogs({
         type: AuditLogEvent.BotAdd,
         limit: 5,

@@ -70,7 +70,7 @@ export function invalidateBannedWordsCache(guildId?: string): void {
 // ---------------------------------------------------------------------------
 
 /** Lit les mots actifs d'une liste (`null` = liste globale), avec cache de 60 secondes. */
-async function loadEntries(guildId: string | null): Promise<BannedWordEntry[]> {
+async function loadEntries(guildId: string | null, throwOnError = false): Promise<BannedWordEntry[]> {
   const key = guildId ?? GLOBAL_KEY;
   const cached = cache.get(key);
   const now = Date.now();
@@ -86,6 +86,7 @@ async function loadEntries(guildId: string | null): Promise<BannedWordEntry[]> {
     return entries;
   } catch (err) {
     logger.error('BannedWords', `Erreur lors du chargement des mots bannis (${guildId ?? 'liste globale'}) :`, err);
+    if (throwOnError) throw err;
     return [];
   }
 }
@@ -98,10 +99,10 @@ export type BannedWordSelection = {
 };
 
 /** Mots bannis d'un serveur selon ses réglages, sans doublon. */
-export async function loadSelectedWords(guildId: string, selection: BannedWordSelection): Promise<string[]> {
+export async function loadSelectedWords(guildId: string, selection: BannedWordSelection, options: { throwOnError?: boolean } = {}): Promise<string[]> {
   const [globalEntries, customEntries] = await Promise.all([
-    selection.checkGlobal ? loadEntries(null) : [],
-    selection.checkCustom ? loadEntries(guildId) : [],
+    selection.checkGlobal ? loadEntries(null, options.throwOnError) : [],
+    selection.checkCustom ? loadEntries(guildId, options.throwOnError) : [],
   ]);
   const kept = globalEntries.filter((entry) => !selection.disabledCategories.includes(entry.category));
   return [...new Set([...kept, ...customEntries].map((entry) => entry.word))];
