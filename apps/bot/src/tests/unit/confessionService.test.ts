@@ -347,6 +347,13 @@ describe('auteur dans le journal', () => {
     expect(sentTo('journal')).not.toContain('membre-1');
   });
 
+  test('un journal public ne reçoit ni le nom du staff ni son motif', async () => {
+    const guild = fakeGuild({ publicLog: true });
+    await submitConfession(guild, CONFIG, 'membre-1', draft('bonjour'));
+    await revealAuthor(guild, { kind: 'c', id: confession.rows[0]!.id }, 'admin', 'menace');
+    expect(sentTo('journal')).not.toContain('menace');
+  });
+
   test('une révélation est gardée avec son motif', async () => {
     const guild = fakeGuild();
     await submitConfession(guild, CONFIG, 'membre-1', draft('bonjour'));
@@ -364,9 +371,9 @@ describe('validation', () => {
     expect(await submitConfession(guild, REVIEW, 'membre-1', draft('bonjour'))).toMatchObject({ ok: true, pending: true });
     expect(sentTo('confessions')).toBe('[]');
     const { id } = confession.rows[0]!;
-    expect(await reviewConfession(guild, id, true, 'staff')).toMatchObject({ outcome: 'approved' });
+    expect(await reviewConfession(guild, id, true, 'staff', 'journal')).toMatchObject({ outcome: 'approved' });
     expect(sentTo('confessions')).toContain('bonjour');
-    expect(await reviewConfession(guild, id, false, 'staff')).toEqual({ outcome: 'already_decided' });
+    expect(await reviewConfession(guild, id, false, 'staff', 'journal')).toEqual({ outcome: 'already_decided' });
   });
 
   test('une publication ratée remet la confession en attente', async () => {
@@ -374,9 +381,27 @@ describe('validation', () => {
     await submitConfession(guild, REVIEW, 'membre-1', draft('bonjour'));
     const { id } = confession.rows[0]!;
     failUpdate = true;
-    expect(await reviewConfession(guild, id, true, 'staff')).toEqual({ outcome: 'send_failed' });
+    expect(await reviewConfession(guild, id, true, 'staff', 'journal')).toEqual({ outcome: 'send_failed' });
     expect(deleted).toHaveLength(1);
     expect(confession.rows[0]).toMatchObject({ status: 'PENDING', messageId: null });
+  });
+
+  test('retirée pendant sa publication : le message envoyé est supprimé', async () => {
+    const guild = fakeGuild();
+    await submitConfession(guild, REVIEW, 'membre-1', draft('bonjour'));
+    const row = confession.rows[0]!;
+    const approving = reviewConfession(guild, row.id, true, 'staff', 'journal');
+    row.deletedAt = new Date();
+    expect(await approving).toEqual({ outcome: 'already_decided' });
+    expect(deleted).toHaveLength(1);
+  });
+
+  test('le nom ne s’écrit pas dans un ancien journal', async () => {
+    const guild = fakeGuild();
+    guildRow = { ...guildRow, confessionShowAuthor: true };
+    await submitConfession(guild, { ...REVIEW, showAuthor: true }, 'membre-1', draft('bonjour', { authorNotified: true }));
+    const result = await reviewConfession(guild, confession.rows[0]!.id, false, 'staff', 'ancien-journal');
+    expect(JSON.stringify(result)).not.toContain('membre-1');
   });
 
   test('sans journal privé, la confession n’est pas prise', async () => {
@@ -407,6 +432,13 @@ describe('réponses', () => {
     await submitConfession(guild, NO_WAIT, 'auteur', draft('un conseil ?'));
     await submitReply(guild, NO_WAIT, 'auteur', confession.rows[0]!.id, draft('merci'));
     expect(confessionReply.rows[0]!.mask).toBeNull();
+  });
+
+  test('une confession sans salon enregistré reçoit ses réponses dans le salon actuel', async () => {
+    const guild = fakeGuild();
+    await submitConfession(guild, NO_WAIT, 'auteur', draft('un conseil ?'));
+    confession.rows[0]!.channelId = null;
+    expect(await submitReply(guild, NO_WAIT, 'membre-2', confession.rows[0]!.id, draft('oui'))).toMatchObject({ ok: true });
   });
 
   test('réponses fermées : refus', async () => {
@@ -504,7 +536,7 @@ describe('présentation', () => {
     await submitConfession(guild, { ...CONFIG, showAuthor: true, reviewEnabled: true }, 'membre-1', draft('bonjour', { authorNotified: true }));
     expect(actions(last('journal'))).toEqual(['approve', 'refuse', 'reveal']);
 
-    const result = await reviewConfession(guild, confession.rows[0]!.id, true, 'staff');
+    const result = await reviewConfession(guild, confession.rows[0]!.id, true, 'staff', 'journal');
     if (!('journal' in result)) throw new Error('journal attendu');
     expect(actions(result.journal)).toEqual(['remove', 'reveal']);
     expect(JSON.stringify(result.journal)).toContain('membre-1');
@@ -513,7 +545,7 @@ describe('présentation', () => {
   test('après un refus, seul l’auteur reste consultable', async () => {
     const guild = fakeGuild();
     await submitConfession(guild, { ...CONFIG, reviewEnabled: true }, 'membre-1', draft('bonjour'));
-    const result = await reviewConfession(guild, confession.rows[0]!.id, false, 'staff');
+    const result = await reviewConfession(guild, confession.rows[0]!.id, false, 'staff', 'journal');
     if (!('journal' in result)) throw new Error('journal attendu');
     expect(actions(result.journal)).toEqual(['reveal']);
     expect(JSON.stringify(result.journal)).not.toContain('membre-1');

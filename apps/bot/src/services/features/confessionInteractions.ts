@@ -204,7 +204,7 @@ async function review(interaction: CachedClick, confessionId: string, approve: b
     return;
   }
   await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
-  const result = await reviewConfession(interaction.guild, confessionId, approve, interaction.user.id);
+  const result = await reviewConfession(interaction.guild, confessionId, approve, interaction.user.id, interaction.channelId);
   await interaction.editReply({
     approved: m.conf_review_approved,
     refused: m.conf_review_refused,
@@ -318,8 +318,12 @@ async function submitReveal(interaction: CachedModal, target: ConfessionTarget, 
 }
 
 async function submitReport(interaction: CachedModal, target: ConfessionTarget, locale: BotLocale): Promise<void> {
-  await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
   const reason = interaction.fields.getTextInputValue(REASON_FIELD).trim();
+  if (!reason) {
+    await ephemeral(interaction, m.conf_err_reason_empty({}, { locale }));
+    return;
+  }
+  await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
   const outcome = await reportTarget(interaction.guild, target, interaction.user.id, reason);
   await interaction.editReply({
     reported: m.conf_report_sent,

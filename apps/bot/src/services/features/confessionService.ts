@@ -23,6 +23,7 @@ import {
   type JournalEntry,
   type JournalState,
 } from './confessionMessages.js';
+import { lookupNetworkLink, resolveDataGuild } from '../network/networkScope.js';
 import { punishForbiddenWords } from './confessionModeration.js';
 import {
   CONFESSION_DEFAULT_COOLDOWN_SECONDS,
@@ -92,8 +93,9 @@ async function privateLogChannel(guild: Guild, config: ConfessionConfig) {
   return channel && isPrivateLogChannel(guild, channel, config.channelId) ? channel : null;
 }
 
-async function postStaffLog(guild: Guild, logChannelId: string | null, message: string): Promise<void> {
-  const channel = await fetchChannel(guild, logChannelId);
+/** Nomme un membre du staff : jamais dans un salon public ni dans celui des confessions. */
+async function postStaffLog(guild: Guild, config: ConfessionConfig, message: string): Promise<void> {
+  const channel = await privateLogChannel(guild, config);
   await channel
     ?.send({ embeds: [new EmbedBuilder().setColor(COLORS.warning).setDescription(message.slice(0, 4096))], ...NO_PING })
     .catch((err) => logger.warn('Confession', `Journal staff injoignable sur ${guild.id}`, err));
@@ -131,11 +133,13 @@ function confessionJournal(config: ConfessionConfig, confession: Confession, sta
 /**
  * Exécute `write` sous un verrou du serveur : deux envois simultanés (double
  * clic, deux instances) passent l'un après l'autre, le second voit le premier.
+ * Les numéros étant communs à un réseau, le verrou porte sur le serveur qui range les confessions.
  */
-function withGuildLock<T>(guildId: string, write: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+async function withGuildLock<T>(guildId: string, write: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  const dataGuildId = await resolveDataGuild(guildId, 'Confession', (id) => lookupNetworkLink(prisma, id));
   return prisma.$transaction(async (tx) => {
     // `$executeRaw` et non `$queryRaw` : l'adaptateur pg refuse de lire une colonne `void`.
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`confession:${guildId}`}))`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`confession:${dataGuildId}`}))`;
     return write(tx);
   });
 }
@@ -183,9 +187,9 @@ async function reserveConfession(
 }
 
 /** Un message que la base ne connaît pas ne pourrait plus être retiré, et serait renvoyé à l'essai suivant. */
-async function trackMessage(sent: Message, saved: Promise<unknown>): Promise<void> {
+async function trackMessage<T>(sent: Message, saved: Promise<T>): Promise<T> {
   try {
-    await saved;
+    return await saved;
   } catch (err) {
     await sent.delete().catch(() => undefined);
     throw err;
@@ -197,7 +201,12 @@ async function publishConfession(guild: Guild, confession: Confession, locale: B
   if (!channel) return null;
   try {
     const sent = await channel.send(confessionMessage(confession, locale));
-    await trackMessage(sent, prisma.confession.update({ where: { id: confession.id }, data: { messageId: sent.id } }));
+    const saved = await trackMessage(sent, prisma.confession.update({ where: { id: confession.id }, data: { messageId: sent.id } }));
+    // Retirée pendant l'envoi : le retrait ne connaissait pas encore ce message.
+    if (saved.deletedAt) {
+      await sent.delete().catch((err) => logger.warn('Confession', `Message non supprimé sur ${guild.id}`, err));
+      return null;
+    }
     // L'auteur ne part jamais sur le bus : un workflow ne doit pas pouvoir le révéler.
     kotboEventBus.publish('confession:posted', {
       guildId: guild.id,
@@ -255,7 +264,8 @@ export type ReviewResult =
   | { outcome: 'approved' | 'refused'; journal: ReturnType<typeof journalMessage> }
   | { outcome: 'already_decided' | 'send_failed' };
 
-export async function reviewConfession(guild: Guild, confessionId: string, approve: boolean, staffId: string): Promise<ReviewResult> {
+/** `journalChannelId` : salon de la ligne de journal cliquée, que l'appelant va réécrire. */
+export async function reviewConfession(guild: Guild, confessionId: string, approve: boolean, staffId: string, journalChannelId: string): Promise<ReviewResult> {
   const claimed = await prisma.confession.updateMany({
     where: { id: confessionId, guildId: guild.id, status: 'PENDING', deletedAt: null },
     data: { status: approve ? 'PUBLISHED' : 'REJECTED' },
@@ -267,11 +277,11 @@ export async function reviewConfession(guild: Guild, confessionId: string, appro
   const { number } = confession;
   const url = approve ? await publishConfession(guild, confession, locale) : null;
   if (approve && !url) {
-    await prisma.confession.update({ where: { id: confessionId }, data: { status: 'PENDING' } });
-    return { outcome: 'send_failed' };
+    const { count } = await prisma.confession.updateMany({ where: { id: confessionId, deletedAt: null }, data: { status: 'PENDING' } });
+    return { outcome: count ? 'send_failed' : 'already_decided' };
   }
 
-  await postStaffLog(guild, config.logChannelId, approve
+  await postStaffLog(guild, config, approve
     ? m.conf_log_approved({ number, staff: `<@${staffId}>` }, { locale })
     : m.conf_log_refused({ number, staff: `<@${staffId}>` }, { locale }));
   const text = approve
@@ -280,7 +290,8 @@ export async function reviewConfession(guild: Guild, confessionId: string, appro
   await guild.client.users.send(confession.authorId, { content: text, ...NO_PING }).catch(() => undefined);
 
   const entry = confessionJournal(config, confession, approve ? 'published' : 'refused', url, locale);
-  const authorId = await privateLogChannel(guild, config) ? entry.authorId : null;
+  // Le journal a pu changer de salon : le nom ne s'écrit que dans le journal privé actuel.
+  const authorId = (await privateLogChannel(guild, config))?.id === journalChannelId ? entry.authorId : null;
   return { outcome: approve ? 'approved' : 'refused', journal: journalMessage({ ...entry, authorId }, locale) };
 }
 
@@ -321,16 +332,24 @@ async function reserveReply(guildId: string, authorId: string, confessionId: str
   });
 }
 
-async function confessionThread(guild: Guild, confession: Confession, locale: BotLocale) {
+async function confessionThread(guild: Guild, config: ConfessionConfig, confession: Confession, locale: BotLocale) {
   if (!confession.messageId) return null;
   // Le fil ouvert sur un message porte l'identifiant de ce message.
   const existing = await guild.channels.fetch(confession.messageId).catch(() => null);
   if (existing?.isThread()) return existing;
 
-  const channel = await fetchChannel(guild, confession.channelId);
+  // Les confessions antérieures au suivi du salon visent le salon actuel.
+  const channel = await fetchChannel(guild, confession.channelId ?? config.channelId);
   const message = await channel?.messages.fetch(confession.messageId).catch(() => null);
   if (!message) return null;
-  const thread = await message.startThread({ name: m.conf_title({ number: confession.number }, { locale }), autoArchiveDuration: 1440 });
+  const thread = await message
+    .startThread({ name: m.conf_title({ number: confession.number }, { locale }), autoArchiveDuration: 1440 })
+    .catch(async (err) => {
+      // Une autre réponse vient d'ouvrir ce fil : on le reprend.
+      const opened = await guild.channels.fetch(message.id).catch(() => null);
+      if (opened?.isThread()) return opened;
+      throw err;
+    });
   // Verrouillé : une réponse tapée directement dans le fil porterait le nom du membre.
   await thread.setLocked(true).catch((err) => logger.warn('Confession', `Fil non verrouillé sur ${guild.id}`, err));
   return thread;
@@ -420,7 +439,7 @@ export async function submitReply(
   const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
   const mask = reply.mask === null ? m.conf_mask_author({}, { locale }) : maskName(reply.mask, locale);
   try {
-    const thread = await confessionThread(guild, confession, locale);
+    const thread = await confessionThread(guild, config, confession, locale);
     if (!thread) {
       await prisma.confessionReply.delete({ where: { id: reply.id } });
       return { ok: false, reason: 'send_failed' };
@@ -491,7 +510,7 @@ export async function revealAuthor(
 
   const [locale, config] = await Promise.all([resolveGuildLocale(guild.id, guild.preferredLocale), loadConfessionConfig(guild.id)]);
   const line = m.conf_log_revealed({ target: targetLabel(loaded, locale), staff: `<@${revealedBy}>` }, { locale });
-  await postStaffLog(guild, config.logChannelId, reason ? `${line}\n> ${reason.replace(/\s+/g, ' ')}` : line);
+  await postStaffLog(guild, config, reason ? `${line}\n> ${reason.replace(/\s+/g, ' ')}` : line);
   return { authorId: entry.authorId, content: entry.content };
 }
 
@@ -509,21 +528,23 @@ export async function removeConfessionTarget(guild: Guild, target: ConfessionTar
 
   const config = await loadConfessionConfig(guild.id);
   const data = { deletedAt: new Date(), deletedBy };
-  if (loaded.kind === 'c') await prisma.confession.update({ where: { id: entry.id }, data });
-  else await prisma.confessionReply.update({ where: { id: entry.id }, data });
+  // `messageId` relu à l'écriture : la publication a pu aboutir depuis la première lecture.
+  const { messageId } = loaded.kind === 'c'
+    ? await prisma.confession.update({ where: { id: entry.id }, data })
+    : await prisma.confessionReply.update({ where: { id: entry.id }, data });
 
   // Les confessions antérieures au suivi du salon visent le salon actuel.
   const channelId = loaded.kind === 'c' ? confession.channelId ?? config.channelId : confession.messageId;
-  const removed = !entry.messageId || await removeMessage(guild, channelId, entry.messageId);
-  if (loaded.kind === 'c' && entry.messageId) {
-    const thread = await guild.channels.fetch(entry.messageId).catch(() => null);
+  const removed = !messageId || await removeMessage(guild, channelId, messageId);
+  if (loaded.kind === 'c' && messageId) {
+    const thread = await guild.channels.fetch(messageId).catch(() => null);
     if (thread?.isThread()) await thread.delete().catch((err) => logger.warn('Confession', `Fil non supprimé sur ${guild.id}`, err));
   }
 
   const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
   const label = targetLabel(loaded, locale);
   // Nommer l'auteur qui retire son propre texte reviendrait à le révéler.
-  await postStaffLog(guild, config.logChannelId, deletedBy === entry.authorId
+  await postStaffLog(guild, config, deletedBy === entry.authorId
     ? m.conf_log_withdrawn({ target: label }, { locale })
     : m.conf_log_deleted({ target: label, staff: `<@${deletedBy}>` }, { locale }));
   return removed ? 'deleted' : 'message_kept';
@@ -550,7 +571,7 @@ export async function setRepliesOpen(guild: Guild, confessionId: string, authorI
   if (updated.count === 0) return false;
 
   const confession = await prisma.confession.findUniqueOrThrow({ where: { id: confessionId } });
-  const channel = await fetchChannel(guild, confession.channelId);
+  const channel = await fetchChannel(guild, confession.channelId ?? (await loadConfessionConfig(guild.id)).channelId);
   if (channel && confession.messageId) {
     const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
     await channel.messages.edit(confession.messageId, confessionMessage(confession, locale))

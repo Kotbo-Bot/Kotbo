@@ -11137,5 +11137,6 @@
   "revert_blocked_permissions": "Permissions que tu n'as pas",
   "revert_blocked_admin_lock": "Bloqué par Admin Lock",
   "x9_reminder_err_not_found": "Rappel introuvable ou accès non autorisé.",
-  "c6_rappel_list_more": "… et {count} de plus."
+  "c6_rappel_list_more": "… et {count} de plus.",
+  "conf_err_reason_empty": "Indique un motif pour signaler ce message."
 }

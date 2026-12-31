@@ -17,6 +17,7 @@
  * les clés composées et les AND/OR/NOT). Un filtre `guildId: { in: [...] }` et
  * les requêtes SQL brutes ne le sont pas ; à revoir si un appelant en a besoin.
  */
+import type { PrismaClient } from '@prisma/client';
 
 /** Modèles qui restent propres à chaque serveur du réseau. */
 export const LOCAL_MODELS: ReadonlySet<string> = new Set([
@@ -172,6 +173,20 @@ export function stampOrigin<T>(args: T, operation: string): T {
 
 const TTL_MS = 30_000;
 const cache = new Map<string, { link: NetworkLink | null; at: number }>();
+
+/** Lien réseau d'un serveur, ou `null` s'il est hors réseau ou principal. */
+export async function lookupNetworkLink(client: Pick<PrismaClient, 'guildNetworkMember'>, guildId: string): Promise<NetworkLink | null> {
+  const row = await client.guildNetworkMember.findFirst({
+    where: { guildId },
+    select: {
+      role: true,
+      localGroups: true,
+      network: { select: { members: { where: { role: 'PRIMARY' }, select: { guildId: true }, take: 1 } } },
+    },
+  });
+  const primary = row && row.role !== 'PRIMARY' ? row.network.members[0]?.guildId : undefined;
+  return primary ? { primary, localGroups: row!.localGroups } : null;
+}
 
 /**
  * Serveur de données d'un serveur pour un modèle : lui-même s'il est hors réseau,
