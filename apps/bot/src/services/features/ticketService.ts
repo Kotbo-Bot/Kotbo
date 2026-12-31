@@ -1928,6 +1928,29 @@ async function handleTicketAction(
     return;
   }
 
+  // 3 bis. Action: ticket créé par erreur - l'auteur l'annule avant toute réponse.
+  if (action === 'mistake') {
+    if (ticket.userId !== user.id) {
+      await interaction.reply({ content: m.y3_ticket_not_yours({}, { locale }), flags: [MessageFlags.Ephemeral] });
+      return;
+    }
+    // Relu au clic : un message ancien peut encore porter le bouton.
+    if (ticket.firstResponseAt || (ticket.status !== 'OPEN' && ticket.status !== 'CLAIMED')) {
+      await interaction.reply({ content: m.tka_mistake_too_late({}, { locale }), flags: [MessageFlags.Ephemeral] });
+      return;
+    }
+
+    await interaction.reply({ content: m.tka_mistake_done({}, { locale }), flags: [MessageFlags.Ephemeral] });
+    try {
+      const { deleteTicket } = await import('./ticketActionsService.js');
+      await deleteTicket(client, ticket, { id: user.id, username: user.username }, { silent: true });
+    } catch (err) {
+      logger.error('Ticket', `Annulation du ticket ${ticket.id} impossible`, err);
+      await interaction.followUp({ content: publicErrorMessage(err, m.y3_ticket_operation_failed({}, { locale })), flags: [MessageFlags.Ephemeral] });
+    }
+    return;
+  }
+
   // 4. Action: Fermer
   if (action === 'close') {
     // Le créateur ou le staff peut fermer
@@ -2106,7 +2129,13 @@ export type TicketWorkspaceParams = {
   queueWhenFull?: boolean;
   /** Nom du salon choisi par l'appelant ; sinon celui tiré du pseudo. Mode salon seulement. */
   channelName?: string;
+  /** Ouvert par le membre lui-même : l'accueil lui propose d'annuler un ticket créé par erreur. */
+  byMember?: boolean;
 };
+
+/** Bouton d'annulation réservé à l'auteur, tant que personne n'a répondu. */
+export const mistakeButton = (ticketId: string, locale: BotLocale): ButtonBuilder =>
+  new ButtonBuilder().setCustomId(`ticket:mistake:${ticketId}`).setLabel(m.tka_btn_mistake({}, { locale })).setStyle(ButtonStyle.Danger).setEmoji('✖️');
 
 type TicketWorkspaceResult = {
   ticketId: string;
@@ -2531,6 +2560,8 @@ async function buildTicketWorkspace(
       new ButtonBuilder().setCustomId(`ticket:close:${ticket.id}`).setLabel(m.y3_ticket_btn_close({}, { locale })).setStyle(ButtonStyle.Danger).setEmoji('🔒')
     );
 
+    if (params.byMember) row.addComponents(mistakeButton(ticket.id, locale));
+
     await thread.send({
       components: [welcomeContainer, row],
       flags: MessageFlags.IsComponentsV2,
@@ -2679,6 +2710,8 @@ async function buildTicketWorkspace(
       new ButtonBuilder().setCustomId(`ticket:macros:${ticket.id}`).setLabel(m.y3_ticket_btn_macros({}, { locale })).setStyle(ButtonStyle.Secondary).setEmoji('⚡'),
       new ButtonBuilder().setCustomId(`ticket:close:${ticket.id}`).setLabel(m.y3_ticket_btn_close({}, { locale })).setStyle(ButtonStyle.Danger).setEmoji('🔒')
     );
+
+    if (params.byMember) row.addComponents(mistakeButton(ticket.id, locale));
 
     await ticketChannel.send({
       components: [welcomeContainer, row],
@@ -3111,7 +3144,7 @@ export async function executeTicketCreation(
     const params = { guild, user, ticketType, guildConfig, reason, description, locale };
     const result = resolveRequireApproval(ticketType, guildConfig)
       ? await createPendingTicketRequest(client, params)
-      : await createTicketWorkspace(client, params);
+      : await createTicketWorkspace(client, { ...params, byMember: true });
 
     await interaction.editReply({ content: result.userMessage, embeds: [] });
     return result.ticketId;
@@ -3397,6 +3430,7 @@ async function handleDmDirectTicket(
     await showRecordingNotice(interaction, guildConfig);
 
     const result = await createTicketWorkspace(client, {
+      byMember: true,
       guild,
       user: { id: user.id, username: user.username },
       ticketType: dmDirectTicketType(locale),
@@ -3861,7 +3895,8 @@ export async function closeTicket(
   client: Client,
   ticketId: string,
   closedByUserId: string,
-  closedByUsername: string
+  closedByUsername: string,
+  options: { survey?: boolean } = {}
 ): Promise<Ticket | null> {
   const ticket = await prisma.ticket.findUnique({
     where: { id: ticketId }
@@ -3990,7 +4025,7 @@ export async function closeTicket(
   });
 
   // Satisfaction survey
-  try {
+  if (options.survey !== false) try {
     const { sendSatisfactionSurvey } = await import('./ticketSatisfactionService.js');
     await sendSatisfactionSurvey(client, serverId, ticketId, ticket.userId, ticket.claimedById ?? undefined);
   } catch (err) {

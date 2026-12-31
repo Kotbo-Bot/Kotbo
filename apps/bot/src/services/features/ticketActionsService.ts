@@ -22,6 +22,7 @@ import {
   createTicketWorkspace,
   findActiveTicketBlacklist,
   findTicketWelcomeMessage,
+  mistakeButton,
   logTicketEvent,
   renameChannelToOpen,
   resolveRequireApproval,
@@ -70,7 +71,7 @@ export async function openTicketForUser(
     const params = { guild, user, ticketType, guildConfig, reason: input.subject, description: input.description, locale };
     const result = resolveRequireApproval(ticketType, configRecord)
       ? await createPendingTicketRequest(client, params)
-      : await createTicketWorkspace(client, params);
+      : await createTicketWorkspace(client, { ...params, byMember: true });
     return { ok: true, ticketId: result.ticketId };
   } catch (err) {
     logger.error('Ticket', `Ouverture de ticket impossible sur ${guild.id} :`, err);
@@ -91,7 +92,7 @@ async function ticketSpace(client: Client, ticket: Ticket): Promise<TextChannel 
 async function refreshWelcome(
   channel: TextChannel | ThreadChannel,
   ticket: Ticket,
-  view: { body: string; color: number; claimLabel: string | null; mentionIds: string[] },
+  view: { body: string; color: number; claimLabel: string | null; mentionIds: string[]; mistake?: boolean },
   locale: BotLocale,
 ): Promise<void> {
   const welcome = await findTicketWelcomeMessage(channel, ticket.id);
@@ -103,6 +104,8 @@ async function refreshWelcome(
     new ButtonBuilder().setCustomId(`ticket:macros:${ticket.id}`).setLabel(m.y3_ticket_btn_macros({}, { locale })).setStyle(ButtonStyle.Secondary).setEmoji('⚡'),
     new ButtonBuilder().setCustomId(`ticket:close:${ticket.id}`).setLabel(m.y3_ticket_btn_close({}, { locale })).setStyle(ButtonStyle.Danger).setEmoji('🔒'),
   );
+  // Seulement si l’accueil le proposait déjà : un ticket ouvert pour quelqu’un ne le gagne pas ici.
+  if (view.mistake && JSON.stringify(welcome.components).includes(`ticket:mistake:${ticket.id}`)) buttons.push(mistakeButton(ticket.id, locale));
   await welcome.edit({
     components: [buildTicketStatusContainer(ticket, view.body, view.color, locale), new ActionRowBuilder<ButtonBuilder>().addComponents(buttons)],
     flags: MessageFlags.IsComponentsV2,
@@ -171,6 +174,7 @@ export async function claimTicket(client: Client, ticket: Ticket, actor: TicketA
       color: COLORS_RAW.warning,
       claimLabel: allowOverclaim && overclaimPermission !== 'NONE' ? m.y3_ticket_btn_overclaim({}, { locale }) : null,
       mentionIds: [actor.id, ticket.userId],
+      mistake: !updated.firstResponseAt,
     }, locale);
     await announceTicketClaim(
       channel,
@@ -258,7 +262,7 @@ export async function reopenTicket(client: Client, ticket: Ticket, actor: Ticket
  * Supprime l'espace Discord d'un ticket après l'avoir transcrit. Le ticket
  * reste en base, clos, avec sa transcription : il peut être restauré.
  */
-export async function deleteTicket(client: Client, ticket: Ticket, actor: TicketActor): Promise<{ transcriptId: string | null; url: string | null }> {
+export async function deleteTicket(client: Client, ticket: Ticket, actor: TicketActor, options: { silent?: boolean } = {}): Promise<{ transcriptId: string | null; url: string | null }> {
   const serverId = ticketServerId(ticket);
   const locale = await localeOf(client, serverId);
   const lock = resolveDeletionLock(ticket);
@@ -266,7 +270,7 @@ export async function deleteTicket(client: Client, ticket: Ticket, actor: Ticket
 
   // Encore ouvert, il est d'abord fermé : date, auteur, événement et enquête de satisfaction.
   const current = ticket.status === 'OPEN' || ticket.status === 'CLAIMED'
-    ? await closeTicket(client, ticket.id, actor.id, actor.username) ?? ticket
+    ? await closeTicket(client, ticket.id, actor.id, actor.username, { survey: !options.silent }) ?? ticket
     : ticket;
 
   const guildConfig = await prisma.guild.findUnique({ where: { id: serverId } });
@@ -289,7 +293,7 @@ export async function deleteTicket(client: Client, ticket: Ticket, actor: Ticket
   if (guildConfig) {
     await logTicketEvent(client, guildConfig, 'DELETED', current, actor, url ?? undefined);
     const recipients = url ? transcriptDmRecipients(current, guildConfig, actor.id) : new Set<string>();
-    if (url && recipients.size > 0) {
+    if (url && recipients.size > 0 && !options.silent) {
       await notifyMany(recipients, {
         guildId: serverId,
         kind: 'tickets.update',
