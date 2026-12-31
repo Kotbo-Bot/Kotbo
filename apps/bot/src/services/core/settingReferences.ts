@@ -67,21 +67,21 @@ const GUILD_REFERENCES = [
   { field: 'economyChannelId', kind: 'channel', label: "Salon de l'économie", href: '/economy/config', module: 'economy' },
   { field: 'dropChannelId', kind: 'channel', label: 'Salon des drops', href: '/drops', module: 'drops' },
   { field: 'dropMentionRoleId', kind: 'role', label: 'Rôle mentionné par les drops', href: '/drops', module: 'drops' },
-  { field: 'clanAnnouncementChannelId', kind: 'channel', label: 'Clans · salon des annonces de saison', href: '/clans', module: 'clans' },
-  { field: 'clanPointsFeedChannelId', kind: 'channel', label: 'Clans · salon du flux des points', href: '/clans', module: 'clans' },
-  { field: 'betChannelId', kind: 'channel', label: 'Paris de clan · salon des paris', href: '/clans', module: 'clans', enabledBy: 'betsEnabled' },
-  { field: 'betAnnouncementChannelId', kind: 'channel', label: 'Paris de clan · salon des annonces', href: '/clans', module: 'clans', enabledBy: 'betsEnabled' },
+  { field: 'clanAnnouncementChannelId', kind: 'channel', label: 'Clans · salon des annonces de saison', href: '/clans/seasons', module: 'clans' },
+  { field: 'clanPointsFeedChannelId', kind: 'channel', label: 'Clans · salon du flux des points', href: '/clans/points', module: 'clans' },
+  { field: 'betChannelId', kind: 'channel', label: 'Paris de clan · salon des paris', href: '/clans/bets', module: 'clans', enabledBy: 'betsEnabled' },
+  { field: 'betAnnouncementChannelId', kind: 'channel', label: 'Paris de clan · salon des annonces', href: '/clans/bets', module: 'clans', enabledBy: 'betsEnabled' },
   { field: 'honeypotChannelId', kind: 'channel', label: 'Salon piège', href: '/channels-management/honeypot', enabledBy: 'honeypotEnabled' },
-  { field: 'funCountingChannelId', kind: 'channel', label: 'Salons de jeu · comptage', href: '/fun', module: 'fun' },
-  { field: 'funOneWordStoryChannelId', kind: 'channel', label: 'Salons de jeu · histoire en un mot', href: '/fun', module: 'fun' },
-  { field: 'funGuessNumberChannelId', kind: 'channel', label: 'Salons de jeu · nombre mystère', href: '/fun', module: 'fun' },
-  { field: 'funWordChainChannelId', kind: 'channel', label: 'Salons de jeu · chaîne de mots', href: '/fun', module: 'fun' },
-  { field: 'funEmojiRiddleChannelId', kind: 'channel', label: 'Salons de jeu · énigme en émojis', href: '/fun', module: 'fun' },
-  { field: 'funNeverSayChannelId', kind: 'channel', label: 'Salons de jeu · mot interdit', href: '/fun', module: 'fun' },
-  { field: 'funEmojiOnlyChannelId', kind: 'channel', label: 'Salons de jeu · émojis seulement', href: '/fun', module: 'fun' },
-  { field: 'funImageOfDayChannelId', kind: 'channel', label: 'Salons de jeu · image du jour', href: '/fun', module: 'fun' },
-  { field: 'funConfessionChannelId', kind: 'channel', label: 'Confessions · salon', href: '/confessions', module: 'confessions' },
-  { field: 'funConfessionLogChannelId', kind: 'channel', label: 'Confessions · salon du staff', href: '/confessions', module: 'confessions' },
+  { field: 'funCountingChannelId', kind: 'channel', label: 'Salons de jeu · comptage', href: '/fun/settings', module: 'fun' },
+  { field: 'funOneWordStoryChannelId', kind: 'channel', label: 'Salons de jeu · histoire en un mot', href: '/fun/settings', module: 'fun' },
+  { field: 'funGuessNumberChannelId', kind: 'channel', label: 'Salons de jeu · nombre mystère', href: '/fun/settings', module: 'fun' },
+  { field: 'funWordChainChannelId', kind: 'channel', label: 'Salons de jeu · chaîne de mots', href: '/fun/settings', module: 'fun' },
+  { field: 'funEmojiRiddleChannelId', kind: 'channel', label: 'Salons de jeu · énigme en émojis', href: '/fun/settings', module: 'fun' },
+  { field: 'funNeverSayChannelId', kind: 'channel', label: 'Salons de jeu · mot interdit', href: '/fun/settings', module: 'fun' },
+  { field: 'funEmojiOnlyChannelId', kind: 'channel', label: 'Salons de jeu · émojis seulement', href: '/fun/settings', module: 'fun' },
+  { field: 'funImageOfDayChannelId', kind: 'channel', label: 'Salons de jeu · image du jour', href: '/fun/settings', module: 'fun' },
+  { field: 'funConfessionChannelId', kind: 'channel', label: 'Confessions · salon', href: '/confessions/settings', module: 'confessions' },
+  { field: 'funConfessionLogChannelId', kind: 'channel', label: 'Confessions · salon du staff', href: '/confessions/settings', module: 'confessions' },
 ] as const satisfies ReadonlyArray<{
   field: string;
   kind: ReferenceKind;
@@ -172,7 +172,7 @@ export function guildReferenceCandidates(guild: GuildReferenceRow): ReferenceCan
       ['hq', 'channel', clan.generalChannelId, 'QG'],
     ]);
   }
-  add({ prefix: 'bets', name: 'Paris de clan', href: '/clans', module: 'clans' }, [
+  add({ prefix: 'bets', name: 'Paris de clan', href: '/clans/bets', module: 'clans' }, [
     ['season-reward', 'role', guild.betSeasonRewardRoleId, 'rôle du meilleur parieur', guild.betsEnabled && guild.betSeasonRewardEnabled],
     ...guild.betResolverRoleIds.map((id): ReferenceEntry => [`resolver:${id}`, 'role', id, "rôle d'arbitre", guild.betsEnabled]),
   ]);
@@ -197,17 +197,21 @@ export function guildReferenceCandidates(guild: GuildReferenceRow): ReferenceCan
     ['channel', 'channel', guild.welcomeThreadConfig?.channelId, 'salon', guild.welcomeThreadConfig?.enabled],
   ]);
 
-  add({ prefix: 'starboard', name: 'Starlight', href: '/starboard', module: 'starboard' }, [
+  add({ prefix: 'starboard', name: 'Starlight', href: '/starboard/settings', module: 'starboard' }, [
     ['channel', 'channel', guild.starboardConfig?.channelId, 'salon'],
   ]);
 
   const birthdays = guild.birthdayConfig;
-  add({ prefix: 'birthdays', name: 'Anniversaires', href: '/birthdays', module: 'birthdays' }, [
+  add({ prefix: 'birthdays', name: 'Anniversaires', href: '/birthdays/announcement', module: 'birthdays' }, [
     ['channel', 'channel', birthdays?.channelId, 'salon des annonces'],
+  ]);
+  add({ prefix: 'birthdays', name: 'Anniversaires', href: '/birthdays/rewards', module: 'birthdays' }, [
     ['role', 'role', birthdays?.roleId, 'rôle du jour'],
+    ['gift', 'role', birthdays?.giftRoleId, 'rôle offert'],
+  ]);
+  add({ prefix: 'birthdays', name: 'Anniversaires', href: '/birthdays/members', module: 'birthdays' }, [
     ['reminder', 'channel', birthdays?.reminderChannelId, 'salon du rappel au staff'],
     ['calendar', 'channel', birthdays?.calendarChannelId, 'salon du calendrier'],
-    ['gift', 'role', birthdays?.giftRoleId, 'rôle offert'],
   ]);
 
   const levelUp = guild.levelConfig?.levelUpChannelId;

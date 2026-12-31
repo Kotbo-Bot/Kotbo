@@ -39,7 +39,7 @@ mock.module('tinro', () => ({
 
 // Import dynamique : le mock doit etre enregistre avant que `tabRouting.ts`
 // (qui fait `import { router } from 'tinro'`) ne soit charge.
-const { resolveTabFromUrl, gotoTab } = await import('./tabRouting');
+const { resolveTabFromUrl, gotoTab, activePageTab, openPageTab } = await import('./tabRouting');
 
 const BASE = '/inbox';
 // Libelles reels de l'Inbox (Inbox.svelte) : ce sont les valeurs qui
@@ -188,5 +188,41 @@ describe('tabRouting: cas limites (segments, prefixe, decodage)', () => {
     // qui ne doit jamais etre compare a validTabs ni renvoye tel quel.
     const resolved = resolveTabFromUrl('/inbox', INBOX_TABS, 'tous', '/inbox/');
     expect(resolved).toBe('tous');
+  });
+});
+
+describe('activePageTab / openPageTab : onglets lus dans le registre', () => {
+  const items = [{ id: 'clans' }, { id: 'bets' }];
+  function at(pathname: string) {
+    (globalThis as unknown as { window: unknown }).window = { location: { pathname, port: '' } };
+  }
+
+  test('l adresse choisit l onglet, le premier sinon', () => {
+    expect(activePageTab('/clans', items, '/clans/bets')).toBe('bets');
+    expect(activePageTab('/clans', items, '/clans')).toBe('clans');
+  });
+
+  test('un onglet masque ne s ouvre pas par son adresse', () => {
+    expect(activePageTab('/clans', items, '/clans/admin')).toBe('clans');
+  });
+
+  test('sans onglet encore connu, rien n est choisi', () => {
+    expect(activePageTab('/clans', [], '/clans/bets')).toBe('');
+  });
+
+  test('ouvrir un onglet ecrit son adresse, le premier garde l adresse nue', () => {
+    at('/clans');
+    openPageTab('/clans', items, 'bets');
+    expect(lastGotoPath()).toBe('/clans/bets');
+    at('/clans/bets');
+    openPageTab('/clans', items, 'clans');
+    expect(lastGotoPath()).toBe('/clans');
+  });
+
+  test('rouvrir l onglet courant n ajoute rien a l historique', () => {
+    at('/clans/bets');
+    const before = gotoMock.mock.calls.length;
+    openPageTab('/clans', items, 'bets');
+    expect(gotoMock.mock.calls.length).toBe(before);
   });
 });

@@ -39,3 +39,19 @@ export function gotoTab(basePath: string, tab: string, defaultTab: string): void
   // l'aller-retour par l'URL. `resolveTabFromUrl` fait le decodage symetrique.
   router.goto(tab === defaultTab ? basePath : `${basePath}/${encodeURIComponent(tab)}`);
 }
+
+/**
+ * Onglet ouvert d'une page dont la barre vient de `pageTabItems` : celui de
+ * l'adresse s'il est affiche, sinon le premier. Un onglet qu'un role ne voit
+ * pas ne s'ouvre donc pas en tapant son adresse. `path` est `$router.path`, ce
+ * qui rend le suivi visible pour Svelte.
+ */
+export function activePageTab(basePath: string, items: readonly { id: string }[], path: string): string {
+  return resolveTabFromUrl(basePath, items.map((item) => item.id), items[0]?.id ?? '', path);
+}
+
+/** Ouvre un onglet de la page, sans empiler deux fois la meme adresse dans l'historique. */
+export function openPageTab(basePath: string, items: readonly { id: string }[], tab: string): void {
+  if (activePageTab(basePath, items, appPathname()) === tab) return;
+  gotoTab(basePath, tab, items[0]?.id ?? '');
+}

@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { router } from 'tinro';
+  import { pageTabItems } from '../lib/config/pageTabs';
+  import { activePageTab, openPageTab } from '../lib/tabRouting';
   import { onMount, onDestroy, untrack } from 'svelte';
   import type { BotRoleAccess } from '@kotbo/contracts';
   import { dashboardStore } from '../lib/stores/dashboard.svelte';
@@ -13,7 +16,7 @@
   import LoadingHint from '../lib/components/LoadingHint.svelte';
   import ModulePage from '../lib/components/ModulePage.svelte';
   import Skeleton from '../lib/components/Skeleton.svelte';
-  import { Button, Callout, EmptyState, Tabs, type TabItem } from '../lib/components/ui';
+  import { Button, Callout, EmptyState, Tabs } from '../lib/components/ui';
   import ClanBetsTab from '../lib/components/clans/ClanBetsTab.svelte';
   import ClanDangerTab from '../lib/components/clans/ClanDangerTab.svelte';
   import ClanEditorModal from '../lib/components/clans/ClanEditorModal.svelte';
@@ -58,7 +61,6 @@
   let loading = $state(true);
   /** Premier chargement raté : la page ne montre pas de réglages par défaut, qu'on enregistrerait par erreur. */
   let loadFailed = $state(false);
-  let activeTab = $state<ClanTab>('clans');
 
   // `clansEnabled` n'est plus un interrupteur de la page : c'est la colonne du
   // module Clans, que le menu de ModulePage bascule. On la garde en lecture,
@@ -118,13 +120,14 @@
   const planningDirty = $derived(JSON.stringify(planning) !== JSON.stringify(savedPlanning));
   const modifiedBadge = (dirty: boolean) => (dirty ? m.bdy_tab_modified() : undefined);
 
-  const tabItems = $derived<TabItem[]>([
-    { id: 'clans', label: m.clan_tab_clans(), icon: 'Swords', badge: modifiedBadge(clanTabDirty('clans', settings, savedSettings)) },
-    { id: 'seasons', label: m.clan_tab_seasons(), icon: 'Calendar', badge: modifiedBadge(planningDirty || clanTabDirty('seasons', settings, savedSettings)) },
-    { id: 'points', label: m.clan_tab_points(), icon: 'Award', badge: modifiedBadge(clanTabDirty('points', settings, savedSettings)) },
-    { id: 'bets', label: m.clan_tab_bets(), icon: 'Coins', badge: modifiedBadge(clanTabDirty('bets', settings, savedSettings)) },
-    { id: 'admin', label: m.clan_tab_admin(), icon: 'AlertTriangle' },
-  ]);
+  const tabItems = $derived(pageTabItems('/clans', undefined, {
+    clans: modifiedBadge(clanTabDirty('clans', settings, savedSettings)),
+    seasons: modifiedBadge(planningDirty || clanTabDirty('seasons', settings, savedSettings)),
+    points: modifiedBadge(clanTabDirty('points', settings, savedSettings)),
+    bets: modifiedBadge(clanTabDirty('bets', settings, savedSettings)),
+  }));
+  const activeTab = $derived(activePageTab('/clans', tabItems, $router.path) as ClanTab);
+  const openTab = (id: ClanTab) => openPageTab('/clans', tabItems, id);
 
   // Relancer passe par la bascule de module : elle ecrit la colonne et la ligne
   // du module ensemble, ce que la route des reglages ne fait que sur un vrai
@@ -463,7 +466,7 @@
     </Callout>
   {/if}
 
-  <Tabs label={m.clan_tabs_label()} tabs={tabItems} active={activeTab} onchange={(id) => (activeTab = id as ClanTab)} class="mb-6" />
+  <Tabs label={m.clan_tabs_label()} tabs={tabItems} active={activeTab} onchange={(id) => openTab(id as ClanTab)} class="mb-6" />
 
   {#if loading}
     <div class="space-y-6">

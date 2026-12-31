@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { router } from 'tinro';
+  import { pageTabItems } from '../lib/config/pageTabs';
+  import { activePageTab, openPageTab } from '../lib/tabRouting';
   import { onDestroy, onMount, untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { BIRTHDAY_MESSAGE_MAX, DEFAULT_BIRTHDAY_SETTINGS, type BirthdaySettings } from '@kotbo/shared';
@@ -19,7 +22,7 @@
   import Skeleton from '../lib/components/Skeleton.svelte';
   import Modal from '../lib/components/Modal.svelte';
   import Button from '../lib/components/ui/Button.svelte';
-  import Tabs, { type TabItem } from '../lib/components/ui/Tabs.svelte';
+  import Tabs from '../lib/components/ui/Tabs.svelte';
   import BirthdayStatusPanel from '../lib/components/birthdays/BirthdayStatusPanel.svelte';
   import BirthdayOverviewTab from '../lib/components/birthdays/BirthdayOverviewTab.svelte';
   import BirthdayAnnouncementTab from '../lib/components/birthdays/BirthdayAnnouncementTab.svelte';
@@ -52,7 +55,6 @@
 
   const configDirty = $derived(JSON.stringify(toSettings(form)) !== JSON.stringify(toSettings(savedForm)));
 
-  let activeTab = $state<BirthdayTab>('overview');
 
   /** Sur grand écran, l'état du module reste à côté du contenu ; sinon il s'ouvre en fenêtre. */
   const wide = new MediaQuery('min-width: 64rem');
@@ -61,17 +63,13 @@
   const formMessagesValid = $derived(messagesValid(form));
   const formValid = $derived(formMessagesValid && imageValid(form));
 
-  const tabItems = $derived<TabItem[]>([
-    { id: 'overview', label: m.bdy_tab_overview(), icon: 'Gift' },
-    {
-      id: 'announcement',
-      label: m.bdy_tab_announcement(),
-      icon: 'Megaphone',
-      badge: !formValid ? m.bdy_tab_to_fix() : tabDirty('announcement', form, savedForm) ? m.bdy_tab_modified() : undefined,
-    },
-    { id: 'rewards', label: m.bdy_tab_rewards(), icon: 'Award', badge: tabDirty('rewards', form, savedForm) ? m.bdy_tab_modified() : undefined },
-    { id: 'members', label: m.bdy_tab_members(), icon: 'Calendar', badge: tabDirty('members', form, savedForm) ? m.bdy_tab_modified() : undefined },
-  ]);
+  const tabItems = $derived(pageTabItems('/birthdays', undefined, {
+    announcement: !formValid ? m.bdy_tab_to_fix() : tabDirty('announcement', form, savedForm) ? m.bdy_tab_modified() : undefined,
+    rewards: tabDirty('rewards', form, savedForm) ? m.bdy_tab_modified() : undefined,
+    members: tabDirty('members', form, savedForm) ? m.bdy_tab_modified() : undefined,
+  }));
+  const activeTab = $derived(activePageTab('/birthdays', tabItems, $router.path) as BirthdayTab);
+  const openTab = (id: BirthdayTab) => openPageTab('/birthdays', tabItems, id);
 
   /** @everyone porte l'id du serveur : il n'a rien à faire comme rôle d'anniversaire. */
   const assignableRoles = $derived<Array<{ id: string; name: string }>>(
@@ -176,7 +174,7 @@
   <!-- Sur grand écran, l'état du module reste à côté du contenu, quel que soit l'onglet. -->
   <div class="lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-6">
     <div class="min-w-0">
-      <Tabs label={m.bdy_tabs_label()} tabs={tabItems} active={activeTab} onchange={(id) => (activeTab = id as BirthdayTab)} class="mb-6" />
+      <Tabs label={m.bdy_tabs_label()} tabs={tabItems} active={activeTab} onchange={(id) => openTab(id as BirthdayTab)} class="mb-6" />
 
       {#if loading}
         <div class="space-y-6">
@@ -186,7 +184,7 @@
       {:else if !data}
         <EmptyState icon="gift" title={m.bdy_load_error()} actionLabel={m.bdy_retry()} onAction={() => { loading = true; void load(); }} />
       {:else if activeTab === 'overview'}
-        <BirthdayOverviewTab {data} onNavigate={(tab) => (activeTab = tab)} />
+        <BirthdayOverviewTab {data} onNavigate={openTab} />
       {:else if activeTab === 'announcement'}
         <BirthdayAnnouncementTab bind:form {canManageSettings} {channelOptions} />
       {:else if activeTab === 'rewards'}

@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { router } from 'tinro';
+  import { pageTabItems } from '../lib/config/pageTabs';
+  import { activePageTab, openPageTab } from '../lib/tabRouting';
   import { onDestroy, onMount, type Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { isRewardOutcomeComplete, seasonProgress, type SeasonRewardOutcome, type SeasonStats } from '@kotbo/shared';
@@ -32,12 +35,11 @@
   import { blockedSeasonRoles } from '../lib/components/seasons/seasonRoleBlockers';
   import Button from '../lib/components/ui/Button.svelte';
   import Callout from '../lib/components/ui/Callout.svelte';
-  import Tabs, { type TabItem } from '../lib/components/ui/Tabs.svelte';
+  import Tabs from '../lib/components/ui/Tabs.svelte';
   import { m, dateLocale } from '../lib/i18n';
 
   type Tab = 'current' | 'all';
 
-  let activeTab = $state<Tab>('current');
   let loading = $state(true);
   let data = $state<SeasonsData | null>(null);
 
@@ -146,10 +148,11 @@
     return list;
   });
 
-  const tabItems = $derived<TabItem[]>([
-    { id: 'current', label: m.sea_tab_current(), icon: 'Trophy' },
-    { id: 'all', label: m.sea_tab_all(), icon: 'Clock', badge: data?.seasons.length || undefined },
-  ]);
+  const tabItems = $derived(pageTabItems('/seasons', undefined, {
+    all: data?.seasons.length || undefined,
+  }));
+  const activeTab = $derived(activePageTab('/seasons', tabItems, $router.path) as Tab);
+  const openTab = (id: Tab) => openPageTab('/seasons', tabItems, id);
 
   const STATUS: Record<Season['status'], { label: () => string; cls: string }> = {
     UPCOMING: { label: () => m.sea_status_upcoming(), cls: 'bg-primary/10 text-primary border-primary/20' },
@@ -514,7 +517,7 @@
   <!-- Sur grand écran, l'état du module reste à côté du contenu, quel que soit l'onglet. -->
   <div class="lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-6">
     <div class="min-w-0">
-      <Tabs label={m.sea_tabs_label()} tabs={tabItems} active={activeTab} onchange={(id) => activeTab = id as Tab} class="mb-6" />
+      <Tabs label={m.sea_tabs_label()} tabs={tabItems} active={activeTab} onchange={(id) => openTab(id as Tab)} class="mb-6" />
 
       {#if loading}
         <div class="space-y-6">
@@ -713,7 +716,7 @@
                 </div>
                 <div class="flex flex-wrap gap-2">
                   {#if season.status === 'ACTIVE'}
-                    <Button size="sm" icon="Trophy" onclick={() => activeTab = 'current'}>{m.sea_btn_view_current()}</Button>
+                    <Button size="sm" icon="Trophy" onclick={() => openTab('current')}>{m.sea_btn_view_current()}</Button>
                   {:else if season.status === 'UPCOMING'}
                     {#if canManage}
                       <Button size="sm" icon="Zap" disabled={!!active} disabledReason={m.sea_start_blocked()} onclick={() => handleStart(season)}>{m.sea_btn_start()}</Button>
