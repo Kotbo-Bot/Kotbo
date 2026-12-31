@@ -13,7 +13,8 @@ import type { ModuleStates } from './moduleGate.js';
 
 type ReferenceKind = 'channel' | 'role';
 
-export type BrokenReference = { id: string; label: string; href: string };
+/** `target` : identifiant Discord du salon ou du role disparu. */
+export type BrokenReference = { id: string; label: string; href: string; target: string };
 
 export type ReferenceCandidate = {
   key: string;
@@ -288,7 +289,7 @@ export function findBrokenReferences(
     .filter((candidate) => !candidate.module || modules[candidate.module] !== false)
     .filter((candidate) => typeof candidate.value === 'string' && candidate.value.length > 0)
     .filter((candidate) => !exists(candidate.kind, candidate.value as string))
-    .map((candidate) => ({ id: candidate.key, label: candidate.label, href: candidate.href }));
+    .map((candidate) => ({ id: candidate.key, label: candidate.label, href: candidate.href, target: candidate.value as string }));
 }
 
 export async function collectBrokenReferences(guildId: string, discordGuild: DiscordGuild, modules: ModuleStates): Promise<BrokenReference[]> {

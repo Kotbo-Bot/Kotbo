@@ -37,7 +37,7 @@ describe('findBrokenReferences', () => {
     expect(findBrokenReferences([
       { key: 'logs', kind: 'channel', value: 'gone', label: 'Logs', href: '/logs' },
       { key: 'modo', kind: 'role', value: 'r1', label: 'Modo', href: '/x' },
-    ], exists)).toEqual([{ id: 'logs', label: 'Logs', href: '/logs' }]);
+    ], exists)).toEqual([{ id: 'logs', label: 'Logs', href: '/logs', target: 'gone' }]);
   });
 });
 
