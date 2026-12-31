@@ -59,6 +59,23 @@ export function clanSettingsDirty(
   return keys.some((key) => !same(form[key], saved[key]));
 }
 
+export type ClanSettingsTab = 'clans' | 'seasons' | 'points' | 'bets';
+
+const TAB_KEYS: Record<ClanSettingsTab, Array<keyof ClanSettingsForm>> = {
+  clans: ['clanAutoAssignOnJoin', 'clanWeeklyDigest'],
+  seasons: ['clanAnnouncementChannelId', 'clanRewardGiveaway', 'clanRewardLeaderRole'],
+  points: [
+    'clanXpFromLevelUp', 'clanXpPerLevelUp', 'clanXpLevelUpProportional', 'clanXpReferenceLevel',
+    'clanXpFromBoost', 'clanXpPerBoost', 'clanPointsFeedChannelId',
+  ],
+  bets: Object.keys(DEFAULT_CLAN_BET_SETTINGS) as Array<keyof ClanBetSettings>,
+};
+
+/** L'onglet a-t-il un réglage pas encore enregistré ? */
+export function clanTabDirty(tab: ClanSettingsTab, form: ClanSettingsForm, saved: ClanSettingsForm): boolean {
+  return clanSettingsDirty(form, saved, TAB_KEYS[tab]);
+}
+
 /**
  * Valeurs du serveur, sauf les champs modifiés depuis le dernier enregistrement :
  * la page se recharge à chaque gain de points, et effaçait ce qu'on y tapait.

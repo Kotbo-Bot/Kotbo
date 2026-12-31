@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { Hono } from 'hono';
 import type { Client } from 'discord.js';
 import prisma from '../../../utils/db.js';
+import { getBotRoleAccess } from '../../../utils/botRoleAccess.js';
 import { upsertRetryingRace } from '../../../utils/upsertRetry.js';
 import { logger } from '../../../utils/logger.js';
 import { getGuildName, pushAudit, broadcastDashboardStateChange } from '../../shared.js';
@@ -132,6 +133,8 @@ export function createClansRouter(client: Client) {
         clanSeasonEndsAt: guildData.clanSeasonEndsAt,
         ...normalizeClanBetSettings(guildData),
         clans: clansWithStats,
+        // La page signale un rôle de clan ou de chef que le bot ne pourra pas donner.
+        botRoleAccess: discordGuild ? await getBotRoleAccess(discordGuild) : null,
         taskInProgress,
       });
     } catch (err) {

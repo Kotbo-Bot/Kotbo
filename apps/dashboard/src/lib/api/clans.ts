@@ -1,5 +1,6 @@
 /** Clans. */
 import { authStore } from '../stores/auth.svelte';
+import type { BotRoleAccess } from '@kotbo/contracts';
 import type { BetStakeMode } from '@kotbo/shared';
 import { API_BASE_URL, dashboardMutation, dashboardRequest } from './client';
 
@@ -62,6 +63,8 @@ export interface ClansDataResult {
   betRewardTop2: number;
   betRewardTop3: number;
   clans: ClanEntry[];
+  /** Ce que le bot peut attribuer ; absent si le serveur Discord est injoignable. */
+  botRoleAccess?: BotRoleAccess | null;
   taskInProgress: { type: 'distribute' | 'clear' | 'dedupe' | 'rebalance'; processed: number; total: number } | null;
 }
 

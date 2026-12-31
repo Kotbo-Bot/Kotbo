@@ -4,6 +4,7 @@ import {
   clanSettingsDirty,
   clanSettingsFrom,
   clanSettingsPayload,
+  clanTabDirty,
   keepEdits,
   seasonPlanningFrom,
   seasonPlanningIso,
@@ -30,6 +31,17 @@ describe('réglages des clans : saisie en cours', () => {
     expect(clanSettingsDirty({ ...saved }, saved)).toBe(false);
     expect(clanSettingsDirty({ ...saved, clanPointsFeedChannelId: CHANNEL }, saved)).toBe(true);
     expect(clanSettingsDirty({ ...saved, betResolverRoleIds: ['1'] }, saved)).toBe(true);
+  });
+
+  test('la modification est signalée sur son onglet, et chaque réglage en a un', () => {
+    const saved = { ...DEFAULT_CLAN_SETTINGS };
+    const tabsOf = (change: object) => (['clans', 'seasons', 'points', 'bets'] as const)
+      .filter((tab) => clanTabDirty(tab, { ...saved, ...change }, saved));
+    expect(tabsOf({ clanWeeklyDigest: true })).toEqual(['clans']);
+    expect(tabsOf({ clanRewardGiveaway: true })).toEqual(['seasons']);
+    expect(tabsOf({ clanPointsFeedChannelId: CHANNEL })).toEqual(['points']);
+    expect(tabsOf({ betMaxStake: 1 })).toEqual(['bets']);
+    for (const key of Object.keys(saved)) expect(tabsOf({ [key]: 'autre' })).toHaveLength(1);
   });
 
   test('un sélecteur vidé vaut « aucun », pas une modification', () => {
