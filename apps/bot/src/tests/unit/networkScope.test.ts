@@ -79,6 +79,11 @@ describe('LOCAL_MODELS', () => {
   test('un rôle temporaire se retire sur le serveur qui l\'a donné', () => {
     expect(isSynced('WorkflowTemporaryRole')).toBe(false);
   });
+  test('chaque serveur a son Wrapped, son annonce et ses réglages', () => {
+    for (const model of ['WrappedAnnouncement', 'WrappedSnapshot', 'WrappedGuildSetting', 'WrappedSlideReaction']) {
+      expect(isSynced(model)).toBe(false);
+    }
+  });
   test('le message de bienvenue désigne un salon : il reste à son serveur', () => {
     expect(isSynced('WelcomeMessage')).toBe(false);
   });

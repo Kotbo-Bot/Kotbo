@@ -72,6 +72,9 @@ export const LOCAL_MODELS: ReadonlySet<string> = new Set([
   'WellbeingProfile',
   // Rôle à retirer d'un membre : le retrait se fait sur le serveur du rôle.
   'WorkflowTemporaryRole',
+  // Wrapped : calculé sur les statistiques du serveur et annoncé dans son salon. Partagé, un
+  // serveur rattaché montrait les chiffres du principal et passait pour déjà annoncé.
+  'WrappedAnnouncement', 'WrappedSnapshot', 'WrappedGuildSetting', 'WrappedSlideReaction',
 ]);
 
 export function isSynced(model: string): boolean {
