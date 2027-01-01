@@ -271,7 +271,7 @@ export function createBillingRouter(client: Client): OpenAPIHono {
         // client a resilie » ni « le client est monte en offre », il envoie
         // l'objet complet. C'est la comparaison avec l'etat connu qui dit ce
         // qui s'est passe, et cet etat est sur le point d'etre ecrase.
-        await recordSubscriptionTransition(subscription);
+        await recordSubscriptionTransition(subscription, event.data.previous_attributes);
         await syncSubscription(subscription);
         return guildIdForSubscription(subscription);
       }
