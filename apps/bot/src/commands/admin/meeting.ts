@@ -62,6 +62,14 @@ const data = new SlashCommandBuilder()
         .setDescriptionLocalizations({ fr: m.c2_meeting_create_opt_description({}, { locale: 'fr' }) })
         .setRequired(false)));
 
+/** `getMeetings` rend les plus lointaines d'abord : ici on cherche la plus proche de maintenant. */
+function nearestMeeting<T extends { status: string; scheduledAt: Date }>(meetings: T[], withinMs: number): T | undefined {
+  const distance = (meeting: T) => Math.abs(meeting.scheduledAt.getTime() - Date.now());
+  return meetings
+    .filter((meeting) => meeting.status === 'SCHEDULED' && distance(meeting) < withinMs)
+    .sort((a, b) => distance(a) - distance(b))[0];
+}
+
 async function execute(interaction: ChatInputCommandInteraction) {
   if (!interaction.guildId) return;
   const locale = await getEffectiveLocale(interaction);
@@ -80,8 +88,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
 
   if (subcommand === 'checkin') {
     const meetings = await getMeetings(team.guildId);
-    const now = new Date();
-    const activeMeeting = meetings.find(m => m.status === 'SCHEDULED' && Math.abs(m.scheduledAt.getTime() - now.getTime()) < 6 * 60 * 60 * 1000);
+    const activeMeeting = nearestMeeting(meetings, 6 * 60 * 60 * 1000);
 
     if (!activeMeeting) {
       await interaction.reply(v2Message(
@@ -100,7 +107,9 @@ async function execute(interaction: ChatInputCommandInteraction) {
 
   else if (subcommand === 'list') {
     const meetings = await getMeetings(team.guildId);
-    const upcoming = meetings.filter(m => m.scheduledAt.getTime() > Date.now() - 2 * 60 * 60 * 1000).slice(0, 5);
+    const upcoming = meetings.filter(m => m.scheduledAt.getTime() > Date.now() - 2 * 60 * 60 * 1000)
+      .sort((a, b) => a.scheduledAt.getTime() - b.scheduledAt.getTime())
+      .slice(0, 5);
 
     if (upcoming.length === 0) {
       await interaction.reply(v2Message(
@@ -130,8 +139,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
 
   else if (subcommand === 'sync') {
     const meetings = await getMeetings(team.guildId);
-    const now = new Date();
-    const nearest = meetings.find(m => m.status === 'SCHEDULED' && Math.abs(m.scheduledAt.getTime() - now.getTime()) < 24 * 60 * 60 * 1000);
+    const nearest = nearestMeeting(meetings, 24 * 60 * 60 * 1000);
 
     if (!nearest) {
       await interaction.reply(v2Message(

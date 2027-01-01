@@ -2,6 +2,7 @@ import {
   type Client,
   type GuildMember,
   type ButtonInteraction,
+  type InteractionUpdateOptions,
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
@@ -17,6 +18,7 @@ import { logger } from '../../utils/logger.js';
 import { isAutoGrantableRole } from '../../utils/adminLockPermissions.js';
 import { resolveLogChannel } from '../../utils/logChannel.js';
 import { COLORS } from '../../utils/embeds.js';
+import { contentWithoutRows, freezeMessage, messageEstV2 } from '../../utils/patchV2.js';
 import { cache } from '../../utils/cache.js';
 import { syncStaffGuildPlan } from '../../utils/activation.js';
 import { canManageGuild } from '../../utils/guildAdmin.js';
@@ -353,7 +355,9 @@ export async function syncMemberRoles(
 
       if (link.syncMode === 'BIDIRECTIONAL' || hasMappingsForRoles(link, addedRoles, removedRoles, isMainGuild)) {
         await applyRoleSync(link, member, otherMember, addedRoles, removedRoles, isMainGuild, client);
-      } else if (link.simpleStaffRoleId) {
+      }
+      // En plus des rôles mappés, pas à leur place : ce sont eux qui disent qui est staff.
+      if (link.simpleStaffRoleId) {
         await applySimpleStaffRole(link, member, otherMember, addedRoles, removedRoles, isMainGuild);
       }
     } catch (err) {
@@ -538,12 +542,8 @@ export async function handleStaffServerButton(
   }
 
   if (action === 'keep') {
-    await interaction.update({
-      components: [],
-      embeds: interaction.message.embeds.map((e) =>
-        EmbedBuilder.from(e).setFooter({ text: m.x9_ss_footer_kept({ tag: interaction.user.tag }, { locale }) }).toJSON(),
-      ),
-    }).catch(() => null);
+    await interaction.deferUpdate().catch(() => null);
+    await freezeMessage(interaction.message, `-# ${m.x9_ss_footer_kept({ tag: interaction.user.tag }, { locale })}`);
     return;
   }
 
@@ -559,7 +559,11 @@ export async function handleStaffServerButton(
         .setLabel(m.x9_ss_btn_cancel({}, { locale }))
         .setStyle(ButtonStyle.Secondary),
     );
-    await interaction.update({ components: [confirmRow] }).catch(() => null);
+    // Un message V2 n'est fait que de composants : ne renvoyer que les boutons l'effacerait.
+    const payload = messageEstV2(interaction.message)
+      ? { components: [...contentWithoutRows(interaction.message), confirmRow.toJSON()], flags: MessageFlags.IsComponentsV2, allowedMentions: { parse: [] } }
+      : { components: [confirmRow] };
+    await interaction.update(payload as InteractionUpdateOptions).catch(() => null);
     return;
   }
 
@@ -570,21 +574,15 @@ export async function handleStaffServerButton(
       return;
     }
 
+    await interaction.deferUpdate().catch(() => null);
     const kicked = await staffGuild.members
       .kick(userId, m.x9_ss_kick_reason({ tag: interaction.user.tag }, { locale }))
       .then(() => true)
       .catch(() => false);
 
-    await interaction.update({
-      components: [],
-      embeds: interaction.message.embeds.map((e) =>
-        EmbedBuilder.from(e).setFooter({
-          text: kicked
-            ? m.x9_ss_footer_kicked({ tag: interaction.user.tag }, { locale })
-            : m.x9_ss_footer_kick_failed({ tag: interaction.user.tag }, { locale }),
-        }).toJSON(),
-      ),
-    }).catch(() => null);
+    await freezeMessage(interaction.message, `-# ${kicked
+      ? m.x9_ss_footer_kicked({ tag: interaction.user.tag }, { locale })
+      : m.x9_ss_footer_kick_failed({ tag: interaction.user.tag }, { locale })}`);
   }
 }
 
@@ -644,20 +642,18 @@ async function applyRoleSync(
   for (const roleId of rolesToAdd) {
     const role = targetMember.guild.roles.cache.get(roleId);
     if (role && isAutoGrantableRole(role) && !targetMember.roles.cache.has(roleId)) {
-      await targetMember.roles.add(role, m.x9_ss_reason_auto_sync({}, { locale })).catch((err) =>
-        logger.warn(TAG, `Impossible d'ajouter le rôle ${roleId} à ${targetMember.user.tag}`, err),
-      );
-      actions.push(m.x9_ss_action_role_added({ name: role.name }, { locale }));
+      await targetMember.roles.add(role, m.x9_ss_reason_auto_sync({}, { locale }))
+        .then(() => actions.push(m.x9_ss_action_role_added({ name: role.name }, { locale })))
+        .catch((err) => logger.warn(TAG, `Impossible d'ajouter le rôle ${roleId} à ${targetMember.user.tag}`, err));
     }
   }
 
   for (const roleId of rolesToRemove) {
     const role = targetMember.guild.roles.cache.get(roleId);
     if (role && targetMember.roles.cache.has(roleId)) {
-      await targetMember.roles.remove(role, m.x9_ss_reason_auto_sync({}, { locale })).catch((err) =>
-        logger.warn(TAG, `Impossible de retirer le rôle ${roleId} à ${targetMember.user.tag}`, err),
-      );
-      actions.push(m.x9_ss_action_role_removed({ name: role.name }, { locale }));
+      await targetMember.roles.remove(role, m.x9_ss_reason_auto_sync({}, { locale }))
+        .then(() => actions.push(m.x9_ss_action_role_removed({ name: role.name }, { locale })))
+        .catch((err) => logger.warn(TAG, `Impossible de retirer le rôle ${roleId} à ${targetMember.user.tag}`, err));
     }
   }
 
@@ -864,10 +860,9 @@ export async function syncMemberOnJoin(
         }
       }
 
-      if (link.simpleStaffRoleId) {
-        const otherRoleField = isMainGuild ? 'mainDiscordRoleId' : 'staffDiscordRoleId';
+      if (link.simpleStaffRoleId && link.syncMode !== 'BIDIRECTIONAL') {
         const otherRoleIds = link.roleMappings
-          .map((m) => m[otherRoleField])
+          .map((m) => m[sourceField])
           .filter(Boolean) as string[];
         const hasAnyStaffRole = otherMember.roles.cache.some((r) => otherRoleIds.includes(r.id));
 

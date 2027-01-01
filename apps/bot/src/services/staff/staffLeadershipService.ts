@@ -924,6 +924,17 @@ export const deleteMeeting = async (
   return deleted;
 };
 
+/** Crée la demande de démission, sauf si une autre attend déjà une réponse : deux envois simultanés n'en font qu'une. */
+export async function createPendingResignation(guildId: string, staffUserId: string, reason: string) {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`resignation:${staffUserId}`}))`;
+    const pending = await tx.staffResignation.findFirst({ where: { guildId, staffUserId, status: 'PENDING' } });
+    if (pending) return { pending, resignation: null };
+    const resignation = await tx.staffResignation.create({ data: { guildId, staffUserId, reason, status: 'PENDING' } });
+    return { pending: null, resignation };
+  });
+}
+
 export const checkInMeeting = async (
   client: Client,
   meetingId: string,

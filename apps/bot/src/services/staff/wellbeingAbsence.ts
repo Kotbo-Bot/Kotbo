@@ -8,7 +8,8 @@ import { absenceActive } from './wellbeingWorkloadPolicy.js';
 
 export async function currentAbsence(guildId: string, userId: string, now: Date = new Date()) {
   const absences = await prisma.staffAbsence.findMany({
-    where: { guildId, staffUserId: userId, status: { in: ['APPROVED', 'ACKNOWLEDGED'] }, isVoid: false, endedAt: null },
+    // `staffUserId` est l'id de la fiche staff, le dossier connaît l'id Discord.
+    where: { guildId, staffMember: { userId }, status: { in: ['APPROVED', 'ACKNOWLEDGED'] }, isVoid: false, endedAt: null },
     select: { status: true, isVoid: true, endedAt: true, startDate: true, endDate: true, isIndefinite: true },
   });
   return absences.find((absence) => absenceActive(absence, now)) ?? null;

@@ -245,7 +245,7 @@ async function handleList(interaction: ChatInputCommandInteraction) {
     const mappingCount = l.roleMappings.length;
 
     return (
-      `${statusIcon} \`${l.id.slice(0, 8)}\` **${otherGuild?.name || otherGuildId}** (${roleLabel})\n` +
+      `${statusIcon} \`${l.id}\` **${otherGuild?.name || otherGuildId}** (${roleLabel})\n` +
       m.b4_staffserver_list_line_mode({ mode: syncModeLabel(l.syncMode, locale), mappingCount }, { locale })
     );
   });

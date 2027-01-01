@@ -39,6 +39,7 @@ import {
   
   
   
+  createPendingResignation,
 } from '../../../../services/staff/staffLeadershipService.js';
 import { notify, notifyMany } from '../../../../services/notifications/notifyService.js';
 import {
@@ -1557,23 +1558,11 @@ export function createStaffRouter(client: Client) {
         return send(c, { error: 'Vous ne faites pas partie du staff' }, 403);
       }
 
-      const existingPending = await prisma.staffResignation.findFirst({
-        where: { guildId, staffUserId: staffMember.id, status: 'PENDING' }
-      });
-
-      if (existingPending) {
-        return send(c, { error: 'Une demande de démission est déjà en cours', resignation: existingPending }, 409);
-      }
-
       const reason = body.reason.trim().slice(0, 500);
-      const resignation = await prisma.staffResignation.create({
-        data: {
-          guildId,
-          staffUserId: staffMember.id,
-          reason,
-          status: 'PENDING'
-        }
-      });
+      const { pending, resignation } = await createPendingResignation(guildId, staffMember.id, reason);
+      if (!resignation) {
+        return send(c, { error: 'Une demande de démission est déjà en cours', resignation: pending }, 409);
+      }
 
       const managers = await prisma.staffMember.findMany({
         where: {

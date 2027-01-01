@@ -26,7 +26,7 @@ import { TOURNEY_PREFIX, handleTourneyInteraction } from '../services/features/t
 import { handleTourneyReport, isTourneyReportId } from '../services/features/tournaments/tournamentReport.js';
 import { handleTourneyTeam, isTourneyTeamId } from '../services/features/tournaments/tournamentTeams.js';
 import { ADVENT_OPEN_PREFIX, EGG_CLAIM_PREFIX, handleAdventOpen, handleEggClaim } from '../services/features/seasonalEventService.js';
-import { checkInMeeting } from '../services/staff/staffLeadershipService.js';
+import { checkInMeeting, createPendingResignation } from '../services/staff/staffLeadershipService.js';
 import { notifyMany } from '../services/notifications/notifyService.js';
 import { handleDCInteraction } from '../services/moderation/dcDetectionService.js';
 import { memberProfileIdentity } from '../services/moderation/memberIdentityService.js';
@@ -1330,7 +1330,8 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
     }
 
     const staffMember = await prisma.staffMember.findFirst({
-      where: { guildId: await resolveTeamGuildId(client, guildId), userId: user.id },
+      // L'identifiant vient du bouton : la réunion doit être celle de l'équipe du membre.
+      where: { guildId: await resolveTeamGuildId(client, guildId), userId: user.id, guild: { staffMeetings: { some: { id: meetingId } } } },
     });
 
     if (!staffMember) {
@@ -1461,7 +1462,9 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
   const resultRoute = parseEventResultRoute(customId);
   if (resultRoute) {
     const results = await buildEventResultsView(interaction, resultRoute.eventId, resultRoute.page);
-    await interaction.update(results);
+    // « Voir les détails » est aussi sur les résultats publics : là, on répond en privé.
+    if (interaction.message.flags.has(MessageFlags.Ephemeral)) await interaction.update(results);
+    else await interaction.reply({ ...results, flags: [MessageFlags.Ephemeral] });
     return;
   }
 
@@ -1522,6 +1525,10 @@ export async function handleButton(interaction: Interaction, client: Client): Pr
       orderBy: { createdAt: 'desc' },
       take: 25
     });
+    if (events.length === 0) {
+      await interaction.update({ content: gvwMessages.evt_res_none({}, { locale }), embeds: [], components: [] });
+      return;
+    }
 
     const embed = new EmbedBuilder()
       .setTitle(gvwMessages.x2_ih_quiz_results_title({}, { locale }))
@@ -1977,14 +1984,11 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
         return;
       }
 
-      const resignation = await prisma.staffResignation.create({
-        data: {
-          guildId: teamGuildId,
-          staffUserId: staff.id,
-          reason,
-          status: 'PENDING'
-        }
-      });
+      const { resignation } = await createPendingResignation(teamGuildId, staff.id, reason);
+      if (!resignation) {
+        await interaction.reply({ content: gvwMessages.b2_demission_existing_desc({}, { locale }), flags: [MessageFlags.Ephemeral] });
+        return;
+      }
 
       // MP Discord de confirmation au membre
       let dmMessageId: string | null = null;
@@ -2070,7 +2074,7 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
 
     const locale = await getEffectiveLocale(interaction);
     const staffMember = await prisma.staffMember.findFirst({
-      where: { guildId: await resolveTeamGuildId(client, guildId!), userId: interaction.user.id },
+      where: { guildId: await resolveTeamGuildId(client, guildId!), userId: interaction.user.id, guild: { staffMeetings: { some: { id: meetingId } } } },
     });
 
     if (!staffMember) {
