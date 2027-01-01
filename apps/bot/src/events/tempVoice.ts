@@ -12,6 +12,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import {
+  AuditLogEvent,
   Client,
   Events,
   VoiceState,
@@ -54,6 +55,7 @@ import { fetchOrGone } from '../utils/fetchOrGone.js';
 import { withLock } from '../utils/keyedLock.js';
 import { cache, getCachedGuild } from '../utils/cache.js';
 import { annoncerIntentionVocale } from '../services/moderation/voiceIntentRegistry.js';
+import { mutesALever, noterMutes, oublierMutes } from '../services/features/tempVoiceMutes.js';
 import { containsBannedWord, loadBannedWords } from '../services/moderation/bannedWordsService.js';
 import { recordChannel } from '../services/analytics/channelRegistryService.js';
 import {
@@ -4093,6 +4095,17 @@ export function registerTempVoiceListener(client: Client): void {
     if (!humain && !quitteUnSalon) return;
 
     try {
+      // Avant le test d'activation : couper le module ne doit laisser personne muet.
+      const aLever = humain ? mutesALever(guild.id, humain.id, newState.channelId) : null;
+      if (humain && aLever) {
+        await newState
+          .edit(aLever)
+          .then(() => oublierMutes(guild.id, humain.id))
+          .catch((err: unknown) => {
+            logger.warn('TempVoice', `Mute non levé pour ${humain.id} :`, err);
+          });
+      }
+
       const guildConfig = await getCachedGuild(guild.id);
       if (!guildConfig || !guildConfig.tempVoiceEnabled) return;
 
@@ -4168,6 +4181,13 @@ export function registerTempVoiceListener(client: Client): void {
     } catch (err) {
       logger.error('TempVoice', 'Erreur lors de la gestion voiceStateUpdate :', err);
     }
+  });
+
+  client.on(Events.GuildAuditLogEntryCreate, (entry, guild) => {
+    if (entry.action !== AuditLogEvent.MemberUpdate || !entry.targetId) return;
+    const salon = guild.voiceStates.cache.get(entry.targetId)?.channelId ?? null;
+    const duProprietaire = salon !== null && tempChannels.get(salon)?.creatorId === entry.executorId;
+    noterMutes(guild.id, entry.targetId, entry.changes, duProprietaire ? salon : null);
   });
 
   // La catégorie d'un salon « Hérité » change ses droits : le salon suit.
