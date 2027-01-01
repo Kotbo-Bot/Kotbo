@@ -20,9 +20,12 @@
  * `scripts/backfill-acquisition.ts` la rattrape.
  */
 
+import { EmbedBuilder, escapeMarkdown } from 'discord.js';
 import { normalizePlanKey, type BillingInterval, type PlanKey } from '@kotbo/contracts';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
+import { getClient } from '../../utils/client.js';
+import { getDashboardOrigin } from '../../api/shared/core.js';
 import { planForPriceId, type Stripe } from './stripeService.js';
 import { trackAcquisitionStep } from '../analytics/acquisitionService.js';
 
@@ -228,6 +231,36 @@ export async function recordFailedInvoice(invoice: Stripe.Invoice): Promise<void
   }
 }
 
+const FEEDBACK_LABELS: Record<string, string> = {
+  too_expensive: 'Trop cher',
+  missing_features: 'Fonctionnalités manquantes',
+  switched_service: 'Parti chez un autre service',
+  unused: 'Pas assez utilisé',
+  customer_service: 'Support',
+  too_complex: 'Trop compliqué',
+  low_quality: 'Qualité insuffisante',
+  other: 'Autre',
+};
+
+/** Prévient les administrateurs du bot : le motif ne se lit sinon que dans Stripe. */
+async function reportCancellationFeedback(
+  guildId: string,
+  plan: string,
+  feedback: string | null,
+  comment: string | null,
+): Promise<void> {
+  const { notifyBotAdmins } = await import('../analytics/acquisitionAlertsService.js');
+  const embed = new EmbedBuilder()
+    .setTitle('Motif de résiliation')
+    .setDescription(comment ? escapeMarkdown(comment.slice(0, 1000), { maskedLink: true }) : 'Aucun commentaire.')
+    .addFields(
+      { name: 'Motif', value: FEEDBACK_LABELS[feedback ?? ''] ?? feedback ?? 'Non précisé', inline: true },
+      { name: 'Offre', value: plan, inline: true },
+      { name: 'Serveur', value: `[Fiche serveur](${getDashboardOrigin()}/admin/servers/${guildId})`, inline: true },
+    );
+  await notifyBotAdmins(getClient(), embed);
+}
+
 /**
  * Compare l'état d'un abonnement à celui que la base connaissait, et en déduit
  * les étapes franchies.
@@ -238,7 +271,10 @@ export async function recordFailedInvoice(invoice: Stripe.Invoice): Promise<void
  * que cette fonction doit être appelée **avant** que `syncSubscription`
  * n'écrase l'état précédent.
  */
-export async function recordSubscriptionTransition(subscription: Stripe.Subscription): Promise<void> {
+export async function recordSubscriptionTransition(
+  subscription: Stripe.Subscription,
+  changed?: object,
+): Promise<void> {
   try {
     const before = await prisma.guild.findFirst({
       where: { stripeSubscriptionId: subscription.id },
@@ -251,6 +287,12 @@ export async function recordSubscriptionTransition(subscription: Stripe.Subscrip
     const resolved = priceId ? planForPriceId(priceId) : null;
     const after = resolved?.plan ?? 'FREE';
     const interval = resolved?.interval ?? null;
+
+    // Le portail envoie le motif après la résiliation, dans un second événement.
+    const { feedback = null, comment = null } = subscription.cancellation_details ?? {};
+    if (changed && 'cancellation_details' in changed && (feedback || comment)) {
+      await reportCancellationFeedback(guildId, after, feedback, comment);
+    }
 
     // Résiliation programmée, et son annulation. Deux étapes distinctes : un
     // client qui revient sur sa décision est le signal le plus utile qui soit
@@ -271,6 +313,8 @@ export async function recordSubscriptionTransition(subscription: Stripe.Subscrip
         // rejet du produit.
         metadata: {
           churnReason: before.stripeSubscriptionStatus === 'past_due' ? 'PAYMENT_FAILED' : 'VOLUNTARY',
+          feedback,
+          comment,
         },
       });
       return;
