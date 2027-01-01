@@ -66,7 +66,7 @@ const dbJsPath = path.resolve(import.meta.dir, '../../utils/db.js');
 mock.module(dbPath, () => ({ default: mockDb, prisma: mockDb, prismaRead: mockDb, upsertRetryingRace: (upsert: () => Promise<unknown>) => upsert() }));
 mock.module(dbJsPath, () => ({ default: mockDb, prisma: mockDb, prismaRead: mockDb, upsertRetryingRace: (upsert: () => Promise<unknown>) => upsert() }));
 
-const { relayMessageEdit, relayMessageDelete, relayReactionAdd, permissionsSalonDePont } = await import(
+const { relayMessageEdit, relayMessageDelete, relayReactionAdd, permissionsSalonDePont, sendWithFiles, webhookUsername } = await import(
   '../../services/features/channelLinkService'
 );
 
@@ -147,6 +147,16 @@ function copies(groupId: string, sourceChannelId: string, targets: { channelId: 
   }));
 }
 
+/** Champs que discord.js donne toujours à un message modifié. */
+const EDITED = {
+  createdAt: new Date(),
+  editedTimestamp: 1,
+  reference: null,
+  messageSnapshots: new Map(),
+  stickers: new Map(),
+  attachments: [] as { url: string; name: string; contentType: string }[],
+};
+
 function channelIds(): [string, string, string] {
   const suffix = seq + 1;
   return [`salon-a-${suffix}`, `salon-b-${suffix}`, `salon-c-${suffix}`];
@@ -191,7 +201,7 @@ describe('relayMessageEdit', () => {
     const message = {
       id: 'msg-origine',
       content: 'texte corrigé',
-      createdAt: new Date(),
+      ...EDITED,
       // discord.js rend toujours une URL d'avatar : une chaîne vide ferait
       // échouer la construction de l'embed et l'édition n'atteindrait aucune copie.
       author: { bot: false, username: 'kot', displayName: 'Kot', displayAvatarURL: () => 'https://cdn.discordapp.com/embed/avatars/0.png' },
@@ -215,7 +225,7 @@ describe('relayMessageEdit', () => {
     const message = {
       id: 'msg-origine',
       content: 'x'.repeat(5000),
-      createdAt: new Date(),
+      ...EDITED,
       author: { bot: false, username: 'kot', displayName: 'Kot', displayAvatarURL: () => 'https://cdn.discordapp.com/embed/avatars/0.png' },
       guild: { id: 'G-A', name: 'Serveur A', iconURL: () => null },
       channel: { id: a },
@@ -225,6 +235,61 @@ describe('relayMessageEdit', () => {
 
     expect(copieB.edit).toHaveBeenCalledTimes(1);
     expect(copieB.edit.mock.calls[0][0].embeds[0].data.description.length).toBeLessThanOrEqual(4096);
+  });
+});
+
+describe('relayMessageEdit : ce qui ne doit pas être perdu', () => {
+  const edit = async (over: Record<string, unknown>, group: Record<string, unknown> = {}) => {
+    const [a, b, c] = channelIds();
+    const pont = makeGroup([a, b, c], group);
+    groupRows = [pont];
+    mappingRows = copies(pont.id, a, [{ channelId: b, guildId: 'G-B', messageId: 'copie-b' }]);
+    const copieB = makeMessage('copie-b');
+    const client = makeClient({ 'G-A': [makeChannel(a, {})], 'G-B': [makeChannel(b, { 'copie-b': copieB })] });
+    await relayMessageEdit({
+      ...EDITED,
+      id: 'msg-origine',
+      content: 'texte',
+      author: { bot: false, username: 'kot', displayName: 'Kot', displayAvatarURL: () => 'https://cdn.discordapp.com/embed/avatars/0.png' },
+      guild: { id: 'G-A', name: 'Serveur A', iconURL: () => null },
+      channel: { id: a },
+      ...over,
+    } as never, client as never);
+    return copieB.edit;
+  };
+
+  test('l\'image du message reste dans la copie', async () => {
+    const call = await edit({ attachments: [{ url: 'https://cdn.discordapp.com/a.png', name: 'a.png', contentType: 'image/png' }] });
+    expect(call.mock.calls[0][0].embeds[0].data.image.url).toBe('https://cdn.discordapp.com/a.png');
+  });
+
+  test('l\'aperçu d\'un lien ou un pont sans texte ne réécrit rien', async () => {
+    expect(await edit({ editedTimestamp: null })).not.toHaveBeenCalled();
+    expect(await edit({}, { relayText: false })).not.toHaveBeenCalled();
+  });
+});
+
+describe('envoi d\'une copie', () => {
+  test('un pseudo refusé par Discord est rendu acceptable', () => {
+    expect(webhookUsername('Discordien')).not.toMatch(/discord/i);
+    expect(webhookUsername('xCLYDEx')).not.toMatch(/clyde/i);
+    expect(webhookUsername('Kot')).toBe('Kot');
+  });
+
+  test('fichiers trop lourds : le texte part seul, avec leurs noms', async () => {
+    const files = [{ attachment: 'https://cdn/x.mp4', name: 'x.mp4' }];
+    const send = mock(async (kept: unknown[], note: string) => {
+      if (kept.length) throw Object.assign(new Error('Request entity too large'), { code: 40005 });
+      return note;
+    });
+    expect(await sendWithFiles(files, send)).toContain('x.mp4');
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  test('un autre refus n\'est pas réessayé', async () => {
+    const send = mock(async () => { throw Object.assign(new Error('Missing Permissions'), { code: 50013 }); });
+    await expect(sendWithFiles([{ attachment: 'u', name: 'n' }], send)).rejects.toThrow('Missing Permissions');
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });
 

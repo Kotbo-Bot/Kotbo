@@ -1,4 +1,4 @@
-import { type APIEmbed, type Client, type Message, type MessageReaction, type TextChannel, type NewsChannel, type ThreadChannel, type User, EmbedBuilder, PermissionFlagsBits, StickerFormatType, WebhookClient } from 'discord.js';
+import { type APIEmbed, type Client, type Message, type MessageReaction, type TextChannel, type NewsChannel, type Guild, type ThreadChannel, type User, ChannelType, EmbedBuilder, PermissionFlagsBits, StickerFormatType, WebhookClient } from 'discord.js';
 import { canManageGuild } from '../../utils/guildAdmin.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
@@ -7,6 +7,7 @@ import { cache } from '../../utils/cache.js';
 import { randomBytes } from 'node:crypto';
 import type { ChannelLinkGroup, ChannelLinkGroupMember, ChannelLinkInvite } from '@prisma/client';
 import { neutralizeMassMentions } from '../../utils/mentions.js';
+import { messageEstV2, sansConversionV2 } from '../../utils/patchV2.js';
 import { creerIssueCopie, recordLinkTraffic } from './channelLinkStatsService.js';
 import { INVITE_SOURCE, recordBotInvite } from '../analytics/inviteService.js';
 import * as m from '../../lib/paraglide/messages.js';
@@ -457,6 +458,8 @@ export async function addGroupMember(opts: {
   guildId: string;
   channelId: string;
   addedByUserId: string;
+  /** Serveur d'où vient la demande : ses droits sont déjà vérifiés par l'appelant. */
+  fromGuildId: string;
   mode?: LinkMemberMode;
   relayMode?: LinkRelayMode;
   includeTopicLink?: boolean;
@@ -470,8 +473,9 @@ export async function addGroupMember(opts: {
   if (memberFor(group, opts.guildId, opts.channelId)) {
     return { error: m.y6_clink_err_already_member_short({}, { locale }) };
   }
+  // Être déjà dans le pont n'ouvre pas les autres salons de ce serveur.
   if (
-    !group.members.some((m) => m.guildId === opts.guildId) &&
+    opts.guildId !== opts.fromGuildId &&
     !(await canManageGuild(opts.client, opts.guildId, opts.addedByUserId))
   ) {
     return { error: m.y6_clink_err_not_admin({}, { locale }) };
@@ -1154,6 +1158,206 @@ function readForwardedContent(message: Message, group: ChannelLinkGroup) {
 
 // ── Relais des messages ─────────────────────────────────────
 
+type RelayFile = { attachment: string; name: string };
+type RelayReply = { locations: Awaited<ReturnType<typeof messageLocations>>; refMsg: Message | null };
+
+/** Ce qu'un message apporte à ses copies, filtres du pont appliqués. */
+function readRelayContent(message: Message, group: ChannelLinkGroup) {
+  const forwarded = readForwardedContent(message, group);
+  const stickers = readStickers(message, group);
+  const text = group.relayText ? message.content : '';
+  const attachments = group.relayImages
+    ? message.attachments.map((a) => ({ url: a.url, name: a.name ?? 'file', isImage: a.contentType?.startsWith('image/') ?? false }))
+    : [];
+  return { text, attachments, forwarded, stickers };
+}
+
+type RelayContent = ReturnType<typeof readRelayContent>;
+
+/**
+ * Un message dont les filtres du pont ne retiennent rien ne doit pas partir :
+ * l'API refuse un envoi vide, et l'erreur passait pour une panne du pont alors
+ * que le lien faisait exactement ce qu'on lui demandait.
+ */
+function hasRelayContent({ text, attachments, forwarded, stickers }: RelayContent): boolean {
+  return !!text || !!forwarded.text || attachments.length > 0 || forwarded.attachments.length > 0
+    || forwarded.embeds.length > 0 || stickers.files.length > 0 || !!stickers.note;
+}
+
+/**
+ * Le message auquel celui-ci répond, et ses copies. Un transfert porte lui aussi
+ * une `reference`, mais elle désigne le message d'origine, pas une réponse :
+ * l'annoncer comme telle mentirait.
+ */
+async function loadReply(group: ChannelLinkGroup, message: Message): Promise<RelayReply | null> {
+  if (!message.reference?.messageId || message.messageSnapshots.size > 0) return null;
+  const origin = await resolveOrigin(group.id, message.reference.messageId, message.channel.id);
+  if (!origin) return null;
+  return {
+    locations: await messageLocations(group.id, origin.messageId, origin.channelId),
+    refMsg: await message.fetchReference().catch(() => null),
+  };
+}
+
+function replyUrlIn(reply: RelayReply | null, guildId: string, channelId: string): string | null {
+  const counterpart = reply?.locations.get(channelId);
+  return counterpart ? `https://discord.com/channels/${guildId}/${channelId}/${counterpart.messageId}` : null;
+}
+
+/** Texte d'une copie envoyée par webhook : citation, transfert, message, stickers. */
+function webhookText(content: RelayContent, reply: RelayReply | null, replyUrl: string | null, locale: BotLocale): string {
+  let text = '';
+  if (replyUrl) {
+    const refMsg = reply?.refMsg;
+    const refAuthor = refMsg?.author?.displayName || refMsg?.author?.username || '?';
+    const refPreview = refMsg?.content?.slice(0, 50) || '';
+    text += `> **↩ ${refAuthor}:** ${refPreview}${(refMsg?.content?.length ?? 0) > 50 ? '…' : ''}\n> [${m.y6_clink_reply_jump({}, { locale })}](${replyUrl})\n`;
+  }
+  if (content.forwarded.text) text += `${m.y6_clink_forward_header({}, { locale })}\n${content.forwarded.text}\n`;
+  text += content.text;
+  if (content.stickers.note) text += `${text ? '\n' : ''}${content.stickers.note}`;
+  return text;
+}
+
+/** Copie signée par le bot : l'embed, et les fichiers qui n'y tiennent pas. */
+function buildRelayEmbed(message: Message, content: RelayContent, replyUrl: string | null, locale: BotLocale) {
+  const sourceGuild = message.guild!;
+  const embed = new EmbedBuilder()
+    .setColor(COLORS.info)
+    .setAuthor({
+      name: `${message.author.displayName || message.author.username} • ${sourceGuild.name}`,
+      iconURL: (message.member ?? message.author).displayAvatarURL(),
+    })
+    .setTimestamp(message.createdAt)
+    .setFooter({ text: `🔗 ${sourceGuild.name}`, iconURL: sourceGuild.iconURL() ?? undefined });
+
+  let desc = '';
+  if (replyUrl) desc += `> ↩ [${m.y6_clink_reply_quoted({}, { locale })}](${replyUrl})\n\n`;
+  if (content.forwarded.text) desc += `${m.y6_clink_forward_header({}, { locale })}\n${content.forwarded.text}\n`;
+  desc += content.text;
+  if (content.stickers.note) desc += `${desc ? '\n' : ''}${content.stickers.note}`;
+  if (desc) embed.setDescription(truncate(desc, DISCORD_EMBED_DESC_MAX));
+
+  // Un embed ne montre qu'une image : celle du message, sinon celle du transfert,
+  // sinon le sticker. Tout le reste part en pièce jointe.
+  const attachments = [...content.attachments, ...content.forwarded.attachments];
+  const image = attachments.find((a) => a.isImage);
+  const stickerImage = image ? undefined : content.stickers.files[0];
+  const imageUrl = image?.url ?? stickerImage?.attachment ?? null;
+  if (imageUrl) embed.setImage(imageUrl);
+
+  const files: RelayFile[] = [
+    ...attachments.filter((a) => a !== image).map((a) => ({ attachment: a.url, name: a.name })),
+    ...content.stickers.files.filter((f) => f !== stickerImage),
+  ];
+  return { embed, desc, hasImage: !!imageUrl, files };
+}
+
+/** Discord refuse un webhook dont le nom contient « discord » ou « clyde » : une espace très fine suffit à le faire passer. */
+export function webhookUsername(name: string): string {
+  return name.replace(/(d)(iscord)|(c)(lyde)/gi, (_match, d, iscord, c, lyde) => `${d ?? c}\u200A${iscord ?? lyde}`).slice(0, 80);
+}
+
+/** Envoie avec les fichiers ; trop lourds pour le salon d'arrivée, le message part sans eux, leurs noms en note. */
+export async function sendWithFiles<T>(files: RelayFile[], send: (files: RelayFile[], note: string) => Promise<T>): Promise<T> {
+  const kept = files.slice(0, DISCORD_MAX_ATTACHMENTS);
+  try {
+    return await send(kept, '');
+  } catch (err) {
+    const { code, status } = err as { code?: unknown; status?: unknown };
+    if (kept.length === 0 || (code !== 40005 && status !== 413)) throw err;
+    return send([], `-# 📎 ${kept.map((file) => file.name).join(', ')}`);
+  }
+}
+
+/** Webhook prêt à publier, recréé s'il a été supprimé du salon. `null` : le bot signe lui-même la copie. */
+async function openRelayWebhook(client: Client, group: LinkGroup, target: ChannelLinkGroupMember, parent: TextChannel) {
+  const knownId = await ensureTargetWebhookId(client, group, target);
+  if (!knownId) return null;
+  const known = await getWebhookClient(parent, knownId);
+  if (known) return { id: knownId, client: known };
+
+  logger.warn(TAG, `Webhook ${knownId} introuvable pour ${target.guildId}/${target.channelId} - recréation...`);
+  const newId = await ensureTargetWebhookId(client, group, { ...target, webhookId: null });
+  const created = newId ? await getWebhookClient(parent, newId) : null;
+  if (!newId || !created) return null;
+  target.webhookId = newId;
+  return { id: newId, client: created };
+}
+
+/** Publie une copie dans un salon du pont, ou dans l'un de ses fils. */
+async function sendCopy(opts: {
+  client: Client;
+  group: LinkGroup;
+  target: ChannelLinkGroupMember;
+  guild: Guild;
+  parent: TextChannel;
+  thread?: ThreadChannel;
+  message: Message;
+  content: RelayContent;
+  reply: RelayReply | null;
+}): Promise<{ id: string; webhookId?: string }> {
+  const { client, group, target, guild, parent, thread, message, content, reply } = opts;
+  const locale = destLocale(guild);
+  const replyUrl = replyUrlIn(reply, target.guildId, target.channelId);
+  const forwardedEmbeds = content.forwarded.embeds;
+
+  const webhook = await openRelayWebhook(client, group, target, parent);
+  if (webhook) {
+    try {
+      const files: RelayFile[] = [
+        ...[...content.attachments, ...content.forwarded.attachments].map((a) => ({ attachment: a.url, name: a.name })),
+        ...content.stickers.files,
+      ];
+      let text = webhookText(content, reply, replyUrl, locale);
+      const emojiFallback = buildEmojiImageFallback(client, target, text);
+      if (emojiFallback) {
+        text = emojiFallback.content;
+        files.push(...emojiFallback.files);
+      }
+
+      const sent = await sendWithFiles(files, (kept, note) => webhook.client.send(keepFilesVisible({
+        content: truncate(neutralizeMassMentions([text, note].filter(Boolean).join('\n')), DISCORD_CONTENT_MAX) || undefined,
+        username: webhookUsername(message.author.displayName || message.author.username),
+        avatarURL: (message.member ?? message.author).displayAvatarURL(),
+        files: kept,
+        embeds: forwardedEmbeds.length > 0 ? forwardedEmbeds : undefined,
+        threadId: thread?.id,
+        allowedMentions: { parse: [] },
+      })));
+      warnOnStrippedEmojis(client, target, text, sent.content);
+      return { id: sent.id, webhookId: webhook.id };
+    } finally {
+      webhook.client.destroy();
+    }
+  }
+
+  const { embed, desc, hasImage, files } = buildRelayEmbed(message, content, replyUrl, locale);
+  const emojiFallback = buildEmojiImageFallback(client, target, desc);
+  if (emojiFallback) {
+    // L'emoji ne prend la vignette que s'il était tout le message et que rien
+    // d'autre ne l'occupe ; sinon il rejoint les pièces jointes, sans toucher au texte.
+    const takesThumbnail = !emojiFallback.content && !hasImage;
+    if (takesThumbnail) embed.setDescription(null).setImage(emojiFallback.files[0]!.attachment);
+    files.push(...emojiFallback.files.slice(takesThumbnail ? 1 : 0));
+  }
+
+  const sent = await sendWithFiles(files, (kept, note) => {
+    if (note) embed.setDescription(truncate([embed.data.description, note].filter(Boolean).join('\n'), DISCORD_EMBED_DESC_MAX));
+    return (thread ?? parent).send(keepFilesVisible({
+      embeds: [embed.toJSON(), ...forwardedEmbeds],
+      files: kept,
+      allowedMentions: { parse: [] },
+    }));
+  });
+  return { id: sent.id };
+}
+
+/** Un message en Components V2 n'affiche pas ses pièces jointes : avec des fichiers, on garde l'embed classique. */
+function keepFilesVisible<T extends { files: RelayFile[] }>(payload: T): T {
+  return payload.files.length > 0 ? sansConversionV2(payload) : payload;
+}
+
 export async function relayMessage(message: Message, client: Client): Promise<void> {
   if (message.author.bot || !message.guild) return;
 
@@ -1165,169 +1369,22 @@ export async function relayMessage(message: Message, client: Client): Promise<vo
       const resolved = resolveTargets(group, message.guild.id, message.channel.id);
       if (!resolved) continue;
 
-      const forwarded = readForwardedContent(message, group);
-      const stickers = readStickers(message, group);
-      const ownText = group.relayText ? message.content : '';
-      const ownFiles = group.relayImages
-        ? message.attachments.map((a) => ({ attachment: a.url, name: a.name ?? 'file' }))
-        : [];
-
-      // Un message dont les filtres du pont ne retiennent rien ne doit pas
-      // partir : l'API refuse un envoi vide, et l'erreur passait pour une panne
-      // du pont alors que le lien faisait exactement ce qu'on lui demandait.
-      const hasContent =
-        !!ownText || !!forwarded.text || ownFiles.length > 0 || forwarded.attachments.length > 0
-        || forwarded.embeds.length > 0 || stickers.files.length > 0 || !!stickers.note;
-      if (!hasContent) continue;
-
-      // Un transfert porte lui aussi une `reference`, mais elle désigne le
-      // message d'origine, pas une réponse : l'annoncer comme telle mentirait.
-      const repliedTo = message.reference?.messageId && message.messageSnapshots.size === 0
-        ? await resolveOrigin(group.id, message.reference.messageId, message.channel.id)
-        : null;
-      const replyLocations = repliedTo
-        ? await messageLocations(group.id, repliedTo.messageId, repliedTo.channelId)
-        : null;
-      const refMsg = repliedTo ? await message.fetchReference().catch(() => null) : null;
+      const content = readRelayContent(message, group);
+      if (!hasRelayContent(content)) continue;
+      const reply = await loadReply(group, message);
       let delivered = 0;
 
       for (const target of resolved.targets) {
         const issue = creerIssueCopie((counter) => void recordLinkTraffic(group, target.guildId, target.channelId, counter));
         try {
-          const destGuild = client.guilds.cache.get(target.guildId);
-          if (!destGuild) continue;
-          const destChannel = destGuild.channels.cache.get(target.channelId);
-          if (!destChannel || !destChannel.isTextBased()) continue;
+          const guild = client.guilds.cache.get(target.guildId);
+          const channel = guild?.channels.cache.get(target.channelId);
+          if (!guild || !channel?.isTextBased()) continue;
 
-          const counterpart = replyLocations?.get(target.channelId);
-          const replyUrl = counterpart
-            ? `https://discord.com/channels/${target.guildId}/${target.channelId}/${counterpart.messageId}`
-            : null;
-
-          const targetLocale = destLocale(destGuild);
-          const forwardHeader = m.y6_clink_forward_header({}, { locale: targetLocale });
-          const targetWebhookId = await ensureTargetWebhookId(client, group, target);
-
-          if (targetWebhookId) {
-            let activeWebhookId = targetWebhookId;
-            let webhookClient = await getWebhookClient(destChannel as TextChannel, activeWebhookId);
-            if (!webhookClient) {
-              // Le webhook a été supprimé du salon. On le recrée et on repart
-              // avec : abandonner ici coûtait le message en cours.
-              logger.warn(TAG, `Webhook ${activeWebhookId} introuvable pour ${target.guildId}/${target.channelId} - recréation...`);
-              const newWebhookId = await createRelayWebhook(client, target.guildId, target.channelId);
-              if (newWebhookId) {
-                await prisma.channelLinkGroupMember.update({ where: { id: target.id }, data: { webhookId: newWebhookId } })
-                  .catch((err) => logger.warn(TAG, `Impossible d'enregistrer le webhook de ${target.channelId}`, err));
-                await invalidateGroupCache(group);
-                target.webhookId = newWebhookId;
-                activeWebhookId = newWebhookId;
-                webhookClient = await getWebhookClient(destChannel as TextChannel, newWebhookId);
-              }
-              if (!webhookClient) continue;
-            }
-
-            const files = [
-              ...ownFiles,
-              ...forwarded.attachments.map((a) => ({ attachment: a.url, name: a.name })),
-              ...stickers.files,
-            ];
-
-            let fullContent = '';
-            if (replyUrl) {
-              const refAuthor = refMsg?.author?.displayName || refMsg?.author?.username || '?';
-              const refPreview = refMsg?.content?.slice(0, 50) || '';
-              fullContent += `> **↩ ${refAuthor}:** ${refPreview}${(refMsg?.content?.length ?? 0) > 50 ? '…' : ''}\n> [${m.y6_clink_reply_jump({}, { locale: targetLocale })}](${replyUrl})\n`;
-            }
-            if (forwarded.text) fullContent += `${forwardHeader}\n${forwarded.text}\n`;
-            if (ownText) fullContent += ownText;
-            if (stickers.note) fullContent += `${fullContent ? '\n' : ''}${stickers.note}`;
-
-            const emojiFallback = buildEmojiImageFallback(client, target, fullContent);
-            if (emojiFallback) {
-              fullContent = emojiFallback.content;
-              files.push(...emojiFallback.files);
-            }
-
-            const sent = await webhookClient.send({
-              content: truncate(neutralizeMassMentions(fullContent), DISCORD_CONTENT_MAX) || undefined,
-              username: message.author.displayName || message.author.username,
-              avatarURL: (message.member ?? message.author).displayAvatarURL(),
-              files: files.slice(0, DISCORD_MAX_ATTACHMENTS),
-              embeds: forwarded.embeds.length > 0 ? forwarded.embeds : undefined,
-              allowedMentions: { parse: [] },
-            });
-
-            warnOnStrippedEmojis(client, target, fullContent, sent.content);
-            delivered += 1;
-            issue.livree();
-            await saveMessageMapping(group, message.id, message.channel.id, target, sent.id, activeWebhookId);
-            webhookClient.destroy();
-          } else {
-            const sourceGuild = message.guild!;
-            const embed = new EmbedBuilder()
-              .setColor(COLORS.info)
-              .setAuthor({
-                name: `${message.author.displayName || message.author.username} • ${sourceGuild.name}`,
-                iconURL: (message.member ?? message.author).displayAvatarURL(),
-              })
-              .setTimestamp(message.createdAt)
-              .setFooter({ text: `🔗 ${sourceGuild.name}`, iconURL: sourceGuild.iconURL() ?? undefined });
-
-            let desc = '';
-            if (replyUrl) desc += `> ↩ [${m.y6_clink_reply_quoted({}, { locale: targetLocale })}](${replyUrl})\n\n`;
-            if (forwarded.text) desc += `${forwardHeader}\n${forwarded.text}\n`;
-            if (ownText) desc += ownText;
-            if (stickers.note) desc += `${desc ? '\n' : ''}${stickers.note}`;
-            if (desc) embed.setDescription(truncate(desc, DISCORD_EMBED_DESC_MAX));
-
-            const ownImage = group.relayImages
-              ? message.attachments.find((a) => a.contentType?.startsWith('image/'))
-              : undefined;
-            // L'image d'un transfert ne prend la vignette de l'embed que si le
-            // message lui-même n'en fournit pas ; sinon elle repart en pièce jointe.
-            const forwardedImage = ownImage ? undefined : forwarded.attachments.find((a) => a.isImage);
-            // Un sticker seul mérite la vignette de l'embed plutôt qu'une pièce
-            // jointe : c'est ainsi qu'il s'affiche du côté d'où il vient.
-            const stickerImage = ownImage || forwardedImage ? undefined : stickers.files[0];
-            if (ownImage) embed.setImage(ownImage.url);
-            else if (forwardedImage) embed.setImage(forwardedImage.url);
-            else if (stickerImage) embed.setImage(stickerImage.attachment);
-
-            const files = [
-              ...(group.relayImages
-                ? message.attachments.filter((a) => !a.contentType?.startsWith('image/')).map((a) => ({ attachment: a.url, name: a.name ?? 'file' }))
-                : []),
-              ...forwarded.attachments
-                .filter((a) => a !== forwardedImage)
-                .map((a) => ({ attachment: a.url, name: a.name })),
-              ...stickers.files.filter((f) => f !== stickerImage),
-            ];
-
-            const emojiFallback = buildEmojiImageFallback(client, target, desc);
-            if (emojiFallback) {
-              // L'emoji ne prend la vignette que s'il était tout le message et
-              // que rien d'autre ne l'occupe ; sinon il rejoint les pièces
-              // jointes, sans toucher au texte.
-              const takesThumbnail = !emojiFallback.content && !ownImage && !forwardedImage && !stickerImage;
-              if (takesThumbnail) {
-                embed.setDescription(null);
-                embed.setImage(emojiFallback.files[0]!.attachment);
-                files.push(...emojiFallback.files.slice(1));
-              } else {
-                files.push(...emojiFallback.files);
-              }
-            }
-
-            const sent = await (destChannel as TextChannel).send({
-              embeds: [embed.toJSON(), ...forwarded.embeds],
-              files: files.slice(0, DISCORD_MAX_ATTACHMENTS),
-              allowedMentions: { parse: [] },
-            });
-            delivered += 1;
-            issue.livree();
-            await saveMessageMapping(group, message.id, message.channel.id, target, sent.id);
-          }
+          const copy = await sendCopy({ client, group, target, guild, parent: channel as TextChannel, message, content, reply });
+          delivered += 1;
+          issue.livree();
+          await saveMessageMapping(group, message.id, message.channel.id, target, copy.id, copy.webhookId);
         } catch (err) {
           issue.echouee();
           logger.error(TAG, `Erreur relay message ${message.id} vers ${target.guildId}/${target.channelId}`, err);
@@ -1343,9 +1400,11 @@ export async function relayMessage(message: Message, client: Client): Promise<vo
 // ── Édition ─────────────────────────────────────────────────
 
 export async function relayMessageEdit(message: Message, client: Client): Promise<void> {
-  if (message.author.bot || !message.guild) return;
+  // Discord annonce aussi comme une modification l'aperçu d'un lien qui arrive après coup.
+  if (message.author.bot || !message.guild || !message.editedTimestamp) return;
 
-  const groups = (await getGroupsForChannel(message.guild.id, message.channel.id)).filter((g) => g.relayEdits);
+  // Seul le texte d'un message se modifie : un pont qui ne le relaie pas n'a rien à réécrire.
+  const groups = (await getGroupsForChannel(message.guild.id, message.channel.id)).filter((g) => g.relayEdits && g.relayText);
   if (groups.length === 0) return;
 
   for (const group of groups) {
@@ -1355,12 +1414,18 @@ export async function relayMessageEdit(message: Message, client: Client): Promis
       });
       if (copies.length === 0) continue;
 
+      const content = readRelayContent(message, group);
+      const reply = await loadReply(group, message);
+
       for (const copy of copies) {
         try {
           const destGuild = client.guilds.cache.get(copy.relayedGuildId);
           if (!destGuild) continue;
           const destChannel = destGuild.channels.cache.get(copy.relayedChannelId);
           if (!destChannel || !destChannel.isTextBased()) continue;
+
+          const locale = destLocale(destGuild);
+          const replyUrl = replyUrlIn(reply, copy.relayedGuildId, copy.relayedChannelId);
 
           if (copy.webhookId) {
             const webhookClient = await getWebhookClient(destChannel as TextChannel, copy.webhookId);
@@ -1370,7 +1435,7 @@ export async function relayMessageEdit(message: Message, client: Client): Promis
             }
 
             await webhookClient.editMessage(copy.relayedMessageId, {
-              content: truncate(neutralizeMassMentions(message.content), DISCORD_CONTENT_MAX) || undefined,
+              content: truncate(neutralizeMassMentions(webhookText(content, reply, replyUrl, locale)), DISCORD_CONTENT_MAX),
               allowedMentions: { parse: [] },
             }).catch((err) => logger.warn(TAG, `Impossible d'éditer le message webhook ${copy.relayedMessageId}`, err));
 
@@ -1378,20 +1443,10 @@ export async function relayMessageEdit(message: Message, client: Client): Promis
           } else {
             const relayedMsg = await (destChannel as TextChannel).messages.fetch(copy.relayedMessageId).catch(() => null);
             if (relayedMsg?.editable) {
-              // Le message relayé est en Components V2 (voir utils/patchV2.ts) :
-              // `relayedMsg.embeds` est vide, on reconstruit donc l'embed à partir
-              // du message source édité (mêmes en-tête/pied qu'à la création).
-              const sourceGuild = message.guild!;
-              const newEmbed = new EmbedBuilder()
-                .setColor(COLORS.info)
-                .setAuthor({
-                  name: `${message.author.displayName || message.author.username} • ${sourceGuild.name}`,
-                  iconURL: (message.member ?? message.author).displayAvatarURL(),
-                })
-                .setTimestamp(message.createdAt)
-                .setFooter({ text: `🔗 ${sourceGuild.name}`, iconURL: sourceGuild.iconURL() ?? undefined })
-                .setDescription(truncate(message.content || '*[vide]*', DISCORD_EMBED_DESC_MAX));
-              await relayedMsg.edit({ embeds: [newEmbed] }).catch(() => null);
+              // L'embed est reconstruit en entier (citation et image comprises) :
+              // une copie en Components V2 n'a plus d'embed à relire.
+              const payload = { embeds: [buildRelayEmbed(message, content, replyUrl, locale).embed] };
+              await relayedMsg.edit(messageEstV2(relayedMsg) ? payload : sansConversionV2(payload)).catch(() => null);
             }
           }
         } catch (err) {
@@ -1514,8 +1569,15 @@ export async function relayReactionAdd(reaction: MessageReaction, user: User, cl
  */
 async function fetchPinnedMessageIds(channel: TextChannel): Promise<Set<string> | null> {
   try {
-    const pins = await channel.messages.fetchPins();
-    return new Set(pins.items.map((pin) => pin.message.id));
+    const ids = new Set<string>();
+    let before: Date | undefined;
+    // Discord rend 50 épingles à la fois : une liste partielle passerait pour des épingles retirées.
+    for (;;) {
+      const page = await channel.messages.fetchPins({ before });
+      for (const pin of page.items) ids.add(pin.message.id);
+      if (!page.hasMore || page.items.length === 0) return ids;
+      before = page.items[page.items.length - 1]!.pinnedAt;
+    }
   } catch (err) {
     logger.warn(TAG, `Impossible de lire les messages épinglés de ${channel.id}`, err);
     return null;
@@ -1693,8 +1755,19 @@ function rememberRelayedThread(threadId: string) {
   setTimeout(() => relayCreatedThreadIds.delete(threadId), 5 * 60 * 1000).unref?.();
 }
 
+/** Fils dont les copies sont en cours de création : leurs premiers messages les attendent. */
+const threadCopiesInProgress = new Map<string, Promise<void>>();
+
 export async function relayThreadCreate(thread: ThreadChannel, client: Client): Promise<void> {
+  const copies = copyThread(thread, client).finally(() => threadCopiesInProgress.delete(thread.id));
+  threadCopiesInProgress.set(thread.id, copies);
+  await copies;
+}
+
+async function copyThread(thread: ThreadChannel, client: Client): Promise<void> {
   if (!thread.parent || !thread.guild) return;
+  // Sa copie serait un fil public : un fil privé reste chez lui.
+  if (thread.type === ChannelType.PrivateThread) return;
   if (relayCreatedThreadIds.has(thread.id)) return;
 
   const groups = (await getGroupsForChannel(thread.guild.id, thread.parent.id)).filter((g) => g.relayThreads);
@@ -1741,31 +1814,10 @@ export async function relayThreadCreate(thread: ThreadChannel, client: Client): 
           });
           rememberRelayedThread(newThread.id);
 
-          if (starterMessage?.content) {
-            const starterWebhookId = await ensureTargetWebhookId(client, group, target);
-            const webhookClient = starterWebhookId ? await getWebhookClient(textChannel, starterWebhookId) : null;
-            if (webhookClient) {
-              await webhookClient.send({
-                content: truncate(neutralizeMassMentions(starterMessage.content), DISCORD_CONTENT_MAX),
-                username: starterMessage.author.displayName || starterMessage.author.username,
-                avatarURL: (starterMessage.member ?? starterMessage.author).displayAvatarURL(),
-                threadId: newThread.id,
-                allowedMentions: { parse: [] },
-              }).catch(() => null);
-              webhookClient.destroy();
-            } else {
-              await newThread.send({
-                allowedMentions: { parse: [] },
-                embeds: [new EmbedBuilder()
-                  .setColor(COLORS.info)
-                  .setAuthor({
-                    name: `${starterMessage.author.displayName || starterMessage.author.username} • ${thread.guild.name}`,
-                    iconURL: (starterMessage.member ?? starterMessage.author).displayAvatarURL(),
-                  })
-                  .setDescription(truncate(starterMessage.content, DISCORD_EMBED_DESC_MAX))
-                  .setTimestamp(starterMessage.createdAt)],
-              }).catch(() => null);
-            }
+          const starter = starterMessage ? readRelayContent(starterMessage, group) : null;
+          if (starterMessage && starter && hasRelayContent(starter)) {
+            await sendCopy({ client, group, target, guild: destGuild, parent: textChannel, thread: newThread, message: starterMessage, content: starter, reply: null })
+              .catch((err) => logger.warn(TAG, `Premier message du fil ${thread.id} non copié vers ${target.channelId}`, err));
           }
 
           await prisma.channelLinkGroupThread.create({
@@ -1796,7 +1848,9 @@ export async function relayThreadMessage(message: Message, client: Client): Prom
   if (message.author.bot || !message.guild || !message.channel.isThread()) return;
 
   const thread = message.channel as ThreadChannel;
-  if (!thread.parent) return;
+  // Le message d'ouverture d'un fil a déjà été copié avec lui.
+  if (!thread.parent || thread.type === ChannelType.PrivateThread || message.id === thread.id) return;
+  await threadCopiesInProgress.get(thread.id)?.catch(() => null);
 
   const groups = (await getGroupsForChannel(message.guild.id, thread.parent.id)).filter((g) => g.relayThreads);
   if (groups.length === 0) return;
@@ -1809,7 +1863,8 @@ export async function relayThreadMessage(message: Message, client: Client): Prom
       const threads = await threadLocations(group.id, thread.id);
       if (!threads) continue;
 
-      const stickers = readStickers(message, group);
+      const content = readRelayContent(message, group);
+      if (!hasRelayContent(content)) continue;
 
       for (const [parentChannelId, location] of threads.locations) {
         if (location.threadId === thread.id) continue;
@@ -1818,68 +1873,11 @@ export async function relayThreadMessage(message: Message, client: Client): Prom
         if (!target || target.mode === 'SEND_ONLY') continue;
 
         try {
-          const destGuild = client.guilds.cache.get(location.guildId);
-          if (!destGuild) continue;
+          const guild = client.guilds.cache.get(location.guildId);
+          const destThread = guild?.channels.cache.get(location.threadId) as ThreadChannel | undefined;
+          if (!guild || !destThread?.isThread() || !destThread.parent) continue;
 
-          const destThread = destGuild.channels.cache.get(location.threadId) as ThreadChannel | undefined;
-          if (!destThread?.isThread()) continue;
-
-          const parentChannel = destThread.parent as TextChannel | null;
-
-          const threadWebhookId = parentChannel ? await ensureTargetWebhookId(client, group, target) : null;
-          if (threadWebhookId && parentChannel) {
-            const webhookClient = await getWebhookClient(parentChannel, threadWebhookId);
-            if (webhookClient) {
-              const files = [
-                ...(group.relayImages
-                  ? message.attachments.map((a) => ({ attachment: a.url, name: a.name ?? 'file' }))
-                  : []),
-                ...stickers.files,
-              ];
-
-              let threadContent = [message.content, stickers.note].filter(Boolean).join('\n');
-              const emojiFallback = buildEmojiImageFallback(client, target, threadContent);
-              if (emojiFallback) {
-                threadContent = emojiFallback.content;
-                files.push(...emojiFallback.files);
-              }
-
-              await webhookClient.send({
-                content: truncate(neutralizeMassMentions(threadContent), DISCORD_CONTENT_MAX) || undefined,
-                username: message.author.displayName || message.author.username,
-                avatarURL: (message.member ?? message.author).displayAvatarURL(),
-                threadId: destThread.id,
-                files: files.slice(0, DISCORD_MAX_ATTACHMENTS),
-                allowedMentions: { parse: [] },
-              });
-
-              webhookClient.destroy();
-              continue;
-            }
-          }
-
-          const embed = new EmbedBuilder()
-            .setColor(COLORS.info)
-            .setAuthor({
-              name: `${message.author.displayName || message.author.username} • ${message.guild.name}`,
-              iconURL: (message.member ?? message.author).displayAvatarURL(),
-            })
-            .setDescription(truncate([message.content, stickers.note].filter(Boolean).join('\n') || '*[vide]*', DISCORD_EMBED_DESC_MAX))
-            .setTimestamp(message.createdAt);
-
-          const img = group.relayImages ? message.attachments.find((a) => a.contentType?.startsWith('image/')) : undefined;
-          const stickerImage = img ? undefined : stickers.files[0];
-          if (img) embed.setImage(img.url);
-          else if (stickerImage) embed.setImage(stickerImage.attachment);
-
-          const files = [
-            ...(group.relayImages
-              ? message.attachments.filter((a) => !a.contentType?.startsWith('image/')).map((a) => ({ attachment: a.url, name: a.name ?? 'file' }))
-              : []),
-            ...stickers.files.filter((f) => f !== stickerImage),
-          ];
-
-          await destThread.send({ embeds: [embed], files: files.slice(0, DISCORD_MAX_ATTACHMENTS), allowedMentions: { parse: [] } });
+          await sendCopy({ client, group, target, guild, parent: destThread.parent as TextChannel, thread: destThread, message, content, reply: null });
         } catch (err) {
           logger.error(TAG, `Erreur relay thread message ${message.id} vers ${parentChannelId}`, err);
         }

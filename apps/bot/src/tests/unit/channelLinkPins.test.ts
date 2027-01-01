@@ -251,6 +251,26 @@ describe('relayPinsUpdate', () => {
     expect(distant.messages.unpin).not.toHaveBeenCalled();
   });
 
+  test('lit toutes les pages : une épingle au-delà des 50 premières reste en place', async () => {
+    const a = salon('salon-a');
+    const b = salon('salon-b');
+    groupRows = [makeGroup([{ guildId: 'G-A', channelId: a }, { guildId: 'G-B', channelId: b }])];
+    mappingRows = [
+      { sourceMessageId: 'msg-ancien', sourceChannelId: a, relayedMessageId: 'copie-ancienne', relayedChannelId: b },
+    ];
+
+    const local = makeChannel(a, []);
+    local.messages.fetchPins = mock((options?: { before?: Date }) => Promise.resolve(options?.before
+      ? { hasMore: false, items: [{ message: { id: 'msg-ancien' } }] }
+      : { hasMore: true, items: [{ message: { id: 'msg-recent' }, pinnedAt: new Date(1000) }] }));
+    const distant = makeChannel(b, ['copie-ancienne']);
+    const client = makeClient({ 'G-A': { [a]: local }, 'G-B': { [b]: distant } });
+
+    await relayPinsUpdate('G-A', a, client as never);
+
+    expect(distant.messages.unpin).not.toHaveBeenCalled();
+  });
+
   test('laisse les épinglages tranquilles quand le pont ne les relaie pas', async () => {
     const a = salon('salon-a');
     const b = salon('salon-b');

@@ -420,6 +420,7 @@ export function createChannelLinksRouter(client: Client) {
         guildId: memberGuildId,
         channelId: memberChannelId,
         addedByUserId: user.userId,
+        fromGuildId: guildId,
         mode: readMode(body?.mode),
         relayMode: readRelayMode(body?.relayMode),
         client,

@@ -473,6 +473,7 @@ async function handleAddMember(interaction: ChatInputCommandInteraction, locale:
     guildId: memberGuildId,
     channelId: memberChannelId,
     addedByUserId: interaction.user.id,
+    fromGuildId: interaction.guildId!,
     mode: readMode(interaction.options.getString('participation')),
     relayMode: (interaction.options.getString('mode') ?? 'WEBHOOK') as 'WEBHOOK' | 'EMBED',
     client: interaction.client,
@@ -535,7 +536,7 @@ async function handleList(interaction: ChatInputCommandInteraction, locale: BotL
   const blocks = groups.map((group) => {
     const statusIcon = group.enabled ? '🟢' : '🔴';
     const title = group.name ?? m.lnk_list_default_name({ count: group.members.length }, { locale });
-    return `${statusIcon} **${title}** \`${group.id.slice(0, 8)}\`\n${describeMembers(group, interaction, locale)}`
+    return `${statusIcon} **${title}** \`${group.id}\`\n${describeMembers(group, interaction, locale)}`
       + describePermissionIssues(group, interaction, locale);
   });
 
