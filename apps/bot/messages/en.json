@@ -9536,6 +9536,8 @@
   "y3_goodbye_form_failed": "❌ Your message could not be sent. Please join the support server.",
   "y3_index_goodbye_title": "Kotbo has left your server",
   "y3_index_goodbye_desc": "Kotbo was just removed from **{guild}**.\n\nCould you tell us why? A bug, a setup that felt too complex, a missing feature? We can probably help.\n\n👉 Join the support server with the button below. Thanks for giving Kotbo a try!",
+  "bill_cancel_dm_title": "Your Kotbo Plus subscription is ending",
+  "bill_cancel_dm_desc": "Plus will not renew on **{guild}**.\n\nTell us why: the price, a missing feature, a bug? Your feedback helps us improve Kotbo.",
   "y3_index_welcome_title": "Kotbo is all set",
   "y3_index_welcome_desc": "Thanks for inviting **Kotbo** to **{guild}**!\n\n👉 **What comes next happens on the dashboard.**\nIt checks whether your server is new or already set up, then guides you: channels, roles, moderation, welcome. A few minutes are enough.\n\n*Setting up is free.* The modules are put in place right away and switch on the day you pick a plan - there is nothing to redo.\n\n🌐 **Your site is already ready.** Kotbo built it from your server: it is waiting for you as a private preview in the Site section of the dashboard.",
   "y3_index_global_ban": "❌ You have been globally banned from using this bot.",

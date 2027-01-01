@@ -46,6 +46,7 @@ const grantAccess = mock(async (_guildId: string, _grant: { durationMinutes?: nu
 });
 const announceAccessEnded = mock(async () => {});
 const sendBillingNotice = mock(async () => true);
+const sendDiscordCancellationDm = mock(async () => {});
 mockModule('../../utils/db', { default: fakePrisma, prisma: fakePrisma, prismaRead: fakePrisma });
 mockModule('../../services/system/planService', { setGuildPlan });
 mockModule('../../services/system/accessService', {
@@ -59,6 +60,7 @@ mockModule('../../services/system/accessService', {
   },
   minutesUntil: (date: Date) => Math.ceil((date.getTime() - Date.now()) / 60_000),
 });
+mockModule('../../services/system/feedbackService', { sendDiscordCancellationDm });
 mockModule('../../api/shared/core', { getDashboardOrigin: () => 'https://kotbo.test' });
 mockModule('../../services/core/onboardingGate', { markOnboardingComplete: async () => {} });
 
@@ -75,6 +77,7 @@ beforeEach(() => {
   grantAccess.mockClear();
   announceAccessEnded.mockClear();
   sendBillingNotice.mockClear();
+  sendDiscordCancellationDm.mockClear();
 });
 
 describe('achat de Plus sur Discord', () => {
@@ -94,6 +97,7 @@ describe('achat de Plus sur Discord', () => {
 
     expect(row).toMatchObject({ plan: 'FREE', discordEntitlementId: null });
     expect(announceAccessEnded).toHaveBeenCalledTimes(1);
+    expect(sendDiscordCancellationDm).toHaveBeenCalledTimes(1);
   });
 
   test('un cadeau encore en cours reprend à la fin', async () => {

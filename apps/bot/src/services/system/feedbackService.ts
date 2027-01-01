@@ -3,7 +3,7 @@ import * as m from '../../lib/paraglide/messages.js';
 import { recordAdminAudit } from './adminAuditService.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
-import type { BotLocale } from '../../utils/i18n.js';
+import { resolveGuildLocale, type BotLocale } from '../../utils/i18n.js';
 
 // Retours envoyés depuis le dashboard : statuts, droits d'accès et MP.
 
@@ -214,15 +214,33 @@ export async function handleFeedbackButton(interaction: ButtonInteraction): Prom
   });
 }
 
-// ── Formulaire du MP envoyé quand le bot est retiré d'un serveur ─────────────
+// ── Formulaire des MP de départ : bot retiré, ou Plus résilié sur Discord ─────────────
 
 export const GOODBYE_PREFIX = 'goodbye:';
 
-export function goodbyeButton(guildId: string, locale: BotLocale): ButtonBuilder {
+export function goodbyeButton(guildId: string, locale: BotLocale, reason?: 'discord'): ButtonBuilder {
   return new ButtonBuilder()
-    .setCustomId(`${GOODBYE_PREFIX}open:${guildId}`)
+    .setCustomId(`${GOODBYE_PREFIX}open:${guildId}${reason ? `:${reason}` : ''}`)
     .setLabel(m.y3_goodbye_btn_contact({}, { locale }))
     .setStyle(ButtonStyle.Primary);
+}
+
+/** MP à l'acheteur, à défaut au propriétaire. Au mieux : un MP fermé ne bloque pas la synchronisation. */
+export async function sendDiscordCancellationDm(client: Client, guildId: string, buyerId: string | null): Promise<void> {
+  try {
+    const guild = await client.guilds.fetch(guildId);
+    const locale = await resolveGuildLocale(guildId, guild.preferredLocale);
+    const user = await client.users.fetch(buyerId ?? guild.ownerId);
+    await user.send({
+      embeds: [new EmbedBuilder()
+        .setTitle(m.bill_cancel_dm_title({}, { locale }))
+        .setColor(0x3b82f6)
+        .setDescription(m.bill_cancel_dm_desc({ guild: guild.name }, { locale }))],
+      components: [new ActionRowBuilder<ButtonBuilder>().addComponents(goodbyeButton(guildId, locale, 'discord'))],
+    });
+  } catch (err) {
+    logger.warn('Feedback', `MP de résiliation non envoyé pour ${guildId} : ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 // En MP, la langue du client Discord est celle de la personne.
@@ -230,7 +248,7 @@ const clientLocale = (interaction: { locale: string }): { locale: BotLocale } =>
 
 export async function openGoodbyeForm(interaction: ButtonInteraction): Promise<void> {
   const opt = clientLocale(interaction);
-  const guildId = interaction.customId.split(':')[2];
+  const [, , guildId, reason] = interaction.customId.split(':');
   const input = new TextInputBuilder()
     .setCustomId('message')
     .setLabel(m.y3_goodbye_form_label({}, opt))
@@ -239,7 +257,7 @@ export async function openGoodbyeForm(interaction: ButtonInteraction): Promise<v
     .setRequired(true);
   await interaction.showModal(
     new ModalBuilder()
-      .setCustomId(`${GOODBYE_PREFIX}form:${guildId}`)
+      .setCustomId(`${GOODBYE_PREFIX}form:${guildId}${reason ? `:${reason}` : ''}`)
       .setTitle(m.y3_goodbye_form_title({}, opt))
       .addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input)),
   );
@@ -248,7 +266,8 @@ export async function openGoodbyeForm(interaction: ButtonInteraction): Promise<v
 /** Enregistre la réponse comme un retour du dashboard : même console, mêmes boutons de suivi. */
 export async function submitGoodbyeForm(interaction: ModalSubmitInteraction): Promise<void> {
   const opt = clientLocale(interaction);
-  const guildId = interaction.customId.split(':')[2]!;
+  const [, , guildId, reason] = interaction.customId.split(':') as [string, string, string, string?];
+  const cancelled = reason === 'discord';
   const message = cleanFeedbackText(interaction.fields.getTextInputValue('message'));
   await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
   if (!message) {
@@ -263,16 +282,16 @@ export async function submitGoodbyeForm(interaction: ModalSubmitInteraction): Pr
       return;
     }
     const saved = await prisma.feedback.create({
-      data: { userId: user.id, username: user.username.slice(0, 100), type: 'retour', message, url: 'MP de départ du bot', guildId },
+      data: { userId: user.id, username: user.username.slice(0, 100), type: 'retour', message, url: cancelled ? 'MP de résiliation Discord' : 'MP de départ du bot', guildId },
       select: { id: true },
     });
     const embed = new EmbedBuilder()
-      .setTitle('👋 Retour après un retrait du bot')
+      .setTitle(cancelled ? '👋 Retour après une résiliation Discord' : '👋 Retour après un retrait du bot')
       .setColor(0x3b82f6)
       .setDescription(message)
       .addFields(
         { name: '👤 Utilisateur', value: `<@${user.id}> (${user.username} - ID: ${user.id})` },
-        { name: '🏰 Serveur quitté', value: `\`${guildId}\`` },
+        { name: cancelled ? '🏰 Serveur' : '🏰 Serveur quitté', value: `\`${guildId}\`` },
       )
       .setFooter({ text: `Retour ${saved.id}` })
       .setTimestamp();
