@@ -38,6 +38,8 @@ export interface BillingStatus {
   hasSubscription: boolean;
   /** Il vit encore chez Stripe, même impayé : il se gère au portail, pas par un second paiement. */
   hasLiveSubscription: boolean;
+  /** Plus acheté sur Discord, géré là-bas ; `endsAt` null tant qu'il se renouvelle. */
+  discordSubscription?: { endsAt: string | null } | null;
   /**
    * Dépend de l'administrateur connecté autant que du serveur : l'essai se
    * consomme une fois par compte Discord, deux administrateurs du même serveur

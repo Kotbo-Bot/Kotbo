@@ -24,6 +24,7 @@
 import { TRIAL_DAYS, planAllowsTrial, type BillingInterval, type PlanKey } from '@kotbo/contracts';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
+import { DISCORD_COVERAGE_SELECT, hasDiscordCoverage } from './discordCoverage.js';
 
 export { TRIAL_DAYS };
 
@@ -60,9 +61,9 @@ export async function checkTrialEligibility(
   // offrir quinze jours à chaque montée d'offre.
   const guild = await prisma.guild.findUnique({
     where: { id: guildId },
-    select: { stripeSubscriptionId: true },
+    select: { stripeSubscriptionId: true, ...DISCORD_COVERAGE_SELECT },
   });
-  if (guild?.stripeSubscriptionId) {
+  if (guild?.stripeSubscriptionId || hasDiscordCoverage(guild)) {
     return { eligible: false, days: TRIAL_DAYS, reason: 'guild_has_subscription' };
   }
 

@@ -21,6 +21,7 @@ import { getClient } from '../../utils/client.js';
 import { invalidatePlan } from '../system/planService.js';
 import { announceAccessEnded, grantAccess, markAccessExpired, minutesUntil, type AccessType } from '../system/accessService.js';
 import { ENTITLING_STATUSES, LIVE_STATUSES, paymentGraceEnd } from './entitlingStatuses.js';
+import { DISCORD_COVERAGE_SELECT, hasDiscordCoverage, remainingCoverage } from './discordCoverage.js';
 import { planForPriceId, type Stripe } from './stripeService.js';
 import { confirmTrialStarted } from './trialService.js';
 
@@ -139,7 +140,9 @@ export async function syncSubscription(subscription: Stripe.Subscription): Promi
   const failedAt = pastDue ? (sameSubscription && previous?.paymentFailedAt) || new Date() : null;
   const graceEnd = failedAt ? paymentGraceEnd(failedAt) : null;
   const entitled = ENTITLING_STATUSES.has(subscription.status) && !(graceEnd && graceEnd.getTime() <= Date.now());
-  const plan = entitled ? (planForSubscription(subscription) ?? 'FREE') : 'FREE';
+  // L'abonnement s'arrête alors qu'un achat Discord ou un cadeau court encore : le serveur le retrouve.
+  const fallback = !entitled && wasEntitled ? await remainingCoverage(guildId) : null;
+  const plan = entitled ? (planForSubscription(subscription) ?? 'FREE') : (fallback?.plan ?? 'FREE');
 
   // Un abonnement qui n'ouvre pas le service (doublon fermé par Stripe) n'écrase
   // pas un AUTRE abonnement qui couvre encore le serveur : son deleted fermera l'accès.
@@ -229,6 +232,8 @@ export async function syncSubscription(subscription: Stripe.Subscription): Promi
     // repassera par ici.
     const { markOnboardingComplete } = await import('../core/onboardingGate.js');
     await markOnboardingComplete(guildId, `abonnement ${subscription.id}`).catch(() => {});
+  } else if (fallback) {
+    await grantAccess(guildId, { type: 'SUBSCRIPTION', durationMinutes: fallback.expiresAt && minutesUntil(fallback.expiresAt) });
   }
 
   await invalidatePlan(guildId);
@@ -256,7 +261,7 @@ export async function syncSubscription(subscription: Stripe.Subscription): Promi
 
   // Une seule annonce : l'accès marqué expiré sort aussi le serveur du cron
   // `access-lifecycle`, qui enverrait sinon un second avis et des rappels.
-  if (!entitled && wasEntitled && (await markAccessExpired(guildId))) {
+  if (!entitled && wasEntitled && !fallback && (await markAccessExpired(guildId))) {
     const type = previous.stripeSubscriptionStatus === 'trialing' ? 'TRIAL' : 'SUBSCRIPTION';
     await announceSubscriptionLost(guildId, type, subscription.status);
   }
@@ -292,13 +297,27 @@ export async function transferSubscription(sourceId: string, targetId: string, u
 
   const [source, target] = await Promise.all([
     prisma.guild.findUnique({ where: { id: sourceId } }),
-    prisma.guild.findUnique({ where: { id: targetId }, select: { stripeCustomerId: true, stripeSubscriptionId: true } }),
+    prisma.guild.findUnique({
+      where: { id: targetId },
+      select: {
+        stripeCustomerId: true,
+        stripeSubscriptionId: true,
+        stripeSubscriptionStatus: true,
+        stripePriceId: true,
+        stripeCancelAtPeriodEnd: true,
+        stripeCurrentPeriodEnd: true,
+        paymentFailedAt: true,
+        billingOwnerId: true,
+        ...DISCORD_COVERAGE_SELECT,
+      },
+    }),
   ]);
   // Un abonnement clos ne se transfère pas : la source a pu recevoir un cadeau, que son passage en FREE effacerait.
   if (!source?.stripeSubscriptionId || !source.stripeCustomerId || !LIVE_STATUSES.has(source.stripeSubscriptionStatus ?? '')) {
     throw new TransferError("Ce serveur n'a pas d'abonnement à transférer.", 404);
   }
-  if (target?.stripeSubscriptionId || target?.stripeCustomerId) {
+  // Un client Stripe existe dès l'ouverture du paiement, même abandonné : seul un abonnement encore vivant bloque.
+  if (LIVE_STATUSES.has(target?.stripeSubscriptionStatus ?? '') || hasDiscordCoverage(target)) {
     throw new TransferError('Le serveur choisi a déjà un abonnement.', 409);
   }
 
@@ -332,7 +351,7 @@ export async function transferSubscription(sourceId: string, targetId: string, u
   } catch (err) {
     logger.error('Billing', `Métadonnées Stripe non mises à jour pour le transfert ${sourceId} -> ${targetId} :`, err);
     await prisma.$transaction([
-      prisma.guild.update({ where: { id: targetId }, data: STRIPE_FIELDS }),
+      prisma.guild.update({ where: { id: targetId }, data: target ?? { ...STRIPE_FIELDS, billingOwnerId: null } }),
       prisma.guild.update({ where: { id: sourceId }, data: { ...moved, billingOwnerId: source.billingOwnerId } }),
     ]);
     // Une mise à jour partielle (client changé, abonnement non) est remise telle quelle.
@@ -347,8 +366,10 @@ export async function transferSubscription(sourceId: string, targetId: string, u
   await syncSubscription(subscription);
 
   const { setGuildPlan } = await import('../system/planService.js');
-  await setGuildPlan(sourceId, 'FREE', `abonnement transféré vers ${targetId}`);
-  await prisma.guild.update({ where: { id: sourceId }, data: { accessExpiredAt: new Date() } });
+  const fallback = await remainingCoverage(sourceId);
+  await setGuildPlan(sourceId, fallback?.plan ?? 'FREE', `abonnement transféré vers ${targetId}`);
+  if (fallback) await grantAccess(sourceId, { type: 'SUBSCRIPTION', durationMinutes: fallback.expiresAt && minutesUntil(fallback.expiresAt) });
+  else await prisma.guild.update({ where: { id: sourceId }, data: { accessExpiredAt: new Date() } });
 
   logger.info('Billing', `Abonnement ${moved.stripeSubscriptionId} transféré de ${sourceId} vers ${targetId}.`);
 }

@@ -30,6 +30,7 @@ let ligne: LigneGuild;
 const ecritures: Array<Record<string, unknown>> = [];
 
 const fauxPrisma = {
+  billingGift: { findFirst: async () => null },
   guild: {
     // Même filtre que le cron : échéance posée, pas encore expirés.
     findMany: mock(async () =>

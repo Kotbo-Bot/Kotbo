@@ -28,6 +28,7 @@ import {
   type Interaction,
 } from 'discord.js';
 import { supportRow } from './utils/supportButton.js';
+import { goodbyeButton } from './services/system/feedbackService.js';
 import { logger } from './utils/logger.js';
 import { installErrorCapture, drainErrors, requeueErrors } from './utils/errorCapture.js';
 import { announceRegressions } from './services/system/errorResolutionService.js';
@@ -111,6 +112,7 @@ import { registerServerTagRoleListener } from './events/serverTagRole.js';
 import { registerBoostTracker } from './events/boostTracker.js';
 import { registerClanListener } from './events/clanEvents.js';
 import { registerEventBusBridge } from './events/eventBusBridge.js';
+import { startDiscordEntitlementSync } from './services/billing/discordEntitlements.js';
 import { registerAnalyticsBusSubscribers } from './modules/analytics.module.js';
 import { registerWorkflowBusSubscribers } from './modules/workflow.module.js';
 import { registerOutgoingWebhookSubscribers } from './services/integrations/outgoingWebhookService.js';
@@ -492,6 +494,7 @@ client.once(Events.ClientReady, async (c) => {
   // events instead of client.on() directly, enabling future split
   // into independent processes (Phase 2).
   registerEventBusBridge(client);
+  startDiscordEntitlementSync(c);
 
   // Persiste les fiches des serveurs connus et ecoute les changements de tag
   // Un par un : lancés ensemble, ces upserts occupaient tout le pool Postgres au démarrage.
@@ -768,8 +771,11 @@ client.on(Events.GuildDelete, (guild) => {
   void announceBotGuildChange(guild.id, 'left');
   if (getCurrentInstance().isDefault) {
     void adoptOrphanedCustomBotGuild(guild.id)
-      .then((adopted) => (adopted ? onGuildHandedToCustomBot(guild.id) : undefined))
-      .catch((err) => logger.warn('CustomBot', `Relais du serveur ${guild.id} impossible :`, err));
+      .catch((err) => {
+        logger.warn('CustomBot', `Relais du serveur ${guild.id} impossible :`, err);
+        return false;
+      })
+      .then((adopted) => (adopted ? onGuildHandedToCustomBot(guild.id) : sendGoodbyeDm(guild)));
   }
 
   // Jusqu'ici, un depart ne laissait que la ligne de journal ci-dessus : aucun
@@ -781,6 +787,27 @@ client.on(Events.GuildDelete, (guild) => {
     metadata: { memberCount: guild.memberCount ?? null, name: guild.name },
   });
 });
+
+/**
+ * MP au propriétaire après un retrait : pourquoi, et peut-on aider. Discord ne dit pas qui a retiré le bot,
+ * et refuse le MP sans serveur en commun : l'envoi est au mieux.
+ */
+async function sendGoodbyeDm(guild: Guild): Promise<void> {
+  // Départ décidé par un admin Kotbo : ne pas demander au propriétaire pourquoi il nous a retirés.
+  if ((guild as Guild & { leftByKotbo?: boolean }).leftByKotbo) return;
+  try {
+    const locale = await resolveGuildLocale(guild.id, guild.preferredLocale);
+    await client.users.send(guild.ownerId, {
+      embeds: [successEmbed(
+        m.y3_index_goodbye_title({}, { locale }),
+        m.y3_index_goodbye_desc({ guild: guild.name }, { locale }),
+      )],
+      components: [supportRow(locale).addComponents(goodbyeButton(guild.id, locale))],
+    });
+  } catch (err) {
+    logger.info('System', `MP de départ non envoyé pour ${guild.id} : ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
 
 /**
  * Enregistre l'arrivee du bot, en distinguant une premiere fois d'un retour.
