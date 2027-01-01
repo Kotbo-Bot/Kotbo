@@ -137,7 +137,8 @@ async function execute(interaction: ChatInputCommandInteraction) {
         });
       }
 
-      await targetChannel.send({ embeds: [embed], allowedMentions });
+      // Un embed ne notifie personne sur Discord : converti en conteneur, il le ferait.
+      await targetChannel.send({ embeds: [embed], allowedMentions: { parse: [] } });
     } else {
       // Mode message simple : texte brut
       await targetChannel.send({ content: message, allowedMentions });

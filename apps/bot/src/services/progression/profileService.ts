@@ -255,7 +255,7 @@ export async function getStaffProfileSnapshot(guildId: string, userId: string): 
         module: 'Staff Management',
         OR: [
           { details: { contains: staffMember.userId } },
-          { action: { contains: 'grade', mode: 'insensitive' } },
+          { details: { contains: staffMember.id } },
         ],
       },
       orderBy: { dateIso: 'desc' },

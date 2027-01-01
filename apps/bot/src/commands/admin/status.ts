@@ -10,7 +10,7 @@ import prisma from '../../utils/db.js';
 import { separator, v2Message } from '@arcscord/components';
 import { getCommandMetadata, getEffectiveLocale, type BotLocale } from '../../utils/i18n.js';
 import * as m from '../../lib/paraglide/messages.js';
-import { fetchExternal } from '../../utils/http.js';
+import { fetchPublicStatus, WebhookUrlError } from '../../services/integrations/outgoingWebhookSecurity.js';
 
 function getStatusEmoji(code: number): string {
   if (code >= 200 && code < 300) return E.success;
@@ -79,7 +79,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
   let url: URL;
   try {
     // Ajoute le protocole s'il manque
-    const urlStr = urlInput.startsWith('http') ? urlInput : `https://${urlInput}`;
+    const urlStr = /^https?:\/\//i.test(urlInput) ? urlInput : `https://${urlInput}`;
     url = new URL(urlStr);
   } catch {
     await interaction.reply(v2Message(
@@ -89,46 +89,38 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     return;
   }
 
+  // Le site a cinq secondes pour répondre, Discord n'en laisse que trois.
+  await interaction.deferReply();
+
   try {
     const startTime = Date.now();
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 5000);
-
-    const response = await fetchExternal(url.toString(), {
-      method: 'GET',
-      signal: controller.signal,
-      redirect: 'follow',
-    });
-
-    clearTimeout(timeoutId);
+    const status = await fetchPublicStatus(url, AbortSignal.timeout(5000));
     const latency = Date.now() - startTime;
 
-    const emoji = getStatusEmoji(response.status);
-    const label = getStatusLabel(response.status, locale);
+    const emoji = getStatusEmoji(status);
+    const label = getStatusLabel(status, locale);
 
-    await interaction.reply(v2Message(
+    await interaction.editReply(v2Message(
       kotboContainer({
         color: 'info',
         title: `${E.link} ${m.x1_status_title({}, { locale })}`,
         fields: [
           separator({ divider: true, spacing: 'small' }),
           `${m.x1_status_url({}, { locale })}\n${url.hostname}`,
-          `${m.x1_status_http_code({}, { locale })}\n${emoji} **${response.status}** ${label}`,
+          `${m.x1_status_http_code({}, { locale })}\n${emoji} **${status}** ${label}`,
           `${m.x1_status_latency({}, { locale })}\n${E.clock} ${latency}ms`,
         ],
       }),
     ));
   } catch (error) {
-    const isTimeout = error instanceof Error && error.name === 'AbortError';
+    const isTimeout = error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError');
     const message = isTimeout
       ? m.x1_status_timeout({}, { locale })
-      : error instanceof Error
-        ? error.message
+      : error instanceof WebhookUrlError
+        ? m.x1_status_private_address({}, { locale })
         : m.x1_status_connect_fail({}, { locale });
 
-    await interaction.reply(v2Message(
-      { flags: MessageFlags.Ephemeral },
+    await interaction.editReply(v2Message(
       errorContainer(m.x1_status_conn_error_title({}, { locale }), message),
     ));
   }

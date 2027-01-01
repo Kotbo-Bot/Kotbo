@@ -10,6 +10,7 @@
  */
 import crypto from 'node:crypto';
 import { lookup } from 'node:dns/promises';
+import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import { UserFacingError } from '../../utils/userFacingError.js';
@@ -214,6 +215,32 @@ export function guardedLookup(
       callback(null, addresses[0].address, addresses[0].family);
     })
     .catch((err: unknown) => callback(err instanceof Error ? err : new Error(String(err))));
+}
+
+function requestStatus(url: URL, signal: AbortSignal): Promise<{ status: number; location?: string }> {
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  // Une adresse écrite en chiffres ne passe pas par `guardedLookup`.
+  if (!/^https?:$/.test(url.protocol) || (net.isIP(host) && isPrivateAddress(host))) {
+    return Promise.reject(new WebhookUrlError('Cette adresse pointe vers un réseau interne.'));
+  }
+  return new Promise((resolve, reject) => {
+    const client = url.protocol === 'https:' ? https : http;
+    const req = client.get(url, { lookup: guardedLookup as never, signal, headers: { 'user-agent': 'Kotbo' } }, (res) => {
+      resolve({ status: res.statusCode ?? 0, location: res.headers.location });
+      req.destroy();
+    });
+    req.on('error', reject);
+  });
+}
+
+/** Code HTTP d'une adresse publique, redirections suivies : chaque étape est jugée comme la première. */
+export async function fetchPublicStatus(url: URL, signal: AbortSignal, maxRedirects = 5): Promise<number> {
+  let target = url;
+  for (let hop = 0; ; hop += 1) {
+    const { status, location } = await requestStatus(target, signal);
+    if (status < 300 || status >= 400 || !location || hop >= maxRedirects) return status;
+    target = new URL(location, target);
+  }
 }
 
 const MAX_PINNED_RESPONSE_BYTES = 64 * 1024;

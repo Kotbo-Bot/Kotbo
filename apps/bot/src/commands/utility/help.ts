@@ -214,13 +214,22 @@ function buildHomeView(commands: SlashCommandDefinition[], locale: Locale) {
   );
 }
 
+/** Une ligne par commande, arrêtée avant les 4000 caractères que Discord accepte par message. */
+export function commandLines(commands: { name: string; description: string }[], locale: Locale, max = 3400): string {
+  const lines = commands.map((c) => `${E.arrow} \`/${c.name}\` - ${c.description}`);
+  let length = 0;
+  const shown = lines.findIndex((line) => (length += line.length + 1) > max);
+  if (shown === -1) return lines.join('\n');
+  return [...lines.slice(0, shown), m.help_commands_more({ count: lines.length - shown }, { locale })].join('\n');
+}
+
 function buildCategoryView(commands: SlashCommandDefinition[], categoryId: CategoryId, locale: Locale) {
   const id = CATEGORY_IDS.includes(categoryId) ? categoryId : CATEGORY_IDS[0];
   const catCmds = commands.filter(c => getCommandCategory(c.data.name) === id).sort((a, b) => a.data.name.localeCompare(b.data.name));
   const accentColor = CATEGORY_COLORS[id];
 
   const cmdList = catCmds.length > 0
-    ? catCmds.map(c => `${E.arrow} \`/${c.data.name}\` - ${c.data.description}`).join('\n')
+    ? commandLines(catCmds.map((c) => c.data), locale)
     : m.help_no_commands_in_category({}, { locale });
 
   const selectCategory = new StringSelectMenuBuilder()
@@ -238,8 +247,8 @@ function buildCategoryView(commands: SlashCommandDefinition[], categoryId: Categ
     rows.push(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(selectCommand));
   }
 
-  const homeBtn = new ButtonBuilder().setCustomId('help_home').setLabel('Accueil').setEmoji('🏠').setStyle(ButtonStyle.Primary);
-  const searchBtn = new ButtonBuilder().setCustomId('help_search').setLabel('Rechercher').setEmoji('🔍').setStyle(ButtonStyle.Success);
+  const homeBtn = new ButtonBuilder().setCustomId('help_home').setLabel(m.help_btn_home({}, { locale })).setEmoji('🏠').setStyle(ButtonStyle.Primary);
+  const searchBtn = new ButtonBuilder().setCustomId('help_search').setLabel(m.help_btn_search({}, { locale })).setEmoji('🔍').setStyle(ButtonStyle.Success);
   rows.push(new ActionRowBuilder<ButtonBuilder>().addComponents(homeBtn, searchBtn));
 
   return v2Message(
@@ -308,7 +317,7 @@ function buildCommandView(commands: SlashCommandDefinition[], commandName: strin
         `**${E.info} ${m.help_label_syntax({}, { locale })}**\n${syntax}`,
         `**${E.settings} ${m.help_label_options({}, { locale })}**\n${optionsTree}`,
       ],
-      footerOverwrite: `-# ${m.help_footer_detail({}, { locale })}`,
+      footerOverwrite: m.help_footer_detail({}, { locale }),
     }),
     ...rows,
   );

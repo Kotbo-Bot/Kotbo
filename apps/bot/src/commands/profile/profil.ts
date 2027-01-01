@@ -90,7 +90,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
 
     const currentRoleTime = Date.now() - targetStaff.currentRoleStartedAt.getTime();
     const activeTesting = detailStats.testingPeriods.find((p) => p.status === 'ONGOING') ?? detailStats.testingPeriods[0] ?? null;
-    const latestGradeChange = snapshot?.gradeHistory?.[0] ?? null;
+    const latestGradeChange = snapshot?.gradeHistory?.find((entry) => /grade/i.test(entry.action)) ?? null;
     const recentWarnings = snapshot?.warnings?.slice(0, 5) ?? [];
     const recentNotes = snapshot?.notesAbout?.slice(0, 5) ?? [];
     const recentActivity = snapshot?.activities?.slice(0, 5) ?? [];

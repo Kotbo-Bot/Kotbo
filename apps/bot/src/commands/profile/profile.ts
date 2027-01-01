@@ -146,6 +146,13 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     return;
   }
 
+  // Le profil garde les identifiants des rôles, pas leurs noms.
+  const roleNames = profile.rolesSnapshot
+    .flatMap((id) => interaction.guild?.roles.cache.get(id) ?? [])
+    .filter((role) => role.id !== guildId)
+    .sort((a, b) => b.position - a.position)
+    .map((role) => role.name);
+
   // Card mode (image)
   if (style === 'card') {
     let rankData: { level: number; xp: number; rank: number } | null = null;
@@ -165,7 +172,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       xp: rankData?.xp,
       rank: rankData?.rank,
       joinedAt: formatDate(profile.guildJoinedAt, locale),
-      roles: profile.rolesSnapshot.slice(0, 10),
+      roles: roleNames.slice(0, 10),
       booster: boosterLabel,
       curve: await getGuildLevelCurve(guildId),
       locale: await getEffectiveLocale(interaction),
@@ -195,8 +202,8 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     ? m.x1_profile_invite_code({inviter: snapshot.invite.inviterTag ?? snapshot.invite.inviterId ?? m.x1_profile_unknown({}, { locale }), code: snapshot.invite.inviteCode ?? '-'}, { locale })
     : m.x1_profile_no_invite({}, { locale });
 
-  const roles = profile.rolesSnapshot.length > 0
-    ? truncate(profile.rolesSnapshot.map(r => `\`${r}\``).join(' '), 900)
+  const roles = roleNames.length > 0
+    ? truncate(roleNames.map(r => `\`${r}\``).join(' '), 900)
     : m.x1_profile_no_roles({}, { locale });
 
   const eventHistory = snapshot.eventParticipations.length > 0
@@ -211,7 +218,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     [
       `**${E.stats}** ${m.x1_profile_overview({}, { locale })}`,
       `${E.dot} ${m.x1_profile_discord({id: profile.userId}, { locale })}`,
-      `${E.dot} ${m.x1_profile_roles_count({n: profile.rolesSnapshot.length}, { locale })}`,
+      `${E.dot} ${m.x1_profile_roles_count({n: roleNames.length}, { locale })}`,
     ].join('\n'),
     [
       `**${E.xp}** ${m.x1_profile_activity({}, { locale })}`,

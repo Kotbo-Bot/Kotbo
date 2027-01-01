@@ -9,6 +9,8 @@
 import { type Collection, type Message, PermissionFlagsBits } from 'discord.js';
 import { BucketZoner } from '../analytics/zonedBuckets.js';
 import { resolveGuildTimezone } from '../../utils/timezone.js';
+import { resolveGuildLocale } from '../../utils/i18n.js';
+import * as m from '../../lib/paraglide/messages.js';
 
 const IMAGE_URL = /https?:\/\/\S+\.(?:png|jpe?g|gif|webp|avif)(?:\?\S*)?(?:\s|$)/i;
 const NOTICE_MS = 6000;
@@ -52,15 +54,16 @@ export async function handleImageOfDayMessage(message: Message, guildId: string)
   // Le staff peut annoncer un thème ou répondre sans être filtré.
   if (message.member?.permissionsIn(message.channelId).has(PermissionFlagsBits.ManageMessages)) return;
 
+  const locale = await resolveGuildLocale(guildId, message.guild?.preferredLocale);
   if (!hasImage(message)) {
     await message.delete().catch(() => null);
-    await notify(message, `❌ ${message.author}, ici on ne poste qu'une image : ton image du jour.`);
+    await notify(message, m.fun_image_only({ user: `${message.author}` }, { locale }));
     return;
   }
 
   const zoner = new BucketZoner(await resolveGuildTimezone(guildId));
   if (await alreadyPostedToday(message, zoner, zoner.fromDate(message.createdAt).dateKey)) {
     await message.delete().catch(() => null);
-    await notify(message, `❌ ${message.author}, tu as déjà posté ton image du jour. Reviens demain !`);
+    await notify(message, m.fun_image_already({ user: `${message.author}` }, { locale }));
   }
 }

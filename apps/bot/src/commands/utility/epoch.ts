@@ -45,7 +45,8 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     } else if (/^\d{4}-\d{2}-\d{2}$/.test(input)) {
       // Date format YYYY-MM-DD: convert to timestamp
       const date = new Date(`${input}T00:00:00Z`);
-      if (Number.isNaN(date.getTime())) {
+      // JavaScript reporte un 30 février au 1er mars au lieu de le refuser.
+      if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== input) {
         await interaction.reply({
           embeds: [errorEmbed(m.b1_epoch_invalid_date_title({}, { locale }), m.b1_epoch_invalid_date_desc({}, { locale }))],
           flags: 64,

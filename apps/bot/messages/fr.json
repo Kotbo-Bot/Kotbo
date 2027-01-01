@@ -11173,5 +11173,10 @@
   "rpg_sell_ambiguous": "Plusieurs objets correspondent : {names}. Tapez le nom complet.",
   "rpg_hub_admin_member_placeholder": "@membre ou ID",
   "tower_refused_no_team": "Cette récompense donne des points d'équipe : rejoignez d'abord un clan ou une guilde du serveur.",
-  "rpg_team_count_failed": "Discord n'a pas donné l'effectif de votre équipe. Réessayez dans un instant : votre énergie n'a pas été dépensée."
+  "rpg_team_count_failed": "Discord n'a pas donné l'effectif de votre équipe. Réessayez dans un instant : votre énergie n'a pas été dépensée.",
+  "x1_status_private_address": "Cette adresse n'est pas publique : elle ne peut pas être vérifiée.",
+  "fun_image_only": "❌ {user}, ici on ne poste qu'une image : ton image du jour.",
+  "fun_image_already": "❌ {user}, tu as déjà posté ton image du jour. Reviens demain !",
+  "dc_already_linked": "ℹ️ Ces deux comptes sont déjà liés : il n'y a rien à valider.",
+  "help_commands_more": "-# … et {count} autre(s) : retrouvez-les avec le bouton de recherche."
 }
