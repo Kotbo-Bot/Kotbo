@@ -1427,6 +1427,7 @@ export const API_ERRORS_EN: Readonly<Record<string, string>> = {
   'Traitement en échec': 'Processing failed',
   'Facturation non configurée sur cette instance': 'Billing isn\'t configured on this instance',
   'Ce serveur a déjà un abonnement en cours : gère-le depuis le portail de facturation': 'This server already has an active subscription: manage it from the billing portal',
+  'Ce serveur a déjà Plus par un abonnement Discord : résilie-le d\'abord dans Discord': 'This server already has Plus through a Discord subscription: cancel it in Discord first',
   'Le parrainage s\'applique à une première souscription : ce serveur ou ton compte en a déjà profité': 'Referrals apply to a first subscription: this server or your account has already used one',
   'Ce serveur n\'a jamais souscrit d\'abonnement': 'This server has never had a subscription',
   'Kotbo n\'est pas présent sur ce serveur : invitez-le avant de lui offrir une offre': 'Kotbo isn\'t on this server: invite it before gifting a plan',
