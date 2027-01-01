@@ -45,11 +45,13 @@ const grantAccess = mock(async (_guildId: string, _grant: { durationMinutes?: nu
   row = { ...row, accessExpiredAt: null };
 });
 const announceAccessEnded = mock(async () => {});
+const sendBillingNotice = mock(async () => true);
 mockModule('../../utils/db', { default: fakePrisma, prisma: fakePrisma, prismaRead: fakePrisma });
 mockModule('../../services/system/planService', { setGuildPlan });
 mockModule('../../services/system/accessService', {
   grantAccess,
   announceAccessEnded,
+  sendBillingNotice,
   markAccessExpired: async () => {
     if (row?.accessExpiredAt) return false;
     row = { ...row, accessExpiredAt: new Date() };
@@ -57,6 +59,7 @@ mockModule('../../services/system/accessService', {
   },
   minutesUntil: (date: Date) => Math.ceil((date.getTime() - Date.now()) / 60_000),
 });
+mockModule('../../api/shared/core', { getDashboardOrigin: () => 'https://kotbo.test' });
 mockModule('../../services/core/onboardingGate', { markOnboardingComplete: async () => {} });
 
 const { catchUpDiscordEntitlements, syncDiscordEntitlement } = await import('../../services/billing/discordEntitlements.js');
@@ -71,6 +74,7 @@ beforeEach(() => {
   setGuildPlan.mockClear();
   grantAccess.mockClear();
   announceAccessEnded.mockClear();
+  sendBillingNotice.mockClear();
 });
 
 describe('achat de Plus sur Discord', () => {
@@ -109,6 +113,14 @@ describe('achat de Plus sur Discord', () => {
 
     expect(row).toMatchObject({ plan: 'PRO', discordEntitlementId: null });
     expect(setGuildPlan).not.toHaveBeenCalled();
+  });
+
+  test('un achat en plus de Stripe prévient le payeur une seule fois', async () => {
+    row = { plan: 'PLUS', stripeSubscriptionStatus: 'active', accessExpiredAt: null };
+    await sync();
+    await sync();
+
+    expect(sendBillingNotice).toHaveBeenCalledTimes(1);
   });
 
   test("la fin d'un autre achat ne coupe pas celui qui couvre", async () => {

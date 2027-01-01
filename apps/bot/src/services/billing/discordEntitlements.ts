@@ -7,9 +7,11 @@
  * donc la réactivité, et le rattrapage (démarrage, puis chaque heure) la justesse.
  */
 import { DiscordAPIError, Events, RESTJSONErrorCodes, type Client, type Entitlement } from 'discord.js';
+import { getDashboardOrigin } from '../../api/shared/core.js';
+import * as m from '../../lib/paraglide/messages.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
-import { announceAccessEnded, grantAccess, markAccessExpired, minutesUntil } from '../system/accessService.js';
+import { announceAccessEnded, grantAccess, markAccessExpired, minutesUntil, sendBillingNotice } from '../system/accessService.js';
 import { setGuildPlan } from '../system/planService.js';
 import { DISCORD_COVERAGE_SELECT, hasDiscordCoverage } from './discordCoverage.js';
 import { ENTITLING_STATUSES } from './entitlingStatuses.js';
@@ -34,12 +36,19 @@ export async function syncDiscordEntitlement(client: Client, entitlement: Entitl
 
   const row = await prisma.guild.findUnique({
     where: { id: guildId },
-    select: { ...DISCORD_COVERAGE_SELECT, plan: true, accessExpiredAt: true, stripeSubscriptionStatus: true },
+    select: {
+      ...DISCORD_COVERAGE_SELECT,
+      plan: true,
+      accessExpiredAt: true,
+      stripeSubscriptionStatus: true,
+      stripeCancelAtPeriodEnd: true,
+      billingOwnerId: true,
+    },
   });
   // Stripe garde la main sur l'offre et l'échéance tant qu'il couvre le serveur ;
   // un accord sur mesure passe aussi avant l'offre Plus.
-  const coveredElsewhere =
-    (ENTITLING_STATUSES.has(row?.stripeSubscriptionStatus ?? '') && !row?.accessExpiredAt) || row?.plan === 'CUSTOM';
+  const paidByStripe = ENTITLING_STATUSES.has(row?.stripeSubscriptionStatus ?? '') && !row?.accessExpiredAt;
+  const coveredElsewhere = paidByStripe || row?.plan === 'CUSTOM';
   const isCurrent = row?.discordEntitlementId === id;
 
   if (!entitlement.deleted && (!endsAt || endsAt.getTime() > Date.now())) {
@@ -53,6 +62,15 @@ export async function syncDiscordEntitlement(client: Client, entitlement: Entitl
 
     const data = { discordEntitlementId: id, discordEntitlementEndsAt: endsAt, activatedViaStaffLink: false };
     await prisma.guild.upsert({ where: { id: guildId }, update: data, create: { id: guildId, ...data } });
+    // Discord ne permet pas de refuser l'achat : on prévient le payeur par carte, une fois par achat.
+    if (!isCurrent && paidByStripe && !row?.stripeCancelAtPeriodEnd) {
+      await sendBillingNotice(client, guildId, row?.billingOwnerId ?? null, (locale, name) => ({
+        title: m.bill_notice_double_title({}, { locale }),
+        body: m.bill_notice_double_body({ guild: name }, { locale }),
+        payUrl: null,
+        manage: { label: m.bill_notice_double_manage({}, { locale }), url: `${getDashboardOrigin()}/billing` },
+      }));
+    }
     if (coveredElsewhere) return;
 
     await setGuildPlan(guildId, 'PLUS', `abonnement Discord ${id}`);

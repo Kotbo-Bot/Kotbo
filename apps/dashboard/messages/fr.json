@@ -17749,6 +17749,7 @@
   "bill_switch_to": "Passer à {plan}",
   "bill_discord_active": "Abonnement pris sur Discord. La personne qui l'a acheté le gère dans ses paramètres Discord, rubrique Abonnements.",
   "bill_discord_ending": "Abonnement pris sur Discord, actif jusqu'au {date}.",
+  "bill_discord_double": "Ce serveur paie Plus deux fois : par carte et sur Discord. Résilie l'un des deux abonnements.",
   "bill_change_plan": "Changer d'offre",
   "bill_in_agreement": "Compris dans ton accord",
   "bill_lower_plan": "Offre inférieure",
