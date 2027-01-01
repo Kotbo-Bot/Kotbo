@@ -17559,6 +17559,7 @@
   "bill_switch_to": "Switch to {plan}",
   "bill_discord_active": "Subscribed through Discord. Whoever bought it manages it in their Discord settings, under Subscriptions.",
   "bill_discord_ending": "Subscribed through Discord, active until {date}.",
+  "bill_discord_double": "This server is paying for Plus twice: by card and on Discord. Cancel one of the two subscriptions.",
   "bill_change_plan": "Change plan",
   "bill_in_agreement": "Included in your agreement",
   "bill_lower_plan": "Lower plan",

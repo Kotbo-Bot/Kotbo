@@ -430,6 +430,9 @@
                 ? m.bill_discord_ending({ date: formatDate(status.discordSubscription.endsAt) })
                 : m.bill_discord_active()}
             </p>
+            {#if status.hasLiveSubscription && !status.cancelAtPeriodEnd && !status.discordSubscription.endsAt}
+              <p role="alert" class="text-body-sm text-on-warning-container">{m.bill_discord_double()}</p>
+            {/if}
           {/if}
         </div>
 
