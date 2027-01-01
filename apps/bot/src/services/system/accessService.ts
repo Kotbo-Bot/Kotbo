@@ -619,14 +619,17 @@ export async function expireAccess(client: Client, guildId: string): Promise<voi
 
   const { setGuildPlan } = await import('./planService.js');
 
-  // Fin d'un abonnement alors qu'un cadeau court encore : le serveur le retrouve.
-  const guild = await prisma.guild.findUnique({ where: { id: guildId }, select: { stripeSubscriptionStatus: true } });
-  if (ENTITLING_STATUSES.has(guild?.stripeSubscriptionStatus ?? '')) {
-    const { runningGift } = await import('../billing/runningGift.js');
-    const gift = await runningGift(guildId);
-    if (gift) {
-      await setGuildPlan(guildId, gift.plan, 'reprise du cadeau après un abonnement');
-      await grantAccess(guildId, { type: 'SUBSCRIPTION', durationMinutes: minutesUntil(gift.expiresAt) });
+  // Fin d'un abonnement alors qu'un achat Discord ou un cadeau court encore : le serveur le retrouve.
+  const guild = await prisma.guild.findUnique({
+    where: { id: guildId },
+    select: { stripeSubscriptionStatus: true, discordEntitlementId: true },
+  });
+  if (ENTITLING_STATUSES.has(guild?.stripeSubscriptionStatus ?? '') || guild?.discordEntitlementId) {
+    const { remainingCoverage } = await import('../billing/discordCoverage.js');
+    const fallback = await remainingCoverage(guildId);
+    if (fallback) {
+      await setGuildPlan(guildId, fallback.plan, 'reprise de la couverture restante');
+      await grantAccess(guildId, { type: 'SUBSCRIPTION', durationMinutes: fallback.expiresAt && minutesUntil(fallback.expiresAt) });
       return;
     }
   }

@@ -158,12 +158,13 @@ export async function redeemActivationCode(guildId: string, code: string): Promi
 export async function revokeCodeAccess(guildId: string): Promise<boolean> {
   const guild = await prisma.guild.findUnique({
     where: { id: guildId },
-    select: { stripeSubscriptionStatus: true },
+    select: { stripeSubscriptionStatus: true, discordEntitlementId: true, discordEntitlementEndsAt: true },
   });
   if (!guild) return false;
 
   const { ENTITLING_STATUSES } = await import('../services/billing/entitlingStatuses.js');
-  const paying = ENTITLING_STATUSES.has(guild.stripeSubscriptionStatus ?? '');
+  const { hasDiscordCoverage } = await import('../services/billing/discordCoverage.js');
+  const paying = ENTITLING_STATUSES.has(guild.stripeSubscriptionStatus ?? '') || hasDiscordCoverage(guild);
 
   await prisma.guild.update({
     where: { id: guildId },

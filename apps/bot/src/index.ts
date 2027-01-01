@@ -112,6 +112,7 @@ import { registerServerTagRoleListener } from './events/serverTagRole.js';
 import { registerBoostTracker } from './events/boostTracker.js';
 import { registerClanListener } from './events/clanEvents.js';
 import { registerEventBusBridge } from './events/eventBusBridge.js';
+import { startDiscordEntitlementSync } from './services/billing/discordEntitlements.js';
 import { registerAnalyticsBusSubscribers } from './modules/analytics.module.js';
 import { registerWorkflowBusSubscribers } from './modules/workflow.module.js';
 import { registerOutgoingWebhookSubscribers } from './services/integrations/outgoingWebhookService.js';
@@ -493,6 +494,7 @@ client.once(Events.ClientReady, async (c) => {
   // events instead of client.on() directly, enabling future split
   // into independent processes (Phase 2).
   registerEventBusBridge(client);
+  startDiscordEntitlementSync(c);
 
   // Persiste les fiches des serveurs connus et ecoute les changements de tag
   // Un par un : lancés ensemble, ces upserts occupaient tout le pool Postgres au démarrage.
