@@ -11,6 +11,7 @@ import { getDashboardOrigin } from '../../api/shared/core.js';
 import * as m from '../../lib/paraglide/messages.js';
 import prisma from '../../utils/db.js';
 import { logger } from '../../utils/logger.js';
+import { sendDiscordCancellationDm } from '../system/feedbackService.js';
 import { announceAccessEnded, grantAccess, markAccessExpired, minutesUntil, sendBillingNotice } from '../system/accessService.js';
 import { setGuildPlan } from '../system/planService.js';
 import { DISCORD_COVERAGE_SELECT, hasDiscordCoverage } from './discordCoverage.js';
@@ -27,7 +28,7 @@ function plusSkuId(client: Client): string | null {
   return process.env.DISCORD_PLUS_SKU_ID || (client.application?.id === KOTBO_APP_ID ? KOTBO_PLUS_SKU_ID : null);
 }
 
-export type EntitlementState = { id: string; guildId: string | null; deleted: boolean; endsAt: Date | null };
+export type EntitlementState = { id: string; guildId: string | null; deleted: boolean; endsAt: Date | null; userId?: string | null };
 
 /** Aligne un serveur sur un achat Discord. Idempotent : le rejouer ne change rien. */
 export async function syncDiscordEntitlement(client: Client, entitlement: EntitlementState): Promise<void> {
@@ -50,6 +51,10 @@ export async function syncDiscordEntitlement(client: Client, entitlement: Entitl
   const paidByStripe = ENTITLING_STATUSES.has(row?.stripeSubscriptionStatus ?? '') && !row?.accessExpiredAt;
   const coveredElsewhere = paidByStripe || row?.plan === 'CUSTOM';
   const isCurrent = row?.discordEntitlementId === id;
+  // Première date de fin connue pour l'achat en cours : il ne sera pas reconduit.
+  if (isCurrent && !row?.discordEntitlementEndsAt && (endsAt || entitlement.deleted)) {
+    await sendDiscordCancellationDm(client, guildId, entitlement.userId ?? null);
+  }
 
   if (!entitlement.deleted && (!endsAt || endsAt.getTime() > Date.now())) {
     // Deux achats pour un même serveur : celui qui couvre le plus longtemps reste.
@@ -100,7 +105,7 @@ export async function syncDiscordEntitlement(client: Client, entitlement: Entitl
 }
 
 function toState(entitlement: Entitlement): EntitlementState {
-  return { id: entitlement.id, guildId: entitlement.guildId, deleted: entitlement.deleted, endsAt: entitlement.endsAt ?? null };
+  return { id: entitlement.id, guildId: entitlement.guildId, deleted: entitlement.deleted, endsAt: entitlement.endsAt ?? null, userId: entitlement.userId };
 }
 
 /** Relit tous les achats en cours, puis chaque achat connu qui n'y figure plus. */
