@@ -20,6 +20,7 @@ describe('panneau admin /rpg : fixer une statistique', () => {
     const reply = mock(async (_: { embeds: EmbedBuilder[] }) => {});
     const interaction = {
       guildId: 'g',
+      guildLocale: 'fr',
       user: { id: '1' },
       memberPermissions: new PermissionsBitField(PermissionFlagsBits.Administrator),
       fields: { getTextInputValue: (champ: string) => (champ === 'membre' ? '200000000000000001' : '-500') },
