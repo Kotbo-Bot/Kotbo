@@ -3,6 +3,7 @@
  * prendre en charge, rouvrir, supprimer. Chacune passe par `logTicketEvent`, d'où partent
  * le salon de logs et les webhooks sortants.
  */
+import { getPublicUrl } from '../../utils/publicUrl.js';
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, TextChannel, type Client, type Guild, type ThreadChannel } from 'discord.js';
 import type { Ticket } from '@prisma/client';
 import prisma from '../../utils/db.js';
@@ -289,7 +290,7 @@ export async function deleteTicket(client: Client, ticket: Ticket, actor: Ticket
     throw new UserFacingError(m.tkl_err_changed({}, { locale }));
   }
 
-  const url = transcript ? `${(process.env.DASHBOARD_URL || 'http://localhost:5173').replace(/\/$/, '')}/transcripts/${transcript.id}` : null;
+  const url = transcript ? `${getPublicUrl()}/transcripts/${transcript.id}` : null;
   if (guildConfig) {
     await logTicketEvent(client, guildConfig, 'DELETED', current, actor, url ?? undefined);
     const recipients = url ? transcriptDmRecipients(current, guildConfig, actor.id) : new Set<string>();

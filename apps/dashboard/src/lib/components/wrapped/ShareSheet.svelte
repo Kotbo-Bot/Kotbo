@@ -3,6 +3,7 @@
    * Feuille de partage : interrupteur « public » (lien révocable), copie du lien (affiche ou mosaïque pour le
    * Wrapped serveur), images 1080×1920. L'export vidéo est annoncé « bientôt ».
    */
+  import { publicOrigin } from '../../publicPaths';
   import type { WrappedShareState } from '@kotbo/contracts';
   import { Button, ListGroup, ListRow, Modal, Segmented, ToggleSwitch } from '../ui';
   import { m } from '../../i18n';
@@ -101,7 +102,7 @@
   const isPublic = $derived(kind === 'server' ? Boolean(visibility?.publicEnabled) : Boolean(share?.shared));
   const link = $derived(
     kind === 'server'
-      ? (guildId ? sharePageUrl(window.location.origin, { type: 'server', guildId }, layout) : '')
+      ? (guildId ? sharePageUrl(publicOrigin(), { type: 'server', guildId }, layout) : '')
       : share?.token ? shareUrl(share.token) : '',
   );
   const canSend = $derived(canShare && Boolean(guildId) && (kind === 'member' || kind === 'server'));

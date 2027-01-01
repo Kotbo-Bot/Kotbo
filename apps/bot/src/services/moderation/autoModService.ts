@@ -1,3 +1,4 @@
+import { toPublicUrl } from '../../utils/publicUrl.js';
 import { staffOnly } from '../staff/staffScope.js';
 import { joinFieldEntries } from '../../utils/embeds.js';
 import { type AutoModerationActionExecution, type AutoModerationActionOptions, Message, PermissionFlagsBits, EmbedBuilder, Client, PartialMessage, User, Role, Collection, AuditLogEvent, AutoModerationRuleTriggerType, AutoModerationRuleEventType, AutoModerationActionType, AutoModerationRuleKeywordPresetType, GuildMember, type Guild, type TextChannel } from 'discord.js';
@@ -1146,7 +1147,7 @@ async function applySanction(message: Message, action: string, reason: string, c
       const transcript = await generateTranscriptFromMessages(message.channel as TextChannel, [message]);
       const { getDashboardUrl } = await import('../../api/shared.js');
       const dashboardUrl = getDashboardUrl();
-      const transcriptUrl = `${dashboardUrl}${transcript.url}`;
+      const transcriptUrl = `${toPublicUrl(dashboardUrl)}${transcript.url}`;
       evidenceLinks.push(transcriptUrl);
     } catch (err) {
       logger.warn('AutoModService', 'Impossible de générer la transcription pour le message de preuve :', err);

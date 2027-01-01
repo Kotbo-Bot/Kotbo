@@ -1,4 +1,5 @@
 /** Outils MCP - write sanctions (permission WRITE_SANCTIONS). */
+import { getPublicUrl } from '../../../utils/publicUrl.js';
 import { releaseJail } from '../../../services/moderation/jailService.js';
 import { generateTranscriptFromMessages } from '../../../services/features/transcriptService.js';
 import { decideAppeal, ensureDefaultAppealForm, getAppealConfig, requestAppealInfo, sendPreActionAppealDM, upsertAppealConfig } from '../../../services/moderation/banAppealService.js';
@@ -585,7 +586,7 @@ export function registerWriteSanctionsTools(ctx: McpToolContext) {
             return err(`Maximum ${MAX_EVIDENCE_MESSAGES} messages par import`);
           }
 
-          const dashboardUrl = process.env.DASHBOARD_URL || 'http://localhost:5173';
+          const dashboardUrl = getPublicUrl();
           const results: Array<{ channelId: string; channelName: string; url: string; count: number }> = [];
           const errors: Array<{ channel: string; error: string }> = [];
 

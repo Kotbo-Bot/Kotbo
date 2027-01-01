@@ -4,6 +4,7 @@
   et lien vers la page publique.
 -->
 <script lang="ts">
+  import { publicOrigin } from '../../publicPaths';
   import { MessageList } from '@arcscord/discord-ui-svelte';
   import { m, dateLocale } from '../../i18n';
   import { searchHighlight } from '../../actions/searchHighlight';
@@ -90,7 +91,7 @@
 
   async function copyLink(target: TranscriptSummary) {
     try {
-      await navigator.clipboard.writeText(`${location.origin}/transcripts/${target.id}`);
+      await navigator.clipboard.writeText(`${publicOrigin()}/transcripts/${target.id}`);
       toast.success(m.tkr2_link_copied());
     } catch {
       toast.error(m.tkr2_link_copy_failed());

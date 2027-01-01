@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { publicOrigin } from '../../publicPaths';
   import Papicon from '../Papicon.svelte';
   import DiscordEvidencePicker from './DiscordEvidencePicker.svelte';
   import TranscriptAttachPicker from './TranscriptAttachPicker.svelte';
@@ -54,8 +55,8 @@
     const linkToRemove = normalized[index];
 
     // Si c'est un fichier uploade en base, on le supprime de la base pour liberer de l'espace de stockage
-    const prefix = `${window.location.origin}/sanction-evidence/`;
-    if (linkToRemove && linkToRemove.startsWith(prefix)) {
+    const prefix = [window.location.origin, publicOrigin()].map((origin) => `${origin}/sanction-evidence/`).find((p) => linkToRemove?.startsWith(p));
+    if (linkToRemove && prefix) {
       const fileId = linkToRemove.substring(prefix.length).split('?')[0];
       try {
         await deleteEvidenceFile(fileId, guildId);
@@ -95,7 +96,7 @@
 
         const res = await uploadEvidenceFile(file.name, file.type, base64Data, sanctionId, guildId);
         if (res && res.id) {
-          const fileUrl = `${window.location.origin}/sanction-evidence/${res.id}`;
+          const fileUrl = `${publicOrigin()}/sanction-evidence/${res.id}`;
           const currentLinks = normalizeEvidenceLinks(links, false).filter(l => l.trim().length > 0);
           links = [...currentLinks, fileUrl];
         }

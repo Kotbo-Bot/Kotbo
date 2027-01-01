@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { publicOrigin } from '../../publicPaths';
   import { untrack } from 'svelte';
   import Modal from '../Modal.svelte';
   import Papicon from '../Papicon.svelte';
@@ -37,7 +38,7 @@
   }
 
   function selectTranscript(t: TranscriptSummary) {
-    const url = `${window.location.origin}/transcripts/${t.id}`;
+    const url = `${publicOrigin()}/transcripts/${t.id}`;
     onAttach(url);
     open = false;
   }

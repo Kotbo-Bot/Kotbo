@@ -1,3 +1,4 @@
+import { toPublicUrl } from '../../utils/publicUrl.js';
 import { getEffectiveLocale } from '../../utils/i18n.js';
 import {
   type RepliableInteraction,
@@ -175,7 +176,7 @@ const QUIZ_DISCORD_TIMEOUT_MS = 15_000;
 
 /** Page web du quiz sur le dashboard : on y joue, et `/presentation` sert à projeter. */
 export function quizWebUrl(guildId: string, eventId: string) {
-  return `${getDashboardOrigin()}/${guildId}/quiz/${eventId}`;
+  return `${toPublicUrl(getDashboardOrigin())}/${guildId}/quiz/${eventId}`;
 }
 
 /**

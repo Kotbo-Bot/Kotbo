@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { publicOrigin } from '../lib/publicPaths';
   import { dialogFocus } from '../lib/actions/dialogFocus';
   import FormColorPicker from '../lib/components/FormColorPicker.svelte';
   import { onMount, onDestroy, untrack } from "svelte";
@@ -197,7 +198,7 @@
   let publicUrlCopied = $state(false);
   const publicRpgUrl = $derived(
     authStore.selectedGuildId
-      ? `${window.location.origin}/${authStore.selectedGuildId}/clan-rpg`
+      ? `${publicOrigin()}/${authStore.selectedGuildId}/clan-rpg`
       : "",
   );
 

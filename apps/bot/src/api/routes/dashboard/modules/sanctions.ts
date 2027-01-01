@@ -1,4 +1,5 @@
 /** Routes dashboard du module `sanctions`. */
+import { getPublicUrl } from '../../../../utils/publicUrl.js';
 import { Hono, type Context } from 'hono';
 import type { Client } from 'discord.js';
 import { generateTranscriptFromMessages } from '../../../../services/features/transcriptService.js';
@@ -1047,7 +1048,7 @@ export function createSanctionsRouter(client: Client) {
         return send(c, { error: 'Seule la personne qui a appliqué la sanction peut importer des preuves.' }, 403);
       }
 
-      const dashboardUrl = process.env.DASHBOARD_URL || 'http://localhost:5173';
+      const dashboardUrl = getPublicUrl();
       const results: Array<{ channelId: string; channelName: string; url: string; count: number }> = [];
       const errors: Array<{ channelId: string; error: string }> = [];
 

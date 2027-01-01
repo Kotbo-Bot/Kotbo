@@ -1,3 +1,4 @@
+import { getPublicUrl } from '../../utils/publicUrl.js';
 import { ticketAccessRoleIds } from '../../services/features/ticketRoles.js';
 import {
   ContextMenuCommandBuilder,
@@ -39,7 +40,7 @@ async function isStaffMember(interaction: MessageContextMenuCommandInteraction, 
 }
 
 function transcriptPublicLink(transcriptId: string): string {
-  const dashboardUrl = (process.env.DASHBOARD_URL || 'http://localhost:5173').replace(/\/$/, '');
+  const dashboardUrl = getPublicUrl();
   return `${dashboardUrl}/transcripts/${transcriptId}`;
 }
 

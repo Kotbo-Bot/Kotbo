@@ -1,3 +1,4 @@
+import { getPublicUrl } from '../../utils/publicUrl.js';
 import { Client, GuildMember } from 'discord.js';
 import { createCanvas, loadImage, GlobalFonts, type Image, type SKRSContext2D } from '@napi-rs/canvas';
 import type { LevelConfig, Prisma } from '@prisma/client';
@@ -1237,7 +1238,7 @@ async function processLevelUp(
     // rien » : il est alors compose maintenant, dans la langue du serveur, et
     // suit donc le bot si celui-ci change de langue plus tard.
     const { getDashboardUrl } = await import('../../api/shared.js');
-    const memberLeaderboardUrl = `${getDashboardUrl().replace(/\/$/, '')}/${guildId}/leveling/classement/${userId}`;
+    const memberLeaderboardUrl = `${getPublicUrl()}/${guildId}/leveling/classement/${userId}`;
     const msgTemplate = config.levelUpMessage?.trim() || defaultLevelUpMessage(locale);
     const msg = msgTemplate
       .replace(/{user}/g, `<@${userId}>`)

@@ -1,4 +1,5 @@
 /** Routes dashboard du module `tickets`. */
+import { getPublicUrl } from '../../../../utils/publicUrl.js';
 import { hasOwnAiKey } from '../../../../services/ai/aiAccess.js';
 import { registerGithubRoutes } from './ticketGithubRoutes.js';
 import { registerTranscriptStorageRoutes } from './ticketTranscriptStorageRoutes.js';
@@ -1575,7 +1576,7 @@ export function createTicketsRouter(client: Client) {
           const result = await archiveTicket(client, ticketId, actor);
           if (guildConfig) {
             const link = result.transcriptId
-              ? `${getDashboardUrl().replace(/\/$/, '')}/transcripts/${result.transcriptId}`
+              ? `${getPublicUrl()}/transcripts/${result.transcriptId}`
               : undefined;
             await logTicketEvent(client, guildConfig, 'ARCHIVED', result.ticket, actor, link);
           }

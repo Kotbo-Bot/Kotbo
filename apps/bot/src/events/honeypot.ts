@@ -1,3 +1,4 @@
+import { toPublicUrl } from '../utils/publicUrl.js';
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, Client, Events, Message, MessageFlags, TextChannel, PermissionFlagsBits, type ButtonInteraction } from 'discord.js';
 import { logger } from '../utils/logger.js';
 import { errorEmbed } from '../utils/embeds.js';
@@ -388,7 +389,7 @@ export function registerHoneypotListener(client: Client): void {
           const textChannel = message.channel as TextChannel;
           const transcriptData = await generateTranscript(textChannel);
           const dashboardUrl = getDashboardUrl();
-          transcriptLink = `${dashboardUrl.replace(/\/$/, '')}/transcripts/${transcriptData.id}`;
+          transcriptLink = `${toPublicUrl(dashboardUrl)}/transcripts/${transcriptData.id}`;
         } catch (err) {
           logger.error('Honeypot', `Impossible de générer le transcript pour la détection honeypot dans la guilde ${guild.id}:`, err);
         }

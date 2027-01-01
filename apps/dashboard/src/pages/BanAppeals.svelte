@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { publicOrigin } from '../lib/publicPaths';
   import TicketComposer from '../lib/components/tickets/TicketComposer.svelte';
   import AiAssist from '../lib/components/AiAssist.svelte';
   import ChannelSelect from '../lib/components/ChannelSelect.svelte';
@@ -140,7 +141,7 @@
   const queue = $derived(appeals.filter(a => a.status === 'PENDING' || a.status === 'NEEDS_INFO'));
   const history = $derived(appeals.filter(a => a.status !== 'PENDING' && a.status !== 'NEEDS_INFO'));
   const list = $derived(view === 'queue' ? queue : history);
-  const publicUrl = $derived(`${window.location.origin}/appeal/${authStore.selectedGuildId}`);
+  const publicUrl = $derived(`${publicOrigin()}/appeal/${authStore.selectedGuildId}`);
   // Meme garde que l'onglet Configuration de Sanctions.svelte.
   const canManageSanctionSettings = $derived(
     !!dashboardStore.state.featureAccess?.settings?.canConfigure

@@ -4,6 +4,7 @@
   image et lien vers la page publique de suivi.
 -->
 <script lang="ts">
+  import { publicOrigin } from '../../publicPaths';
   import { onDestroy, onMount, tick, type Snippet } from 'svelte';
   import { Button, Callout, EmptyState, Menu, SectionCard, Tabs } from '../ui';
   import TournamentBoard from './TournamentBoard.svelte';
@@ -34,7 +35,7 @@
   let board = $state<ReturnType<typeof TournamentBoard>>();
   let unsubscribe: (() => void) | null = null;
 
-  const publicUrl = $derived(tournament ? `${window.location.origin}${tournamentPublicPath(tournament.event.guildId, eventId)}` : '');
+  const publicUrl = $derived(tournament ? `${publicOrigin()}${tournamentPublicPath(tournament.event.guildId, eventId)}` : '');
   const played = $derived(tournament?.stages.some((s) => s.rounds.flat().some((mt) => mt.status === 'done' || mt.status === 'live')) ?? false);
 
   async function load() {

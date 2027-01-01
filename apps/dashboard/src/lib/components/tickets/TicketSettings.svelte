@@ -8,6 +8,7 @@
   l'enregistre, et prévient la page pour qu'elle relise la liste.
 -->
 <script lang="ts">
+  import { publicOrigin } from '../../publicPaths';
   import { untrack } from 'svelte';
   import { router } from 'tinro';
   import { TICKET_SETTING_SECTIONS, type TicketSettingSection } from '../../ticketSections';
@@ -1719,7 +1720,7 @@
                   <input id="tkc-web-slug" aria-label={m.tickets_web_slug_label()} type="text" bind:value={ticketWebSlug} maxlength={40} class="input w-full font-mono" placeholder="mon-serveur" autocapitalize="off" spellcheck="false" />
                 </ListRow>
                 <!-- Le lien affiché est celui déjà enregistré : un lien non sauvegardé ne mènerait nulle part. -->
-                {@const webFormUrl = `${window.location.origin}/support/${savedSettingsConfig?.ticketWebSlug || authStore.selectedGuildId}`}
+                {@const webFormUrl = `${publicOrigin()}/support/${savedSettingsConfig?.ticketWebSlug || authStore.selectedGuildId}`}
                 {@render copyRow(m.tkc2_web_link(), webFormUrl, m.toast_link_copied())}
               {/if}
             </ListGroup>

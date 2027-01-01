@@ -1,3 +1,4 @@
+import { isPublicPath, toPublicUrl } from '../../../utils/publicUrl.js';
 import { OpenAPIHono } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import crypto from 'node:crypto';
@@ -71,7 +72,7 @@ function isAllowedMutationOrigin(origin: string | undefined): boolean {
   if (!origin) return process.env.NODE_ENV !== 'production';
   try {
     const normalized = new URL(origin).origin;
-    if (normalized === getDashboardOrigin() || isCustomDomainOrigin(normalized)) return true;
+    if (normalized === getDashboardOrigin() || normalized === toPublicUrl(getDashboardOrigin()) || isCustomDomainOrigin(normalized)) return true;
     return process.env.NODE_ENV !== 'production' && ['localhost', '127.0.0.1'].includes(new URL(origin).hostname);
   } catch {
     return false;
@@ -289,7 +290,7 @@ authRouter.get('/api/auth/discord/callback', async (c) => {
     appendCookies(c.res.headers, [...clearOAuthCookies(), makeSessionCookie(session.id)]);
     // Sur un domaine perso, on arrive sur son serveur (?guild= est lu par lib/guildFromUrl.ts).
     const landing = target.guildId && returnTo === '/' ? `/?guild=${target.guildId}` : returnTo;
-    return c.redirect(`${dashboardUrl}${landing}`, 302);
+    return c.redirect(`${isPublicPath(landing) ? toPublicUrl(dashboardUrl) : dashboardUrl}${landing}`, 302);
   } catch (error) {
     // invalid_grant : code OAuth déjà utilisé ou expiré (page de retour rechargée).
     const level = String(error).includes('invalid_grant') ? 'warn' : 'error';

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { publicOrigin } from '../lib/publicPaths';
   import { explainDisabled } from '../lib/actions/explainDisabled';
   import { onMount, onDestroy, untrack } from 'svelte';
   import { fade } from 'svelte/transition';
@@ -148,7 +149,7 @@
   let copySuccess = $state(false);
   const publicClanUrl = $derived(
     authStore.selectedGuildId
-      ? `${window.location.origin}/${authStore.selectedGuildId}/clan-rpg`
+      ? `${publicOrigin()}/${authStore.selectedGuildId}/clan-rpg`
       : ''
   );
 

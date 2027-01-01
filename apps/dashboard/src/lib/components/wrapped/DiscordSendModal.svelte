@@ -5,6 +5,7 @@
    * lien de la page publique : Discord le déplie avec l'aperçu. Un Wrapped membre pas encore partagé devient public par
    * lien à l'envoi, d'où la confirmation explicite.
    */
+  import { publicOrigin } from '../../publicPaths';
   import type { WrappedShareState } from '@kotbo/contracts';
   import { Button, ListGroup, ListRow, Modal } from '../ui';
   import SearchableSelect from '../SearchableSelect.svelte';
@@ -54,7 +55,7 @@
   const blockedServer = $derived(kind === 'server' && needsPublic && !canManageVisibility);
   const ready = $derived(!blockedServer && (!needsPublic || confirmed));
   const target = $derived(targets?.guilds.find((g) => g.id === targetGuildId) ?? null);
-  const link = $derived(kind === 'member' ? (share?.token ? shareUrl(share.token) : `${window.location.origin}/w/…`) : `${window.location.origin}/w/s/${guildId}`);
+  const link = $derived(kind === 'member' ? (share?.token ? shareUrl(share.token) : `${publicOrigin()}/w/…`) : `${publicOrigin()}/w/s/${guildId}`);
   const guildOptions = $derived((targets?.guilds ?? []).map((g) => ({ id: g.id, name: g.name })));
   const channelOptions = $derived((target?.channels ?? []).map((c) => ({ id: c.id, name: `${c.announcement ? '📢' : '#'} ${c.name}` })));
 

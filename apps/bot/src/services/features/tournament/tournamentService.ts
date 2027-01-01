@@ -1,3 +1,4 @@
+import { getPublicUrl } from '../../../utils/publicUrl.js';
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -36,7 +37,7 @@ import {
 } from './bracket.js';
 
 export function tournamentPublicUrl(guildId: string, eventId: string) {
-  return `${getDashboardUrl().replace(/\/$/, '')}/${guildId}/tournaments/${eventId}`;
+  return `${getPublicUrl()}/${guildId}/tournaments/${eventId}`;
 }
 
 const STAGE_IDS = /^(W|L|GF|P3|PO|G\d{1,2})$/;

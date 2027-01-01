@@ -34,3 +34,9 @@ const PREFIXES = [
 export function isPublicPath(path: string): boolean {
   return PREFIXES.some((prefix) => path.startsWith(prefix)) || SERVER_PAGES.some((page) => page.test(path));
 }
+
+/** Origine des liens publics à copier : `VITE_PUBLIC_URL`, depuis le dashboard principal seulement. */
+export function publicOrigin(): string {
+  const url = import.meta.env?.VITE_PUBLIC_URL?.replace(/\/$/, '');
+  return url && window.location.hostname === `dash.${new URL(url).hostname}` ? url : window.location.origin;
+}

@@ -7,6 +7,7 @@
  * ticket). Écriture : « Modérer » ou « Configurer » sur les journaux, ou
  * administrateur. Toute écriture est journalisée.
  */
+import { getPublicUrl } from '../../../utils/publicUrl.js';
 import { Hono, type Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, PermissionFlagsBits, type Client } from 'discord.js';
@@ -89,7 +90,7 @@ const ListQuery = z.object({
 
 type Vars = { transcriptRights: { read: (kind: TranscriptKind) => boolean; write: boolean; readKinds: TranscriptKind[] } };
 
-const dashboardBase = (): string => getDashboardUrl().replace(/\/$/, '');
+const dashboardBase = (): string => getPublicUrl();
 
 /** Réponse d'une erreur prévue, sinon échec générique sans détail technique. */
 function failure(c: Context, err: unknown, fallback: string): Response {

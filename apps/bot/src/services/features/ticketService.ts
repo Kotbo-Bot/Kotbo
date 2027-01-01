@@ -1,3 +1,4 @@
+import { getPublicUrl } from '../../utils/publicUrl.js';
 import { canOpenTicketType, resolveTicketRoles, roleMentions, ticketAccessRoleIds, type TicketRoleRef } from './ticketRoles.js';
 import { ticketTypeLook } from './ticketTypeLook.js';
 import { Prisma, type Guild as GuildConfig, type Ticket, type TicketMacro } from '@prisma/client';
@@ -1338,7 +1339,7 @@ const HISTORY_STATUSES = ['CLOSED', 'ARCHIVED'] as const;
 const HISTORY_PAGE_SIZE = 25;
 
 function transcriptUrl(transcriptId: string): string {
-  const dashboardUrl = (process.env.DASHBOARD_URL || 'http://localhost:5173').replace(/\/$/, '');
+  const dashboardUrl = getPublicUrl();
   return `${dashboardUrl}/transcripts/${transcriptId}`;
 }
 

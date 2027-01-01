@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { publicOrigin } from '../lib/publicPaths';
   import FormColorPicker from '../lib/components/FormColorPicker.svelte';
   import { onMount } from 'svelte';
   import { DEMO_BASE } from '../lib/demo/mode';
@@ -97,7 +98,7 @@
   const isCustomFormMode = $derived(window.location.pathname.startsWith('/forms'));
   const sectionFields = $derived((sIdx: number) => fields.filter(f => f.sectionIndex === sIdx));
   const publicUrl = $derived(
-    formId && formId !== 'new' ? `${window.location.origin}${DEMO_BASE}/form/${formId}` : null,
+    formId && formId !== 'new' ? `${publicOrigin()}${DEMO_BASE}/form/${formId}` : null,
   );
 
   // ── Load ───────────────────────────────────────────────────────────────────

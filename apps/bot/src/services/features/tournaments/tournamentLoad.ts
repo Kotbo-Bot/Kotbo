@@ -1,4 +1,5 @@
 /** Lecture d'un tournoi : ses lignes en base et le tableau que le moteur en déduit. */
+import { getPublicUrl } from '../../../utils/publicUrl.js';
 import type { Tournament, TournamentEntrant, TournamentWaiter } from '@prisma/client';
 import {
   applyTournamentSchedule,
@@ -79,4 +80,4 @@ export const entrantContact = (entrants: LoadedEntrant[], entrantId: string): st
 
 /** Page publique du tableau, ouverte à tous sans connexion. */
 export const bracketPublicUrl = (guildId: string, tournamentId: string) =>
-  `${getDashboardUrl().replace(/\/$/, '')}${bracketPublicPath(guildId, tournamentId)}`;
+  `${getPublicUrl()}${bracketPublicPath(guildId, tournamentId)}`;

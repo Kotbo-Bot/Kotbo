@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { publicOrigin } from '../lib/publicPaths';
   import { dialogFocus } from '../lib/actions/dialogFocus';
   import { explainDisabled } from '../lib/actions/explainDisabled';
   import { onMount } from 'svelte';
@@ -326,10 +327,10 @@
                     {m.cf_public_link()}
                   </span>
                   <div class="flex items-center gap-1 min-w-0 max-w-[150px]">
-                    <span class="truncate text-2xs font-mono">{window.location.origin}{DEMO_BASE}/form/{form.id}</span>
+                    <span class="truncate text-2xs font-mono">{publicOrigin()}{DEMO_BASE}/form/{form.id}</span>
                     <button
                       onclick={() => {
-                        navigator.clipboard.writeText(`${window.location.origin}${DEMO_BASE}/form/${form.id}`);
+                        navigator.clipboard.writeText(`${publicOrigin()}${DEMO_BASE}/form/${form.id}`);
                         toast.success(m.cf_copy_link_toast());
                       }}
                       class="p-1 rounded-md hover:bg-surface-container-high transition-colors shrink-0"

@@ -1,3 +1,4 @@
+import { getPublicUrl } from '../../utils/publicUrl.js';
 import { kotboEventBus } from '@kotbo/core';
 import type { SlashCommandDefinition } from '../../commands.js';
 import { ActionRowBuilder, SlashCommandBuilder, type ChatInputCommandInteraction, PermissionFlagsBits, MessageFlags, TextChannel, Role, User, type GuildMember, ModalBuilder, LabelBuilder, TextInputBuilder, TextInputStyle, StringSelectMenuBuilder } from 'discord.js';
@@ -433,7 +434,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       if (subcommand === 'archive') {
         const result = await archiveTicket(interaction.client, ticket.id, actor);
         const link = result.transcriptId
-          ? `${(process.env.DASHBOARD_URL || 'http://localhost:5173').replace(/\/$/, '')}/transcripts/${result.transcriptId}`
+          ? `${getPublicUrl()}/transcripts/${result.transcriptId}`
           : undefined;
         await logTicketEvent(interaction.client, guildConfig, 'ARCHIVED', result.ticket, interaction.user, link);
         await interaction.editReply({ content: m.c7_ticket_archive_success({}, { locale }) });

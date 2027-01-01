@@ -6,6 +6,7 @@
  *   /api/public/wrapped/*  sans session : jeton de partage, ou Wrapped serveur rendu public
  *   /api/admin/wrapped/*   administrateurs du bot (tests sur la bêta)
  */
+import { publicOrigin } from '../publicPaths';
 import type {
   WrappedAdminLockBody,
   WrappedAdminPurgeResponse,
@@ -139,7 +140,7 @@ export const fetchPublicShared = (token: string) => publicGet<WrappedPublicRespo
 export const fetchPublicServer = (guildId: string) => publicGet<WrappedPublicServerResponse>(`/api/public/wrapped/server/${encodeURIComponent(guildId)}`);
 
 /** Adresse publique d'un Wrapped partagé. */
-export const shareUrl = (token: string): string => `${window.location.origin}/w/${token}`;
+export const shareUrl = (token: string): string => `${publicOrigin()}/w/${token}`;
 
 // Console admin -------------------------------------------------------------------------------------------
 

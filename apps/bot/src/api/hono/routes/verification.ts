@@ -1,3 +1,4 @@
+import { getPublicUrl } from '../../../utils/publicUrl.js';
 import type { Prisma } from '@prisma/client';
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import type { Client } from 'discord.js';
@@ -34,24 +35,24 @@ export function createVerificationRouter(client: Client) {
     const stateParam = c.req.query('state');
 
     if (!code || !stateParam) {
-      return c.redirect(`${getDashboardUrl()}/verify?error=missing_params`, 302);
+      return c.redirect(`${getPublicUrl()}/verify?error=missing_params`, 302);
     }
 
     let stateData: { guildId: string; token: string; clientInfo?: string | null };
     try {
       stateData = JSON.parse(Buffer.from(stateParam, 'base64url').toString('utf-8'));
     } catch {
-      return c.redirect(`${getDashboardUrl()}/verify?error=invalid_state`, 302);
+      return c.redirect(`${getPublicUrl()}/verify?error=invalid_state`, 302);
     }
 
     const verification = await getVerificationByToken(stateData.token);
     if (!verification) {
-      return c.redirect(`${getDashboardUrl()}/verify/${stateData.guildId}/${stateData.token}?error=expired`, 302);
+      return c.redirect(`${getPublicUrl()}/verify/${stateData.guildId}/${stateData.token}?error=expired`, 302);
     }
 
     const missingOAuth = getMissingOAuthConfig({ includeSecret: true });
     if (missingOAuth.length > 0) {
-      return c.redirect(`${getDashboardUrl()}/verify/${stateData.guildId}/${stateData.token}?error=oauth_config`, 302);
+      return c.redirect(`${getPublicUrl()}/verify/${stateData.guildId}/${stateData.token}?error=oauth_config`, 302);
     }
 
     const VERIFY_REDIRECT_URI = `${getApiUrl()}/api/verify/callback`;
@@ -71,7 +72,7 @@ export function createVerificationRouter(client: Client) {
 
       const tokenData = await tokenResponse.json() as { access_token?: string; error?: string };
       if (tokenData.error || !tokenData.access_token) {
-        return c.redirect(`${getDashboardUrl()}/verify/${stateData.guildId}/${stateData.token}?error=oauth_failed`, 302);
+        return c.redirect(`${getPublicUrl()}/verify/${stateData.guildId}/${stateData.token}?error=oauth_failed`, 302);
       }
 
       const ipAddress = requestIp(c) || '127.0.0.1';
@@ -80,7 +81,7 @@ export function createVerificationRouter(client: Client) {
       });
 
       if (!userResponse.ok) {
-        return c.redirect(`${getDashboardUrl()}/verify/${stateData.guildId}/${stateData.token}?error=user_fetch`, 302);
+        return c.redirect(`${getPublicUrl()}/verify/${stateData.guildId}/${stateData.token}?error=user_fetch`, 302);
       }
 
       const userData = await userResponse.json() as { id: string; username: string; email?: string | null };
@@ -141,10 +142,10 @@ export function createVerificationRouter(client: Client) {
       });
 
       const resultParam = Buffer.from(JSON.stringify(result)).toString('base64url');
-      return c.redirect(`${getDashboardUrl()}/verify/${stateData.guildId}/${stateData.token}?result=${resultParam}`, 302);
+      return c.redirect(`${getPublicUrl()}/verify/${stateData.guildId}/${stateData.token}?result=${resultParam}`, 302);
     } catch (err) {
       logger.error('VerifyAPI', 'OAuth callback error:', err);
-      return c.redirect(`${getDashboardUrl()}/verify/${stateData.guildId}/${stateData.token}?error=internal`, 302);
+      return c.redirect(`${getPublicUrl()}/verify/${stateData.guildId}/${stateData.token}?error=internal`, 302);
     }
   });
 
@@ -260,7 +261,7 @@ export function createVerificationRouter(client: Client) {
 
     const verification = await getVerificationByToken(token);
     if (!verification || verification.guildId !== guildId) {
-      return c.redirect(`${getDashboardUrl()}/verify/${guildId}/${token}?error=expired`, 302);
+      return c.redirect(`${getPublicUrl()}/verify/${guildId}/${token}?error=expired`, 302);
     }
 
     const VERIFY_REDIRECT_URI = `${getApiUrl()}/api/verify/callback`;

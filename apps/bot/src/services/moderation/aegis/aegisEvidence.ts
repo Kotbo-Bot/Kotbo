@@ -6,6 +6,7 @@
  * Quelques messages qui précèdent sont inclus : une insulte se juge dans son
  * contexte (réponse à une provocation, chambrage entre amis).
  */
+import { getPublicUrl } from '../../../utils/publicUrl.js';
 import type { Guild, GuildTextBasedChannel, Message } from 'discord.js';
 import { logger } from '../../../utils/logger.js';
 
@@ -47,7 +48,7 @@ export async function captureEvidence(
     // Les fils et salons vocaux textuels ont ce dont la transcription se sert
     // (id, nom, serveur), comme les salons textuels qu'elle déclare.
     const transcript = await generateTranscriptFromMessages(channel as Parameters<typeof generateTranscriptFromMessages>[0], messages);
-    return `${getDashboardUrl()}${transcript.url}`;
+    return `${getPublicUrl()}${transcript.url}`;
   } catch (err) {
     logger.warn('AegisAI', `Preuve non capturée (${guild.id}/${channelId}) :`, err);
     return null;

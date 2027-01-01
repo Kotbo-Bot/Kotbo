@@ -1,3 +1,4 @@
+import { toPublicUrl } from '../../utils/publicUrl.js';
 import {
   type ButtonInteraction,
   type Client,
@@ -87,7 +88,7 @@ export async function getVerificationByToken(token: string) {
 }
 
 export function buildVerificationUrl(dashboardUrl: string, guildId: string, token: string): string {
-  return `${dashboardUrl}/verify/${guildId}/${token}`;
+  return `${toPublicUrl(dashboardUrl)}/verify/${guildId}/${token}`;
 }
 
 /**

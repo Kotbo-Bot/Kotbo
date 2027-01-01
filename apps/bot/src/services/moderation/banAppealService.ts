@@ -10,6 +10,7 @@
 // adossé à l'état de bannissement Discord.
 // ============================================================================
 
+import { getPublicUrl } from '../../utils/publicUrl.js';
 import {
   MessageFlags,
   ModalBuilder,
@@ -834,7 +835,7 @@ export async function sendBanAppealNotificationDM(client: Client, guildId: strin
   const guild = await fetchGuild(client, guildId);
   const locale = await resolveGuildLocale(guildId, guild?.preferredLocale);
   const serverName = guild?.name || m.y6_appeal_this_server({}, { locale });
-  const link = `${DASHBOARD_URL}/appeal/${guildId}`;
+  const link = `${getPublicUrl()}/appeal/${guildId}`;
 
   return sendMemberDM(
     client,
@@ -878,7 +879,7 @@ export async function sendPreActionAppealDM(
   const guild = await fetchGuild(client, guildId);
   const locale = await resolveGuildLocale(guildId, guild?.preferredLocale);
   const serverName = guild?.name || m.y6_appeal_this_server({}, { locale });
-  const link = `${DASHBOARD_URL}/appeal/${guildId}`;
+  const link = `${getPublicUrl()}/appeal/${guildId}`;
   const intro = PRE_ACTION_INTRO[type]?.(serverName, locale) ?? m.y6_appeal_intro_default({ server: serverName }, { locale });
 
   return sendMemberDM(
@@ -909,7 +910,7 @@ export async function sendSanctionAppealDM(
   const guild = await fetchGuild(client, guildId);
   const locale = await resolveGuildLocale(guildId, guild?.preferredLocale);
   const serverName = guild?.name || m.y6_appeal_this_server({}, { locale });
-  const link = `${DASHBOARD_URL}/appeal/${guildId}?sanction=${encodeURIComponent(sanction.id)}`;
+  const link = `${getPublicUrl()}/appeal/${guildId}?sanction=${encodeURIComponent(sanction.id)}`;
 
   return sendMemberDM(
     client,
@@ -1097,7 +1098,7 @@ export async function decideAppeal(
     const suffix =
       params.decision === 'DENIED_PERMANENT'
         ? `\n\n${m.y6_appeal_final({}, { locale })}`
-        : `\n\n${m.y6_appeal_retry({ days: cooldownDays, url: `${DASHBOARD_URL}/appeal/${params.guildId}` }, { locale })}`;
+        : `\n\n${m.y6_appeal_retry({ days: cooldownDays, url: `${getPublicUrl()}/appeal/${params.guildId}` }, { locale })}`;
     dmDelivered = await sendMemberDM(client, appeal.userId, denyBase + suffix, params.guildId);
   }
 
@@ -1183,7 +1184,7 @@ export async function requestAppealInfo(
     m.y6_appeal_info_dm({
       server: guild?.name || m.y6_appeal_this_server({}, { locale }),
       question: params.question,
-      url: `${DASHBOARD_URL}/appeal/${params.guildId}`,
+      url: `${getPublicUrl()}/appeal/${params.guildId}`,
     }, { locale }),
     params.guildId,
   );

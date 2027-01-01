@@ -1,0 +1,37 @@
+// Déploiement : voir worker.js. `kotbo.fr/1*` à `9*` : les pages de serveur (/<identifiant Discord>/...).
+{
+  "name": "kotbo-public-links",
+  "main": "worker.js",
+  "compatibility_date": "2026-06-14",
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "kotbo.fr/transcripts/*", "zone_name": "kotbo.fr" },
+    { "pattern": "kotbo.fr/t/*", "zone_name": "kotbo.fr" },
+    { "pattern": "kotbo.fr/sanction-evidence/*", "zone_name": "kotbo.fr" },
+    { "pattern": "kotbo.fr/form/*", "zone_name": "kotbo.fr" },
+    { "pattern": "kotbo.fr/appeal/*", "zone_name": "kotbo.fr" },
+    { "pattern": "kotbo.fr/support/*", "zone_name": "kotbo.fr" },
+    { "pattern": "kotbo.fr/boutique/*", "zone_name": "kotbo.fr" },
+    { "pattern": "kotbo.fr/verify/*", "zone_name": "kotbo.fr" },
+    { "pattern": "kotbo.fr/w/*", "zone_name": "kotbo.fr" },
+    { "pattern": "kotbo.fr/assets/*", "zone_name": "kotbo.fr" },
+    { "pattern": "kotbo.fr/icons/*", "zone_name": "kotbo.fr" },
+    { "pattern": "kotbo.fr/greeting/*", "zone_name": "kotbo.fr" },
+    { "pattern": "kotbo.fr/boost-badges/*", "zone_name": "kotbo.fr" },
+    { "pattern": "kotbo.fr/emojis-png/*", "zone_name": "kotbo.fr" },
+    { "pattern": "kotbo.fr/sounds/*", "zone_name": "kotbo.fr" },
+    { "pattern": "kotbo.fr/widgets/*", "zone_name": "kotbo.fr" },
+    { "pattern": "kotbo.fr/wrapped-audio/*", "zone_name": "kotbo.fr" },
+    { "pattern": "kotbo.fr/wrapped-releases/*", "zone_name": "kotbo.fr" },
+    { "pattern": "kotbo.fr/rank-fonts/*", "zone_name": "kotbo.fr" },
+    { "pattern": "kotbo.fr/1*", "zone_name": "kotbo.fr" },
+    { "pattern": "kotbo.fr/2*", "zone_name": "kotbo.fr" },
+    { "pattern": "kotbo.fr/3*", "zone_name": "kotbo.fr" },
+    { "pattern": "kotbo.fr/4*", "zone_name": "kotbo.fr" },
+    { "pattern": "kotbo.fr/5*", "zone_name": "kotbo.fr" },
+    { "pattern": "kotbo.fr/6*", "zone_name": "kotbo.fr" },
+    { "pattern": "kotbo.fr/7*", "zone_name": "kotbo.fr" },
+    { "pattern": "kotbo.fr/8*", "zone_name": "kotbo.fr" },
+    { "pattern": "kotbo.fr/9*", "zone_name": "kotbo.fr" }
+  ]
+}

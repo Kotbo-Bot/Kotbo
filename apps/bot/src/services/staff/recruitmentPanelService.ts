@@ -5,6 +5,7 @@
  * attente ou a X recrues, et se rouvre quand la cause disparait. Chaque
  * changement d'etat re-rend les panneaux Discord qui affichent ce poste.
  */
+import { getPublicUrl } from '../../utils/publicUrl.js';
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, SeparatorBuilder, TextDisplayBuilder } from 'discord.js';
 import type { RecruitmentPanel } from '@prisma/client';
 import prisma from '../../utils/db.js';
@@ -87,7 +88,7 @@ async function renderPanel(panel: RecruitmentPanel) {
         : '*Aucun poste dans ce panneau.*',
     ));
 
-  const base = getDashboardUrl().replace(/\/$/, '');
+  const base = getPublicUrl();
   const buttons = open.slice(0, MAX_APPLY_BUTTONS).map((f) =>
     new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(`Postuler · ${f.name}`.slice(0, 80)).setURL(`${base}/form/${f.id}`));
   for (let i = 0; i < buttons.length; i += 5) {

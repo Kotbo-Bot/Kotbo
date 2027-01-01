@@ -1,3 +1,4 @@
+import { toPublicUrl } from '../../../../utils/publicUrl.js';
 import { OpenAPIHono } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { relayedClientIp } from '../../../shared/clientIp.js';
@@ -78,6 +79,9 @@ export function escapeHtml(value: string): string {
  * connue. Sinon la page canoniserait vers l'hote que l'appelant a choisi.
  */
 export function resolveDashboardOrigin(c: Context): string {
+  // Posé par le relais de `PUBLIC_URL` ; nginx, lui, annonce l'hôte du dashboard.
+  const publicUrl = toPublicUrl(getDashboardUrl());
+  if (URL.canParse(publicUrl) && c.req.header('x-kotbo-public-host') === new URL(publicUrl).host) return publicUrl;
   const forwardedHost = c.req.header('x-forwarded-host')?.split(',')[0]?.trim();
   if (forwardedHost) {
     for (const instance of getAllInstances()) {
@@ -257,6 +261,7 @@ export function createOgRouter(client: Client): OpenAPIHono {
     // de fournisseur oEmbed pour n'importe quelle URL.
     const knownOrigins = new Set([
       getDashboardUrl().replace(/\/$/, ''),
+      toPublicUrl(getDashboardUrl()),
       ...getAllInstances().map((instance) => instance.dashboardOrigin),
     ]);
     let target: URL;

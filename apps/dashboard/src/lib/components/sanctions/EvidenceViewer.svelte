@@ -1,5 +1,6 @@
 <!-- Fichier de preuve : en-tête et aperçu, en page entière, en iframe ou dans une fenêtre. -->
 <script lang="ts">
+  import { publicOrigin } from '../../publicPaths';
   import { onMount } from 'svelte';
   import { API_BASE_URL } from '../../api';
   import { dateLocale, m } from '../../i18n';
@@ -56,7 +57,7 @@
   );
 
   async function copyShareLink() {
-    await navigator.clipboard.writeText(`${window.location.origin}/sanction-evidence/${fileId}?share=${ownShare}`);
+    await navigator.clipboard.writeText(`${publicOrigin()}/sanction-evidence/${fileId}?share=${ownShare}`);
     copied = true;
     setTimeout(() => (copied = false), 2000);
   }

@@ -1,3 +1,4 @@
+import { getPublicUrl, toPublicUrl } from '../../utils/publicUrl.js';
 import * as m from '../../lib/paraglide/messages.js';
 import { type Client, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, type TextChannel } from 'discord.js';
 import prisma from '../../utils/db.js';
@@ -73,7 +74,7 @@ export async function publishNewsArticle(client: Client, guildId: string, articl
     return;
   }
 
-  const dashboardUrl = process.env.DASHBOARD_URL || 'http://localhost:5173';
+  const dashboardUrl = getPublicUrl();
   const articleUrl = `${dashboardUrl}/${guildId}/news`;
 
   const locale = await resolveGuildLocale(guildId, channel.guild?.preferredLocale);
@@ -167,7 +168,7 @@ export function generateRssXml(
 ): string {
   const xmlItems = articles.map(art => {
     const pubDate = new Date(art.publishedAt).toUTCString();
-    const link = escapeXml(`${dashboardUrl}/${guildId}/news`);
+    const link = escapeXml(`${toPublicUrl(dashboardUrl)}/${guildId}/news`);
     const contentEncoded = art.content ? cdata(art.content) : '';
     const summary = art.summary ? cdata(art.summary) : '';
     return `    <item>
@@ -194,7 +195,7 @@ export function generateRssXml(
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/">
   <channel>
     <title>${cdata(`Actualités - ${guildName}`)}</title>
-    <link>${escapeXml(`${dashboardUrl}/${guildId}/news`)}</link>
+    <link>${escapeXml(`${toPublicUrl(dashboardUrl)}/${guildId}/news`)}</link>
     <description>${cdata(`Flux RSS des actualités et patch notes rédigés par le staff de ${guildName}`)}</description>
     <language>fr</language>
     <lastBuildDate>${new Date().toUTCString()}</lastBuildDate>

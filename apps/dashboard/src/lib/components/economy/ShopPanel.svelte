@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { publicOrigin } from '../../publicPaths';
   import ChannelSelect from '../ChannelSelect.svelte';
   import FormColorPicker from '../FormColorPicker.svelte';
   import { stripCustomEmoji } from '../../emojiParser';
@@ -516,7 +517,7 @@
         </div>
         {#if shop!.settings.webShopEnabled}
           <div class="flex items-center gap-2 rounded-lg border border-outline-variant bg-surface-container-low px-3 py-2 text-xs">
-            <span class="font-mono truncate flex-1">{window.location.origin}/boutique/{guildId}</span>
+            <span class="font-mono truncate flex-1">{publicOrigin()}/boutique/{guildId}</span>
             <a href="/boutique/{guildId}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-md bg-primary/15 text-primary font-semibold hover:bg-primary/25 transition-colors">
               {m.ts_open()}
             </a>

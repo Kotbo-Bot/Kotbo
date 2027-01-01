@@ -3,6 +3,7 @@
  * jointes de preuve d'une sanction. La signature HMAC et l'expiration tiennent
  * lieu d'authentification.
  */
+import { toPublicUrl } from '../../../../utils/publicUrl.js';
 import { Hono, type Context } from 'hono';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
@@ -29,7 +30,7 @@ function allowDashboardFraming(c: Context): void {
       "style-src 'unsafe-inline'",
       'img-src https: data:',
       'media-src https:',
-      `frame-ancestors ${getDashboardOrigin()} http://localhost:5173 http://localhost:3000`,
+      `frame-ancestors ${getDashboardOrigin()} ${toPublicUrl(getDashboardOrigin())} http://localhost:5173 http://localhost:3000`,
       "base-uri 'none'",
       "form-action 'none'",
     ].join('; '),

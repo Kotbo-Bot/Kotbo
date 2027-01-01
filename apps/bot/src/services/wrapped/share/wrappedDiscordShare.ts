@@ -5,6 +5,7 @@
  * Règles : tout est revérifié ici (propriété du Wrapped, verrou, permissions réelles de la personne ET du bot,
  * salon NSFW écarté), aucun ping possible (`allowed_mentions: { parse: [] }`), jamais d'image ré-envoyée.
  */
+import { getPublicUrl } from '../../../utils/publicUrl.js';
 import crypto from 'node:crypto';
 import { ChannelType, PermissionFlagsBits, type Client, type Guild, type GuildBasedChannel, type GuildMember } from 'discord.js';
 import {
@@ -112,7 +113,7 @@ export async function resolveShareUrl(client: Client, opts: {
   if (!publicationState({ now: opts.now ?? new Date(), isBotAdmin: opts.isBotAdmin, lockOverride: setting.lockOverride }).open) {
     throw new ShareError(403, 'Le Wrapped n’est pas encore ouvert.', 'wrapped_locked');
   }
-  const origin = getDashboardUrl().replace(/\/$/, '');
+  const origin = getPublicUrl();
   const isMember = await isGuildMember(client, opts.guildId, opts.userId);
 
   if (opts.kind === 'server') {
