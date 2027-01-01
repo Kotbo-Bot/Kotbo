@@ -377,8 +377,8 @@ export function registerWriteCommunityTools(ctx: McpToolContext) {
         inputSchema: {
           enabled: z.boolean().optional(),
           alert_channel: z.string().nullable().optional().describe('Salon d\'alertes (nom, mention ou ID)'),
-          split_mode: z.boolean().optional(),
-          archive_mode: z.boolean().optional(),
+          split_mode: z.enum(['AUTO', 'NOTIFY']).optional().describe('Salon surchargé : AUTO le divise, NOTIFY prévient seulement'),
+          archive_mode: z.enum(['AUTO', 'NOTIFY']).optional().describe('Salon mort : AUTO l'archive, NOTIFY prévient seulement'),
           analysis_period_days: z.number().int().optional(),
           overload_msg_per_hour: z.number().optional(),
           underused_msg_per_day: z.number().optional(),

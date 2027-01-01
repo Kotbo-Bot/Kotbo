@@ -32,6 +32,7 @@ import prisma from '../utils/db.js';
 import { COLORS } from '../utils/embeds.js';
 import { acknowledgeInteraction, renderPanelTarget } from '../utils/interactionResponses.js';
 import { publicErrorMessage } from '../utils/publicError.js';
+import { UserFacingError } from '../utils/userFacingError.js';
 import { resolveGuildLocale, type BotLocale, plainMessage, isPlainMessageKey } from '../utils/i18n.js';
 import * as m from '../lib/paraglide/messages.js';
 import { computeSetupJourney, type SetupStep } from '../services/core/setupJourney.js';
@@ -405,7 +406,8 @@ async function applySecurityTool(guild: Guild, tool: string, locale: BotLocale, 
     const channelId = rprot?.shieldPanelChannelId && guild.channels.cache.has(rprot.shieldPanelChannelId)
       ? rprot.shieldPanelChannelId
       : await createShieldPanelChannel(guild);
-    await postShieldPanel(guild, channelId);
+    const posted = await postShieldPanel(guild, channelId);
+    if (!posted.ok) throw new UserFacingError(posted.reason);
     return m.setup_sec_shield_done({ channel: `<#${channelId}>` }, { locale });
   }
 

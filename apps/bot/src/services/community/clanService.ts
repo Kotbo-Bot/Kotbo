@@ -1004,6 +1004,8 @@ export async function syncMemberClanFromDcLink(
 
           // Migrer les contributions de member2 du clan2 vers clan1
           await migrateContributions(guildId, u2, clan2.id, clan1.id, currentSeason);
+          // Les gains d'un compte lié sont inscrits au nom du principal : sa ligne suit aussi.
+          await migrateContributions(guildId, u1, clan2.id, clan1.id, currentSeason);
         }
       } else {
         targetClan = clan2;
@@ -1022,6 +1024,7 @@ export async function syncMemberClanFromDcLink(
 
           // Migrer les contributions de member1 du clan1 vers clan2
           await migrateContributions(guildId, u1, clan1.id, clan2.id, currentSeason);
+          await migrateContributions(guildId, u2, clan1.id, clan2.id, currentSeason);
         }
       }
     } else {
