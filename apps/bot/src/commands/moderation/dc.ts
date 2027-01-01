@@ -147,7 +147,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
         return ephemeral(m.dc_link_own_only({}, { locale }));
       }
 
-      await altAccountService.linkAccounts({
+      const request = await altAccountService.linkAccounts({
         guildId: interaction.guildId!,
         user1Id: u1.id,
         user2Id: u2.id,
@@ -157,6 +157,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
         linkedByUserId: interaction.user.id,
         metadata: { linkedBy: interaction.user.id, at: new Date().toISOString() }
       });
+      if (!request) return ephemeral(m.dc_already_linked({}, { locale }));
 
       // Send log to staff
       {
@@ -284,7 +285,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
       return ephemeral(m.dc_log_not_found({}, { locale }));
     }
 
-    await altAccountService.linkAccounts({
+    const request = await altAccountService.linkAccounts({
       guildId: interaction.guildId!,
       user1Id: interaction.user.id,
       user2Id: mainAccount.id,
@@ -294,6 +295,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
       linkedByUserId: interaction.user.id,
       metadata: { linkedBy: interaction.user.id, at: new Date().toISOString() }
     });
+    if (!request) return ephemeral(m.dc_already_linked({}, { locale }));
 
     const embed = new EmbedBuilder()
       .setColor(COLORS.info)

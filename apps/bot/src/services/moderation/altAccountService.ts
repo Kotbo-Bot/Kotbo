@@ -132,6 +132,15 @@ export async function linkAccounts(params: {
 
   if (idA === idB) return null;
 
+  // Une demande à valider ne défait pas une liaison que le staff a déjà confirmée.
+  if (status !== LinkedAccountStatus.VALIDATED) {
+    const confirmed = await prisma.linkedAccount.findFirst({
+      where: { guildId, user1Id: idA, user2Id: idB, status: LinkedAccountStatus.VALIDATED },
+      select: { id: true },
+    });
+    if (confirmed) return null;
+  }
+
   const result = await prisma.linkedAccount.upsert({
     where: {
       guildId_user1Id_user2Id: {
@@ -217,6 +226,25 @@ export async function proposeLink(params: {
     skipDuplicates: true,
   });
   return created.count > 0;
+}
+
+/**
+ * Refuse les liaisons en attente d'un compte : celle de la paire indiquée, ou
+ * toutes ses détections automatiques quand l'alerte ne nomme pas l'autre compte.
+ */
+export async function rejectPendingLinks(guildId: string, userId: string, otherUserId?: string): Promise<number> {
+  const [idA, idB] = [userId, otherUserId ?? ''].sort();
+  const { count } = await prisma.linkedAccount.updateMany({
+    where: {
+      guildId,
+      status: LinkedAccountStatus.PENDING,
+      ...(otherUserId
+        ? { user1Id: idA, user2Id: idB }
+        : { type: LinkedAccountType.AUTOMATIC, OR: [{ user1Id: userId }, { user2Id: userId }] }),
+    },
+    data: { status: LinkedAccountStatus.REJECTED },
+  });
+  return count;
 }
 
 /**

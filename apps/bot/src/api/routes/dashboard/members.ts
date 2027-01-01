@@ -518,6 +518,7 @@ export function createMembersRouter(client: Client) {
         where: { guildId, userId: targetUserId },
         data: { isSuspectedDC: false },
       });
+      await altAccountService.rejectPendingLinks(guildId, targetUserId);
       // Même apprentissage que le bouton « Faux positif » de l'alerte Discord.
       void recordDecision(guildId, [targetUserId], 'FALSE_POSITIVE', user.userId);
       return send(c, { success: true });

@@ -89,7 +89,11 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       });
 
       // 3. Supprimer l'ancien salon
-      await currentGuildChannel.delete(m.x1_channel_clear_reason({user: interaction.user.tag}, { locale }));
+      await currentGuildChannel.delete(m.x1_channel_clear_reason({user: interaction.user.tag}, { locale })).catch(async (err) => {
+        // L'ancien salon reste : sa copie vide ferait doublon.
+        await cloned.delete().catch(() => null);
+        throw err;
+      });
 
       // 4. Envoyer un message dans le nouveau salon pour informer
       if (cloned.isTextBased() && cloned.isSendable()) await cloned.send({
@@ -101,14 +105,14 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
         ],
       });
     } catch (error) {
-      await interaction.reply({
+      await interaction.editReply({
+        content: '',
         embeds: [
           errorEmbed(
             m.x1_channel_error_title({}, { locale }),
             m.x1_channel_clear_error({error: publicErrorMessage(error)}, { locale })
           ),
         ],
-        flags: [MessageFlags.Ephemeral],
       }).catch(() => null);
     }
     return;

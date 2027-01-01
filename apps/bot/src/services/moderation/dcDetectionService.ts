@@ -1092,6 +1092,8 @@ export async function handleDCInteraction(interaction: Interaction): Promise<voi
       data: { isSuspectedDC: false, dcScore: null }
     }).catch(() => null);
 
+    await altAccountService.rejectPendingLinks(interaction.guildId!, userId, altId);
+
     // Boucle d'apprentissage : rejet = faux positif.
     void recordDecision(interaction.guildId!, [userId, altId || userId], 'FALSE_POSITIVE', interaction.user.id);
 
