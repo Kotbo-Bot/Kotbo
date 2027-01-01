@@ -424,6 +424,13 @@
               {/if}
             </p>
           {/if}
+          {#if status.discordSubscription}
+            <p class="text-body-sm text-on-surface-variant">
+              {status.discordSubscription.endsAt
+                ? m.bill_discord_ending({ date: formatDate(status.discordSubscription.endsAt) })
+                : m.bill_discord_active()}
+            </p>
+          {/if}
         </div>
 
         {#if status.hasSubscription}
