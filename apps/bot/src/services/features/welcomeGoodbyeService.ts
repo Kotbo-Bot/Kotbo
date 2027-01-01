@@ -13,7 +13,7 @@ import { canvasFont, ensureCanvasFonts } from '../../utils/canvasFonts.js';
 import { fetchExternal } from '../../utils/http.js';
 import { logger } from '../../utils/logger.js';
 import { isAutoGrantableRole } from '../../utils/adminLockPermissions.js';
-import { humanCount, resolvePlaceholders, type PlaceholderMember } from '../../utils/placeholders.js';
+import { resolvePlaceholders, type PlaceholderMember } from '../../utils/placeholders.js';
 import { assertWebhookUrlReachable } from '../integrations/outgoingWebhookSecurity.js';
 import { sniffImage } from '../site/siteUploads.js';
 import type { ExperimentVariant } from './welcomeExperimentMath.js';
@@ -412,7 +412,7 @@ export async function generateWelcomeCard(
 
   ctx.fillStyle = palette.subtitle;
   ctx.font = canvasFont(14);
-  ctx.fillText(m.x6_welcome_card_member_count({ count: humanCount(member.guild), guild: member.guild.name.toUpperCase() }, { locale }), W / 2, 265);
+  ctx.fillText(m.x6_welcome_card_member_count({ count: member.guild.memberCount, guild: member.guild.name.toUpperCase() }, { locale }), W / 2, 265);
   ctx.textAlign = 'left';
 
   return encodeCanvas(canvas, 'png');
