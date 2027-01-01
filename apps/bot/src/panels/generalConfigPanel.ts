@@ -124,23 +124,9 @@ export async function sendMainConfigPanel(
     .setFooter({ text: m.x2_gcp_main_footer({}, { locale }) })
     .setTimestamp();
 
-  const row1 = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId('config:feeds').setLabel(m.x2_gcp_btn_feeds({}, { locale })).setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId('cfg:section:github-releases').setLabel(m.x2_gcp_btn_github({}, { locale })).setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('cfg:section:status').setLabel(m.x2_gcp_btn_status({}, { locale })).setStyle(ButtonStyle.Secondary),
-  );
-
-  const row2 = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId('config:channels').setLabel(m.x2_gcp_btn_channels({}, { locale })).setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('cfg:section:advanced-logs').setLabel(m.x2_gcp_btn_logs({}, { locale })).setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('config:set_mod_role').setLabel(m.x2_gcp_btn_mod_role({}, { locale })).setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('config:set_yt_channel').setLabel(m.x2_gcp_btn_yt_channel({}, { locale })).setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('cfg:refresh').setLabel(m.x2_gcp_btn_refresh({}, { locale })).setStyle(ButtonStyle.Secondary),
-  );
-
   await renderPanelTarget(interaction, {
     embeds: [embed],
-    components: [row1, row2],
+    components: [],
   });
 }
 

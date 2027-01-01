@@ -7757,7 +7757,7 @@
   "x2_gcp_enabled_check": "✅ Enabled",
   "x2_gcp_no_restriction": "No restriction",
   "x2_gcp_main_title": "🧭 Kotbo configuration dashboard",
-  "x2_gcp_main_desc": "Server overview. Open a section below to adjust a specific module.",
+  "x2_gcp_main_desc": "Server overview. Change these settings from the dashboard.",
   "x2_gcp_main_news_name": "📰 News feeds",
   "x2_gcp_main_news_value": "RSS: {active}/{total}\nYouTube: {youtube}\nDigest: {digest}",
   "x2_gcp_main_auto_name": "🚨 Automations",
