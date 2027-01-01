@@ -40,6 +40,7 @@ import { logger } from '../../utils/logger.js';
 import { getDashboardOrigin } from '../../api/shared/core.js';
 import { checkoutConsent, getStripe } from './stripeService.js';
 import { LIVE_STATUSES } from './entitlingStatuses.js';
+import { DISCORD_COVERAGE_SELECT, hasDiscordCoverage } from './discordCoverage.js';
 import { getGuildPlan, setGuildPlan } from '../system/planService.js';
 import { extendAccess, getAccessStatus } from '../system/accessService.js';
 import type { Stripe } from './stripeService.js';
@@ -461,10 +462,10 @@ export async function redeemGiftCode(
 
   const guild = await prisma.guild.findUnique({
     where: { id: guildId },
-    select: { stripeSubscriptionStatus: true },
+    select: { stripeSubscriptionStatus: true, ...DISCORD_COVERAGE_SELECT },
   });
   // Un abonnement encore vivant, même impayé, réécrit l'offre à chacun de ses webhooks : il effacerait le cadeau.
-  if (LIVE_STATUSES.has(guild?.stripeSubscriptionStatus ?? '')) return { ok: false, reason: 'guild_has_subscription' };
+  if (LIVE_STATUSES.has(guild?.stripeSubscriptionStatus ?? '') || hasDiscordCoverage(guild)) return { ok: false, reason: 'guild_has_subscription' };
 
   const plan = normalizePlanKey(gift.plan);
   const requiredPlan = planForMemberCount(memberCount);

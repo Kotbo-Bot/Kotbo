@@ -53,6 +53,7 @@ import {
 } from '../../../services/billing/stripeService.js';
 import { syncSubscription, guildIdForSubscription, transferSubscription, TransferError } from '../../../services/billing/subscriptionSync.js';
 import { LIVE_STATUSES } from '../../../services/billing/entitlingStatuses.js';
+import { DISCORD_COVERAGE_SELECT, hasDiscordCoverage } from '../../../services/billing/discordCoverage.js';
 import { forgetCard, getPaymentAlert } from '../../../services/billing/paymentAlertService.js';
 import { recordBillingConsent } from '../../../services/billing/consentService.js';
 import { getGuildPlan } from '../../../services/system/planService.js';
@@ -357,6 +358,8 @@ export function createBillingRouter(client: Client): OpenAPIHono {
     hasSubscription: z.boolean(),
     /** Il vit encore chez Stripe, même impayé : ni second paiement ni code cadeau. */
     hasLiveSubscription: z.boolean(),
+    /** Plus acheté sur Discord, géré là-bas ; `endsAt` null tant qu'il se renouvelle. */
+    discordSubscription: z.object({ endsAt: z.string().nullable() }).nullable(),
     /** Taille du serveur, `null` si le bot ne la connaît pas encore. */
     memberCount: z.number().nullable(),
     /** Offre imposée par cette taille : la seule souscriptible en ligne. */
@@ -471,6 +474,7 @@ export function createBillingRouter(client: Client): OpenAPIHono {
         stripeCurrentPeriodEnd: true,
         stripeCancelAtPeriodEnd: true,
         accessExpiresAt: true,
+        ...DISCORD_COVERAGE_SELECT,
       },
     });
 
@@ -503,6 +507,9 @@ export function createBillingRouter(client: Client): OpenAPIHono {
       cancelAtPeriodEnd: guild?.stripeCancelAtPeriodEnd ?? false,
       hasSubscription: Boolean(guild?.stripeSubscriptionId),
       hasLiveSubscription: LIVE_STATUSES.has(guild?.stripeSubscriptionStatus ?? ''),
+      discordSubscription: hasDiscordCoverage(guild)
+        ? { endsAt: guild?.discordEntitlementEndsAt?.toISOString() ?? null }
+        : null,
       memberCount,
       eligiblePlan,
       canManage: c.var.billingAccess.canManage,
@@ -586,13 +593,16 @@ export function createBillingRouter(client: Client): OpenAPIHono {
 
     const guild = await prisma.guild.findUnique({
       where: { id: guildId },
-      select: { stripeCustomerId: true, stripeSubscriptionStatus: true },
+      select: { stripeCustomerId: true, stripeSubscriptionStatus: true, ...DISCORD_COVERAGE_SELECT },
     });
 
     // Un abonnement encore vivant, même impayé, se gère dans le portail Stripe
     // (offre, prorata, régularisation) : un second serait payé en double.
     if (LIVE_STATUSES.has(guild?.stripeSubscriptionStatus ?? '')) {
       return c.json({ error: 'Ce serveur a déjà un abonnement en cours : gère-le depuis le portail de facturation.' }, 409);
+    }
+    if (hasDiscordCoverage(guild)) {
+      return c.json({ error: "Ce serveur a déjà Plus par un abonnement Discord : résilie-le d'abord dans Discord." }, 409);
     }
 
     const discordGuild = client.guilds.cache.get(guildId) ?? null;
