@@ -2,6 +2,7 @@
 import { releaseJail } from '../../../services/moderation/jailService.js';
 import { generateTranscriptFromMessages } from '../../../services/features/transcriptService.js';
 import { decideAppeal, ensureDefaultAppealForm, getAppealConfig, requestAppealInfo, sendPreActionAppealDM, upsertAppealConfig } from '../../../services/moderation/banAppealService.js';
+import { fetchPresentMember, liftOnDiscord } from '../../../services/moderation/sanctionLift.js';
 import { recordAppliedSanction, registerBanSanction, registerKickSanction, registerSoftbanSanction, registerTimeoutSanction, registerWarnSanction, runGuildBan } from '../../../services/moderation/sanctionService.js';
 import prisma from '../../../utils/db.js';
 import { logger } from '../../../utils/logger.js';
@@ -165,37 +166,50 @@ export function registerWriteSanctionsTools(ctx: McpToolContext) {
 
         const motif = reason ?? 'Levée via MCP';
         const actions: string[] = [];
+        const failures: string[] = [];
+        // Un refus de Discord n'est pas un « rien à lever » : il remonte à l'agent.
+        const failed = (what: string) => (e: unknown) => {
+          logger.error('MCP', `Levée (${what}) de ${userId} sur ${guildId} en échec:`, e);
+          failures.push(`${what} : échec côté Discord (permissions du bot, hiérarchie des rôles ou API indisponible)`);
+        };
+        let note: string | undefined;
 
         if (!type || type === 'BAN') {
-          const ban = await guild.bans.fetch(userId).catch(() => null);
-          if (ban) {
-            const done = await guild.members.unban(userId, motif).then(() => true).catch(() => false);
-            if (done) actions.push('unban');
-          }
+          await liftOnDiscord(client, guild, { id: '', type: 'BAN', targetUserId: userId }, motif)
+            .then((done) => { if (done) actions.push('unban'); })
+            .catch(failed('déban'));
         }
 
         if (!type || type === 'TIMEOUT') {
-          const target = await guild.members.fetch(userId).catch(() => null);
-          if (target?.isCommunicationDisabled()) {
-            const done = await target.timeout(null, motif).then(() => true).catch(() => false);
-            if (done) actions.push('untimeout');
+          try {
+            const target = await fetchPresentMember(guild, userId);
+            if (target?.isCommunicationDisabled()) {
+              await target.timeout(null, motif);
+              actions.push('untimeout');
+            } else if (await prisma.sanction.count({ where: { guildId, targetUserId: userId, status: 'ACTIVE', type: 'TIMEOUT' } })) {
+              // Rien à retirer sur Discord, mais le casier dit encore ACTIVE : on le clôt.
+              actions.push('timeout_record_closed');
+              if (!target) note = "Le membre a quitté le serveur : le casier est clos, mais Discord peut lui remettre le timeout s'il revient.";
+            }
+          } catch (e) {
+            failed('retrait du timeout')(e);
           }
         }
 
         if (!type || type === 'JAIL') {
-          const released = await releaseJail(client, guildId, userId, { note: `Quarantaine levée via MCP : ${motif}`, auditReason: motif })
-            .catch(() => false);
-          if (released) actions.push('unjail');
+          await releaseJail(client, guildId, userId, { note: `Quarantaine levée via MCP : ${motif}`, auditReason: motif })
+            .then((released) => { if (released) actions.push('unjail'); })
+            .catch(failed('levée de quarantaine'));
         }
 
         if (actions.length === 0) {
-          return err('Aucune sanction active à lever pour ce membre (ni ban, ni timeout, ni quarantaine en cours).');
+          return err(failures.join(' | ') || 'Aucune sanction active à lever pour ce membre (ni ban, ni timeout, ni quarantaine en cours).');
         }
 
         const revokedTypes: SanctionType[] = actions.includes('unban')
           ? (['BAN', 'TEMP_BAN'] as SanctionType[])
           : [];
-        if (actions.includes('untimeout')) revokedTypes.push('TIMEOUT' as SanctionType);
+        if (actions.includes('untimeout') || actions.includes('timeout_record_closed')) revokedTypes.push('TIMEOUT' as SanctionType);
 
         await prisma.sanction.updateMany({
           where: { guildId, targetUserId: userId, status: 'ACTIVE', type: { in: revokedTypes } },
@@ -209,7 +223,7 @@ export function registerWriteSanctionsTools(ctx: McpToolContext) {
           `Actions: ${actions.join(', ')} | Raison: ${motif}`
         );
 
-        return ok({ ok: true, userId, actions });
+        return ok({ ok: true, userId, actions, ...(note ? { note } : {}), ...(failures.length ? { failures } : {}) });
       })
     );
 
