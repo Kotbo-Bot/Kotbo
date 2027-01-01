@@ -3496,6 +3496,8 @@ export const PRISMA_DEFAULTS: Record<string, Record<string, unknown>> = {
     "renewalNoticeSentFor": null,
     "paymentFailedAt": null,
     "cardExpiryNoticeSentFor": null,
+    "discordEntitlementId": null,
+    "discordEntitlementEndsAt": null,
     "lifecycleRemindersEnabled": true,
     "lifecycleRemindersSent": [],
     "lastLifecycleReminderAt": null,
