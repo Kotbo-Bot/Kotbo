@@ -73,6 +73,7 @@ describe('registerParticipant', () => {
 
   test('un tournoi rapide revérifie sa limite sous le verrou', async () => {
     event.type = 'TOURNAMENT';
+    event.config = { tournament: { maxEntries: 2 } };
     expect(await inscrire('a')).toEqual({ status: 'registered', count: 1, maxEntries: 0, teamSize: 1 });
     expect(await inscrire('b')).toMatchObject({ status: 'registered' });
     expect(await inscrire('c')).toMatchObject({ status: 'closed' });
