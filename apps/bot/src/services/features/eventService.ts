@@ -30,6 +30,7 @@ import { publishCustomEventAnnouncement, queueCustomDiscordEventSync, removeCust
 import { upsertEventParticipant } from './eventParticipant.js';
 import { replyRegistrationOutcome } from './customEventRegistration.js';
 import { assertEventDates, mergeEventConfig } from './customEventUpdate.js';
+import { isModuleEnabled } from '../core/moduleGate.js';
 import { closeOpenEggs, finishSeasonalEvent, publishSeasonalEvent } from './seasonalEventService.js';
 export type EventQuizConfig = {
   themeColor?: string;
@@ -765,39 +766,24 @@ export async function handleCtfFlagSubmission(interaction: RepliableInteraction,
     avatarUrl: interaction.user.displayAvatarURL(),
   });
 
-  const existingSolve = await prisma.eventCtfSolve.findUnique({
-    where: {
-      challengeId_participantId: {
-        challengeId: challenge.id,
-        participantId: participant.id,
-      },
-    },
+  // Sous verrou : deux envois du même flag ne comptent qu'une fois, et un seul membre est premier.
+  const previousSolvesCount = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`ctf-solve:${challenge.id}`}))`;
+    const existingSolve = await tx.eventCtfSolve.findUnique({
+      where: { challengeId_participantId: { challengeId: challenge.id, participantId: participant.id } },
+    });
+    if (existingSolve) return null;
+    const previous = await tx.eventCtfSolve.count({ where: { challengeId: challenge.id } });
+    await tx.eventCtfSolve.create({ data: { challengeId: challenge.id, participantId: participant.id } });
+    await tx.eventParticipant.update({
+      where: { id: participant.id },
+      data: { score: { increment: challenge.points }, lastSolveAt: new Date() },
+    });
+    return previous;
   });
-
-  if (existingSolve) {
+  if (previousSolvesCount === null) {
     return interaction.reply({ content: m.ctf_already_solved({}, { locale }), ephemeral: true });
   }
-
-  const previousSolvesCount = await prisma.eventCtfSolve.count({
-    where: { challengeId: challenge.id }
-  });
-
-  await prisma.eventCtfSolve.create({
-    data: {
-      challengeId: challenge.id,
-      participantId: participant.id,
-    },
-  });
-
-  const newScore = participant.score + challenge.points;
-
-  await prisma.eventParticipant.update({
-    where: { id: participant.id },
-    data: {
-      score: newScore,
-      lastSolveAt: new Date(),
-    },
-  });
 
   let roleFeedback = '';
   if (challenge.roleIdReward) {
@@ -805,16 +791,15 @@ export async function handleCtfFlagSubmission(interaction: RepliableInteraction,
     if (member instanceof GuildMember) {
       const role = interaction.guild?.roles.cache.get(challenge.roleIdReward);
       if (role) {
-        await member.roles.add(role).catch((err: unknown) => {
-          logger.error('CtfService', 'Failed to add reward role:', err);
-        });
-        roleFeedback = m.ctf_role_won({ role: role.name }, { locale });
+        await member.roles.add(role)
+          .then(() => { roleFeedback = m.ctf_role_won({ role: role.name }, { locale }); })
+          .catch((err: unknown) => logger.error('CtfService', 'Failed to add reward role:', err));
       }
     }
   }
 
   let xpFeedback = '';
-  if (challenge.xpReward > 0) {
+  if (challenge.xpReward > 0 && (await isModuleEnabled(interaction.guildId!, 'leveling'))) {
     try {
       const { addXp } = await import('../progression/levelingService.js');
       await addXp(interaction.guildId!, interaction.user.id, challenge.xpReward, interaction.client);

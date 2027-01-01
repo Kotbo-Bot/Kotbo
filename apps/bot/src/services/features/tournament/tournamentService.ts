@@ -22,6 +22,7 @@ import { UserFacingError } from '../../../utils/userFacingError.js';
 import { getDashboardUrl } from '../../../api/shared.js';
 import * as m from '../../../lib/paraglide/messages.js';
 import { getEffectiveLocale, resolveGuildLocale, type BotLocale } from '../../../utils/i18n.js';
+import { withEventLock } from '../customEventRegistration.js';
 import { getMemberIdentities } from '../../moderation/memberIdentityService.js';
 import type { CustomFormStructure } from '../customFormService.js';
 import {
@@ -269,31 +270,24 @@ export async function handleTournamentTeamModal(interaction: ModalSubmitInteract
     return reply(m.x6_tourn_team_mates_needed({ count: settings.teamSize - 1 }, { locale }));
   }
 
-  const people = [captainId, ...mateIds];
-  const existing = await prisma.customEventRegistration.findMany({
-    where: { eventId, OR: [{ userId: { in: people } }, { teamMemberIds: { hasSome: people } }, { teamName: { equals: teamName, mode: 'insensitive' } }] },
-    select: { teamName: true },
-  });
-  if (existing.some((r) => r.teamName?.toLowerCase() === teamName.toLowerCase())) return reply(m.x6_tourn_team_name_taken({}, { locale }));
-  if (existing.length) return reply(m.x6_tourn_team_already_in({}, { locale }));
-
   const formData: Record<string, string> = {};
   for (const [id, component] of interaction.fields.fields) {
     if (id !== 'team_name' && 'value' in component && typeof component.value === 'string') formData[id] = component.value;
   }
 
-  if (event.formId) {
-    const { submitCustomForm } = await import('../customFormService.js');
-    try {
-      await submitCustomForm(event.formId, guildId, captainId, interaction.user.username, interaction.user.tag, { ...formData, team_name: teamName }, interaction.client, true);
-    } catch (err) {
-      // Formulaire fermé ou limite atteinte : on le dit, sans inscrire l'équipe.
-      if (err instanceof UserFacingError) return reply(err.message);
-      throw err;
-    }
-  }
-  try {
-    await prisma.customEventRegistration.create({
+  // Places, nom et joueurs revérifiés sous le verrou : deux envois simultanés ne dépassent pas la limite.
+  const people = [captainId, ...mateIds];
+  const refusal = await withEventLock(eventId, async (tx) => {
+    const [fresh, entries] = await Promise.all([
+      tx.event.findUnique({ where: { id: eventId }, select: { status: true, config: true } }),
+      tx.customEventRegistration.findMany({ where: { eventId }, select: { userId: true, teamMemberIds: true, teamName: true, seed: true } }),
+    ]);
+    if (!fresh) return m.x6_tourn_not_found_x({}, { locale });
+    const full = registrationBlocker(fresh, { seeded: entries.some((e) => e.seed !== null), count: entries.length }, locale);
+    if (full) return `❌ ${full}`;
+    if (entries.some((e) => e.teamName?.toLowerCase() === teamName.toLowerCase())) return m.x6_tourn_team_name_taken({}, { locale });
+    if (entries.some((e) => [e.userId, ...e.teamMemberIds].some((id) => people.includes(id)))) return m.x6_tourn_team_already_in({}, { locale });
+    await tx.customEventRegistration.create({
       data: {
         eventId,
         guildId,
@@ -305,9 +299,20 @@ export async function handleTournamentTeamModal(interaction: ModalSubmitInteract
         formData: Object.keys(formData).length ? formData : Prisma.JsonNull,
       },
     });
-  } catch (err) {
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') return reply(m.x6_tourn_team_dup({}, { locale }));
-    throw err;
+    return null;
+  });
+  if (refusal) return reply(refusal);
+
+  if (event.formId) {
+    const { removeEventRegistration, submitCustomForm } = await import('../customFormService.js');
+    try {
+      await submitCustomForm(event.formId, guildId, captainId, interaction.user.username, interaction.user.tag, { ...formData, team_name: teamName }, interaction.client, true);
+    } catch (err) {
+      // Formulaire fermé ou limite atteinte : on le dit, et l'équipe rend sa place.
+      await removeEventRegistration(eventId, captainId);
+      if (err instanceof UserFacingError) return reply(err.message);
+      throw err;
+    }
   }
   return reply(m.x6_tourn_team_registered({ team: teamName, mates: mateIds.map((id) => `<@${id}>`).join(', ') }, { locale }));
 }

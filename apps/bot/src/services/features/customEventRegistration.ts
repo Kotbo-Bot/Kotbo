@@ -32,7 +32,7 @@ export const registrationOf = (eventId: string, userId: string) => ({ eventId, O
 /**
  * Inscrit un membre à un événement. Compter puis écrire sous un verrou de
  * l'événement : deux clics simultanés ne prennent pas la même dernière place.
- * Un tournoi rapide garde ses propres règles, vérifiées avant d'arriver ici.
+ * Un tournoi rapide garde ses propres règles, revérifiées ici sous le même verrou.
  */
 export async function registerParticipant(input: {
   eventId: string;
@@ -53,7 +53,12 @@ export async function registerParticipant(input: {
 
     const count = await tx.customEventRegistration.count({ where: { eventId } });
     const isCustom = event.type === 'CUSTOM';
-    const blocker = isCustom ? customEventBlocker(event, count) : null;
+    let blocker = isCustom ? customEventBlocker(event, count) : null;
+    if (event.type === 'TOURNAMENT') {
+      const { registrationBlocker } = await import('./tournament/tournamentService.js');
+      const seeded = await tx.customEventRegistration.count({ where: { eventId, seed: { not: null } } });
+      blocker = registrationBlocker(event, { seeded: seeded > 0, count }, input.locale ?? await resolveGuildLocale(guildId));
+    }
     if (blocker) return { status: 'closed', message: blocker };
 
     await tx.customEventRegistration.create({

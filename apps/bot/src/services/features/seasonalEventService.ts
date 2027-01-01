@@ -60,12 +60,12 @@ function rewardLabel(type: SeasonalRewardType, amount: number, locale: BotLocale
 
 /**
  * Montant réellement versable : des pièces sur un serveur sans économie
- * créditeraient un solde que rien n'affiche. L'XP est vérifiée par `addXp`.
+ * créditeraient un solde que rien n'affiche, et l'XP annoncée sans niveaux ne
+ * serait jamais versée par `addXp`.
  */
 async function payableAmount(guildId: string, type: SeasonalRewardType, amount: number): Promise<number> {
   if (amount <= 0) return 0;
-  if (type === 'COINS' && !(await isModuleEnabled(guildId, 'economy'))) return 0;
-  return amount;
+  return (await isModuleEnabled(guildId, type === 'COINS' ? 'economy' : 'leveling')) ? amount : 0;
 }
 
 async function payCoins(guildId: string, userId: string, amount: number): Promise<void> {

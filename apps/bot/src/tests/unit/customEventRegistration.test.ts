@@ -24,7 +24,7 @@ const mockDb = {
       (inscrits.includes(where.eventId_userId.userId) ? { id: 'r' } : null)),
     findFirst: mock(async ({ where }: { where: { OR?: [{ userId: string }]; teamMemberIds?: unknown } }) =>
       (where.OR && inscrits.includes(where.OR[0].userId) ? { id: 'r' } : null)),
-    count: mock(async () => inscrits.length),
+    count: mock(async ({ where }: { where: { seed?: unknown } }) => (where.seed ? 0 : inscrits.length)),
     create: mock(async ({ data }: { data: { userId: string } }) => { inscrits.push(data.userId); }),
     findMany: mock(async () => inscrits.map((userId) => ({ userId, teamMemberIds: [] }))),
     deleteMany: mock(async ({ where }: { where: { userId: string } }) => {
@@ -71,10 +71,12 @@ describe('registerParticipant', () => {
     expect(inscrits).toEqual([]);
   });
 
-  test('un tournoi rapide n\'hérite pas de la limite', async () => {
+  test('un tournoi rapide revérifie sa limite sous le verrou', async () => {
     event.type = 'TOURNAMENT';
-    inscrits = ['a', 'b', 'c'];
-    expect(await inscrire('d')).toEqual({ status: 'registered', count: 4, maxEntries: 0, teamSize: 1 });
+    expect(await inscrire('a')).toEqual({ status: 'registered', count: 1, maxEntries: 0, teamSize: 1 });
+    expect(await inscrire('b')).toMatchObject({ status: 'registered' });
+    expect(await inscrire('c')).toMatchObject({ status: 'closed' });
+    expect(inscrits).toEqual(['a', 'b']);
   });
 });
 

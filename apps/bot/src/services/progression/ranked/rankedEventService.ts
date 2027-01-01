@@ -147,7 +147,8 @@ export async function createRankedEvent(guildId: string, input: CreateRankedEven
       multiplier: Math.min(10, Math.max(1, Number(input.multiplier) || 1)),
       startsAt,
       endsAt,
-      status: startsAt <= new Date() ? 'RUNNING' : 'SCHEDULED',
+      // Même déjà commencé : c'est `progressRankedEvents` qui annonce, et il ne lit que SCHEDULED.
+      status: 'SCHEDULED',
       announceChannelId: input.announceChannelId ?? null,
       createdBy: input.createdBy ?? null,
     },
