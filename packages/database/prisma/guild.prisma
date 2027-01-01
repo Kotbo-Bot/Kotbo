@@ -231,6 +231,10 @@ model Guild {
   paymentFailedAt          DateTime?
   // Échéance de carte déjà signalée au payeur, pour ne prévenir qu'une fois par carte.
   cardExpiryNoticeSentFor  DateTime?
+  // Abonnement Plus acheté sur Discord qui couvre le serveur (billing/discordEntitlements).
+  // La fin reste null tant qu'il se renouvelle : Discord ne la donne qu'à l'arrêt.
+  discordEntitlementId     String?
+  discordEntitlementEndsAt DateTime?
 
   // Relances en message privé aux administrateurs (adminLifecycleService) :
   // reprendre une configuration laissée en plan, une étape utile restante,
