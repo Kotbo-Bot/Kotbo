@@ -35,11 +35,6 @@ export function parseRecruitExcuseModal(customId: string): string | null {
   return customId.split(':')[1] ?? null;
 }
 
-export function parseConfigRoute(customId: string): string | null {
-  if (!customId.startsWith('cfg:')) return null;
-  return customId.split(':')[2] ?? null;
-}
-
 export function parseModalSessionId(customId: string, expectedPrefix: string): string | null {
   if (!customId.startsWith(expectedPrefix)) return null;
   return customId.split(':')[3] ?? null;

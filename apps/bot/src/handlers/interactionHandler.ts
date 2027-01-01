@@ -6,7 +6,6 @@ import { getCachedGuild } from '../utils/cache.js';
 import { logger } from '../utils/logger.js';
 import { SanctionStatus, SanctionType } from '@prisma/client';
 import { COLORS, successEmbed, errorEmbed, truncate } from '../utils/embeds.js';
-import { handleConfigChannelSelect, handleConfigModal, handleConfigSelectMenu } from './configHandler.js';
 import { handleSetupInteraction } from '../panels/setupPanel.js';
 import { renderPanelBeside, renderPanelTarget } from '../utils/interactionResponses.js';
 import { parseUserCaseRoute, parseEventQuizRoute, parseEventResultRoute } from './interactionRoutes.js';
@@ -1749,17 +1748,6 @@ export async function handleSelectMenu(interaction: AnySelectMenuInteraction, cl
 
 
 
-  if (customId.startsWith('cfg:')) {
-    if (interaction.isChannelSelectMenu()) {
-      await handleConfigChannelSelect(interaction);
-    } else if (interaction.isStringSelectMenu()) {
-      await handleConfigSelectMenu(interaction);
-    } else {
-      return;
-    }
-    return;
-  }
-
   if (customId.startsWith('setup:')) {
     await handleSetupInteraction(client, guildId, interaction);
     return;
@@ -2238,11 +2226,6 @@ export async function handleModalSubmit(interaction: ModalSubmitInteraction, cli
         localizedErrorMessage(error, locale, gvwMessages.b1_unknown_error({}, { locale })),
       )] });
     }
-    return;
-  }
-
-  if (customId.startsWith('cfg:')) {
-    await handleConfigModal(interaction);
     return;
   }
 
