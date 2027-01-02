@@ -24,6 +24,8 @@
     { "pattern": "kotbo.fr/wrapped-audio/*", "zone_name": "kotbo.fr" },
     { "pattern": "kotbo.fr/wrapped-releases/*", "zone_name": "kotbo.fr" },
     { "pattern": "kotbo.fr/rank-fonts/*", "zone_name": "kotbo.fr" },
+    { "pattern": "kotbo.fr/beta/*", "zone_name": "kotbo.fr" },
+    { "pattern": "kotbo.fr/beta-assets/*", "zone_name": "kotbo.fr" },
     { "pattern": "kotbo.fr/1*", "zone_name": "kotbo.fr" },
     { "pattern": "kotbo.fr/2*", "zone_name": "kotbo.fr" },
     { "pattern": "kotbo.fr/3*", "zone_name": "kotbo.fr" },

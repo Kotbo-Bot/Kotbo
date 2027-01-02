@@ -74,6 +74,11 @@ export default defineConfig(({ command }) => ({
     format: 'es',
   },
   build: {
+    // Relayé sous kotbo.fr/beta, le dashboard de recette ne doit pas piocher ses
+    // fichiers dans /assets, qui est celui de la prod.
+    assetsDir: process.env.VITE_PUBLIC_URL
+      ? `${new URL(process.env.VITE_PUBLIC_URL).pathname.replace(/^\/|\/$/g, '')}-assets`.replace(/^-/, '')
+      : 'assets',
     // Le calcul de la taille gzip de chaque asset au build est purement
     // informatif et coute plusieurs secondes sur un projet de cette taille.
     reportCompressedSize: false,

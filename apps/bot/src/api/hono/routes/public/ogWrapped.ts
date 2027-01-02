@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { toPublicUrl } from '../../../../utils/publicUrl.js';
+import { publicOriginOf, stripPublicBase } from '../../../../utils/publicUrl.js';
 import { Hono, type Context } from 'hono';
 import type { Client } from 'discord.js';
 import { checkRateLimit, getDashboardUrl } from '../../../shared.js';
@@ -203,11 +203,11 @@ export function createOgWrappedRouter(client: Client) {
     } catch {
       return next();
     }
-    const parsed = parseSharePath(`${target.pathname}${target.search}`);
-    const launch = launchInput(c, `${target.pathname}${target.search}`);
+    const parsed = parseSharePath(`${stripPublicBase(target.pathname)}${target.search}`);
+    const launch = launchInput(c, `${stripPublicBase(target.pathname)}${target.search}`);
     if (!parsed && !launch) return next();
     if (limited(c)) return tooMany(c);
-    const known = new Set([getDashboardUrl().replace(/\/$/, ''), toPublicUrl(getDashboardUrl()), ...getAllInstances().map((instance) => instance.dashboardOrigin)]);
+    const known = new Set([getDashboardUrl().replace(/\/$/, ''), publicOriginOf(getDashboardUrl()), ...getAllInstances().map((instance) => instance.dashboardOrigin)]);
     if (!known.has(target.origin)) return c.json({ error: 'URL hors du domaine' }, 400);
     c.header('Cache-Control', `public, max-age=${PAGE_CACHE_SECONDS}`);
     return c.json(shareOembed(launch ?? await pageInput(c, parsed!.target, parsed!.mosaic, parsed!.lang)));

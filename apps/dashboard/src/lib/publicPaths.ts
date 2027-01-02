@@ -31,12 +31,21 @@ const PREFIXES = [
   '/w/',
 ];
 
-export function isPublicPath(path: string): boolean {
+const PUBLIC_URL: string = (import.meta.env?.VITE_PUBLIC_URL ?? '').replace(/\/$/, '');
+
+/** Chemin de `VITE_PUBLIC_URL` (`/beta` en recette), vide en prod. */
+export const RELAY_BASE = PUBLIC_URL ? new URL(PUBLIC_URL).pathname.replace(/\/$/, '') : '';
+
+export function isPublicPath(fullPath: string): boolean {
+  const path = RELAY_BASE && fullPath.startsWith(`${RELAY_BASE}/`) ? fullPath.slice(RELAY_BASE.length) : fullPath;
   return PREFIXES.some((prefix) => path.startsWith(prefix)) || SERVER_PAGES.some((page) => page.test(path));
 }
 
 /** Origine des liens publics à copier : `VITE_PUBLIC_URL`, depuis le dashboard principal seulement. */
 export function publicOrigin(): string {
-  const url = import.meta.env?.VITE_PUBLIC_URL?.replace(/\/$/, '');
-  return url && window.location.hostname === `dash.${new URL(url).hostname}` ? url : window.location.origin;
+  if (!PUBLIC_URL) return window.location.origin;
+  const { hostname } = new URL(PUBLIC_URL);
+  // Le dashboard principal (dash. ou beta.), ou une page déjà relayée ; jamais un domaine perso.
+  const ours = [hostname, `${RELAY_BASE.slice(1) || 'dash'}.${hostname}`].includes(window.location.hostname);
+  return ours ? PUBLIC_URL : window.location.origin;
 }

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { isPublicPath, toPublicUrl } from '../../utils/publicUrl.js';
+import { isPublicPath, stripPublicBase, toPublicUrl } from '../../utils/publicUrl.js';
 
 const { DASHBOARD_URL, PUBLIC_URL } = process.env;
 
@@ -18,6 +18,12 @@ describe('publicUrl', () => {
     expect(toPublicUrl('https://panel.commu.fr')).toBe('https://panel.commu.fr');
     delete process.env.PUBLIC_URL;
     expect(toPublicUrl('https://dash.kotbo.fr')).toBe('https://dash.kotbo.fr');
+  });
+
+  test('gère un préfixe comme /beta', () => {
+    process.env.PUBLIC_URL = 'https://kotbo.fr/beta';
+    expect(stripPublicBase('/beta/transcripts/abc')).toBe('/transcripts/abc');
+    expect(stripPublicBase('/betamax')).toBe('/betamax');
   });
 
   test('reconnaît les pages publiques', () => {

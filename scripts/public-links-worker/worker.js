@@ -5,7 +5,10 @@ export default {
   async fetch(request) {
     const url = new URL(request.url);
     const publicHost = url.host;
-    url.host = 'dash.kotbo.fr';
+    // Recette : kotbo.fr/beta/... ; ses fichiers sont construits dans /beta-assets.
+    const beta = /^\/beta(-assets)?\//.test(url.pathname);
+    url.host = beta ? 'beta.kotbo.fr' : 'dash.kotbo.fr';
+    url.pathname = url.pathname.replace(/^\/beta\//, '/');
 
     const proxied = new Request(url, request);
     // Pour que les aperçus de liens annoncent kotbo.fr et non dash.kotbo.fr.

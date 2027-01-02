@@ -8,8 +8,18 @@ import './lib/kotboUiBridge'
 import { mount } from 'svelte'
 import './app.css'
 import App from './App.svelte'
-import { isPublicPath } from './lib/publicPaths'
+import { isPublicPath, RELAY_BASE } from './lib/publicPaths'
+import { router } from 'tinro'
+import { installDemoLinks } from './lib/demo/demoLinks'
 import { API_BASE_URL } from './lib/api/base'
+
+// Page servie sous kotbo.fr/beta : même mécanique de préfixe que la démo.
+if (RELAY_BASE && window.location.pathname.startsWith(`${RELAY_BASE}/`)) {
+  router.base(RELAY_BASE)
+  // Un store importé plus haut a pu lire le chemin avant la base : on le relit.
+  router.goto(window.location.pathname.slice(RELAY_BASE.length) + window.location.search + window.location.hash, true)
+  installDemoLinks(RELAY_BASE)
+}
 
 if (import.meta.env.VITE_DEMO !== '1') {
   const nativeFetch = window.fetch.bind(window)

@@ -1,4 +1,4 @@
-import { toPublicUrl } from '../../../../utils/publicUrl.js';
+import { publicOriginOf, stripPublicBase, toPublicUrl } from '../../../../utils/publicUrl.js';
 import { OpenAPIHono } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { relayedClientIp } from '../../../shared/clientIp.js';
@@ -261,7 +261,7 @@ export function createOgRouter(client: Client): OpenAPIHono {
     // de fournisseur oEmbed pour n'importe quelle URL.
     const knownOrigins = new Set([
       getDashboardUrl().replace(/\/$/, ''),
-      toPublicUrl(getDashboardUrl()),
+      publicOriginOf(getDashboardUrl()),
       ...getAllInstances().map((instance) => instance.dashboardOrigin),
     ]);
     let target: URL;
@@ -274,7 +274,7 @@ export function createOgRouter(client: Client): OpenAPIHono {
       return c.json({ error: 'URL hors du domaine' }, 400);
     }
 
-    const meta = await resolveOgMetadata(client, `${target.pathname}${target.search}`);
+    const meta = await resolveOgMetadata(client, `${stripPublicBase(target.pathname)}${target.search}`);
     const apiOrigin = resolveApiOrigin(c);
 
     c.header('Cache-Control', `public, max-age=${PREVIEW_CACHE_SECONDS}`);

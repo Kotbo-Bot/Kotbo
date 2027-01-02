@@ -19,6 +19,15 @@ export function getPublicUrl(): string {
   return toPublicUrl(current);
 }
 
+export const publicOriginOf = (dashboardUrl: string): string => new URL(toPublicUrl(dashboardUrl)).origin;
+
+/** Retire le chemin de `PUBLIC_URL` (`/beta`) d'un chemin reçu du relais. */
+export function stripPublicBase(path: string): string {
+  const url = process.env.PUBLIC_URL;
+  const base = url && URL.canParse(url) ? new URL(url).pathname.replace(/\/$/, '') : '';
+  return base && path.startsWith(`${base}/`) ? path.slice(base.length) : path;
+}
+
 // Même liste que `apps/dashboard/src/lib/publicPaths.ts`, en plus large.
 const PUBLIC_PATH = /^\/(transcripts|t|sanction-evidence|form|appeal|support|boutique|verify|w|\d{17,19})\//;
 
